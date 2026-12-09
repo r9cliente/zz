@@ -1,0 +1,8 @@
+{
+  "name": "ConsorcioBot Pro",
+  "description": "Assistente de consórcio com WhatsApp IA, simulador financeiro, gestão de faturas PIX e painel CRM completo.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

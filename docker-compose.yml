@@ -1,0 +1,38 @@
+services:
+  consorciobot:
+    build: .
+    container_name: consorciobot-pro
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      - PORT=3000
+      - AI_SELECTED=${AI_SELECTED:-GEMINI}
+      - GEMINI_KEY=${GEMINI_KEY:-}
+      - OPENAI_KEY=${OPENAI_KEY:-}
+      - LICENSE_REQUIRED=${LICENSE_REQUIRED:-false}
+      - SUPER_ADMIN_ENABLED=${SUPER_ADMIN_ENABLED:-true}
+      - CHROME_PATH=/usr/bin/chromium
+      - PUPPETEER_EXECUTABLE_PATH=/usr/bin/chromium
+    volumes:
+      - ./data:/app/data
+      - ./tokens:/app/tokens
+    shm_size: "1gb"
+
+  # Descomente para HTTPS automático com domínio próprio usando Caddy:
+  # caddy:
+  #   image: caddy:2-alpine
+  #   restart: unless-stopped
+  #   ports:
+  #     - "80:80"
+  #     - "443:443"
+  #   volumes:
+  #     - ./Caddyfile.example:/etc/caddy/Caddyfile:ro
+  #     - caddy_data:/data
+  #     - caddy_config:/config
+  #   depends_on:
+  #     - consorciobot
+
+# volumes:
+#   caddy_data:
+#   caddy_config:

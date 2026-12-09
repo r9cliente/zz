@@ -1,0 +1,9 @@
+# Substitua app.seudominio.com.br pelo seu domínio apontando para a VPS.
+# Caddy gera e renova o certificado SSL Let's Encrypt automaticamente.
+
+app.seudominio.com.br {
+    encode gzip zstd
+    reverse_proxy consorciobot:3000 {
+        flush_interval -1
+    }
+}

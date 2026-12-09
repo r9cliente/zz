@@ -1,0 +1,8 @@
+node_modules
+tokens
+.env
+.env.backup
+dist
+data
+tools
+release

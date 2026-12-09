@@ -1,0 +1,12 @@
+node_modules
+tokens
+data
+release
+dist-release
+installer/staging
+.git
+.env
+*.log
+*.zip
+*.exe
+*.cbbackup
