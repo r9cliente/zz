@@ -52,6 +52,7 @@ import {
   retryTenantWebhookDeliveryApi,
   rotatePixWebhookSecretApi,
   saveSettings,
+  scanTenantKnowledgeApi,
   sendLeadMessage,
   sendTenantHeartbeatApi,
   simulatePixWebhookApi,
@@ -70,6 +71,7 @@ import {
   updateSession,
   updateSupabaseConfigApi,
   updateTenantAiKeyApi,
+  updateTenantKnowledgeApi,
   updateTenantLicenseApi,
   updateTenantWebhookApi,
   validateLicenseKeyApi,
@@ -1091,6 +1093,7 @@ export function App() {
                 <WhatsAppSettingsView
                   sessions={state.sessions}
                   settings={state.settings}
+                  activeTenant={state.activeTenant}
                   geminiConfigured={state.geminiConfigured}
                   onCreateSession={async (payload) => {
                     const created = await createSession(payload);
@@ -1112,6 +1115,15 @@ export function App() {
                   onSaveSettings={async (patch) => {
                     const updated = await saveSettings(patch);
                     setState((prev) => (prev ? { ...prev, settings: updated } : prev));
+                  }}
+                  onSaveTenantKnowledge={async (tenantId, profile) => {
+                    const res = await updateTenantKnowledgeApi(tenantId, profile);
+                    setState(res.state);
+                  }}
+                  onScanTenantKnowledge={async (tenantId, profile) => {
+                    const res = await scanTenantKnowledgeApi(tenantId, profile);
+                    setState(res.state);
+                    return res.knowledgeBase;
                   }}
                   onPreviewTts={async (payload) => previewTtsVoiceApi(payload)}
                   onOpenApiKeys={() => setSection('chaves')}
@@ -1233,6 +1245,10 @@ export function App() {
                       supabaseConfig={state.supabaseConfig}
                       onProvisionTenant={async (payload) => {
                         const res = await provisionTenantApi(payload);
+                        setState(res.state);
+                      }}
+                      onScanTenantKnowledge={async (tenantId) => {
+                        const res = await scanTenantKnowledgeApi(tenantId);
                         setState(res.state);
                       }}
                       onActivateTenant={async (tenantId) => {

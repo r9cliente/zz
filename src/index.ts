@@ -82,6 +82,7 @@ import {
   deleteTenantCatalogItem,
   getTenantCatalogConfig,
   getTenantCatalogItems,
+  getTenantKnowledgeBase,
   getTenantRankedCatalog,
   getWhatsAppBusinessStatus,
   recordCatalogItemOffer,
@@ -89,6 +90,7 @@ import {
   recordCatalogMentionsFromText,
   updateTenantCatalogConfig,
   updateTenantCatalogItem,
+  updateTenantKnowledgeBase,
   getTenantPixWebhookConfig,
   getTenantPixWebhookLogs,
   getTenantPixWebhookSecret,
@@ -99,6 +101,13 @@ import {
   updateTenantPixWebhookConfig,
   webhookVaultKey,
 } from './server/store.js';
+import { scanTenantBrandSources } from './server/brandScanner.js';
+import {
+  collectCrawlTargetsFromProfile,
+  synthesizeTenantOperationalDossier,
+  validateTenantCompanyProfile,
+  type TenantKnowledgeInput,
+} from './shared/tenantKnowledge.js';
 import {
   CATALOG_RANKING_STRATEGIES,
   computeCatalogAnalyticsSummary,
@@ -239,6 +248,7 @@ function resolvePublicBaseUrl(req?: Request): string {
 function buildStatePayload(options?: { isSuperAdmin?: boolean }) {
   const isSuperAdmin = Boolean(options?.isSuperAdmin);
   const activeTenant = getActiveTenant();
+  getTenantKnowledgeBase(activeTenant.id);
   const activeTenantAiKeys = getTenantAiKeys(activeTenant.id);
   const visibleTenants = isSuperAdmin ? store.tenants : [activeTenant];
   const bizStatus = getWhatsAppBusinessStatus();
@@ -712,6 +722,7 @@ export async function createApp() {
             items: getTenantCatalogItems(store.activeTenantId),
             config: getTenantCatalogConfig(store.activeTenantId),
           },
+          tenantKnowledge: getTenantKnowledgeBase(store.activeTenantId),
         });
         recordCatalogMentionsFromText(store.activeTenantId, replyText);
 
@@ -851,6 +862,7 @@ export async function createApp() {
             items: getTenantCatalogItems(store.activeTenantId),
             config: getTenantCatalogConfig(store.activeTenantId),
           },
+          tenantKnowledge: getTenantKnowledgeBase(store.activeTenantId),
         },
       );
       res.json({
@@ -1722,7 +1734,7 @@ export async function createApp() {
     }
   });
 
-  app.post('/api/tenants/provision', (req: Request, res: Response) => {
+  app.post('/api/tenants/provision', async (req: Request, res: Response) => {
     const body = req.body as Record<string, unknown>;
     const validation = validateTenantSignupInput({
       companyName: typeof body.companyName === 'string' ? body.companyName : '',
@@ -1738,21 +1750,163 @@ export async function createApp() {
       return;
     }
 
+    const rawCompanyProfile =
+      body.companyProfile && typeof body.companyProfile === 'object'
+        ? (body.companyProfile as TenantKnowledgeInput)
+        : undefined;
+
+    const profileValidation = validateTenantCompanyProfile(rawCompanyProfile);
+    if (!profileValidation.valid) {
+      res.status(400).json({ error: profileValidation.error });
+      return;
+    }
+
     const activateImmediately = body.activateImmediately !== false;
     const isAdminCaller = Boolean(req.authUser?.isSuperAdmin);
     const partnerCode = typeof body.partnerCode === 'string' ? body.partnerCode.trim() : undefined;
     // Public signups always start as Trial unless provisioned by a verified Super Admin
     const enforcedPlanId: PlanId = isAdminCaller ? validation.data.planId : 'trial';
-    const tenant = provisionTenant({
+
+    let tenant = provisionTenant({
       ...validation.data,
       planId: enforcedPlanId,
       partnerCode,
       ownerUid: req.authUser?.uid,
       activateImmediately,
+      companyProfile: profileValidation.profile,
     });
+
+    const runInitialScan = body.runInitialScan !== false;
+    const targets = collectCrawlTargetsFromProfile(profileValidation.profile);
+    if (runInitialScan && targets.length > 0) {
+      const matchedNiche = NICHE_PRESETS.find((n) => n.id === tenant.nicheId);
+      const scannedKb = await scanTenantBrandSources({
+        companyName: tenant.companyName,
+        nicheName: matchedNiche?.name ?? tenant.nicheId,
+        profile: profileValidation.profile,
+      });
+      tenant =
+        updateTenantKnowledgeBase(
+          tenant.id,
+          scannedKb,
+          scannedKb.lastScanSummary ||
+            `Varredura inicial executada (${scannedKb.sources.length} fontes analisadas).`,
+        ) ?? tenant;
+    }
+
     res.status(201).json({
       tenant,
       validation: evaluateLicenseStatus(tenant),
+      state: buildStatePayload({ isSuperAdmin: isAdminCaller }),
+    });
+  });
+
+  app.patch('/api/tenants/:id/knowledge', (req: Request, res: Response) => {
+    const tenantId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    const isAdminCaller = Boolean(req.authUser?.isSuperAdmin);
+    if (!tenantId || (!isAdminCaller && tenantId !== store.activeTenantId)) {
+      res.status(403).json({ error: 'Sem permissão para alterar a inteligência deste tenant.' });
+      return;
+    }
+
+    const tenant = store.tenants.find((t) => t.id === tenantId);
+    if (!tenant) {
+      res.status(404).json({ error: 'Tenant não encontrado.' });
+      return;
+    }
+
+    const body = req.body as Record<string, unknown>;
+    const rawProfile =
+      body.profile && typeof body.profile === 'object'
+        ? (body.profile as TenantKnowledgeInput)
+        : (body as TenantKnowledgeInput);
+
+    const profileValidation = validateTenantCompanyProfile(rawProfile);
+    if (!profileValidation.valid) {
+      res.status(400).json({ error: profileValidation.error });
+      return;
+    }
+
+    const existingKb = getTenantKnowledgeBase(tenant.id);
+    const activeTargets = new Set(
+      collectCrawlTargetsFromProfile(profileValidation.profile).map((t) => t.url.toLowerCase()),
+    );
+    const preservedSources = existingKb.sources.filter((s) => activeTargets.has(s.url.toLowerCase()));
+    const matchedNiche = NICHE_PRESETS.find((n) => n.id === tenant.nicheId);
+
+    const dossier = synthesizeTenantOperationalDossier({
+      companyName: tenant.companyName,
+      nicheName: matchedNiche?.name ?? tenant.nicheId,
+      profile: profileValidation.profile,
+      sources: preservedSources,
+    });
+
+    const nextKb = {
+      ...existingKb,
+      profile: profileValidation.profile,
+      sources: preservedSources,
+      operationalBriefing: dossier.operationalBriefing,
+      leadHandlingGuidelines: dossier.leadHandlingGuidelines,
+      extractedKeywords: dossier.extractedKeywords,
+    };
+
+    const updated = updateTenantKnowledgeBase(
+      tenant.id,
+      nextKb,
+      `Dados empresariais e fontes digitais de ${tenant.companyName} atualizados.`,
+    );
+
+    res.json({
+      knowledgeBase: nextKb,
+      tenant: updated ?? tenant,
+      state: buildStatePayload({ isSuperAdmin: isAdminCaller }),
+    });
+  });
+
+  app.post('/api/tenants/:id/knowledge/scan', async (req: Request, res: Response) => {
+    const tenantId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    const isAdminCaller = Boolean(req.authUser?.isSuperAdmin);
+    if (!tenantId || (!isAdminCaller && tenantId !== store.activeTenantId)) {
+      res.status(403).json({ error: 'Sem permissão para executar varredura neste tenant.' });
+      return;
+    }
+
+    const tenant = store.tenants.find((t) => t.id === tenantId);
+    if (!tenant) {
+      res.status(404).json({ error: 'Tenant não encontrado.' });
+      return;
+    }
+
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const existingKb = getTenantKnowledgeBase(tenant.id);
+
+    let profileToScan = existingKb.profile;
+    if (body.profile && typeof body.profile === 'object') {
+      const profileValidation = validateTenantCompanyProfile(body.profile as TenantKnowledgeInput);
+      if (!profileValidation.valid) {
+        res.status(400).json({ error: profileValidation.error });
+        return;
+      }
+      profileToScan = profileValidation.profile;
+    }
+
+    const matchedNiche = NICHE_PRESETS.find((n) => n.id === tenant.nicheId);
+    const scannedKb = await scanTenantBrandSources({
+      companyName: tenant.companyName,
+      nicheName: matchedNiche?.name ?? tenant.nicheId,
+      profile: profileToScan,
+    });
+
+    const updated = updateTenantKnowledgeBase(
+      tenant.id,
+      scannedKb,
+      scannedKb.lastScanSummary ||
+        `Varredura concluída para ${tenant.companyName} (${scannedKb.sources.length} fontes).`,
+    );
+
+    res.json({
+      knowledgeBase: scannedKb,
+      tenant: updated ?? tenant,
       state: buildStatePayload({ isSuperAdmin: isAdminCaller }),
     });
   });

@@ -12,10 +12,17 @@ import {
   type TtsVoiceTone,
   type WhatsAppSession,
 } from '../../shared/consortium';
+import type { TenantRecord } from '../../shared/tenants';
+import type {
+  TenantKnowledgeBase,
+  TenantKnowledgeInput,
+} from '../../shared/tenantKnowledge';
+import { TenantIntelligencePanel } from './TenantIntelligencePanel';
 
 interface WhatsAppSettingsViewProps {
   sessions: WhatsAppSession[];
   settings: BotSettings;
+  activeTenant?: TenantRecord;
   geminiConfigured: boolean;
   onCreateSession: (payload: { name: string; phone: string }) => Promise<void>;
   onUpdateSession: (
@@ -25,6 +32,11 @@ interface WhatsAppSettingsViewProps {
     accountType?: 'business' | 'personal',
   ) => Promise<void>;
   onSaveSettings: (settings: Partial<BotSettings>) => Promise<void>;
+  onSaveTenantKnowledge?: (tenantId: string, profile: TenantKnowledgeInput) => Promise<void>;
+  onScanTenantKnowledge?: (
+    tenantId: string,
+    profile?: TenantKnowledgeInput,
+  ) => Promise<TenantKnowledgeBase>;
   onPreviewTts: (payload: {
     voice: TtsVoiceName;
     tone: TtsVoiceTone;
@@ -45,10 +57,13 @@ const STATUS_LABELS: Record<WhatsAppSession['status'], { label: string; tone: st
 export function WhatsAppSettingsView({
   sessions,
   settings,
+  activeTenant,
   geminiConfigured,
   onCreateSession,
   onUpdateSession,
   onSaveSettings,
+  onSaveTenantKnowledge,
+  onScanTenantKnowledge,
   onPreviewTts,
   onOpenApiKeys,
   onOpenCatalog,
@@ -749,6 +764,16 @@ export function WhatsAppSettingsView({
           </div>
         </form>
       </section>
+
+      {activeTenant && onSaveTenantKnowledge && onScanTenantKnowledge && (
+        <TenantIntelligencePanel
+          tenantId={activeTenant.id}
+          companyName={activeTenant.companyName}
+          knowledgeBase={activeTenant.knowledgeBase}
+          onSaveKnowledge={onSaveTenantKnowledge}
+          onScanKnowledge={onScanTenantKnowledge}
+        />
+      )}
     </div>
   );
 }

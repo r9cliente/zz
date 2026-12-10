@@ -81,6 +81,12 @@ import {
 } from '../shared/pixWebhook.js';
 import { generatePixWebhookSecret } from './pixWebhookCrypto.js';
 import { deleteTenantKeySecret, getTenantKeySecret, storeTenantKeySecret } from './keyVault.js';
+import {
+  createEmptyKnowledgeBase,
+  synthesizeTenantOperationalDossier,
+  type TenantCompanyProfile,
+  type TenantKnowledgeBase,
+} from '../shared/tenantKnowledge.js';
 
 export interface AppStore {
   leads: Lead[];
@@ -904,6 +910,7 @@ export function provisionTenant(input: {
   partnerCode?: string;
   ownerUid?: string;
   activateImmediately?: boolean;
+  companyProfile?: TenantCompanyProfile;
 }): TenantRecord {
   const now = new Date();
   const preset = getNichePreset(input.nicheId);
@@ -913,6 +920,25 @@ export function provisionTenant(input: {
   const days = input.planId === 'trial' ? 14 : 30;
   const expiresAt = addDaysToIso(now.toISOString(), days, now);
   const licenseStatus: LicenseStatus = input.planId === 'trial' ? 'trial' : 'ativa';
+
+  const initialKnowledge: TenantKnowledgeBase = (() => {
+    const base = createEmptyKnowledgeBase(input.companyProfile);
+    if (input.companyProfile) {
+      const dossier = synthesizeTenantOperationalDossier({
+        companyName: input.companyName,
+        nicheName: preset.name,
+        profile: base.profile,
+        sources: [],
+      });
+      return {
+        ...base,
+        operationalBriefing: dossier.operationalBriefing,
+        leadHandlingGuidelines: dossier.leadHandlingGuidelines,
+        extractedKeywords: dossier.extractedKeywords,
+      };
+    }
+    return base;
+  })();
 
   const tenant: TenantRecord = {
     id,
@@ -930,6 +956,7 @@ export function provisionTenant(input: {
     graceHours: Number(process.env.LICENSE_GRACE_HOURS || 72),
     createdAt: now.toISOString(),
     expiresAt,
+    knowledgeBase: initialKnowledge,
     telemetry: {
       messagesText: 0,
       audiosProcessed: 0,
@@ -961,6 +988,47 @@ export function provisionTenant(input: {
     'tenant_created',
     `Novo tenant provisionado no nicho ${preset.name} (${input.planId.toUpperCase()}) · Licença ${tenant.licenseKey}`,
   );
+  notifyStoreChanged();
+  return tenant;
+}
+
+export function getTenantKnowledgeBase(tenantId: string): TenantKnowledgeBase {
+  const tenant = store.tenants.find((t) => t.id === tenantId) ?? getActiveTenant();
+  if (!tenant.knowledgeBase) {
+    const preset = getNichePreset(tenant.nicheId);
+    const empty = createEmptyKnowledgeBase({
+      segmentDetails: preset.tagline,
+      communicationTone: 'consultivo',
+    });
+    const dossier = synthesizeTenantOperationalDossier({
+      companyName: tenant.companyName,
+      nicheName: preset.name,
+      profile: empty.profile,
+      sources: [],
+    });
+    tenant.knowledgeBase = {
+      ...empty,
+      operationalBriefing: dossier.operationalBriefing,
+      leadHandlingGuidelines: dossier.leadHandlingGuidelines,
+      extractedKeywords: dossier.extractedKeywords,
+    };
+  }
+  return tenant.knowledgeBase;
+}
+
+export function updateTenantKnowledgeBase(
+  tenantId: string,
+  knowledgeBase: TenantKnowledgeBase,
+  logSummary?: string,
+): TenantRecord | null {
+  const tenant = store.tenants.find((t) => t.id === tenantId);
+  if (!tenant) return null;
+  tenant.knowledgeBase = knowledgeBase;
+  if (logSummary) {
+    recordTenantTelemetry(tenant.id, 'knowledge_scan', logSummary);
+  } else {
+    persistTenantsState();
+  }
   notifyStoreChanged();
   return tenant;
 }

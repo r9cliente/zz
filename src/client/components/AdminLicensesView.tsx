@@ -10,6 +10,7 @@ import {
   KeyRound,
   Laptop,
   Plus,
+  Radar,
   RefreshCw,
   Search,
   ShieldAlert,
@@ -47,6 +48,12 @@ import { AdminMrrPanel } from './AdminMrrPanel';
 import { AdminGatewaysPanel } from './AdminGatewaysPanel';
 import { AdminCommissionsPanel } from './AdminCommissionsPanel';
 import { AdminInstallerSupabasePanel } from './AdminInstallerSupabasePanel';
+import {
+  CompanyIntelligenceFields,
+  createEmptyCompanyIntelligenceDraft,
+  draftToCompanyProfileInput,
+} from './CompanyIntelligenceFields';
+import type { TenantKnowledgeInput } from '../../shared/tenantKnowledge';
 
 type AdminTabKey = 'tenants' | 'mrr' | 'gateways' | 'comissoes' | 'instalador';
 
@@ -70,7 +77,10 @@ interface AdminLicensesViewProps {
     nicheId: string;
     planId: PlanId;
     activateImmediately: boolean;
+    companyProfile?: TenantKnowledgeInput;
+    runInitialScan?: boolean;
   }) => Promise<void>;
+  onScanTenantKnowledge?: (tenantId: string) => Promise<void>;
   onActivateTenant: (tenantId: string) => Promise<void>;
   onUpdateLicense: (
     tenantId: string,
@@ -154,6 +164,7 @@ const EVENT_LABELS: Record<TelemetryEvent['type'], string> = {
   whatsapp_session: 'WhatsApp',
   webhook_delivery: 'Webhook',
   billing_payment: 'Faturamento',
+  knowledge_scan: 'Varredura IA',
 };
 
 function formatDateBR(iso: string): string {
@@ -204,6 +215,7 @@ export function AdminLicensesView({
   onTestSupabase,
   onDownloadInstallerZip,
   onFetchSupabaseSql,
+  onScanTenantKnowledge,
 }: AdminLicensesViewProps) {
   const [activeTab, setActiveTab] = useState<AdminTabKey>('tenants');
   const [search, setSearch] = useState('');
@@ -232,6 +244,7 @@ export function AdminLicensesView({
   const [newPhone, setNewPhone] = useState('');
   const [newNicheId, setNewNicheId] = useState<string>(niches[0]?.id ?? 'consorcio');
   const [newPlanId, setNewPlanId] = useState<PlanId>('pro');
+  const [companyDraft, setCompanyDraft] = useState(() => createEmptyCompanyIntelligenceDraft());
   const [creatingTenant, setCreatingTenant] = useState(false);
 
   const nicheMap = useMemo(() => {
@@ -316,13 +329,20 @@ export function AdminLicensesView({
         nicheId: newNicheId,
         planId: newPlanId,
         activateImmediately: false,
+        companyProfile: draftToCompanyProfileInput(companyDraft),
+        runInitialScan: companyDraft.runInitialScan,
       });
       setNewCompany('');
       setNewOwner('');
       setNewEmail('');
       setNewPhone('');
+      setCompanyDraft(createEmptyCompanyIntelligenceDraft());
       setShowCreateForm(false);
-      setFeedback('Novo tenant provisionado com chave de licença ativa.');
+      setFeedback(
+        companyDraft.runInitialScan
+          ? 'Novo tenant provisionado com varredura inicial das fontes da empresa concluída.'
+          : 'Novo tenant provisionado com dados empresariais e chave de licença ativa.',
+      );
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Erro ao provisionar tenant.');
     } finally {
@@ -532,83 +552,83 @@ export function AdminLicensesView({
         {showCreateForm && (
           <form
             onSubmit={(e) => void handleCreateTenant(e)}
-            className="pt-4 border-t border-slate-200 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end"
+            className="pt-4 border-t border-slate-200 space-y-4"
           >
-            <div className="space-y-1">
-              <label htmlFor="admin-new-company" className="block text-xs font-medium text-slate-700">
-                Empresa
-              </label>
-              <input
-                id="admin-new-company"
-                type="text"
-                required
-                value={newCompany}
-                onChange={(e) => setNewCompany(e.target.value)}
-                placeholder="Ex: Clínica Vida"
-                className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg"
-              />
-            </div>
-            <div className="space-y-1">
-              <label htmlFor="admin-new-owner" className="block text-xs font-medium text-slate-700">
-                Responsável
-              </label>
-              <input
-                id="admin-new-owner"
-                type="text"
-                required
-                value={newOwner}
-                onChange={(e) => setNewOwner(e.target.value)}
-                placeholder="Nome completo"
-                className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg"
-              />
-            </div>
-            <div className="space-y-1">
-              <label htmlFor="admin-new-email" className="block text-xs font-medium text-slate-700">
-                E-mail
-              </label>
-              <input
-                id="admin-new-email"
-                type="email"
-                required
-                value={newEmail}
-                onChange={(e) => setNewEmail(e.target.value)}
-                placeholder="contato@empresa.com"
-                className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg"
-              />
-            </div>
-            <div className="space-y-1">
-              <label htmlFor="admin-new-phone" className="block text-xs font-medium text-slate-700">
-                WhatsApp
-              </label>
-              <input
-                id="admin-new-phone"
-                type="tel"
-                required
-                value={newPhone}
-                onChange={(e) => setNewPhone(e.target.value)}
-                placeholder="11 99999-8888"
-                className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg"
-              />
-            </div>
-            <div className="space-y-1">
-              <label htmlFor="admin-new-niche" className="block text-xs font-medium text-slate-700">
-                Nicho
-              </label>
-              <select
-                id="admin-new-niche"
-                value={newNicheId}
-                onChange={(e) => setNewNicheId(e.target.value)}
-                className="w-full px-2.5 py-2 text-xs bg-white border border-slate-300 rounded-lg"
-              >
-                {niches.map((n) => (
-                  <option key={n.id} value={n.id}>
-                    {n.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="flex gap-2">
-              <div className="space-y-1 flex-1">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end">
+              <div className="space-y-1">
+                <label htmlFor="admin-new-company" className="block text-xs font-medium text-slate-700">
+                  Empresa
+                </label>
+                <input
+                  id="admin-new-company"
+                  type="text"
+                  required
+                  value={newCompany}
+                  onChange={(e) => setNewCompany(e.target.value)}
+                  placeholder="Ex: Clínica Vida"
+                  className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg"
+                />
+              </div>
+              <div className="space-y-1">
+                <label htmlFor="admin-new-owner" className="block text-xs font-medium text-slate-700">
+                  Responsável
+                </label>
+                <input
+                  id="admin-new-owner"
+                  type="text"
+                  required
+                  value={newOwner}
+                  onChange={(e) => setNewOwner(e.target.value)}
+                  placeholder="Nome completo"
+                  className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg"
+                />
+              </div>
+              <div className="space-y-1">
+                <label htmlFor="admin-new-email" className="block text-xs font-medium text-slate-700">
+                  E-mail
+                </label>
+                <input
+                  id="admin-new-email"
+                  type="email"
+                  required
+                  value={newEmail}
+                  onChange={(e) => setNewEmail(e.target.value)}
+                  placeholder="contato@empresa.com"
+                  className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg"
+                />
+              </div>
+              <div className="space-y-1">
+                <label htmlFor="admin-new-phone" className="block text-xs font-medium text-slate-700">
+                  WhatsApp
+                </label>
+                <input
+                  id="admin-new-phone"
+                  type="tel"
+                  required
+                  value={newPhone}
+                  onChange={(e) => setNewPhone(e.target.value)}
+                  placeholder="11 99999-8888"
+                  className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg"
+                />
+              </div>
+              <div className="space-y-1">
+                <label htmlFor="admin-new-niche" className="block text-xs font-medium text-slate-700">
+                  Nicho
+                </label>
+                <select
+                  id="admin-new-niche"
+                  value={newNicheId}
+                  onChange={(e) => setNewNicheId(e.target.value)}
+                  className="w-full px-2.5 py-2 text-xs bg-white border border-slate-300 rounded-lg"
+                >
+                  {niches.map((n) => (
+                    <option key={n.id} value={n.id}>
+                      {n.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="space-y-1">
                 <label htmlFor="admin-new-plan" className="block text-xs font-medium text-slate-700">
                   Plano
                 </label>
@@ -624,12 +644,32 @@ export function AdminLicensesView({
                   <option value="enterprise">Enterprise</option>
                 </select>
               </div>
+            </div>
+
+            <CompanyIntelligenceFields
+              idPrefix="admin-new"
+              value={companyDraft}
+              onChange={setCompanyDraft}
+              compact
+            />
+
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setShowCreateForm(false)}
+                className="px-3.5 py-2 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer"
+              >
+                Cancelar
+              </button>
               <button
                 type="submit"
                 disabled={creatingTenant}
-                className="px-3.5 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg whitespace-nowrap cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg whitespace-nowrap cursor-pointer disabled:opacity-60"
               >
-                {creatingTenant ? '...' : 'Criar'}
+                <Radar className="w-3.5 h-3.5" />
+                {creatingTenant
+                  ? 'Provisionando e varrendo fontes...'
+                  : 'Criar tenant e alimentar IA'}
               </button>
             </div>
           </form>
@@ -995,6 +1035,54 @@ export function AdminLicensesView({
                     <RefreshCw className="w-3 h-3" />
                     Nova chave
                   </button>
+                </div>
+              </div>
+
+              {/* Company Intelligence & Web Scan Summary */}
+              <div className="pt-4 border-t border-slate-200 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-900">
+                    <Radar className="w-3.5 h-3.5 text-emerald-700" />
+                    Inteligência Empresarial &amp; Fontes IA
+                  </span>
+                  {onScanTenantKnowledge && (
+                    <button
+                      type="button"
+                      disabled={busyId === inspectedEntry.tenant.id}
+                      onClick={() =>
+                        void runAction(
+                          inspectedEntry.tenant.id,
+                          `Varredura web concluída para ${inspectedEntry.tenant.companyName}.`,
+                          () => onScanTenantKnowledge(inspectedEntry.tenant.id),
+                        )
+                      }
+                      className="text-xs font-medium text-emerald-700 hover:underline whitespace-nowrap cursor-pointer"
+                    >
+                      Reescanear fontes
+                    </button>
+                  )}
+                </div>
+                <div className="p-2.5 bg-slate-50 border border-slate-200 rounded-md text-[11px] text-slate-600 space-y-1">
+                  <p>
+                    <span className="font-medium text-slate-800">Site: </span>
+                    {inspectedEntry.tenant.knowledgeBase?.profile.websiteUrl || 'Não informado'}
+                  </p>
+                  <p>
+                    <span className="font-medium text-slate-800">Fontes varridas: </span>
+                    <span className="font-mono tabular-nums">
+                      {inspectedEntry.tenant.knowledgeBase?.sources.length ?? 0}
+                    </span>{' '}
+                    ·{' '}
+                    <span className="font-medium text-slate-800">Links relacionados: </span>
+                    <span className="font-mono tabular-nums">
+                      {inspectedEntry.tenant.knowledgeBase?.profile.referenceUrls.length ?? 0}
+                    </span>
+                  </p>
+                  {inspectedEntry.tenant.knowledgeBase?.lastScanSummary && (
+                    <p className="text-slate-500">
+                      {inspectedEntry.tenant.knowledgeBase.lastScanSummary}
+                    </p>
+                  )}
                 </div>
               </div>
 

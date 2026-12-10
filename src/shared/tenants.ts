@@ -3,6 +3,7 @@ import type { TenantAiKeyPublic } from './aiProviders.js';
 import type { TenantWebhookPublic, WebhookDeliveryRecord } from './webhooks.js';
 import type { CatalogProduct, CatalogSalesConfig } from './catalog.js';
 import type { PixWebhookConfig, PixWebhookLogRecord } from './pixWebhook.js';
+import type { TenantKnowledgeBase } from './tenantKnowledge.js';
 
 export type PlanId = 'trial' | 'starter' | 'pro' | 'enterprise';
 export type LicenseStatus = 'ativa' | 'trial' | 'carencia' | 'suspensa' | 'expirada';
@@ -135,6 +136,7 @@ export interface TenantRecord {
   pixWebhookConfig?: PixWebhookConfig;
   pixWebhookLogs?: PixWebhookLogRecord[];
   processedPixEndToEndIds?: string[];
+  knowledgeBase?: TenantKnowledgeBase;
 }
 
 export type TelemetryEventType =
@@ -146,7 +148,8 @@ export type TelemetryEventType =
   | 'license_updated'
   | 'whatsapp_session'
   | 'webhook_delivery'
-  | 'billing_payment';
+  | 'billing_payment'
+  | 'knowledge_scan';
 
 export interface TelemetryEvent {
   id: string;

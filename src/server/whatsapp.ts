@@ -32,6 +32,7 @@ import {
   getTenantAiKeys,
   getTenantCatalogConfig,
   getTenantCatalogItems,
+  getTenantKnowledgeBase,
   getTimeStampShort,
   getWhatsAppBusinessStatus,
   notifyStoreChanged,
@@ -598,6 +599,7 @@ class WhatsAppManager {
           items: getTenantCatalogItems(store.activeTenantId),
           config: getTenantCatalogConfig(store.activeTenantId),
         },
+        tenantKnowledge: getTenantKnowledgeBase(store.activeTenantId),
       });
       recordCatalogMentionsFromText(store.activeTenantId, replyText);
 

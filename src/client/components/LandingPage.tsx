@@ -5,6 +5,12 @@ import featureMultimodalImg from '../../assets/images/feature_multimodal_audio_1
 import type { NicheCatalogItem } from '../api';
 import { formatBRL } from '../../shared/consortium';
 import { PLAN_LIST, PLAN_SPECS, type PlanId } from '../../shared/tenants';
+import type { TenantKnowledgeInput } from '../../shared/tenantKnowledge';
+import {
+  CompanyIntelligenceFields,
+  createEmptyCompanyIntelligenceDraft,
+  draftToCompanyProfileInput,
+} from './CompanyIntelligenceFields';
 
 interface LandingPageProps {
   niches: NicheCatalogItem[];
@@ -16,6 +22,8 @@ interface LandingPageProps {
     ownerPhone: string;
     nicheId: string;
     planId: PlanId;
+    companyProfile?: TenantKnowledgeInput;
+    runInitialScan?: boolean;
   }) => Promise<void>;
   onOpenWorkspace: () => void;
   onOpenSuperAdmin: () => void;
@@ -35,6 +43,7 @@ export function LandingPage({
   const [ownerName, setOwnerName] = useState('');
   const [ownerEmail, setOwnerEmail] = useState('');
   const [ownerPhone, setOwnerPhone] = useState('');
+  const [companyDraft, setCompanyDraft] = useState(() => createEmptyCompanyIntelligenceDraft());
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [heroImgFailed, setHeroImgFailed] = useState(false);
@@ -93,6 +102,8 @@ export function LandingPage({
         ownerPhone: ownerPhone.trim(),
         nicheId: selectedNiche?.id ?? 'consorcio',
         planId,
+        companyProfile: draftToCompanyProfileInput(companyDraft),
+        runInitialScan: companyDraft.runInitialScan,
       });
     } catch (err) {
       setFormError(err instanceof Error ? err.message : 'Não foi possível criar o tenant.');
@@ -435,6 +446,14 @@ export function LandingPage({
                   </select>
                 </div>
 
+                <CompanyIntelligenceFields
+                  idPrefix="landing-signup"
+                  value={companyDraft}
+                  onChange={setCompanyDraft}
+                  compact
+                  narrow
+                />
+
                 {formError && (
                   <p role="alert" className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-md px-3 py-2">
                     {formError}
@@ -446,7 +465,9 @@ export function LandingPage({
                   disabled={submitting}
                   className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 text-sm font-semibold text-white bg-emerald-700 rounded-lg hover:bg-emerald-800 disabled:opacity-60 transition-colors cursor-pointer"
                 >
-                  {submitting ? 'Provisionando ambiente...' : 'Criar e acessar meu tenant'}
+                  {submitting
+                    ? 'Provisionando e varrendo fontes da empresa...'
+                    : 'Criar e acessar meu tenant'}
                   <ArrowRight className="w-4 h-4" />
                 </button>
 

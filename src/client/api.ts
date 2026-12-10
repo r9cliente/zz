@@ -61,6 +61,10 @@ import type {
   PixWebhookProviderSpec,
   PixWebhookSummary,
 } from '../shared/pixWebhook';
+import type {
+  TenantKnowledgeBase,
+  TenantKnowledgeInput,
+} from '../shared/tenantKnowledge';
 
 export interface NicheCatalogItem extends Omit<NichePreset, 'seedLeads' | 'seedInvoices'> {
   seedLeadCount: number;
@@ -171,6 +175,8 @@ export async function provisionTenantApi(payload: {
   planId: PlanId;
   partnerCode?: string;
   activateImmediately?: boolean;
+  companyProfile?: TenantKnowledgeInput;
+  runInitialScan?: boolean;
 }): Promise<{ tenant: TenantRecord; validation: LicenseValidationResult; state: AppStateResponse }> {
   const res = await authFetch('/api/tenants/provision', {
     method: 'POST',
@@ -178,6 +184,30 @@ export async function provisionTenantApi(payload: {
     body: JSON.stringify(payload),
   });
   return parseJson<{ tenant: TenantRecord; validation: LicenseValidationResult; state: AppStateResponse }>(res);
+}
+
+export async function updateTenantKnowledgeApi(
+  tenantId: string,
+  profile: TenantKnowledgeInput,
+): Promise<{ knowledgeBase: TenantKnowledgeBase; tenant: TenantRecord; state: AppStateResponse }> {
+  const res = await authFetch(`/api/tenants/${tenantId}/knowledge`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ profile }),
+  });
+  return parseJson<{ knowledgeBase: TenantKnowledgeBase; tenant: TenantRecord; state: AppStateResponse }>(res);
+}
+
+export async function scanTenantKnowledgeApi(
+  tenantId: string,
+  profile?: TenantKnowledgeInput,
+): Promise<{ knowledgeBase: TenantKnowledgeBase; tenant: TenantRecord; state: AppStateResponse }> {
+  const res = await authFetch(`/api/tenants/${tenantId}/knowledge/scan`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(profile ? { profile } : {}),
+  });
+  return parseJson<{ knowledgeBase: TenantKnowledgeBase; tenant: TenantRecord; state: AppStateResponse }>(res);
 }
 
 export async function activateTenantApi(

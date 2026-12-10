@@ -94,11 +94,13 @@ export async function generateMultimodalConsortiumReply(
     imageMimeType?: string;
     audioTranscript?: string;
     catalogPromptBlock?: string;
+    tenantIntelligenceBlock?: string;
   },
 ): Promise<string> {
   const ai = getAiClient();
 
   const historyLines = lead.messages
+    .filter((m) => !m.isInternalNote)
     .slice(-8)
     .map((m) => {
       const label = m.sender === 'cliente' ? 'Cliente' : 'Consultor';
@@ -126,6 +128,7 @@ export async function generateMultimodalConsortiumReply(
     `Nicho: ${settings.botNiche}`,
     `Dados do lead: ${lead.name}, categoria ${lead.category}, valor estimado ${formatBRL(lead.creditAmount)} em ${lead.termMonths} meses, estágio ${lead.stage}.`,
     lead.notes ? `Observações: ${lead.notes}` : '',
+    input.tenantIntelligenceBlock || '',
     input.catalogPromptBlock || '',
     'Histórico recente:',
     historyLines || '(início da conversa)',

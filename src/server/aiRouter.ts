@@ -20,6 +20,10 @@ import {
   type CatalogSalesConfig,
 } from '../shared/catalog.js';
 import {
+  buildTenantIntelligencePromptBlock,
+  type TenantKnowledgeBase,
+} from '../shared/tenantKnowledge.js';
+import {
   generateMultimodalConsortiumReply as generateEnvGeminiReply,
   hasGeminiKey,
   synthesizeSpeechWav as synthesizeEnvGeminiSpeech,
@@ -43,9 +47,11 @@ function buildConversationPrompt(
     hasImage: boolean;
     audioTranscript?: string;
     businessCatalog?: BusinessCatalogPromptInput;
+    tenantKnowledge?: TenantKnowledgeBase;
   },
 ): string {
   const historyLines = lead.messages
+    .filter((m) => !m.isInternalNote)
     .slice(-8)
     .map((m) => {
       const label = m.sender === 'cliente' ? 'Cliente' : 'Consultor';
@@ -69,6 +75,11 @@ function buildConversationPrompt(
     .filter(Boolean)
     .join('\n');
 
+  const intelligenceBlock = buildTenantIntelligencePromptBlock(
+    settings.companyName || settings.botNiche,
+    input.tenantKnowledge,
+  );
+
   const catalogBlock = input.businessCatalog
     ? buildBusinessCatalogPromptBlock({
         isBusinessAccount: input.businessCatalog.isBusinessAccount,
@@ -85,6 +96,7 @@ function buildConversationPrompt(
     `Nicho: ${settings.botNiche}`,
     `Lead: ${lead.name}, categoria ${lead.category}, valor estimado ${formatBRL(lead.creditAmount)} em ${lead.termMonths}x, etapa ${lead.stage}.`,
     lead.notes ? `Observações: ${lead.notes}` : '',
+    intelligenceBlock,
     catalogBlock,
     'Histórico recente:',
     historyLines || '(início da conversa)',
@@ -118,6 +130,7 @@ async function callSingleProviderForReply(
     imageMimeType?: string;
     audioTranscript?: string;
     businessCatalog?: BusinessCatalogPromptInput;
+    tenantKnowledge?: TenantKnowledgeBase;
   },
 ): Promise<string> {
   const promptText = buildConversationPrompt(lead, settings, {
@@ -125,6 +138,7 @@ async function callSingleProviderForReply(
     hasImage: Boolean(input.imageBuffer),
     audioTranscript: input.audioTranscript,
     businessCatalog: input.businessCatalog,
+    tenantKnowledge: input.tenantKnowledge,
   });
 
   if (keyMeta.providerId === 'gemini') {
@@ -252,6 +266,7 @@ export async function generateTenantAwareReply(
     imageMimeType?: string;
     audioTranscript?: string;
     businessCatalog?: BusinessCatalogPromptInput;
+    tenantKnowledge?: TenantKnowledgeBase;
   },
 ): Promise<{ text: string; providerUsed: string }> {
   const ordered = sortKeysForFailover(tenantKeys, 'chat_visao');
@@ -280,9 +295,14 @@ export async function generateTenantAwareReply(
           incomingText: input.text || input.audioTranscript,
         })
       : undefined;
+    const tenantIntelligenceBlock = buildTenantIntelligencePromptBlock(
+      settings.companyName || settings.botNiche,
+      input.tenantKnowledge,
+    );
     const text = await generateEnvGeminiReply(lead, settings, {
       ...input,
       catalogPromptBlock,
+      tenantIntelligenceBlock: tenantIntelligenceBlock || undefined,
     });
     return { text, providerUsed: 'Google Gemini (servidor)' };
   }
