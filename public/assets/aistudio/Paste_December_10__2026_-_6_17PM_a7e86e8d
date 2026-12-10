@@ -1,0 +1,953 @@
+Versão de outubro de 2026
+🔁
+Follow-up por Número
+
+Já disponível! Página de Follow-up para cada número, com rascunhos de mensagem para você revisar e a função Leads parados, que retoma conversas esquecidas e traz o lead de volta.
+
+📊
+Dashboard com Treino da IA
+
+Já disponível! Nova página inicial com a autonomia da IA (quanto ela resolve sozinha), o que precisa da sua atenção, o funil e os horários de maior movimento, num só lugar.
+
+⏰
+Lembrete de Reunião no WhatsApp
+
+Já disponível! A IA pode avisar o cliente no WhatsApp antes da reunião marcada no Google Calendar, com o link da chamada. Você ativa o lembrete em Integrações.
+
+✏️
+Novo Editor de Agente
+
+Já disponível! O editor do agente agora é em tela cheia, organizado por assunto, com teste que responde com o que está na tela e um mascote que muda de expressão enquanto o agente conversa.
+
+📎
+IA Entende Mais Tipos de Mensagem
+
+Já disponível! A IA agora recebe figurinha, localização, contato, vídeo, arquivo e enquete, e não responde mais "mensagem não suportada".
+
+📦
+Versão de setembro de 2026
+🔌
+Claude e MCP
+
+Já disponível! Conecte o Claude à sua conta do ZapGPT com um clique: peça para ele listar conversas, ler mensagens, responder, pausar a IA e ajustar o agente. Tela própria com passo a passo.
+
+🤝
+Equipe de Agentes
+
+Já disponível! Monte uma equipe de agentes no mesmo número, desenhe as regras de quem passa a conversa para quem e peça para a IA montar a equipe com você.
+
+📦
+Versão de agosto de 2026
+🧩
+Funil Configurável
+
+Já disponível! Monte o funil de vendas do seu jeito, de 2 a 10 etapas, com nome, cor e uma dica para a IA saber quando mover cada lead.
+
+📦
+Versão 3.10.2
+🤖
+Novo Modelo GPT-5.4
+
+Adicionado suporte ao GPT-5.4, a versão mais recente do modelo da OpenAI com melhorias em raciocínio e compreensão contextual.
+
+🔍
+Correção: Web Search no oZapAI
+
+Corrigido bug onde o oZapAI não conseguia realizar pesquisas na web. Agora a funcionalidade de busca funciona corretamente.
+
+🔧
+Correção: Erro ao Alterar Store da OpenAI
+
+Corrigido problema no gerenciamento de stores da OpenAI que causava erro ao tentar modificar uma base de conhecimento existente.
+
+📦
+Versão 3.10.1
+🐛
+Correção: IA Bloqueada Após Notificação
+
+Corrigido bug crítico onde a IA não conseguia voltar a responder após enviar notificação de atendimento humano, mesmo quando não houve intervenção real ou a opção estava desativada.
+
+⚙️
+Controle de Pausa Após Pedir Atendimento
+
+Nova opção para escolher se a IA deve parar de responder após solicitar atendimento humano ou continuar a conversa normalmente.
+
+⏱️
+Duração Configurável da Pausa
+
+Agora você pode definir por quanto tempo a IA ignora a conversa após pedir atendimento: 1h, 6h, 12h, 24h, 48h, 72h ou permanentemente.
+
+📋
+Resumo da Conversa no Alerta
+
+Nova opção que faz a IA gerar um resumo curto da conversa (até 200 caracteres) para contextualizar o alerta de atendimento humano enviado.
+
+📝
+Regras Personalizadas para Intervenção Humana
+
+Agora você pode personalizar as regras de quando a IA deve solicitar atendimento humano. Por exemplo: transferir apenas se o cliente demonstrar interesse de compra, ou criar condições específicas para o seu negócio.
+
+📦
+Versão 3.10.0
+🚨
+Alertas de Atendimento Humano
+
+Configure um número para receber alertas quando um cliente precisar de atendimento humano ou quando ocorrer algum problema no envio de mensagens pela IA. Nunca mais perca uma oportunidade de atendimento importante!
+
+🔗
+Integrações Externas
+
+Conecte seu atendimento a qualquer sistema externo! A IA agora pode consultar estoque, verificar status de pedidos, buscar preços e disponibilidade, agendar compromissos e muito mais. É como dar superpoderes para sua IA - ela busca informações em qualquer lugar que você configurar.
+
+🤖
+oZapAI Aprimorado
+
+O oZapAI foi corrigido e agora funciona perfeitamente! Processa áudios (transcreve e responde), analisa imagens enviadas pelos clientes e funciona integrado com as novas integrações externas.
+
+📦
+Versão 3.9.10
+🚨
+Sistema de Alertas por WhatsApp
+
+Novo sistema de alertas que envia notificações via WhatsApp quando a IA detecta necessidade de intervenção humana ou quando ocorrem erros críticos (falha na LLM ou erro de envio de mensagem).
+
+🎨
+Melhorias na Interface de Filtros de Números
+
+Aprimorada a interface das seções 'Somente Responder' e 'Não Responder' com melhor espaçamento e organização visual dos elementos.
+
+📦
+Versão 3.9.9
+🔧
+Correção na Seleção de Base de Conhecimento
+
+Corrigido um bug onde a base de conhecimento selecionada era deselecionada automaticamente ao fechar e reabrir o aplicativo. Agora a configuração é mantida corretamente entre sessões.
+
+🔗
+Correção de Links em Áudios
+
+Corrigido um problema onde links presentes no meio de mensagens de áudio não eram enviados separadamente como texto. Agora o sistema detecta e envia corretamente os links em mensagens de texto à parte do áudio.
+
+📦
+Versão 3.9.8
+👥
+Responder Menções em Grupos
+
+Nova funcionalidade! Agora a IA pode responder automaticamente quando for mencionada em grupos do WhatsApp. Configure detecção por menção direta (@bot) ou por palavra-chave personalizada. Funciona mesmo com filtros de 'Somente Responder' ativos.
+
+📢
+Postagens Agendadas em Grupos
+
+Nova feature de agendamento de postagens em grupos! Crie mensagens programadas para serem enviadas automaticamente em grupos específicos, com suporte a expressões cron para agendamentos recorrentes.
+
+🔧
+Correção de Mensagens Duplicadas
+
+Corrigido um bug onde mensagens apareciam duplicadas na interface após serem enviadas pelo Zap GPT.
+
+🎬
+Novos Vídeos Tutoriais
+
+Adicionados novos vídeos tutoriais para ajudar na configuração e uso das novas funcionalidades do app.
+
+📦
+Versão 3.9.7
+📅
+Correções no Google Calendar
+
+Implementado novo serviço do Google Calendar com melhorias na integração e gerenciamento de eventos.
+
+🤖
+Correções no Twin AI
+
+Corrigidos problemas de tipagem e melhorada a estabilidade do Twin AI com configuração dinâmica de deployment.
+
+📱
+Número de Suporte Atualizado
+
+Atualizado o número de contato do suporte da plataforma.
+
+📦
+Versão 3.9.6
+📅
+Correção do Google Calendar
+
+Corrigidos problemas de integração com o Google Calendar que impediam o funcionamento correto do agendamento de eventos.
+
+🖼️
+Correção na Leitura de Imagens
+
+Corrigido bug na leitura e processamento de imagens enviadas pelos usuários, garantindo que a IA interprete corretamente o conteúdo visual.
+
+🎯
+Melhoria na Precisão de Agendamento
+
+Aprimorada a precisão do agendamento no Google Calendar. A IA agora identifica horários e datas com maior exatidão, reduzindo erros de interpretação.
+
+📦
+Versão 3.9.5
+🤖
+Novo Modelo GPT-5.1
+
+Adicionado suporte ao GPT-5.1, o mais novo modelo da OpenAI com capacidades ainda mais avançadas de raciocínio e compreensão contextual.
+
+🌌
+Novo Modelo Gemini 3
+
+Adicionado suporte ao Gemini 3, a mais recente geração do modelo do Google com melhorias significativas em compreensão e processamento multimodal.
+
+🧠
+Controles de Verbosidade e Reasoning para GPT-5/5.1
+
+Novas opções exclusivas para modelos GPT-5 e GPT-5.1! Configure o nível de verbosidade das respostas e ative o modo de raciocínio (reasoning) para respostas mais elaboradas e fundamentadas.
+
+💭
+Thinking Level e Media Resolution para Gemini 3
+
+Opções exclusivas para Gemini 3! Ajuste o nível de raciocínio (thinking level) para respostas mais profundas e configure a resolução de mídia (media resolution) para otimizar o processamento de imagens e vídeos.
+
+🔍
+File Search para GPT e Gemini
+
+Implementado sistema de busca em arquivos (File Search/Knowledge Base) tanto para GPT quanto para Gemini! Agora ambos os modelos podem pesquisar e referenciar informações de documentos cadastrados na base de conhecimento.
+
+🌐
+Web Search para GPT e Gemini
+
+Funcionalidade de busca na web (Web Search/Grounding) agora disponível para GPT e Gemini! Ambos os modelos podem acessar informações atualizadas da internet e citar fontes nas respostas.
+
+📦
+Versão 3.9.3
+🌍
+Configuração Manual de Fuso Horário por Instância
+
+Agora você pode configurar o fuso horário (timezone) de cada instância individualmente! Perfeito para clientes que acessam de diferentes países. A IA usará o timezone configurado para timestamps e agendamentos do Google Calendar. Suporte para 33 timezones incluindo todas as Américas, Europa, Ásia e África.
+
+📦
+Versão 3.9.2
+🔧
+Correção de Duplicação de Chats
+
+Corrigido bug crítico onde chats apareciam duplicados na listagem devido ao mapeamento incorreto entre formatos LID e PN do WhatsApp. Sistema agora normaliza identificadores automaticamente e deduplicata chats existentes.
+
+🛠️
+Correção na Intervenção Humana
+
+Corrigido problema onde a funcionalidade de intervenção humana não estava funcionando corretamente devido à falta do parâmetro append nas mensagens.
+
+📦
+Versão 3.9.0
+🤖
+Novos Modelos do Gemini
+
+Atualizada a lista de modelos do Gemini com os mais recentes e removidos os modelos depreciados, garantindo melhor performance e compatibilidade.
+
+🔍
+Web Search com Gemini (Grounding)
+
+Nova funcionalidade! Agora você pode ativar a busca na web (Web Search/Grounding) para o Gemini, permitindo que a IA acesse informações atualizadas da internet e cite suas fontes automaticamente nas respostas.
+
+🔄
+Simplificação da API do OpenAI
+
+Removida a complexidade da Assistants API do OpenAI. Agora o sistema usa exclusivamente a Chat Completions API, oferecendo melhor compatibilidade com todas as funcionalidades (Google Calendar, mídias, functions customizadas) e respostas mais rápidas.
+
+💡
+Exemplos de Prompts
+
+Adicionada opção de visualizar prompts de exemplo nos modais de criação de prompt, facilitando o aprendizado e criação de instruções mais efetivas para a IA.
+
+📦
+Versão 3.8.6
+🔧
+Correção: Lista 'Somente Responder' Não Funcionava
+
+Corrigido um bug onde números configurados na lista 'Somente Responder' não eram reconhecidos pelo sistema, fazendo com que a IA não respondesse contatos autorizados. Agora a detecção funciona corretamente para todos os números cadastrados.
+
+📦
+Versão 3.8.5
+🛠️
+Correção de Bug no QR Code
+
+Corrigido um bug onde o QR Code não era exibido corretamente para conectar ao WhatsApp.
+
+📦
+Versão 3.8.4
+🛡️
+Proteção Contra Perda de Mídias Cadastradas
+
+Implementado sistema automático de backup e recuperação que protege suas mídias cadastradas. Agora o sistema cria backups automáticos antes de qualquer mudança, detecta se mídias estão em outro diretório e oferece recuperação automática. Suas mídias cadastradas estão 100% protegidas contra perda acidental.
+
+📦
+Versão 3.8.3
+🔧
+Erros de IA Mascarados em Follow-up
+
+Corrigido um bug crítico onde erros da API da IA (como modelo não disponível, chave de API inválida, problemas de conexão) eram mostrados como 'cliente não precisa de follow-up' em vez de exibir o erro real.
+
+📦
+Versão 3.8.2
+⚡
+Cancelar Respostas ao Receber Nova Mensagem
+
+Nova opção inteligente! Quando ativada, se a IA estiver enviando múltiplas mensagens e o usuário enviar uma nova mensagem, o sistema cancela automaticamente a fila antiga e processa o novo contexto imediatamente com resposta 50% mais rápida. Isso proporciona uma experiência mais fluida e responsiva nas conversas.
+
+🔧
+Correções na Intervenção Humana
+
+Aprimorada a detecção e gerenciamento de intervenção humana, garantindo maior precisão na identificação de quando um atendente assume a conversa manualmente.
+
+📦
+Versão 3.8.1
+🔧
+Ajustes no Twin AI
+
+Realizados ajustes e melhorias no Twin AI para garantir respostas mais precisas e estáveis.
+
+📦
+Versão 3.8.0
+🤖
+Twin AI - IA Gratuita Sem Chave de API
+
+Agora você pode usar o Twin AI, nossa própria IA completamente gratuita que não precisa de chave de API! Aproveite respostas inteligentes, processamento de áudio e imagens sem custos adicionais. Basta selecionar Twin AI nas configurações e começar a usar.
+
+📦
+Versão 3.7.1
+🔧
+Correção Crítica: Mídias da IA Sumindo
+
+Corrigido um bug crítico onde mídias cadastradas em batch (grupos de múltiplas mídias) desapareciam inesperadamente. O problema ocorria porque a função de limpeza de arquivos órfãos identificava incorretamente arquivos de grupos como não registrados e os deletava do disco. Agora as funções cleanupOrphanedFiles, getAIMediaStorageStats e validateMediaIntegrity processam corretamente tanto mídias individuais quanto grupos, garantindo que suas mídias cadastradas permaneçam seguras.
+
+🧠
+Correção: Perda de Memória do Gemini com Imagens
+
+Corrigido um bug no Gemini onde a IA perdia completamente o contexto da conversa quando havia imagens presentes, seja de imagens enviadas pelo usuário ou de mídias cadastradas enviadas pela própria IA. Agora o Gemini mantém corretamente toda a memória da conversa mesmo ao processar e enviar imagens, lembrando de informações anteriores e garantindo uma experiência de conversação fluida e coerente.
+
+📦
+Versão 3.7.0
+🚀
+Migração para Baileys v7 - Fim dos Chats Duplicados
+
+Migração crítica para Baileys v7 com unificação completa dos sistemas JID e LID do WhatsApp. Isso elimina definitivamente o problema de chats duplicados que alguns usuários enfrentavam, onde o mesmo contato aparecia duas vezes na lista. Implementada normalização automática de identificadores para garantir uma experiência mais limpa e organizada.
+
+🔒
+Correção: Múltiplas Janelas de Seleção de Mídia
+
+Corrigido problema onde clicar múltiplas vezes no botão de seleção de arquivos de mídia abria várias janelas simultaneamente. Implementado sistema de proteção contra múltiplos cliques com feedback visual e desabilitação automática dos botões durante a seleção.
+
+📦
+Versão 3.6.5
+🛡️
+Correção Crítica: Falsos Positivos de Intervenção Humana
+
+Corrigido um bug onde o sistema detectava incorretamente intervenções humanas em mensagens automatizadas do próprio bot (follow-ups, áudios da IA, links enviados pela IA). Implementado rastreamento completo de IDs de mensagens em todos os sistemas automatizados e aumentado o TTL do cache para 24 horas, eliminando completamente os falsos positivos.
+
+📦
+Versão 3.6.4
+🧠
+Correção: Memória da IA com Envio de Mídias
+
+Corrigido um bug onde a IA perdia o contexto da conversa ao enviar mídias cadastradas. Agora a IA mantém corretamente toda a memória da conversa, lembrando de informações anteriores mesmo após enviar imagens, vídeos ou documentos.
+
+📦
+Versão 3.6.3
+🔧
+Correção Crítica: Duplicação de Follow-ups
+
+Resolvido completamente o bug intermitente onde mensagens de follow-up eram enviadas em duplicata. Implementados mutex robustos, IDs únicos criptograficamente seguros e correção de race conditions no processamento de follow-ups retroativos e agendamento automático.
+
+⏰
+Correção: Timer de Follow-up Zerado na UI
+
+Corrigido bug onde o timer de verificação automática de follow-up mostrava '0h 00m' na interface mesmo funcionando internamente. Agora exibe corretamente o tempo restante (ex: '10m', '50s') com formatação inteligente baseada na duração.
+
+🔧
+Correções em Bugs de Intervenção Humana
+
+Corrigidos problemas na funcionalidade de intervenção humana e toggle de IA nos chats.
+
+📦
+Versão 3.6.2
+🎵
+Correção: Contexto Unificado entre Áudio e Texto
+
+Corrigido um bug crítico onde a IA não compartilhava o mesmo histórico de conversa entre mensagens de áudio e texto ao usar Gemini. Agora todas as mensagens (áudio e texto) são processadas através do mesmo sistema de buffer, garantindo que o contexto da conversa seja mantido independente do tipo de mensagem. A funcionalidade de resposta automática em áudio continua funcionando normalmente.
+
+🔧
+Correção Crítica: Intervenção Humana Permanentemente Bloqueada
+
+Corrigido um bug crítico onde chats com intervenção humana anterior ficavam permanentemente bloqueados, impedindo nova detecção de intervenção. Agora o sistema renova automaticamente o tempo de intervenção quando o usuário continua enviando mensagens manuais, evitando que conversas fiquem travadas indefinidamente.
+
+📎
+Correção: Validação de Nomes de Mídia para IA
+
+Corrigido erro onde usuários cadastravam mídias com nomes muito longos ou caracteres especiais, causando falhas no GPT (erro 400 'string too long'). Agora o sistema valida automaticamente títulos (máx. 50 caracteres) e descrições (máx. 200 caracteres), remove acentos, mostra preview do nome da função em tempo real e adiciona avisos sobre limitações. Também foi melhorada a sanitização no backend para garantir nomes sempre válidos.
+
+⚠️
+Aviso: Envio de Mídia Indisponível com Assistant API
+
+Adicionado aviso claro no diálogo de configurações do GPT informando que o envio de mídias com IA não funciona quando usando Assistant API. Para usar esta funcionalidade, é necessário remover o Assistant ID e usar a Nova API (Responses API).
+
+⏰
+Correção: Formatação Inconsistente do Tempo de Reativação
+
+Corrigida inconsistência na exibição do tempo de reativação da IA após intervenção humana. Anteriormente mostrava formatos diferentes (24h 00m vs 59:30), causando confusão. Agora sempre exibe no formato padronizado 'Xh Ym' para maior clareza.
+
+📋
+Logs Melhorados para Debug de Intervenção
+
+Adicionados logs detalhados com indicadores visuais (🚫, ✅, 🔄) para facilitar investigação de problemas de intervenção humana. Incluídos contadores de chats ativos e diferenciação entre intervenção nova vs renovação.
+
+📦
+Versão 3.6.1
+📎
+Envio de Mídia em Lote
+
+Agora é possível enviar múltiplas mídias de uma vez, tanto pela IA quanto pelo chat integrado. Suporta fotos, imagens, vídeos e documentos em lote, tornando o envio de conteúdo ainda mais eficiente.
+
+🔄
+Sincronização do Botão de IA
+
+O botão de ativar/desativar IA na listagem dos chats agora está sempre sincronizado com o mesmo botão no cabeçalho do chat, evitando inconsistências visuais e funcionais.
+
+🔧
+Correção de Falsa Intervenção Humana
+
+Corrigido um bug crítico onde o sistema detectava incorretamente intervenções humanas em chats que não tiveram intervenção real, especialmente com mensagens de áudio antigas re-sincronizadas pelo Baileys. Agora o sistema ignora mensagens mais antigas que 5 minutos e mensagens de áudio PTT para evitar falsos positivos.
+
+🎵
+Correção do ID de Voz ElevenLabs
+
+Corrigido problema onde IDs de vozes personalizadas do ElevenLabs não eram armazenados corretamente. Agora o sistema detecta automaticamente se a voz é personalizada e sincroniza corretamente a interface da modal com as configurações salvas.
+
+🔧
+Atualização do Baileys para v6.7.19
+
+Atualizada a biblioteca do WhatsApp para a versão mais recente, incluindo melhorias na estabilidade de conexão, validação aprimorada de URLs de mídia, melhor tratamento de erros de socket e suporte expandido para comunidades e grupos.
+
+🆔
+Suporte aos Novos IDs de Privacidade do WhatsApp
+
+Adicionado suporte aos novos identificadores @lid do WhatsApp, que são usados para proteger a privacidade dos usuários em grupos e comunidades. O sistema agora reconhece e processa corretamente mensagens de usuários com IDs no formato @lid, garantindo compatibilidade total com as atualizações de privacidade do WhatsApp.
+
+📦
+Versão 3.6.0
+📎
+Envio de Mídia pela IA
+
+Agora a IA pode enviar fotos, imagens, vídeos e documentos diretamente nas conversas do WhatsApp, tornando as interações ainda mais completas e dinâmicas.
+
+📎
+Envio de Mídia pelo Chat
+
+Agora você também pode enviar fotos, imagens, vídeos e documentos diretamente pelo chat integrado do app, tornando a comunicação ainda mais prática e completa.
+
+📦
+Versão 3.5.1
+🔁
+Exportar/Importar Números
+
+Adicionada a opção de exportar e importar listas nas seções 'Somente responder' e 'Não responder', facilitando backup e migração.
+
+🔒
+Privacidade no Google Calendar
+
+Corrigido um problema onde a IA tinha acesso a informações de outras reuniões. Agora o acesso fica limitado apenas ao necessário para o agendamento.
+
+📦
+Versão 3.5.0
+📅
+Melhorias no Google Calendar
+
+Corrigidos problemas onde a IA mostrava horários já reservados como disponíveis, marcava horários diferentes dos solicitados e a integração aparecia conectada quando não estava. Agora mostra horários livres e reuniões do dia (ao invés da semana toda) nas abas da seção do Google Calendar.
+
+🎯
+Personalização de Agendamentos
+
+Adicionadas opções de título personalizado para agendamentos, mensagem personalizada quando o agendamento é marcado e configuração de email obrigatório ou opcional.
+
+🤖
+Novos Modelos GPT-5
+
+Adicionados os novos modelos GPT-5 como opção para utilizar no app.
+
+💾
+Botão de Salvar Fixo
+
+O botão de salvar agora fica fixo no menu para facilitar o ajuste das configurações sem precisar rolar até embaixo da página.
+
+📱
+Exibição do Número Conectado
+
+Agora aparece o número conectado no WhatsApp embaixo do status da conexão na página central.
+
+📦
+Versão 3.4.1
+🔧
+Correção Urgente do QR Code
+
+Corrigido um bug urgente onde o QR Code não aparecia para conectar no WhatsApp.
+
+📦
+Versão 3.4.0
+🎵
+Audio com IA
+
+Nova funcionalidade! O assistente agora manda áudios de forma humanizada com timing realista usando Gemini, GPT ou ElevenLabs.
+
+🔗
+Detecção Inteligente de Links no Áudio
+
+O sistema detecta automaticamente links no texto e os envia separadamente como mensagens de texto, falando apenas o conteúdo relevante no áudio.
+
+⚙️
+TTS Como Ferramenta Configurável
+
+Nova opção no Dashboard: 'Áudio como Ferramenta' permite que a IA decida quando enviar áudio baseado na solicitação do usuário, tornando a experiência mais natural.
+
+🎧
+Player de Áudio Visual no Chat
+
+Agora você pode ouvir diretamente no chat todos os áudios! Player visual completo com controles de play/pause, barra de progresso clicável e design diferenciado por tipo: áudios da IA (roxo), seus áudios (verde) e áudios recebidos (amarelo). Funciona para todos os áudios enviados e recebidos.
+
+🔄
+Correção de Google Calendar (GPT)
+
+Corrigido um bug onde o Google Calendar não estava funcionando corretamente usando a IA da OpenAI.
+
+📦
+Versão 3.3.3
+🤖
+Nova API de Responses da OpenAI
+
+Implementada a nova Responses API da OpenAI, trazendo respostas mais rápidas e inteligentes.
+
+🔄
+Correção no Follow Up
+
+A funcionalidade de follow up foi corrigida para garantir reengajamento automático sem falhas.
+
+🎨
+Redesign da Tela Principal
+
+A tela principal foi totalmente redesenhada para uma experiência mais moderna e intuitiva.
+
+📅
+Suporte ao Google Calendar com GPT
+
+Agora o Zap GPT interage com seu Google Calendar usando GPT, agendando e gerenciando eventos de forma ainda mais inteligente.
+
+📦
+Versão 3.3.0
+📅
+Integração com Google Calendar
+
+Conecte seu Google Calendar ao Zap GPT e deixe o bot agendar reuniões automaticamente — sem sair do WhatsApp. ⏰
+
+✨
+Nova animação de conexão
+
+Ao escanear o QR Code, uma animação fluida mostra o progresso da conexão, tornando o onboarding mais claro e envolvente.
+
+🗂️
+Lista de conversas retrátil + Scrollbar estilizada
+
+Recolha ou expanda a lista de conversas e deslize por uma barra de rolagem novinha em folha — mais suave e estilosa para navegar entre atendimentos.
+
+🤖
+Novos modelos do Gemini
+
+Adicionados os modelos Gemini 2.5 Flash e Gemini 2.5 Pro.
+
+🔕
+Opção de desativar a intervenção humana
+
+Quando você dispara mensagens para vários leads, a intervenção manual pode pausar os chats de todos eles. Agora basta desativá‑la e deixar a IA responder sem interrupções.
+
+📦
+Versão 3.2.1
+🔄
+Correção bug de follow up
+
+Corrigido um bugs encontrados no follow up.
+
+📜
+Logs corrigidos
+
+Os logs não estavam sendo exibidos corretamente, agora estão funcionando como esperado.
+
+🎨
+Melhorias visuais no chat
+
+O chat integrado recebeu melhorias visuais para uma experiência mais agradável
+
+📦
+Versão 3.2.0
+🔄
+Follow up inteligente com IA
+
+Nova funcionalidade! A IA agora analisa automaticamente as conversas após o cliente parar de responder e decide de forma inteligente se deve enviar uma mensagem de follow up. Você pode configurar mensagens personalizadas, adicionar promoções e criar estratégias de reengajamento totalmente customizadas.
+
+🗑️
+Apagar conversas de chat específico
+
+Agora é possível apagar conversas de chat específico, facilitando a limpeza de conversas antigas e inativas.
+
+📊
+Tela de Métricas
+
+Adicionada nova tela de métricas com informações detalhadas como mensagens enviadas pela IA, mensagens processadas pelo bot, follow ups enviados por instância e muito mais para acompanhar o desempenho do seu bot.
+
+🤖
+Correção no Modo IA do Chat
+
+Ajustado o funcionamento do modo IA no chat integrado. Agora, quando o modo IA está ativo, isso garante com certeza que aquele chat específico está sendo respondido pela IA, eliminando conflitos com outras configurações como 'responder somente um número'.
+
+📦
+Versão 3.1.1
+🛠️
+Correção do Bug de Intervenção Humana Imediata
+
+Corrigido um problema onde a IA não respondia a novos contatos após o app ser reiniciado, interpretando incorretamente que já havia ocorrido uma intervenção humana. A verificação agora é feita apenas pelo estado atual da sessão, sem considerar o histórico armazenado.
+
+🔄
+Correção de Instabilidade na Conexão
+
+Resolvido um bug que causava problemas de instabilidade onde o WhatsApp ficava conectando e desconectando sem parar, melhorando a estabilidade geral da aplicação.
+
+🎬
+Novos Vídeos Tutoriais
+
+Adicionados novos vídeos tutoriais para configurações de conversas, importação de informações, criação de instâncias, instalação no Windows e criação de prompts, organizados em categorias para facilitar o aprendizado.
+
+📦
+Versão 3.1.0
+🛠️
+Correção na Detecção de Intervenção Humana
+
+Corrigido um problema intermitente onde o sistema às vezes não detectava corretamente a intervenção humana. A aplicação agora gerencia melhor o rastreamento de mensagens por instância.
+
+🔘
+Nova Opção de Intervenção Manual
+
+Adicionada a opção "Não responder após mensagem manual" que impede a IA de responder conversas que você iniciou primeiro. Recomendado manter DESATIVADA para quem faz disparos de campanhas no WhatsApp, pois a IA não conseguirá responder leads que entrarem em contato após seu disparo inicial.
+
+🔍
+Filtro de Conversas Vazias
+
+Implementado um filtro inteligente que oculta conversas sem mensagens, melhorando a organização e evitando a exibição de chats desnecessários na interface.
+
+☎️
+Correção para Números Inválidos
+
+Adicionada validação para evitar o envio de mensagens para números em formato incorreto ou não reconhecido pelo WhatsApp.
+
+📚
+Página de Tutoriais
+
+Adicionada uma página de tutoriais completos sobre o uso do Zap GPT diretamente dentro do app, facilitando o aprendizado de todas as funcionalidades.
+
+🔔
+Exibição Detalhada de Erros de IA
+
+Agora os erros de conexão com a IA são exibidos com detalhes específicos, permitindo identificar melhor os problemas quando a IA não responde.
+
+🔴
+Erros de IA em Destaque nos Logs
+
+Os erros relacionados à IA agora aparecem em vermelho nos logs, tornando-os mais visíveis para análise e solução rápida de problemas.
+
+🔄
+Correção no Carregamento da Conexão
+
+Resolvido o problema onde a conexão ficava carregando infinitamente sem estabelecer contato com o WhatsApp.
+
+📦
+Versão 3.0.1
+🚪
+Correção no Botão de Logout
+
+Corrigido um problema onde o botão de logout não funcionava corretamente, impedindo a desconexão do WhatsApp.
+
+📋
+Correção ao Copiar Configurações entre Instâncias
+
+Resolvido um bug onde, em alguns casos, o app travava ao importar configurações de uma instância para outra.
+
+🎯
+Foco Automático no Chat Após Envio
+
+Após enviar uma mensagem no novo chat integrado, o foco agora retorna automaticamente para a caixa de texto, facilitando o envio de mensagens seguidas.
+
+📦
+Versão 3.0.0
+🚀
+Redesign Visual Completo
+
+Interface totalmente reformulada para proporcionar uma experiência mais fluida e intuitiva aos usuários.
+
+💬
+Novo Chat Integrado
+
+Agora o app possui um chat espelho do WhatsApp! Nele, é possível configurar manualmente quais chats a IA deve responder, visualizar chats inativos por intervenção humana e enviar mensagens de texto (beta).
+
+🛠️
+Refatoração da Lógica de Tratamento de Mensagens
+
+O código responsável pelo processamento das mensagens foi completamente reestruturado, melhorando a estabilidade do app e garantindo o funcionamento correto da intervenção humana.
+
+🤖
+Escolha Personalizada de Modelos e Temperaturas do Gemini
+
+Agora é possível selecionar diferentes modelos do Gemini e ajustar a temperatura diretamente no aplicativo, oferecendo maior controle sobre as respostas da IA.
+
+🧠
+Gerenciamento de Assistentes da OpenAI
+
+O Zap GPT agora permite configurar seus assistentes personalizados da OpenAI! É possível alterar prompts, temperatura, top-p e até mesmo escolher o modelo do assistente diretamente no app.
+
+📩
+Fila de Mensagens para Melhor Coerência
+
+Implementamos um sistema de filas para garantir que as mensagens sejam processadas na ordem correta. Isso melhora a fluidez das respostas da IA, evitando confusão entre diferentes assuntos.
+
+📦
+Versão 2.0.6
+🔧
+Correção no Envio de Metadados para a IA
+
+Corrigido um problema onde a IA incluía informações de metadados na resposta final enviada ao usuário.
+
+⚙️
+Nova Opção para Incluir ou Não o Nome do Contato
+
+Agora é possível configurar se a IA deve receber ou não o nome do contato do WhatsApp, permitindo maior personalização no processamento das respostas.
+
+📦
+Versão 2.0.5
+⏰
+Correção na Exibição de Dados de Horário
+
+Corrigido um problema onde a IA mencionava horários e datas de mensagens que não deveria.
+
+📝
+Melhoria na Tela de Logs
+
+A tela de logs foi aprimorada para exibir informações de forma mais organizada e clara, facilitando a análise de eventos.
+
+🚫
+Correção para evitar abertura de múltiplas janelas
+
+Agora o Zap GPT impede que o aplicativo seja aberto mais de uma vez ao mesmo tempo. Se já houver uma janela em execução, ela será trazida para frente.
+
+📦
+Versão 2.0.4
+🔒
+Correções de Segurança
+
+Atualizações para melhorar a segurança da aplicação.
+
+📦
+Versão 2.0.3
+🎨
+Melhorias Visuais no Login
+
+A tela de login recebeu melhorias visuais para uma experiência mais fluida e intuitiva.
+
+🆘
+Botão de Suporte via WhatsApp
+
+Agora há um botão de suporte na tela de login para facilitar o contato com a equipe pelo WhatsApp.
+
+👀
+Opção para Visualizar ou Não Mensagens
+
+Agora é possível configurar se o bot deve visualizar as mensagens recebidas ou não.
+
+💬
+Envio de Respostas em Mensagem Única
+
+Nova opção permite que o bot envie toda a resposta em uma única mensagem, sem dividir em partes.
+
+⚡
+Novo Modal para Configurar Velocidade das Respostas
+
+Adicionado um modal que permite ajustar a velocidade das respostas do bot de acordo com a preferência do usuário.
+
+🤖
+Correção no Envio de Mensagens em Grupos
+
+Corrigido um problema onde o bot enviava mensagens indevidas em grupos.
+
+🔒
+Melhoria no Servidor para Maior Estabilidade
+
+Aprimorada a infraestrutura do servidor para evitar que alguns usuários sejam deslogados automaticamente.
+
+📦
+Versão 2.0.2
+🔌
+Botão de Desconectar WhatsApp
+
+Agora há um botão para desconectar ou fazer logout da conexão com o WhatsApp diretamente pelo app.
+
+🔑
+Recuperação de Senha
+
+Agora há um botão de 'Esqueci minha senha' na tela de login, permitindo redefinir a senha diretamente pelo app.
+
+📅
+Exibição da Data de Acesso
+
+O Dashboard agora exibe até quando você tem acesso ao Zap GPT.
+
+🚪
+Correção no Logout
+
+Corrigido o problema onde alguns usuários eram deslogados automaticamente sem motivo.
+
+🔗
+Correção na Conexão Persistente
+
+Corrigido um erro onde a conexão permanecia ativa mesmo após o logout, garantindo maior segurança.
+
+📊
+Monitoramento de Erros na API
+
+O sistema agora monitora erros na nossa API para melhor estabilidade e diagnóstico.
+
+🤖
+Correção no Envio de Mensagens em Grupos
+
+Corrigido o bug onde o bot enviava algumas mensagens indevidas em grupos.
+
+📝
+Exibição de Erros de Conexão com IA nos Logs
+
+Agora os logs exibem erros de conexão com a IA para facilitar o diagnóstico e solução de problemas.
+
+⏰
+Correção na Consciência de Data e Hora
+
+Corrigido um erro onde, em alguns casos, o bot não sabia a data, hora ou o dia da semana corretamente.
+
+📦
+Versão 2.0.1
+🔒
+Correções de segurança
+
+-
+
+📦
+Versão 2.0.0
+🌌
+Adição do Gemini
+
+Agora o Zap GPT conta com suporte ao modelo Gemini, trazendo ainda mais poder para as respostas! E já conta com entedimento de imagem e áudio.
+
+🔒
+Autenticação
+
+Adicionada autenticação ao Zap GPT, garantindo que apenas usuários autorizados tenham acesso às funcionalidades.
+
+✂️
+Correção na divisão de mensagens
+
+Ajustada a lógica de envio para evitar cortes incorretos e garantir uma experiência mais fluida.
+
+🚫
+Prevenção de links no formato errado
+
+Agora o modelo bloqueia links mal formatados no estilo `[]()` para evitar mensagens quebradas.
+
+✨
+Melhorias no layout e usabilidade
+
+Layout atualizado para maior clareza e uma experiência mais intuitiva ao usuário.
+
+📤
+Melhoria no envio de mensagens
+
+Mensagens agora são enviadas de forma ainda mais eficiente, com tempos de resposta otimizados.
+
+🤝
+Identificação de contatos pelo nome
+
+O Zap GPT agora sabe o nome do contato com quem está interagindo, permitindo respostas ainda mais personalizadas.
+
+📦
+Versão 1.0.6
+🔧
+Correção nas conexões
+
+Corrigido um problema raro onde a aplicação ficava conectando e desconectando do WhatsApp continuamente.
+
+⚠️
+Configurações Não Salvas
+
+Agora, sempre que você alterar uma configuração e não salvá-la, um aviso aparecerá para lembrar que as mudanças não foram aplicadas.
+
+🔄
+Importar Configurações de Outra Conta
+
+Agora, ao criar uma nova conta, você pode copiar rapidamente as configurações de uma conta já existente com o botão de importar. Isso facilita a configuração e garante que todas as preferências e ajustes estejam prontos com apenas um clique.
+
+🖋️
+Melhoria na exibição de botões de instância
+
+Botões de edição e exclusão reposicionados para melhorar o layout, com instância selecionada agora desabilitada para uma interação mais intuitiva.
+
+📦
+Versão 1.0.5
+🔧
+Correção no gerenciamento de contas
+
+Agora é possível renomear e apagar contas (instâncias) que foram criadas anteriormente.
+
+🚀
+Atualização automática para Linux e macOS
+
+O aplicativo agora atualiza automaticamente para novas versões em Linux e macOS, garantindo sempre as últimas melhorias e correções, sem precisar de download manual.
+
+📝
+Visualização de logs em tempo real
+
+Adicionado um botão de logs que abre um modal mostrando os logs da aplicação em tempo real, facilitando o monitoramento e a análise do sistema.
+
+📦
+Versão 1.0.4
+🔧
+Correção na leitura de imagem
+
+A transcrição de imagens não estava funcionando
+
+📦
+Versão 1.0.3
+🚀
+Atualização no gerenciamento de contas
+
+Agora o aplicativo pode controlar múltiplos WhatsApps de forma centralizada, sem a necessidade de abrir mais de uma instância.
+
+⏰
+Consciência de horário e dia
+
+Agora o assistente tem consciência das horas e do dia da semana, podendo responder de forma mais contextualizada.
+
+📦
+Versão 1.0.2
+🔄
+Correção de múltiplas instâncias
+
+Correção para o software poder abrir em mais de uma instância.
+
+📃
+Log de atualizações
+
+Adicionada a funcionalidade de mostrar o log de atualizações.
+
+📦
+Versão 1.0.1
+🎧
+Correção na interpretação de áudio
+
+Correção na interpretação de áudio que não estava funcionando corretamente.

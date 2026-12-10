@@ -65,6 +65,12 @@ import type {
   TenantKnowledgeBase,
   TenantKnowledgeInput,
 } from '../shared/tenantKnowledge';
+import type {
+  AgentSandboxResult,
+  CalendarMeetingRecord,
+  FollowUpHistoryItem,
+  TenantPlatformConfig,
+} from '../shared/agentPlatform';
 
 export interface NicheCatalogItem extends Omit<NichePreset, 'seedLeads' | 'seedInvoices'> {
   seedLeadCount: number;
@@ -78,6 +84,7 @@ export interface AppStateResponse {
   settings: BotSettings;
   activeNiche: NichePreset;
   activeTenant: TenantRecord;
+  platformConfig: TenantPlatformConfig;
   activeTenantAiKeys: TenantAiKeyPublic[];
   activeLicenseValidation: LicenseValidationResult;
   tenants: TenantRecord[];
@@ -996,3 +1003,114 @@ export async function simulatePixWebhookApi(payload: {
   });
   return parseJson(res);
 }
+
+export async function updatePlatformConfigApi(
+  patch: Partial<TenantPlatformConfig> & { systemPrompt?: string },
+): Promise<{ platformConfig: TenantPlatformConfig; state: AppStateResponse }> {
+  const res = await authFetch('/api/platform/config', {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(patch),
+  });
+  return parseJson(res);
+}
+
+export async function addTrainingQaApi(payload: {
+  question: string;
+  suggestedAnswer: string;
+  category?: string;
+}): Promise<{ platformConfig: TenantPlatformConfig; state: AppStateResponse }> {
+  const res = await authFetch('/api/platform/training', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson(res);
+}
+
+export async function decideTrainingQaApi(
+  id: string,
+  payload: { status: 'approved' | 'dismissed' | 'pending'; suggestedAnswer?: string },
+): Promise<{ platformConfig: TenantPlatformConfig; state: AppStateResponse }> {
+  const res = await authFetch(`/api/platform/training/${encodeURIComponent(id)}/decision`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson(res);
+}
+
+export async function sendFollowUpDraftApi(payload: {
+  leadId: string;
+  sessionId: string;
+  message: string;
+}): Promise<{
+  historyItem: FollowUpHistoryItem;
+  whatsappDelivered: boolean;
+  state: AppStateResponse;
+}> {
+  const res = await authFetch('/api/platform/followup/send', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson(res);
+}
+
+export async function testAgentSandboxApi(payload: {
+  message: string;
+  systemPrompt?: string;
+}): Promise<AgentSandboxResult> {
+  const res = await authFetch('/api/platform/agent/test', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson(res);
+}
+
+export async function autoGenerateAgentTeamApi(): Promise<{
+  platformConfig: TenantPlatformConfig;
+  state: AppStateResponse;
+}> {
+  const res = await authFetch('/api/platform/team/auto-generate', {
+    method: 'POST',
+  });
+  return parseJson(res);
+}
+
+export async function createCalendarEventApi(
+  payload: Partial<CalendarMeetingRecord>,
+): Promise<{ event: CalendarMeetingRecord; state: AppStateResponse }> {
+  const res = await authFetch('/api/platform/calendar/events', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson(res);
+}
+
+export async function sendCalendarReminderApi(eventId: string): Promise<{
+  event: CalendarMeetingRecord;
+  reminderText: string;
+  whatsappDelivered: boolean;
+  state: AppStateResponse;
+}> {
+  const res = await authFetch(
+    `/api/platform/calendar/events/${encodeURIComponent(eventId)}/remind`,
+    { method: 'POST' },
+  );
+  return parseJson(res);
+}
+
+export async function rotateMcpTokenApi(): Promise<{
+  token: string;
+  platformConfig: TenantPlatformConfig;
+  state: AppStateResponse;
+}> {
+  const res = await authFetch('/api/platform/mcp/rotate-token', {
+    method: 'POST',
+  });
+  return parseJson(res);
+}
+

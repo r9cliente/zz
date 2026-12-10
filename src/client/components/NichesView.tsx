@@ -1,6 +1,9 @@
 import { useMemo, useState } from 'react';
-import { Check, Search } from 'lucide-react';
+import { Check, Scale, Search, ShieldCheck, Smile } from 'lucide-react';
 import type { NicheCatalogItem } from '../api';
+import { PROFESSION_PLAYBOOKS } from '../../shared/professionPlaybooks';
+import lawyerPhoto from '../../assets/images/lawyer_entrepreneur_office_1796939509834.jpg';
+import dentistPhoto from '../../assets/images/dentist_entrepreneur_clinic_1796939513911.jpg';
 
 interface NichesViewProps {
   niches: NicheCatalogItem[];
@@ -67,6 +70,138 @@ export function NichesView({
 
   return (
     <div className="space-y-6">
+      {/* Dedicated Section Exclusively for Lawyers */}
+      {(() => {
+        const playbook = PROFESSION_PLAYBOOKS.advogados;
+        const matchedNiche = niches.find((n) => n.id === playbook.nicheId);
+        const isActive = activeNicheId === playbook.nicheId;
+        const isBusy = applyingId === playbook.nicheId;
+        return (
+          <section
+            aria-label="Ambiente exclusivo para Advogados"
+            className={`bg-white border rounded-xl overflow-hidden flex flex-col sm:flex-row items-stretch ${
+              isActive ? 'border-emerald-600 ring-1 ring-emerald-600/20' : 'border-slate-200'
+            }`}
+          >
+            <div className="sm:w-52 h-44 sm:h-auto shrink-0 bg-slate-900">
+              <img
+                src={lawyerPhoto}
+                alt={playbook.tabLabel}
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-cover"
+              />
+            </div>
+            <div className="p-5 flex-1 flex flex-col justify-between gap-3">
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-700">
+                    <Scale className="w-3.5 h-3.5" />
+                    Exclusivo para Escritórios de Advocacia · OAB
+                  </span>
+                  {isActive && <span className="font-semibold text-emerald-700">Ativo</span>}
+                </div>
+                <h2 className="text-sm font-bold text-slate-900 leading-snug">
+                  {playbook.headline}
+                </h2>
+                <p className="text-xs text-slate-600 flex items-start gap-1.5">
+                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-700 shrink-0 mt-0.5" />
+                  <span>{playbook.ethicsNote}</span>
+                </p>
+                <p className="text-[11px] text-slate-500 pt-1">
+                  Equipe jurídica pronta:{' '}
+                  {playbook.specializedTeam.map((t) => t.name.split('·')[0].trim()).join(' → ')}
+                </p>
+              </div>
+              <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
+                <span className="text-[11px] text-slate-500 whitespace-nowrap">
+                  3 Agentes Jurídicos + Modelos de Petições
+                </span>
+                {matchedNiche && (
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    onClick={() => void handleActivate(matchedNiche)}
+                    className="px-3 py-1.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors whitespace-nowrap cursor-pointer disabled:opacity-60"
+                  >
+                    {isBusy
+                      ? 'Ativando...'
+                      : isActive
+                        ? 'Reaplicar equipe jurídica IA'
+                        : 'Ativar Escritório Jurídico IA'}
+                  </button>
+                )}
+              </div>
+            </div>
+          </section>
+        );
+      })()}
+
+      {/* Dedicated Section Exclusively for Dentists */}
+      {(() => {
+        const playbook = PROFESSION_PLAYBOOKS.dentistas;
+        const matchedNiche = niches.find((n) => n.id === playbook.nicheId);
+        const isActive = activeNicheId === playbook.nicheId;
+        const isBusy = applyingId === playbook.nicheId;
+        return (
+          <section
+            aria-label="Ambiente exclusivo para Dentistas"
+            className={`bg-white border rounded-xl overflow-hidden flex flex-col sm:flex-row items-stretch ${
+              isActive ? 'border-emerald-600 ring-1 ring-emerald-600/20' : 'border-slate-200'
+            }`}
+          >
+            <div className="sm:w-52 h-44 sm:h-auto shrink-0 bg-slate-900">
+              <img
+                src={dentistPhoto}
+                alt={playbook.tabLabel}
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-cover"
+              />
+            </div>
+            <div className="p-5 flex-1 flex flex-col justify-between gap-3">
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-700">
+                    <Smile className="w-3.5 h-3.5" />
+                    Exclusivo para Clínicas Odontológicas · CRO
+                  </span>
+                  {isActive && <span className="font-semibold text-emerald-700">Ativo</span>}
+                </div>
+                <h2 className="text-sm font-bold text-slate-900 leading-snug">
+                  {playbook.headline}
+                </h2>
+                <p className="text-xs text-slate-600 flex items-start gap-1.5">
+                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-700 shrink-0 mt-0.5" />
+                  <span>{playbook.ethicsNote}</span>
+                </p>
+                <p className="text-[11px] text-slate-500 pt-1">
+                  Equipe odontológica pronta:{' '}
+                  {playbook.specializedTeam.map((t) => t.name.split('·')[0].trim()).join(' → ')}
+                </p>
+              </div>
+              <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
+                <span className="text-[11px] text-slate-500 whitespace-nowrap">
+                  3 Agentes Odontológicos + Confirmação Anti-Falta
+                </span>
+                {matchedNiche && (
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    onClick={() => void handleActivate(matchedNiche)}
+                    className="px-3 py-1.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors whitespace-nowrap cursor-pointer disabled:opacity-60"
+                  >
+                    {isBusy
+                      ? 'Ativando...'
+                      : isActive
+                        ? 'Reaplicar equipe odontológica IA'
+                        : 'Ativar Clínica Odontológica IA'}
+                  </button>
+                )}
+              </div>
+            </div>
+          </section>
+        );
+      })()}
+
       <section className="bg-white border border-slate-200 rounded-lg p-6 space-y-5">
         <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
           <div className="space-y-1">

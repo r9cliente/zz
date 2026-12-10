@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import express, { type Request, type Response } from 'express';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -16,6 +17,10 @@ import {
   type TtsVoiceTone,
 } from './shared/consortium.js';
 import { NICHE_PRESETS } from './shared/niches.js';
+import {
+  validateCustomTemplateInput,
+  type WhatsAppMessageTemplate,
+} from './shared/messageTemplates.js';
 import {
   AI_PROVIDER_SPECS,
   validateCustomProviderUrl,
@@ -91,17 +96,44 @@ import {
   updateTenantCatalogConfig,
   updateTenantCatalogItem,
   updateTenantKnowledgeBase,
+  deleteTenantWorkspaceData,
   getTenantPixWebhookConfig,
   getTenantPixWebhookLogs,
   getTenantPixWebhookSecret,
+  getTenantPlatformConfig,
+  getTenantMcpSecret,
   getTenantProcessedPixEndToEndIds,
+  getTenantWorkspaceData,
+  mcpTokenVaultKey,
+  pixWebhookVaultKey,
+  recordFollowUpSent,
   recordTenantPixWebhookLog,
-  resolveTenantByIdentifier,
+  resolveTenantByIdentifierStrict,
+  rotateTenantMcpToken,
   rotateTenantPixWebhookSecret,
   updateTenantPixWebhookConfig,
+  updateTenantPlatformConfig,
+  addOrUpdateTrainingQa,
+  upsertTenantCalendarEvent,
   webhookVaultKey,
 } from './server/store.js';
+import {
+  canCallerAccessTenant,
+  resolveHeartbeatTarget,
+  sanitizeHeartbeatTenantResponse,
+  sanitizePublicLicenseValidationTenant,
+  sanitizeSupabaseConfigForCaller,
+} from './shared/tenantSecurity.js';
 import { scanTenantBrandSources } from './server/brandScanner.js';
+import {
+  buildDefaultAgentTeamForNiche,
+  simulateAgentSandboxReply,
+  validateCronExpression,
+  validateExternalToolInput,
+  validateFunnelStages,
+  type CalendarMeetingRecord,
+  type TenantPlatformConfig,
+} from './shared/agentPlatform.js';
 import {
   collectCrawlTargetsFromProfile,
   synthesizeTenantOperationalDossier,
@@ -258,6 +290,7 @@ function buildStatePayload(options?: { isSuperAdmin?: boolean }) {
   const pixWebhookConfig = getTenantPixWebhookConfig(activeTenant.id);
   const pixWebhookLogs = getTenantPixWebhookLogs(activeTenant.id);
   const pixWebhookSummary = computePixWebhookSummary(pixWebhookLogs);
+  const platformConfig = getTenantPlatformConfig(activeTenant.id);
   return {
     leads: store.leads,
     invoices: store.invoices,
@@ -265,6 +298,7 @@ function buildStatePayload(options?: { isSuperAdmin?: boolean }) {
     settings: store.settings,
     activeNiche: getActiveNiche(),
     activeTenant,
+    platformConfig,
     activeTenantAiKeys,
     activeLicenseValidation: evaluateLicenseStatus(activeTenant),
     tenants: visibleTenants,
@@ -280,7 +314,7 @@ function buildStatePayload(options?: { isSuperAdmin?: boolean }) {
     gateways: isSuperAdmin ? getPublicGatewayConfigs() : [],
     partners: isSuperAdmin ? store.partners : [],
     commissions: isSuperAdmin ? store.commissions : [],
-    supabaseConfig: getSupabasePublicConfig(),
+    supabaseConfig: sanitizeSupabaseConfigForCaller(getSupabasePublicConfig(), isSuperAdmin),
     isWhatsAppBusinessActive: bizStatus.isBusinessAccount,
     businessAccountSource: bizStatus.source,
     businessProfileName: bizStatus.businessProfileName ?? store.settings.companyName,
@@ -318,6 +352,21 @@ export async function createApp() {
     }),
   );
   app.use(attachAuthMiddleware);
+
+  function assertTenantAccess(req: Request, res: Response, tenantId: string | undefined): boolean {
+    const allowed = canCallerAccessTenant({
+      isSuperAdmin: Boolean(req.authUser?.isSuperAdmin),
+      activeTenantId: store.activeTenantId,
+      targetTenantId: tenantId,
+    });
+    if (!allowed) {
+      res.status(403).json({
+        error: 'Sem permissão para acessar ou alterar recursos de outro tenant.',
+      });
+      return false;
+    }
+    return true;
+  }
 
   app.get('/api/health', (_req: Request, res: Response) => {
     res.json({
@@ -1134,9 +1183,17 @@ export async function createApp() {
       };
     }
 
+    const tenantWorkspace = getTenantWorkspaceData(params.tenantId);
+    if (!tenantWorkspace) {
+      return {
+        httpStatus: 404,
+        body: { ok: false, error: 'Tenant não encontrado para reconciliação PIX.' },
+      };
+    }
+
     const processedIds = getTenantProcessedPixEndToEndIds(params.tenantId);
     const outcome = evaluatePixReconciliation({
-      invoices: store.invoices,
+      invoices: tenantWorkspace.invoices,
       event: normalized,
       processedEndToEndIds: processedIds,
       strictAmountCheck: config.strictAmountCheck,
@@ -1157,8 +1214,8 @@ export async function createApp() {
       }
 
       const linkedLead =
-        (invoice.leadId ? store.leads.find((l) => l.id === invoice.leadId) : undefined) ??
-        store.leads.find(
+        (invoice.leadId ? tenantWorkspace.leads.find((l) => l.id === invoice.leadId) : undefined) ??
+        tenantWorkspace.leads.find(
           (l) => l.name.trim().toLowerCase() === invoice.customerName.trim().toLowerCase(),
         );
 
@@ -1173,7 +1230,7 @@ export async function createApp() {
         )} referente à fatura ${invoice.id} (${invoice.description}). Comprovante E2E: ${normalized.endToEndId}. Obrigado!`;
 
         let delivered = false;
-        if (whatsappManager.hasConnectedSession()) {
+        if (params.tenantId === store.activeTenantId && whatsappManager.hasConnectedSession()) {
           const targetJid = linkedLead.jid || phoneToWhatsAppJid(linkedLead.phone);
           delivered = await whatsappManager.sendText(targetJid, receiptText);
         }
@@ -1375,7 +1432,13 @@ export async function createApp() {
     const tenantSlug = Array.isArray(req.params.tenantSlug)
       ? req.params.tenantSlug[0]
       : req.params.tenantSlug;
-    const tenant = resolveTenantByIdentifier(tenantSlug);
+    const tenant = tenantSlug
+      ? resolveTenantByIdentifierStrict(tenantSlug)
+      : getActiveTenant();
+    if (!tenant) {
+      res.status(404).json({ ok: false, error: 'Tenant não encontrado para o endpoint de webhook PIX.' });
+      return;
+    }
     const rawBody = req.rawBody ?? Buffer.from(JSON.stringify(req.body ?? {}), 'utf8');
 
     const signatureHeader =
@@ -1761,8 +1824,8 @@ export async function createApp() {
       return;
     }
 
-    const activateImmediately = body.activateImmediately !== false;
     const isAdminCaller = Boolean(req.authUser?.isSuperAdmin);
+    const activateImmediately = isAdminCaller ? body.activateImmediately !== false : true;
     const partnerCode = typeof body.partnerCode === 'string' ? body.partnerCode.trim() : undefined;
     // Public signups always start as Trial unless provisioned by a verified Super Admin
     const enforcedPlanId: PlanId = isAdminCaller ? validation.data.planId : 'trial';
@@ -1988,6 +2051,9 @@ export async function createApp() {
       deleteTenantKeySecret(webhookVaultKey(w.id));
       deleteTenantKeySecret(webhookHeadersVaultKey(w.id));
     }
+    deleteTenantKeySecret(pixWebhookVaultKey(removed.id));
+    deleteTenantKeySecret(mcpTokenVaultKey(removed.id));
+    deleteTenantWorkspaceData(removed.id);
     if (store.activeTenantId === removed.id && store.tenants[0]) {
       activateTenantWorkspace(store.tenants[0].id);
     } else {
@@ -2305,6 +2371,7 @@ export async function createApp() {
 
   app.post('/api/tenants/:id/ai-keys', (req: Request, res: Response) => {
     const tenantId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    if (!assertTenantAccess(req, res, tenantId)) return;
     const body = req.body as Record<string, unknown>;
     const validation = validateNewAiKeyInput({
       providerId: typeof body.providerId === 'string' ? body.providerId : '',
@@ -2327,11 +2394,15 @@ export async function createApp() {
       return;
     }
 
-    res.status(201).json({ key: created, state: buildStatePayload() });
+    res.status(201).json({
+      key: created,
+      state: buildStatePayload({ isSuperAdmin: Boolean(req.authUser?.isSuperAdmin) }),
+    });
   });
 
   app.patch('/api/tenants/:id/ai-keys/:keyId', (req: Request, res: Response) => {
     const tenantId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    if (!assertTenantAccess(req, res, tenantId)) return;
     const keyId = Array.isArray(req.params.keyId) ? req.params.keyId[0] : req.params.keyId;
     const body = req.body as Record<string, unknown>;
 
@@ -2375,22 +2446,30 @@ export async function createApp() {
       return;
     }
 
-    res.json({ key: updated, state: buildStatePayload() });
+    res.json({
+      key: updated,
+      state: buildStatePayload({ isSuperAdmin: Boolean(req.authUser?.isSuperAdmin) }),
+    });
   });
 
   app.delete('/api/tenants/:id/ai-keys/:keyId', (req: Request, res: Response) => {
     const tenantId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    if (!assertTenantAccess(req, res, tenantId)) return;
     const keyId = Array.isArray(req.params.keyId) ? req.params.keyId[0] : req.params.keyId;
     const deleted = deleteTenantAiKey(tenantId ?? '', keyId ?? '');
     if (!deleted) {
       res.status(404).json({ error: 'Chave de API não encontrada.' });
       return;
     }
-    res.json({ deleted: true, state: buildStatePayload() });
+    res.json({
+      deleted: true,
+      state: buildStatePayload({ isSuperAdmin: Boolean(req.authUser?.isSuperAdmin) }),
+    });
   });
 
   app.post('/api/tenants/:id/ai-keys/:keyId/test', async (req: Request, res: Response) => {
     const tenantId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    if (!assertTenantAccess(req, res, tenantId)) return;
     const keyId = Array.isArray(req.params.keyId) ? req.params.keyId[0] : req.params.keyId;
     const keyMeta = getTenantAiKeys(tenantId ?? '').find((k) => k.id === keyId);
     if (!keyMeta) {
@@ -2406,11 +2485,15 @@ export async function createApp() {
       lastLatencyMs: result.latencyMs,
     });
 
-    res.json({ result, state: buildStatePayload() });
+    res.json({
+      result,
+      state: buildStatePayload({ isSuperAdmin: Boolean(req.authUser?.isSuperAdmin) }),
+    });
   });
 
   app.post('/api/tenants/:id/webhooks', (req: Request, res: Response) => {
     const tenantId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    if (!assertTenantAccess(req, res, tenantId)) return;
     const body = req.body as Record<string, unknown>;
     const validation = validateNewWebhookInput({
       name: body.name,
@@ -2437,12 +2520,13 @@ export async function createApp() {
     res.status(201).json({
       webhook: created.webhook,
       generatedSecretOnce: created.generatedSecretOnce,
-      state: buildStatePayload(),
+      state: buildStatePayload({ isSuperAdmin: Boolean(req.authUser?.isSuperAdmin) }),
     });
   });
 
   app.patch('/api/tenants/:id/webhooks/:webhookId', (req: Request, res: Response) => {
     const tenantId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    if (!assertTenantAccess(req, res, tenantId)) return;
     const webhookId = Array.isArray(req.params.webhookId)
       ? req.params.webhookId[0]
       : req.params.webhookId;
@@ -2518,12 +2602,13 @@ export async function createApp() {
     res.json({
       webhook: updated.webhook,
       rotatedSecretOnce: updated.rotatedSecretOnce,
-      state: buildStatePayload(),
+      state: buildStatePayload({ isSuperAdmin: Boolean(req.authUser?.isSuperAdmin) }),
     });
   });
 
   app.delete('/api/tenants/:id/webhooks/:webhookId', (req: Request, res: Response) => {
     const tenantId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    if (!assertTenantAccess(req, res, tenantId)) return;
     const webhookId = Array.isArray(req.params.webhookId)
       ? req.params.webhookId[0]
       : req.params.webhookId;
@@ -2532,11 +2617,15 @@ export async function createApp() {
       res.status(404).json({ error: 'Webhook não encontrado.' });
       return;
     }
-    res.json({ deleted: true, state: buildStatePayload() });
+    res.json({
+      deleted: true,
+      state: buildStatePayload({ isSuperAdmin: Boolean(req.authUser?.isSuperAdmin) }),
+    });
   });
 
   app.post('/api/tenants/:id/webhooks/:webhookId/test', async (req: Request, res: Response) => {
     const tenantId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    if (!assertTenantAccess(req, res, tenantId)) return;
     const webhookId = Array.isArray(req.params.webhookId)
       ? req.params.webhookId[0]
       : req.params.webhookId;
@@ -2569,13 +2658,17 @@ export async function createApp() {
       'test',
     );
 
-    res.json({ delivery, state: buildStatePayload() });
+    res.json({
+      delivery,
+      state: buildStatePayload({ isSuperAdmin: Boolean(req.authUser?.isSuperAdmin) }),
+    });
   });
 
   app.post(
     '/api/tenants/:id/webhooks/:webhookId/deliveries/:deliveryId/retry',
     async (req: Request, res: Response) => {
       const tenantId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+      if (!assertTenantAccess(req, res, tenantId)) return;
       const webhookId = Array.isArray(req.params.webhookId)
         ? req.params.webhookId[0]
         : req.params.webhookId;
@@ -2609,7 +2702,10 @@ export async function createApp() {
         data,
         'retry',
       );
-      res.json({ delivery, state: buildStatePayload() });
+      res.json({
+        delivery,
+        state: buildStatePayload({ isSuperAdmin: Boolean(req.authUser?.isSuperAdmin) }),
+      });
     },
   );
 
@@ -2636,9 +2732,10 @@ export async function createApp() {
       return;
     }
 
+    const isSuperAdmin = Boolean(req.authUser?.isSuperAdmin);
     res.json({
       found: true,
-      tenant,
+      tenant: sanitizePublicLicenseValidationTenant(tenant, isSuperAdmin),
       validation: evaluateLicenseStatus(tenant),
     });
   });
@@ -2647,11 +2744,22 @@ export async function createApp() {
     const body = req.body as Record<string, unknown>;
     const tenantId = typeof body.tenantId === 'string' ? body.tenantId.trim() : '';
     const licenseKey = typeof body.licenseKey === 'string' ? body.licenseKey.trim().toUpperCase() : '';
+    const isSuperAdmin = Boolean(req.authUser?.isSuperAdmin);
 
-    const target =
-      (tenantId ? store.tenants.find((t) => t.id === tenantId) : undefined) ??
-      (licenseKey ? store.tenants.find((t) => t.licenseKey.toUpperCase() === licenseKey) : undefined) ??
-      getActiveTenant();
+    const resolution = resolveHeartbeatTarget({
+      tenants: store.tenants,
+      activeTenantId: store.activeTenantId,
+      isSuperAdmin,
+      requestedTenantId: tenantId || undefined,
+      requestedLicenseKey: licenseKey || undefined,
+    });
+
+    if (!resolution.ok) {
+      res.status(resolution.status).json({ error: resolution.error });
+      return;
+    }
+
+    const target = resolution.tenant;
 
     const latencyMs =
       typeof body.latencyMs === 'number' && Number.isFinite(body.latencyMs) && body.latencyMs > 0
@@ -2683,9 +2791,9 @@ export async function createApp() {
     res.json({
       ok: true,
       receivedAt: new Date().toISOString(),
-      tenant: updated,
+      tenant: updated ? sanitizeHeartbeatTenantResponse(updated, isSuperAdmin) : null,
       validation: updated ? evaluateLicenseStatus(updated) : null,
-      state: buildStatePayload({ isSuperAdmin: Boolean(req.authUser?.isSuperAdmin) }),
+      state: buildStatePayload({ isSuperAdmin }),
     });
   });
 
@@ -2832,7 +2940,7 @@ export async function createApp() {
     res.json({ received: true, provider: 'mercadopago', eventName });
   });
 
-  app.post('/api/billing/webhook/:provider', (req: Request, res: Response) => {
+  app.post('/api/billing/webhook/:provider', requireSuperAdmin, (req: Request, res: Response) => {
     const body = req.body as Record<string, unknown>;
     const invoiceId = typeof body.invoiceId === 'string' ? body.invoiceId : '';
     const invoice = store.invoices.find((inv) => inv.id === invoiceId);
@@ -2851,6 +2959,414 @@ export async function createApp() {
       notifyStoreChanged();
     }
     res.json({ received: true, provider: req.params.provider, matchedInvoice: invoice?.id ?? null });
+  });
+
+  // --- Platform Suite Routes: AI Dashboard Training, Follow-up, Agent Studio, Team, Funnel, Calendar & MCP ---
+  app.patch('/api/platform/config', (req: Request, res: Response) => {
+    const body = req.body as Partial<TenantPlatformConfig> & { systemPrompt?: string };
+    const patch: Partial<TenantPlatformConfig> = {};
+
+    if (body.customFunnel) {
+      const check = validateFunnelStages(body.customFunnel);
+      if (!check.valid) {
+        res.status(400).json({ error: check.error });
+        return;
+      }
+      patch.customFunnel = check.stages;
+    }
+
+    if (body.externalTools) {
+      const validatedTools = [];
+      for (const tool of body.externalTools.slice(0, 20)) {
+        const check = validateExternalToolInput(tool);
+        if (!check.valid) {
+          res.status(400).json({ error: check.error });
+          return;
+        }
+        validatedTools.push({
+          ...check.data,
+          id: typeof tool.id === 'string' && tool.id.trim() ? tool.id.trim() : `tool-${Date.now()}`,
+          enabled: Boolean(tool.enabled),
+          lastTestedAt: tool.lastTestedAt,
+          lastStatus: tool.lastStatus,
+        });
+      }
+      patch.externalTools = validatedTools;
+    }
+
+    if (body.groups) {
+      if (Array.isArray(body.groups.scheduledPosts)) {
+        for (const post of body.groups.scheduledPosts) {
+          if (!validateCronExpression(post.cronExpression)) {
+            res.status(400).json({
+              error: `Expressão cron inválida para "${post.groupName}": ${post.cronExpression}`,
+            });
+            return;
+          }
+        }
+      }
+      patch.groups = body.groups;
+    }
+
+    if (body.agentTeam) patch.agentTeam = body.agentTeam.slice(0, 12);
+    if (body.handoff) patch.handoff = body.handoff;
+    if (body.numberFilters) patch.numberFilters = body.numberFilters;
+    if (body.aiRuntime) patch.aiRuntime = body.aiRuntime;
+    if (body.calendar) patch.calendar = body.calendar;
+    if (body.mcp) patch.mcp = body.mcp;
+    if (body.followUp) patch.followUp = body.followUp;
+
+    if (Array.isArray(body.customMessageTemplates)) {
+      const validatedTemplates: WhatsAppMessageTemplate[] = [];
+      for (const item of body.customMessageTemplates.slice(0, 60)) {
+        const check = validateCustomTemplateInput({
+          title: typeof item?.title === 'string' ? item.title : '',
+          audience: item?.audience,
+          category: item?.category,
+          body: typeof item?.body === 'string' ? item.body : '',
+          timingHint: typeof item?.timingHint === 'string' ? item.timingHint : undefined,
+        });
+        if (!check.valid) {
+          res.status(400).json({ error: check.error });
+          return;
+        }
+        validatedTemplates.push({
+          ...check.template,
+          id:
+            typeof item?.id === 'string' && item.id.trim()
+              ? item.id.trim().slice(0, 80)
+              : `tpl-custom-${Date.now()}-${validatedTemplates.length}`,
+          ethicsNote:
+            typeof item?.ethicsNote === 'string' && item.ethicsNote.trim()
+              ? item.ethicsNote.trim().slice(0, 120)
+              : check.template.ethicsNote,
+          recommendedUse:
+            typeof item?.recommendedUse === 'string' && item.recommendedUse.trim()
+              ? item.recommendedUse.trim().slice(0, 200)
+              : check.template.recommendedUse,
+          isCustom: true,
+        });
+      }
+      patch.customMessageTemplates = validatedTemplates;
+    }
+
+    if (typeof body.systemPrompt === 'string' && body.systemPrompt.trim()) {
+      store.settings.systemPrompt = body.systemPrompt.trim().slice(0, 4000);
+    }
+
+    const updated = updateTenantPlatformConfig(store.activeTenantId, patch);
+    res.json({
+      platformConfig: updated,
+      state: buildStatePayload({ isSuperAdmin: req.authUser?.isSuperAdmin }),
+    });
+  });
+
+  app.post('/api/platform/training', (req: Request, res: Response) => {
+    const body = req.body as {
+      question?: string;
+      suggestedAnswer?: string;
+      category?: string;
+    };
+    const question = String(body.question ?? '').trim();
+    const suggestedAnswer = String(body.suggestedAnswer ?? '').trim();
+    if (question.length < 4 || suggestedAnswer.length < 4) {
+      res.status(400).json({ error: 'Informe pergunta e resposta com pelo menos 4 caracteres.' });
+      return;
+    }
+    const updated = addOrUpdateTrainingQa(store.activeTenantId, {
+      id: `qa-${Date.now()}-${Math.floor(Math.random() * 999)}`,
+      question: question.slice(0, 240),
+      suggestedAnswer: suggestedAnswer.slice(0, 800),
+      category: String(body.category ?? 'Geral').trim().slice(0, 40) || 'Geral',
+      confidence: 100,
+      status: 'approved',
+      createdAt: new Date().toISOString(),
+    });
+    res.status(201).json({
+      platformConfig: updated,
+      state: buildStatePayload({ isSuperAdmin: req.authUser?.isSuperAdmin }),
+    });
+  });
+
+  app.post('/api/platform/training/:id/decision', (req: Request, res: Response) => {
+    const { id } = req.params;
+    const body = req.body as {
+      status?: 'approved' | 'dismissed' | 'pending';
+      suggestedAnswer?: string;
+    };
+    const cfg = getTenantPlatformConfig(store.activeTenantId);
+    const existing = cfg.trainingItems.find((item) => item.id === id);
+    if (!existing) {
+      res.status(404).json({ error: 'Item de treino não encontrado.' });
+      return;
+    }
+    const nextStatus =
+      body.status === 'approved' || body.status === 'dismissed' || body.status === 'pending'
+        ? body.status
+        : 'approved';
+    const updated = addOrUpdateTrainingQa(store.activeTenantId, {
+      ...existing,
+      status: nextStatus,
+      suggestedAnswer:
+        typeof body.suggestedAnswer === 'string' && body.suggestedAnswer.trim().length >= 3
+          ? body.suggestedAnswer.trim().slice(0, 800)
+          : existing.suggestedAnswer,
+      updatedAt: new Date().toISOString(),
+    });
+    res.json({
+      platformConfig: updated,
+      state: buildStatePayload({ isSuperAdmin: req.authUser?.isSuperAdmin }),
+    });
+  });
+
+  app.post('/api/platform/followup/send', async (req: Request, res: Response) => {
+    const body = req.body as { leadId?: string; sessionId?: string; message?: string };
+    const lead = store.leads.find((l) => l.id === body.leadId);
+    if (!lead) {
+      res.status(404).json({ error: 'Lead não encontrado para follow-up.' });
+      return;
+    }
+    const message = String(body.message ?? '').trim();
+    if (message.length < 3) {
+      res.status(400).json({ error: 'Escreva a mensagem de follow-up antes de enviar.' });
+      return;
+    }
+    const sessionId = String(body.sessionId ?? store.sessions[0]?.id ?? 'sess-1');
+    const time = getTimeStampShort();
+    let delivered = false;
+    let errorMessage: string | undefined;
+
+    if (whatsappManager.hasConnectedSession()) {
+      try {
+        delivered = await whatsappManager.sendText(lead.jid || lead.phone, message);
+      } catch (err) {
+        errorMessage = err instanceof Error ? err.message : 'Erro ao enviar no WhatsApp';
+      }
+    }
+
+    lead.messages.push({
+      id: `msg-fu-${Date.now()}`,
+      sender: 'ia',
+      text: message,
+      timestamp: time,
+      mediaType: 'text',
+      whatsappDelivered: delivered,
+    });
+    lead.lastInteraction = `Hoje, ${time}`;
+
+    const historyItem = recordFollowUpSent(store.activeTenantId, {
+      leadId: lead.id,
+      leadName: lead.name,
+      sessionId,
+      message,
+      status: errorMessage ? 'error' : 'sent',
+      ...(errorMessage ? { errorMessage } : {}),
+    });
+
+    res.json({
+      historyItem,
+      whatsappDelivered: delivered,
+      state: buildStatePayload({ isSuperAdmin: req.authUser?.isSuperAdmin }),
+    });
+  });
+
+  app.post('/api/platform/agent/test', (req: Request, res: Response) => {
+    const body = req.body as {
+      message?: string;
+      systemPrompt?: string;
+    };
+    const message = String(body.message ?? '').trim();
+    if (!message) {
+      res.status(400).json({ error: 'Digite uma mensagem de teste para o agente.' });
+      return;
+    }
+    const activeTenant = getActiveTenant();
+    const cfg = getTenantPlatformConfig(activeTenant.id);
+    const result = simulateAgentSandboxReply({
+      message,
+      systemPrompt:
+        typeof body.systemPrompt === 'string' && body.systemPrompt.trim()
+          ? body.systemPrompt
+          : store.settings.systemPrompt,
+      companyName: activeTenant.companyName,
+      team: cfg.agentTeam,
+      funnel: cfg.customFunnel,
+      handoff: cfg.handoff,
+      trainingItems: cfg.trainingItems,
+      separateLinksFromAudio: cfg.aiRuntime.separateLinksFromAudio,
+    });
+    res.json(result);
+  });
+
+  app.post('/api/platform/team/auto-generate', (req: Request, res: Response) => {
+    const activeTenant = getActiveTenant();
+    const activeNiche = getActiveNiche();
+    const generatedTeam = buildDefaultAgentTeamForNiche(activeNiche, activeTenant.companyName);
+    const updated = updateTenantPlatformConfig(activeTenant.id, { agentTeam: generatedTeam });
+    res.json({
+      platformConfig: updated,
+      state: buildStatePayload({ isSuperAdmin: req.authUser?.isSuperAdmin }),
+    });
+  });
+
+  app.post('/api/platform/calendar/events', (req: Request, res: Response) => {
+    const body = req.body as Partial<CalendarMeetingRecord>;
+    const customerName = String(body.customerName ?? '').trim();
+    const customerPhone = String(body.customerPhone ?? '').trim();
+    const dateIso = String(body.dateIso ?? '').trim();
+    const timeSlot = String(body.timeSlot ?? '').trim();
+    if (customerName.length < 2 || customerPhone.length < 8 || !dateIso || !timeSlot) {
+      res.status(400).json({ error: 'Informe nome, WhatsApp, data e horário da reunião.' });
+      return;
+    }
+    const rawLink = String(body.meetingLink ?? 'https://meet.google.com/zap-reuniao').trim();
+    const safeLink = rawLink.startsWith('https://') ? rawLink : 'https://meet.google.com/zap-reuniao';
+    const cfg = getTenantPlatformConfig(store.activeTenantId);
+    const created = upsertTenantCalendarEvent(store.activeTenantId, {
+      id: `cal-${Date.now()}`,
+      leadId: body.leadId,
+      customerName: customerName.slice(0, 80),
+      customerPhone: customerPhone.slice(0, 30),
+      customerEmail: body.customerEmail?.trim().slice(0, 120),
+      title: String(body.title ?? cfg.calendar.customEventTitle).trim().slice(0, 120),
+      dateIso,
+      timeSlot,
+      meetingLink: safeLink,
+      status: 'agendada',
+    });
+    res.status(201).json({
+      event: created,
+      state: buildStatePayload({ isSuperAdmin: req.authUser?.isSuperAdmin }),
+    });
+  });
+
+  app.post('/api/platform/calendar/events/:id/remind', async (req: Request, res: Response) => {
+    const cfg = getTenantPlatformConfig(store.activeTenantId);
+    const evt = cfg.calendar.events.find((e) => e.id === req.params.id);
+    if (!evt) {
+      res.status(404).json({ error: 'Reunião não encontrada na agenda.' });
+      return;
+    }
+    const reminderText = `Olá ${evt.customerName}! Lembrete da sua reunião "${evt.title}" hoje às ${evt.timeSlot}. Link da chamada: ${evt.meetingLink}`;
+    let delivered = false;
+    if (whatsappManager.hasConnectedSession()) {
+      delivered = await whatsappManager.sendText(evt.customerPhone, reminderText).catch(() => false);
+    }
+    const updatedEvt = upsertTenantCalendarEvent(store.activeTenantId, {
+      ...evt,
+      status: 'lembrete_enviado',
+      reminderSentAt: new Date().toISOString(),
+    });
+    res.json({
+      event: updatedEvt,
+      reminderText,
+      whatsappDelivered: delivered,
+      state: buildStatePayload({ isSuperAdmin: req.authUser?.isSuperAdmin }),
+    });
+  });
+
+  app.post('/api/platform/mcp/rotate-token', (req: Request, res: Response) => {
+    const result = rotateTenantMcpToken(store.activeTenantId);
+    res.json({
+      token: result.token,
+      platformConfig: result.config,
+      state: buildStatePayload({ isSuperAdmin: req.authUser?.isSuperAdmin }),
+    });
+  });
+
+  app.post('/api/mcp/rpc', (req: Request, res: Response) => {
+    const cfg = getTenantPlatformConfig(store.activeTenantId);
+    if (!cfg.mcp.enabled) {
+      res.status(403).json({ error: 'Integração Claude MCP está desativada para este tenant.' });
+      return;
+    }
+    const authHeader = String(req.header('authorization') ?? '');
+    const suppliedToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    const expectedToken = getTenantMcpSecret(store.activeTenantId);
+    const a = Buffer.from(suppliedToken);
+    const b = Buffer.from(expectedToken);
+    if (!expectedToken || a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+      res.status(401).json({ error: 'Token MCP inválido ou ausente.' });
+      return;
+    }
+
+    const body = req.body as { tool?: string; args?: Record<string, unknown> };
+    const tool = String(body.tool ?? '');
+    cfg.mcp.callsCount += 1;
+    cfg.mcp.lastUsedAt = new Date().toISOString();
+
+    if (tool === 'list_conversations') {
+      res.json({
+        ok: true,
+        conversations: store.leads.map((l) => ({
+          id: l.id,
+          name: l.name,
+          phone: l.phone,
+          stage: l.stage,
+          aiPaused: l.aiPaused,
+          lastInteraction: l.lastInteraction,
+          messagesCount: l.messages.length,
+        })),
+      });
+      return;
+    }
+    if (tool === 'read_messages') {
+      const lead = store.leads.find((l) => l.id === String(body.args?.leadId ?? ''));
+      if (!lead) {
+        res.status(404).json({ error: 'Conversa não encontrada.' });
+        return;
+      }
+      res.json({ ok: true, leadId: lead.id, name: lead.name, messages: lead.messages.slice(-30) });
+      return;
+    }
+    if (tool === 'toggle_ai_pause') {
+      const lead = store.leads.find((l) => l.id === String(body.args?.leadId ?? ''));
+      if (!lead) {
+        res.status(404).json({ error: 'Conversa não encontrada.' });
+        return;
+      }
+      lead.aiPaused = Boolean(body.args?.paused);
+      notifyStoreChanged();
+      res.json({ ok: true, leadId: lead.id, aiPaused: lead.aiPaused });
+      return;
+    }
+    if (tool === 'send_reply') {
+      const lead = store.leads.find((l) => l.id === String(body.args?.leadId ?? ''));
+      const text = String(body.args?.text ?? '').trim();
+      if (!lead || !text) {
+        res.status(400).json({ error: 'Informe leadId e text válidos.' });
+        return;
+      }
+      const time = getTimeStampShort();
+      lead.messages.push({
+        id: `msg-mcp-${Date.now()}`,
+        sender: 'corretor',
+        text,
+        timestamp: time,
+        mediaType: 'text',
+        authorName: 'Claude MCP',
+      });
+      lead.lastInteraction = `Hoje, ${time}`;
+      notifyStoreChanged();
+      res.json({ ok: true, leadId: lead.id, sent: true });
+      return;
+    }
+    if (tool === 'update_agent_prompt') {
+      const prompt = String(body.args?.systemPrompt ?? '').trim();
+      if (prompt.length < 10) {
+        res.status(400).json({ error: 'Prompt muito curto.' });
+        return;
+      }
+      store.settings.systemPrompt = prompt.slice(0, 4000);
+      notifyStoreChanged();
+      res.json({ ok: true, updated: true });
+      return;
+    }
+
+    res.status(400).json({
+      error:
+        'Ferramenta MCP não suportada. Use: list_conversations, read_messages, send_reply, toggle_ai_pause ou update_agent_prompt.',
+    });
   });
 
   const isProd = process.env.NODE_ENV === 'production';

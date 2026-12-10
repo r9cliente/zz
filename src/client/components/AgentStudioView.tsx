@@ -1,0 +1,1569 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  ArrowDown,
+  ArrowUp,
+  BellRing,
+  Bot,
+  Check,
+  Clock,
+  Download,
+  Filter,
+  GitBranch,
+  Layers,
+  Plus,
+  Save,
+  Send,
+  Sparkles,
+  Trash2,
+  Upload,
+  Users,
+} from 'lucide-react';
+import {
+  FUNNEL_COLOR_PALETTE,
+  HUMAN_PAUSE_OPTIONS,
+  SUPPORTED_MODEL_CATALOG,
+  SUPPORTED_TIMEZONES,
+  parseImportedNumbers,
+  validateCronExpression,
+  validateFunnelStages,
+  type AgentSandboxResult,
+  type AgentTeamMember,
+  type CustomFunnelStage,
+  type GroupPostSchedule,
+  type HumanPauseDuration,
+  type TenantPlatformConfig,
+} from '../../shared/agentPlatform';
+
+interface AgentStudioViewProps {
+  companyName: string;
+  systemPrompt: string;
+  platformConfig: TenantPlatformConfig;
+  onSavePlatformConfig: (
+    patch: Partial<TenantPlatformConfig> & { systemPrompt?: string },
+  ) => Promise<void>;
+  onTestAgent: (payload: { message: string; systemPrompt?: string }) => Promise<AgentSandboxResult>;
+  onAutoGenerateTeam: () => Promise<void>;
+}
+
+type StudioTab = 'prompt_models' | 'team' | 'funnel' | 'handoff' | 'filters_groups';
+
+interface SandboxMessage {
+  id: string;
+  sender: 'user' | 'bot';
+  text: string;
+  activeAgentName?: string;
+  handoffTriggered?: boolean;
+  handoffReason?: string;
+  suggestedStage?: string;
+  separatedLinks?: string[];
+}
+
+function ReactiveMascot({ mood }: { mood: 'happy' | 'thinking' | 'speaking' | 'alert' }) {
+  const palette = {
+    happy: { bg: '#ecfdf5', stroke: '#047857', accent: '#10b981', label: 'Pronto para vender' },
+    thinking: { bg: '#f0f9ff', stroke: '#0369a1', accent: '#0ea5e9', label: 'Processando resposta' },
+    speaking: { bg: '#f8fafc', stroke: '#0f172a', accent: '#059669', label: 'Respondendo lead' },
+    alert: { bg: '#fef2f2', stroke: '#b91c1c', accent: '#ef4444', label: 'Alerta de intervenção' },
+  }[mood];
+
+  return (
+    <div className="flex items-center gap-3">
+      <svg
+        width="54"
+        height="54"
+        viewBox="0 0 64 64"
+        role="img"
+        aria-label={`Mascote do agente: ${palette.label}`}
+        className="shrink-0"
+      >
+        <rect
+          x="6"
+          y="10"
+          width="52"
+          height="46"
+          rx="14"
+          fill={palette.bg}
+          stroke={palette.stroke}
+          strokeWidth="2.2"
+        />
+        <line x1="32" y1="4" x2="32" y2="10" stroke={palette.stroke} strokeWidth="2.2" strokeLinecap="round" />
+        <circle cx="32" cy="4" r="2.8" fill={palette.accent} />
+
+        {/* Eyes */}
+        {mood === 'thinking' ? (
+          <>
+            <circle cx="23" cy="29" r="2.8" fill={palette.stroke} />
+            <rect x="37" y="27.5" width="7" height="3" rx="1.5" fill={palette.stroke} />
+          </>
+        ) : mood === 'alert' ? (
+          <>
+            <path d="M19 26 L26 31 M26 26 L19 31" stroke={palette.stroke} strokeWidth="2.2" strokeLinecap="round" />
+            <path d="M38 26 L45 31 M45 26 L38 31" stroke={palette.stroke} strokeWidth="2.2" strokeLinecap="round" />
+          </>
+        ) : (
+          <>
+            <circle cx="23" cy="29" r="3" fill={palette.stroke} />
+            <circle cx="41" cy="29" r="3" fill={palette.stroke} />
+          </>
+        )}
+
+        {/* Mouth */}
+        {mood === 'happy' && (
+          <path d="M22 40 Q32 48 42 40" fill="none" stroke={palette.stroke} strokeWidth="2.4" strokeLinecap="round" />
+        )}
+        {mood === 'speaking' && (
+          <rect x="24" y="38" width="16" height="7" rx="3.5" fill={palette.accent} />
+        )}
+        {mood === 'thinking' && (
+          <line x1="25" y1="42" x2="39" y2="42" stroke={palette.stroke} strokeWidth="2.4" strokeLinecap="round" />
+        )}
+        {mood === 'alert' && (
+          <path d="M23 44 Q32 37 41 44" fill="none" stroke={palette.stroke} strokeWidth="2.4" strokeLinecap="round" />
+        )}
+      </svg>
+      <div className="min-w-0">
+        <p className="text-sm font-semibold text-slate-900">Teste ao Vivo</p>
+        <p className="text-xs text-slate-600 truncate" data-testid="mascot-mood-label">
+          {palette.label}
+        </p>
+      </div>
+    </div>
+  );
+}
+
+export function AgentStudioView({
+  companyName,
+  systemPrompt,
+  platformConfig,
+  onSavePlatformConfig,
+  onTestAgent,
+  onAutoGenerateTeam,
+}: AgentStudioViewProps) {
+  const [activeTab, setActiveTab] = useState<StudioTab>('prompt_models');
+  const [draftPrompt, setDraftPrompt] = useState(systemPrompt);
+  const [draftConfig, setDraftConfig] = useState<TenantPlatformConfig>(platformConfig);
+  const [dirty, setDirty] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [generatingTeam, setGeneratingTeam] = useState(false);
+  const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  // Import/export numbers helper state
+  const [importNumbersText, setImportNumbersText] = useState('');
+  const [newMentionKeyword, setNewMentionKeyword] = useState('');
+  const [newPost, setNewPost] = useState({
+    groupName: '',
+    groupJid: '',
+    cronExpression: '0 9 * * 1-5',
+    message: '',
+  });
+
+  // Live sandbox state
+  const sandboxScrollRef = useRef<HTMLDivElement | null>(null);
+  const [sandboxInput, setSandboxInput] = useState('');
+  const [sandboxLoading, setSandboxLoading] = useState(false);
+  const [mascotMood, setMascotMood] = useState<'happy' | 'thinking' | 'speaking' | 'alert'>('happy');
+  const [sandboxMessages, setSandboxMessages] = useState<SandboxMessage[]>([
+    {
+      id: 'welcome',
+      sender: 'bot',
+      text: `Olá! Envie uma mensagem para testar o comportamento, roteamento da equipe e regras de intervenção da ${companyName}.`,
+      activeAgentName: platformConfig.agentTeam.find((a) => a.isEntryAgent)?.name || 'Assistente Principal',
+    },
+  ]);
+
+  useEffect(() => {
+    const el = sandboxScrollRef.current;
+    if (el) {
+      el.scrollTop = el.scrollHeight;
+    }
+  }, [sandboxMessages, sandboxLoading]);
+
+  // Sync external state when not dirty
+  useEffect(() => {
+    if (!dirty) {
+      setDraftPrompt(systemPrompt);
+      setDraftConfig(platformConfig);
+    }
+  }, [systemPrompt, platformConfig, dirty]);
+
+  const updateDraft = (updater: (prev: TenantPlatformConfig) => TenantPlatformConfig) => {
+    setDraftConfig((prev) => updater(prev));
+    setDirty(true);
+    setFeedback(null);
+  };
+
+  const selectedModelMeta = useMemo(
+    () =>
+      SUPPORTED_MODEL_CATALOG.find((m) => m.id === draftConfig.aiRuntime.selectedModel) ??
+      SUPPORTED_MODEL_CATALOG[0],
+    [draftConfig.aiRuntime.selectedModel],
+  );
+
+  const handleSaveAll = async () => {
+    const funnelValidation = validateFunnelStages(draftConfig.customFunnel);
+    if (!funnelValidation.valid) {
+      setFeedback({ type: 'err', text: funnelValidation.error });
+      setActiveTab('funnel');
+      return;
+    }
+
+    for (const post of draftConfig.groups.scheduledPosts) {
+      if (!validateCronExpression(post.cronExpression)) {
+        setFeedback({
+          type: 'err',
+          text: `Agendamento "${post.groupName}": expressão cron inválida (use 5 campos, ex: 0 9 * * 1-5).`,
+        });
+        setActiveTab('filters_groups');
+        return;
+      }
+    }
+
+    setSaving(true);
+    setFeedback(null);
+    try {
+      await onSavePlatformConfig({
+        systemPrompt: draftPrompt,
+        aiRuntime: draftConfig.aiRuntime,
+        agentTeam: draftConfig.agentTeam,
+        customFunnel: draftConfig.customFunnel,
+        handoff: draftConfig.handoff,
+        numberFilters: draftConfig.numberFilters,
+        groups: draftConfig.groups,
+      });
+      setDirty(false);
+      setFeedback({ type: 'ok', text: 'Configurações do agente, equipe e funil salvas com sucesso.' });
+    } catch (err) {
+      setFeedback({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Falha ao salvar alterações.',
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleSendSandbox = async (presetText?: string) => {
+    const text = (presetText ?? sandboxInput).trim();
+    if (!text || sandboxLoading) return;
+    setSandboxInput('');
+    setSandboxMessages((prev) => [
+      ...prev,
+      { id: `u_${Date.now()}`, sender: 'user', text },
+    ]);
+    setSandboxLoading(true);
+    setMascotMood('thinking');
+    try {
+      const res = await onTestAgent({ message: text, systemPrompt: draftPrompt });
+      setMascotMood(res.mascotMood);
+      setSandboxMessages((prev) => [
+        ...prev,
+        {
+          id: `b_${Date.now()}`,
+          sender: 'bot',
+          text: res.reply,
+          activeAgentName: res.activeAgentName,
+          handoffTriggered: res.handoffTriggered,
+          handoffReason: res.handoffReason,
+          suggestedStage: res.suggestedStage,
+          separatedLinks: res.separatedLinks,
+        },
+      ]);
+    } catch (err) {
+      setMascotMood('alert');
+      setSandboxMessages((prev) => [
+        ...prev,
+        {
+          id: `e_${Date.now()}`,
+          sender: 'bot',
+          text: err instanceof Error ? err.message : 'Erro ao executar o teste ao vivo.',
+          handoffTriggered: true,
+        },
+      ]);
+    } finally {
+      setSandboxLoading(false);
+    }
+  };
+
+  const handleAutoTeam = async () => {
+    setGeneratingTeam(true);
+    setFeedback(null);
+    try {
+      await onAutoGenerateTeam();
+      setDirty(false);
+      setFeedback({
+        type: 'ok',
+        text: 'Equipe de agentes montada automaticamente com IA para o seu segmento.',
+      });
+    } catch (err) {
+      setFeedback({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Não foi possível montar a equipe.',
+      });
+    } finally {
+      setGeneratingTeam(false);
+    }
+  };
+
+  const handleAddTeamMember = () => {
+    const newMember: AgentTeamMember = {
+      id: `agent_${Date.now()}`,
+      name: 'Novo Especialista',
+      role: 'Atendimento Especializado',
+      objective: 'Responder dúvidas específicas e conduzir o cliente para o próximo passo.',
+      prompt: `Você é um especialista da ${companyName}. Responda de forma objetiva e clara.`,
+      handoffTriggers: ['duvida', 'especialista'],
+      isEntryAgent: draftConfig.agentTeam.length === 0,
+      enabled: true,
+    };
+    updateDraft((prev) => ({ ...prev, agentTeam: [...prev.agentTeam, newMember] }));
+  };
+
+  const handleAddFunnelStage = () => {
+    if (draftConfig.customFunnel.length >= 10) return;
+    const color = FUNNEL_COLOR_PALETTE[draftConfig.customFunnel.length % FUNNEL_COLOR_PALETTE.length].hex;
+    const stage: CustomFunnelStage = {
+      id: `etapa_${Date.now()}`,
+      name: `Etapa ${draftConfig.customFunnel.length + 1}`,
+      color,
+      aiHint: 'Mover quando o cliente atingir este marco no atendimento.',
+      order: draftConfig.customFunnel.length,
+    };
+    updateDraft((prev) => ({ ...prev, customFunnel: [...prev.customFunnel, stage] }));
+  };
+
+  const handleMoveStage = (index: number, delta: -1 | 1) => {
+    const target = index + delta;
+    if (target < 0 || target >= draftConfig.customFunnel.length) return;
+    updateDraft((prev) => {
+      const copy = [...prev.customFunnel];
+      const [item] = copy.splice(index, 1);
+      copy.splice(target, 0, item);
+      return {
+        ...prev,
+        customFunnel: copy.map((s, idx) => ({ ...s, order: idx })),
+      };
+    });
+  };
+
+  const handleImportNumbers = (target: 'onlyRespondList' | 'neverRespondList') => {
+    const parsed = parseImportedNumbers(importNumbersText);
+    if (parsed.length === 0) return;
+    updateDraft((prev) => ({
+      ...prev,
+      numberFilters: {
+        ...prev.numberFilters,
+        [target]: Array.from(new Set([...prev.numberFilters[target], ...parsed])),
+      },
+    }));
+    setImportNumbersText('');
+    setFeedback({ type: 'ok', text: `${parsed.length} número(s) importado(s) com sucesso.` });
+  };
+
+  const handleExportNumbers = (target: 'onlyRespondList' | 'neverRespondList') => {
+    const list = draftConfig.numberFilters[target];
+    const blob = new Blob([list.join('\n')], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = target === 'onlyRespondList' ? 'numeros-somente-responder.txt' : 'numeros-nunca-responder.txt';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  const handleAddScheduledPost = () => {
+    if (!newPost.groupName.trim() || !newPost.message.trim()) {
+      setFeedback({ type: 'err', text: 'Informe o nome do grupo e a mensagem programada.' });
+      return;
+    }
+    if (!validateCronExpression(newPost.cronExpression)) {
+      setFeedback({
+        type: 'err',
+        text: 'Expressão cron inválida (use 5 campos padrão, ex: 0 9 * * 1-5).',
+      });
+      return;
+    }
+    const item: GroupPostSchedule = {
+      id: `grp_${Date.now()}`,
+      groupName: newPost.groupName.trim(),
+      groupJid: newPost.groupJid.trim() || `${Date.now()}@g.us`,
+      message: newPost.message.trim(),
+      cronExpression: newPost.cronExpression.trim(),
+      enabled: true,
+    };
+    updateDraft((prev) => ({
+      ...prev,
+      groups: {
+        ...prev.groups,
+        scheduledPosts: [...prev.groups.scheduledPosts, item],
+      },
+    }));
+    setNewPost({ groupName: '', groupJid: '', cronExpression: '0 9 * * 1-5', message: '' });
+  };
+
+  const tabs: Array<{ id: StudioTab; label: string; icon: typeof Bot }> = [
+    { id: 'prompt_models', label: 'Prompt & Modelos', icon: Bot },
+    { id: 'team', label: 'Equipe de Agentes', icon: Users },
+    { id: 'funnel', label: 'Funil (2–10 etapas)', icon: GitBranch },
+    { id: 'handoff', label: 'Intervenção & Alertas', icon: BellRing },
+    { id: 'filters_groups', label: 'Filtros, Fuso & Grupos', icon: Filter },
+  ];
+
+  return (
+    <div className="space-y-6">
+      {/* Header + Save Action */}
+      <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-4">
+        <div>
+          <h1 className="text-xl font-semibold text-slate-900">
+            Editor de Agente, Equipe & Funil
+          </h1>
+          <p className="mt-1 text-sm text-slate-600">
+            Configure o agente por assunto, monte equipes multi-agente no mesmo número e teste ao vivo antes de salvar.
+          </p>
+        </div>
+        <div className="flex items-center gap-3">
+          {dirty && (
+            <span className="text-xs font-medium text-amber-700">
+              Alterações não salvas
+            </span>
+          )}
+          <button
+            type="button"
+            disabled={saving}
+            onClick={() => void handleSaveAll()}
+            className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap"
+          >
+            <Save className="w-4 h-4" />
+            {saving ? 'Salvando...' : 'Salvar alterações'}
+          </button>
+        </div>
+      </header>
+
+      {feedback && (
+        <div
+          role={feedback.type === 'err' ? 'alert' : 'status'}
+          className={`px-4 py-2.5 rounded-lg border text-xs font-medium flex items-center gap-2 ${
+            feedback.type === 'ok'
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+              : 'bg-red-50 border-red-200 text-red-800'
+          }`}
+        >
+          {feedback.type === 'ok' ? (
+            <Check className="w-4 h-4 shrink-0" />
+          ) : (
+            <AlertTriangle className="w-4 h-4 shrink-0" />
+          )}
+          <span>{feedback.text}</span>
+        </div>
+      )}
+
+      {/* Subject Tabs */}
+      <nav aria-label="Assuntos do editor de agente" className="flex flex-wrap gap-2 border-b border-slate-200 pb-3">
+        {tabs.map((tab) => {
+          const Icon = tab.icon;
+          const active = activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setActiveTab(tab.id)}
+              className={`inline-flex items-center gap-2 px-3.5 py-2 text-xs font-medium rounded-lg border transition-colors cursor-pointer ${
+                active
+                  ? 'bg-slate-900 text-white border-slate-900'
+                  : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+              }`}
+            >
+              <Icon className="w-3.5 h-3.5" />
+              {tab.label}
+            </button>
+          );
+        })}
+      </nav>
+
+      {/* Main Split: Left Configuration + Right Live Sandbox */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+        <div className="xl:col-span-7 space-y-6">
+          {activeTab === 'prompt_models' && (
+            <section className="bg-white border border-slate-200 rounded-lg p-5 space-y-5">
+              <div className="space-y-2">
+                <label htmlFor="agent-system-prompt" className="block text-sm font-semibold text-slate-900">
+                  Instruções Principais (Prompt do Agente)
+                </label>
+                <p className="text-xs text-slate-500">
+                  Define a personalidade, tom de voz, política de descontos e objetivos do atendimento para {companyName}.
+                </p>
+                <textarea
+                  id="agent-system-prompt"
+                  rows={5}
+                  value={draftPrompt}
+                  onChange={(e) => {
+                    setDraftPrompt(e.target.value);
+                    setDirty(true);
+                  }}
+                  className="w-full px-3 py-2.5 text-sm text-slate-900 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-slate-200">
+                <div>
+                  <label htmlFor="ai-model-select" className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    Modelo de IA Principal
+                  </label>
+                  <select
+                    id="ai-model-select"
+                    value={draftConfig.aiRuntime.selectedModel}
+                    onChange={(e) =>
+                      updateDraft((prev) => ({
+                        ...prev,
+                        aiRuntime: { ...prev.aiRuntime, selectedModel: e.target.value },
+                      }))
+                    }
+                    className="w-full px-3 py-2 text-xs text-slate-900 bg-white border border-slate-200 rounded-lg"
+                  >
+                    {SUPPORTED_MODEL_CATALOG.map((model) => (
+                      <option key={model.id} value={model.id}>
+                        {model.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label htmlFor="ai-timezone-select" className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    Fuso Horário do Agente (33 fusos)
+                  </label>
+                  <select
+                    id="ai-timezone-select"
+                    value={draftConfig.aiRuntime.timezone}
+                    onChange={(e) =>
+                      updateDraft((prev) => ({
+                        ...prev,
+                        aiRuntime: { ...prev.aiRuntime, timezone: e.target.value },
+                      }))
+                    }
+                    className="w-full px-3 py-2 text-xs text-slate-900 bg-white border border-slate-200 rounded-lg font-mono"
+                  >
+                    {SUPPORTED_TIMEZONES.map((tz) => (
+                      <option key={tz} value={tz}>
+                        {tz}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              {/* Provider-specific reasoning & verbosity controls */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-slate-50 border border-slate-200 rounded-lg p-4">
+                {selectedModelMeta.provider === 'openai' ? (
+                  <>
+                    <div>
+                      <label htmlFor="gpt-verbosity" className="block text-xs font-semibold text-slate-700 mb-1">
+                        Verbosidade (GPT-5 / 5.1 / 5.4)
+                      </label>
+                      <select
+                        id="gpt-verbosity"
+                        value={draftConfig.aiRuntime.gptVerbosity}
+                        onChange={(e) =>
+                          updateDraft((prev) => ({
+                            ...prev,
+                            aiRuntime: {
+                              ...prev.aiRuntime,
+                              gptVerbosity: e.target.value as 'low' | 'medium' | 'high',
+                            },
+                          }))
+                        }
+                        className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-md"
+                      >
+                        <option value="low">Baixa (respostas curtas)</option>
+                        <option value="medium">Média (equilibrada)</option>
+                        <option value="high">Alta (detalhada)</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label htmlFor="gpt-reasoning" className="block text-xs font-semibold text-slate-700 mb-1">
+                        Esforço de Raciocínio (Reasoning)
+                      </label>
+                      <select
+                        id="gpt-reasoning"
+                        value={draftConfig.aiRuntime.gptReasoning}
+                        onChange={(e) =>
+                          updateDraft((prev) => ({
+                            ...prev,
+                            aiRuntime: {
+                              ...prev.aiRuntime,
+                              gptReasoning: e.target.value as 'none' | 'minimal' | 'medium' | 'high',
+                            },
+                          }))
+                        }
+                        className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-md"
+                      >
+                        <option value="none">Nenhum (latência mínima)</option>
+                        <option value="minimal">Mínimo</option>
+                        <option value="medium">Médio</option>
+                        <option value="high">Alto (negociação complexa)</option>
+                      </select>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div>
+                      <label htmlFor="gemini-thinking" className="block text-xs font-semibold text-slate-700 mb-1">
+                        Nível de Pensamento (Gemini Thinking)
+                      </label>
+                      <select
+                        id="gemini-thinking"
+                        value={draftConfig.aiRuntime.geminiThinkingLevel}
+                        onChange={(e) =>
+                          updateDraft((prev) => ({
+                            ...prev,
+                            aiRuntime: {
+                              ...prev.aiRuntime,
+                              geminiThinkingLevel: e.target.value as 'minimal' | 'low' | 'medium' | 'high',
+                            },
+                          }))
+                        }
+                        className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-md"
+                      >
+                        <option value="minimal">Mínimo</option>
+                        <option value="low">Baixo</option>
+                        <option value="medium">Médio</option>
+                        <option value="high">Alto</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label htmlFor="gemini-media-res" className="block text-xs font-semibold text-slate-700 mb-1">
+                        Resolução de Mídia (Imagens / PDFs)
+                      </label>
+                      <select
+                        id="gemini-media-res"
+                        value={draftConfig.aiRuntime.geminiMediaResolution}
+                        onChange={(e) =>
+                          updateDraft((prev) => ({
+                            ...prev,
+                            aiRuntime: {
+                              ...prev.aiRuntime,
+                              geminiMediaResolution: e.target.value as 'low' | 'medium' | 'high',
+                            },
+                          }))
+                        }
+                        className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-md"
+                      >
+                        <option value="low">Baixa (economia de tokens)</option>
+                        <option value="medium">Média (padrão)</option>
+                        <option value="high">Alta (documentos e comprovantes)</option>
+                      </select>
+                    </div>
+                  </>
+                )}
+              </div>
+
+              {/* Runtime toggles */}
+              <div className="space-y-3 pt-2 border-t border-slate-200">
+                <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                  Comportamento no WhatsApp & Ferramentas Nativas
+                </h2>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {(
+                    [
+                      ['enableWebSearch', 'Pesquisa na Web (Web Search)', 'Consulta dados atualizados na internet'],
+                      ['enableFileSearch', 'Busca em Arquivos (File Search)', 'Lê PDFs, tabelas e manuais do tenant'],
+                      ['audioAsTool', 'Áudio como Ferramenta', 'IA decide quando responder em voz'],
+                      ['separateLinksFromAudio', 'Separar Links do Áudio', 'Envia URLs em texto limpo separado'],
+                      ['cancelOnNewMessage', 'Cancelar ao Receber Nova Msg', 'Interrompe geração se o cliente continuar digitando'],
+                      ['singleMessageMode', 'Modo Mensagem Única', 'Agrupa resposta em um único balão'],
+                      ['markMessagesAsRead', 'Marcar como Lida', 'Envia confirmação de leitura (ticks azuis)'],
+                      ['includeContactName', 'Usar Nome do Contato', 'Personaliza saudações com o nome do WhatsApp'],
+                    ] as const
+                  ).map(([field, title, desc]) => (
+                    <label
+                      key={field}
+                      className="flex items-start gap-2.5 p-3 border border-slate-200 rounded-lg cursor-pointer hover:bg-slate-50"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={draftConfig.aiRuntime[field]}
+                        onChange={(e) =>
+                          updateDraft((prev) => ({
+                            ...prev,
+                            aiRuntime: { ...prev.aiRuntime, [field]: e.target.checked },
+                          }))
+                        }
+                        className="mt-0.5 rounded border-slate-300 text-emerald-700 focus:ring-emerald-600"
+                      />
+                      <span className="min-w-0">
+                        <span className="block text-xs font-semibold text-slate-900">{title}</span>
+                        <span className="block text-xs text-slate-500">{desc}</span>
+                      </span>
+                    </label>
+                  ))}
+                </div>
+
+                <div className="flex items-center justify-between pt-2">
+                  <label htmlFor="delay-sec" className="text-xs font-medium text-slate-700 flex items-center gap-1.5">
+                    <Clock className="w-3.5 h-3.5 text-slate-500" />
+                    Atraso natural antes de responder (segundos)
+                  </label>
+                  <input
+                    id="delay-sec"
+                    type="number"
+                    min={0}
+                    max={30}
+                    value={draftConfig.aiRuntime.responseDelaySec}
+                    onChange={(e) =>
+                      updateDraft((prev) => ({
+                        ...prev,
+                        aiRuntime: {
+                          ...prev.aiRuntime,
+                          responseDelaySec: Math.max(0, Math.min(30, Number(e.target.value) || 0)),
+                        },
+                      }))
+                    }
+                    className="w-20 px-2.5 py-1.5 text-xs font-mono tabular-nums text-right border border-slate-200 rounded-md"
+                  />
+                </div>
+              </div>
+            </section>
+          )}
+
+          {activeTab === 'team' && (
+            <section className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-sm font-semibold text-slate-900">
+                    Equipe de Agentes no Mesmo Número
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    Um agente recebe o contato e transfere automaticamente para especialistas (Vendas, Suporte, Agenda) sem trocar de conversa.
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    disabled={generatingTeam}
+                    onClick={() => void handleAutoTeam()}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg cursor-pointer disabled:opacity-60"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    {generatingTeam ? 'Montando...' : 'Montar Equipe com IA'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleAddTeamMember}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-800 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    Novo Agente
+                  </button>
+                </div>
+              </div>
+
+              <div className="space-y-4">
+                {draftConfig.agentTeam.map((member) => (
+                  <div key={member.id} className="border border-slate-200 rounded-lg p-4 space-y-3 bg-slate-50/50">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="checkbox"
+                          checked={member.enabled}
+                          aria-label={`Ativar ${member.name}`}
+                          onChange={(e) =>
+                            updateDraft((prev) => ({
+                              ...prev,
+                              agentTeam: prev.agentTeam.map((a) =>
+                                a.id === member.id ? { ...a, enabled: e.target.checked } : a,
+                              ),
+                            }))
+                          }
+                          className="rounded border-slate-300 text-emerald-700"
+                        />
+                        <input
+                          type="text"
+                          value={member.name}
+                          aria-label="Nome do agente"
+                          onChange={(e) =>
+                            updateDraft((prev) => ({
+                              ...prev,
+                              agentTeam: prev.agentTeam.map((a) =>
+                                a.id === member.id ? { ...a, name: e.target.value } : a,
+                              ),
+                            }))
+                          }
+                          className="px-2.5 py-1 text-xs font-semibold text-slate-900 bg-white border border-slate-200 rounded-md"
+                        />
+                        {member.isEntryAgent && (
+                          <span className="text-[11px] font-semibold text-emerald-700">
+                            · Recepção Principal
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2">
+                        {!member.isEntryAgent && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateDraft((prev) => ({
+                                ...prev,
+                                agentTeam: prev.agentTeam.map((a) => ({
+                                  ...a,
+                                  isEntryAgent: a.id === member.id,
+                                })),
+                              }))
+                            }
+                            className="text-xs text-slate-600 hover:text-slate-900 underline cursor-pointer"
+                          >
+                            Definir como entrada
+                          </button>
+                        )}
+                        {draftConfig.agentTeam.length > 1 && (
+                          <button
+                            type="button"
+                            aria-label={`Remover ${member.name}`}
+                            onClick={() =>
+                              updateDraft((prev) => ({
+                                ...prev,
+                                agentTeam: prev.agentTeam.filter((a) => a.id !== member.id),
+                              }))
+                            }
+                            className="p-1.5 text-slate-400 hover:text-red-600 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                          Função / Cargo
+                        </label>
+                        <input
+                          type="text"
+                          value={member.role}
+                          onChange={(e) =>
+                            updateDraft((prev) => ({
+                              ...prev,
+                              agentTeam: prev.agentTeam.map((a) =>
+                                a.id === member.id ? { ...a, role: e.target.value } : a,
+                              ),
+                            }))
+                          }
+                          className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-md"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                          Transferir para (Handoff)
+                        </label>
+                        <select
+                          value={member.handoffTargetId ?? ''}
+                          onChange={(e) =>
+                            updateDraft((prev) => ({
+                              ...prev,
+                              agentTeam: prev.agentTeam.map((a) =>
+                                a.id === member.id
+                                  ? { ...a, handoffTargetId: e.target.value || undefined }
+                                  : a,
+                              ),
+                            }))
+                          }
+                          className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-md"
+                        >
+                          <option value="">Sem transferência automática</option>
+                          {draftConfig.agentTeam
+                            .filter((t) => t.id !== member.id)
+                            .map((target) => (
+                              <option key={target.id} value={target.id}>
+                                {target.name} ({target.role})
+                              </option>
+                            ))}
+                        </select>
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                        Palavras-gatilho de transferência (separadas por vírgula)
+                      </label>
+                      <input
+                        type="text"
+                        value={member.handoffTriggers.join(', ')}
+                        onChange={(e) =>
+                          updateDraft((prev) => ({
+                            ...prev,
+                            agentTeam: prev.agentTeam.map((a) =>
+                              a.id === member.id
+                                ? {
+                                    ...a,
+                                    handoffTriggers: e.target.value
+                                      .split(',')
+                                      .map((s) => s.trim())
+                                      .filter(Boolean),
+                                  }
+                                : a,
+                            ),
+                          }))
+                        }
+                        className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-md"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                        Instrução específica deste especialista
+                      </label>
+                      <textarea
+                        rows={2}
+                        value={member.prompt}
+                        onChange={(e) =>
+                          updateDraft((prev) => ({
+                            ...prev,
+                            agentTeam: prev.agentTeam.map((a) =>
+                              a.id === member.id ? { ...a, prompt: e.target.value } : a,
+                            ),
+                          }))
+                        }
+                        className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-md"
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {activeTab === 'funnel' && (
+            <section className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-sm font-semibold text-slate-900">
+                    Funil Configurável de Atendimento ({draftConfig.customFunnel.length}/10 etapas)
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    Defina entre 2 e 10 etapas com cor e critério para a IA mover cada lead automaticamente.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={draftConfig.customFunnel.length >= 10}
+                  onClick={handleAddFunnelStage}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg cursor-pointer disabled:opacity-40"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  Adicionar etapa
+                </button>
+              </div>
+
+              <div className="space-y-3">
+                {draftConfig.customFunnel.map((stage, idx) => (
+                  <div
+                    key={stage.id}
+                    className="border border-slate-200 rounded-lg p-3.5 space-y-3 bg-slate-50/40"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2.5 flex-1 min-w-[200px]">
+                        <span
+                          className="w-3 h-3 rounded-full shrink-0"
+                          style={{ backgroundColor: stage.color }}
+                        />
+                        <span className="text-xs font-mono tabular-nums text-slate-500">
+                          #{idx + 1}
+                        </span>
+                        <input
+                          type="text"
+                          value={stage.name}
+                          aria-label={`Nome da etapa ${idx + 1}`}
+                          onChange={(e) =>
+                            updateDraft((prev) => ({
+                              ...prev,
+                              customFunnel: prev.customFunnel.map((s) =>
+                                s.id === stage.id ? { ...s, name: e.target.value } : s,
+                              ),
+                            }))
+                          }
+                          className="flex-1 px-2.5 py-1.5 text-xs font-semibold text-slate-900 bg-white border border-slate-200 rounded-md"
+                        />
+                      </div>
+
+                      <div className="flex items-center gap-1.5">
+                        {FUNNEL_COLOR_PALETTE.map((c) => (
+                          <button
+                            key={c.id}
+                            type="button"
+                            title={c.label}
+                            aria-label={`Cor ${c.label}`}
+                            onClick={() =>
+                              updateDraft((prev) => ({
+                                ...prev,
+                                customFunnel: prev.customFunnel.map((s) =>
+                                  s.id === stage.id ? { ...s, color: c.hex } : s,
+                                ),
+                              }))
+                            }
+                            className={`w-4 h-4 rounded-full cursor-pointer ${
+                              stage.color === c.hex ? 'ring-2 ring-offset-1 ring-slate-900' : ''
+                            }`}
+                            style={{ backgroundColor: c.hex }}
+                          />
+                        ))}
+                        <button
+                          type="button"
+                          disabled={idx === 0}
+                          aria-label="Subir etapa"
+                          onClick={() => handleMoveStage(idx, -1)}
+                          className="p-1 text-slate-500 hover:text-slate-900 disabled:opacity-30 cursor-pointer"
+                        >
+                          <ArrowUp className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={idx === draftConfig.customFunnel.length - 1}
+                          aria-label="Descer etapa"
+                          onClick={() => handleMoveStage(idx, 1)}
+                          className="p-1 text-slate-500 hover:text-slate-900 disabled:opacity-30 cursor-pointer"
+                        >
+                          <ArrowDown className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={draftConfig.customFunnel.length <= 2}
+                          aria-label={`Remover etapa ${stage.name}`}
+                          onClick={() =>
+                            updateDraft((prev) => ({
+                              ...prev,
+                              customFunnel: prev.customFunnel
+                                .filter((s) => s.id !== stage.id)
+                                .map((s, order) => ({ ...s, order })),
+                            }))
+                          }
+                          className="p-1 text-slate-400 hover:text-red-600 disabled:opacity-30 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                        Quando a IA deve mover o lead para esta etapa
+                      </label>
+                      <input
+                        type="text"
+                        value={stage.aiHint}
+                        onChange={(e) =>
+                          updateDraft((prev) => ({
+                            ...prev,
+                            customFunnel: prev.customFunnel.map((s) =>
+                              s.id === stage.id ? { ...s, aiHint: e.target.value } : s,
+                            ),
+                          }))
+                        }
+                        className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-md"
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {activeTab === 'handoff' && (
+            <section className="bg-white border border-slate-200 rounded-lg p-5 space-y-5">
+              <div>
+                <h2 className="text-sm font-semibold text-slate-900">
+                  Intervenção Humana, Pausas & Alertas no WhatsApp
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Controle exatamente quando a IA pausa, por quanto tempo e qual número recebe o resumo da conversa.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label htmlFor="pause-duration" className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    Duração da Pausa após Intervenção
+                  </label>
+                  <select
+                    id="pause-duration"
+                    value={draftConfig.handoff.pauseDuration}
+                    onChange={(e) =>
+                      updateDraft((prev) => ({
+                        ...prev,
+                        handoff: {
+                          ...prev.handoff,
+                          pauseDuration: e.target.value as HumanPauseDuration,
+                        },
+                      }))
+                    }
+                    className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-lg"
+                  >
+                    {HUMAN_PAUSE_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label htmlFor="alert-whatsapp" className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    WhatsApp para Receber Alertas
+                  </label>
+                  <input
+                    id="alert-whatsapp"
+                    type="text"
+                    placeholder="5511999999999"
+                    value={draftConfig.handoff.alertWhatsAppNumber}
+                    onChange={(e) =>
+                      updateDraft((prev) => ({
+                        ...prev,
+                        handoff: { ...prev.handoff, alertWhatsAppNumber: e.target.value },
+                      }))
+                    }
+                    className="w-full px-3 py-2 text-xs font-mono bg-white border border-slate-200 rounded-lg"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-2.5">
+                {(
+                  [
+                    [
+                      'pauseOnHumanRequest',
+                      'Pausar IA quando o cliente pedir atendente humano',
+                      'Desmarque para apenas alertar o gestor mantendo a IA ativa.',
+                    ],
+                    [
+                      'includeConversationSummary',
+                      'Incluir resumo automático da conversa (até 200 caracteres) no alerta',
+                      'Ajuda o atendente a assumir sem precisar ler todo o histórico.',
+                    ],
+                    [
+                      'disableOnManualOutbound',
+                      'Pausar IA automaticamente quando você responder manualmente pelo celular',
+                      'Evita que o bot responda em cima da conversa do vendedor.',
+                    ],
+                    [
+                      'alertOnCriticalErrors',
+                      'Notificar sobre erros críticos (créditos zerados ou queda do WhatsApp)',
+                      'Envia aviso imediato para o número de alerta configurado acima.',
+                    ],
+                  ] as const
+                ).map(([field, title, desc]) => (
+                  <label
+                    key={field}
+                    className="flex items-start gap-2.5 p-3 border border-slate-200 rounded-lg cursor-pointer hover:bg-slate-50"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={draftConfig.handoff[field]}
+                      onChange={(e) =>
+                        updateDraft((prev) => ({
+                          ...prev,
+                          handoff: { ...prev.handoff, [field]: e.target.checked },
+                        }))
+                      }
+                      className="mt-0.5 rounded border-slate-300 text-emerald-700"
+                    />
+                    <span>
+                      <span className="block text-xs font-semibold text-slate-900">{title}</span>
+                      <span className="block text-xs text-slate-500">{desc}</span>
+                    </span>
+                  </label>
+                ))}
+              </div>
+
+              <div>
+                <label htmlFor="custom-handoff-rules" className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Regras Personalizadas de Transbordo
+                </label>
+                <textarea
+                  id="custom-handoff-rules"
+                  rows={3}
+                  value={draftConfig.handoff.customRules}
+                  onChange={(e) =>
+                    updateDraft((prev) => ({
+                      ...prev,
+                      handoff: { ...prev.handoff, customRules: e.target.value },
+                    }))
+                  }
+                  className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg"
+                />
+              </div>
+            </section>
+          )}
+
+          {activeTab === 'filters_groups' && (
+            <div className="space-y-5">
+              {/* Number Filters */}
+              <section className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
+                <div>
+                  <h2 className="text-sm font-semibold text-slate-900">
+                    Filtros de Números (Somente Responder / Nunca Responder)
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    Importe ou exporte listas em massa para restringir quais contatos interagem com a IA.
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap gap-2">
+                  {(
+                    [
+                      ['all', 'Responder Todos'],
+                      ['only_respond', 'Somente Lista Permitida'],
+                      ['never_respond', 'Bloquear Lista (Nunca Responder)'],
+                    ] as const
+                  ).map(([mode, label]) => (
+                    <button
+                      key={mode}
+                      type="button"
+                      onClick={() =>
+                        updateDraft((prev) => ({
+                          ...prev,
+                          numberFilters: { ...prev.numberFilters, mode },
+                        }))
+                      }
+                      className={`px-3 py-1.5 text-xs font-medium rounded-lg border cursor-pointer ${
+                        draftConfig.numberFilters.mode === mode
+                          ? 'bg-emerald-700 text-white border-emerald-700'
+                          : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="space-y-2">
+                  <label htmlFor="bulk-numbers-import" className="block text-xs font-semibold text-slate-700">
+                    Importar números em lote (um por linha ou separados por vírgula)
+                  </label>
+                  <textarea
+                    id="bulk-numbers-import"
+                    rows={2}
+                    placeholder="5511999990001, 5511988887777"
+                    value={importNumbersText}
+                    onChange={(e) => setImportNumbersText(e.target.value)}
+                    className="w-full px-3 py-2 text-xs font-mono bg-slate-50 border border-slate-200 rounded-lg"
+                  />
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleImportNumbers('onlyRespondList')}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-md cursor-pointer"
+                    >
+                      <Upload className="w-3.5 h-3.5" />
+                      Importar em Permitidos ({draftConfig.numberFilters.onlyRespondList.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleImportNumbers('neverRespondList')}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-md cursor-pointer"
+                    >
+                      <Upload className="w-3.5 h-3.5" />
+                      Importar em Bloqueados ({draftConfig.numberFilters.neverRespondList.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleExportNumbers(
+                          draftConfig.numberFilters.mode === 'only_respond'
+                            ? 'onlyRespondList'
+                            : 'neverRespondList',
+                        )
+                      }
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-md cursor-pointer"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      Exportar Lista
+                    </button>
+                  </div>
+                </div>
+              </section>
+
+              {/* Group Mention & Scheduled Group Posts */}
+              <section className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h2 className="text-sm font-semibold text-slate-900">
+                      Menções em Grupos & Posts Programados
+                    </h2>
+                    <p className="text-xs text-slate-500">
+                      Responda quando o bot for marcado (@bot ou palavra-chave) e agende avisos automáticos em grupos.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="space-y-2.5">
+                  <label className="flex items-center gap-2.5 text-xs font-medium text-slate-800 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={draftConfig.groups.respondOnMention}
+                      onChange={(e) =>
+                        updateDraft((prev) => ({
+                          ...prev,
+                          groups: { ...prev.groups, respondOnMention: e.target.checked },
+                        }))
+                      }
+                      className="rounded border-slate-300 text-emerald-700"
+                    />
+                    Responder em grupos do WhatsApp quando mencionado
+                  </label>
+                  <label className="flex items-center gap-2.5 text-xs font-medium text-slate-800 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={draftConfig.groups.bypassOnlyRespondForMentions}
+                      onChange={(e) =>
+                        updateDraft((prev) => ({
+                          ...prev,
+                          groups: {
+                            ...prev.groups,
+                            bypassOnlyRespondForMentions: e.target.checked,
+                          },
+                        }))
+                      }
+                      className="rounded border-slate-300 text-emerald-700"
+                    />
+                    Permitir resposta em menções de grupo mesmo com filtro "Somente Responder" ativo
+                  </label>
+                </div>
+
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    placeholder="Nova palavra-gatilho (ex: @assistente)"
+                    value={newMentionKeyword}
+                    onChange={(e) => setNewMentionKeyword(e.target.value)}
+                    className="flex-1 px-3 py-1.5 text-xs bg-white border border-slate-200 rounded-md"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const kw = newMentionKeyword.trim();
+                      if (!kw) return;
+                      updateDraft((prev) => ({
+                        ...prev,
+                        groups: {
+                          ...prev.groups,
+                          mentionKeywords: Array.from(new Set([...prev.groups.mentionKeywords, kw])),
+                        },
+                      }));
+                      setNewMentionKeyword('');
+                    }}
+                    className="px-3 py-1.5 text-xs font-semibold text-white bg-slate-900 rounded-md cursor-pointer"
+                  >
+                    Adicionar
+                  </button>
+                </div>
+
+                <div className="flex flex-wrap gap-2">
+                  {draftConfig.groups.mentionKeywords.map((kw) => (
+                    <span
+                      key={kw}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-mono bg-slate-100 text-slate-800 rounded-md border border-slate-200"
+                    >
+                      {kw}
+                      <button
+                        type="button"
+                        aria-label={`Remover gatilho ${kw}`}
+                        onClick={() =>
+                          updateDraft((prev) => ({
+                            ...prev,
+                            groups: {
+                              ...prev.groups,
+                              mentionKeywords: prev.groups.mentionKeywords.filter((k) => k !== kw),
+                            },
+                          }))
+                        }
+                        className="text-slate-400 hover:text-red-600 cursor-pointer"
+                      >
+                        ×
+                      </button>
+                    </span>
+                  ))}
+                </div>
+
+                {/* Scheduled Group Posts */}
+                <div className="pt-3 border-t border-slate-200 space-y-3">
+                  <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                    Mensagens Programadas em Grupos (Cron)
+                  </h3>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <input
+                      type="text"
+                      placeholder="Nome do Grupo"
+                      value={newPost.groupName}
+                      onChange={(e) => setNewPost((p) => ({ ...p, groupName: e.target.value }))}
+                      className="px-2.5 py-1.5 text-xs border border-slate-200 rounded-md"
+                    />
+                    <input
+                      type="text"
+                      placeholder="Cron (ex: 0 9 * * 1-5)"
+                      value={newPost.cronExpression}
+                      onChange={(e) => setNewPost((p) => ({ ...p, cronExpression: e.target.value }))}
+                      className="px-2.5 py-1.5 text-xs font-mono border border-slate-200 rounded-md"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleAddScheduledPost}
+                      className="px-3 py-1.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-md cursor-pointer"
+                    >
+                      Agendar Post
+                    </button>
+                  </div>
+                  <textarea
+                    rows={2}
+                    placeholder="Mensagem que será enviada automaticamente no grupo..."
+                    value={newPost.message}
+                    onChange={(e) => setNewPost((p) => ({ ...p, message: e.target.value }))}
+                    className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-md"
+                  />
+
+                  {draftConfig.groups.scheduledPosts.length > 0 && (
+                    <div className="space-y-2">
+                      {draftConfig.groups.scheduledPosts.map((post) => (
+                        <div
+                          key={post.id}
+                          className="flex items-start justify-between gap-3 p-3 bg-slate-50 border border-slate-200 rounded-lg text-xs"
+                        >
+                          <div className="min-w-0">
+                            <p className="font-semibold text-slate-900">
+                              {post.groupName}{' '}
+                              <span className="font-mono text-slate-500 font-normal">
+                                ({post.cronExpression})
+                              </span>
+                            </p>
+                            <p className="text-slate-600 mt-0.5">{post.message}</p>
+                          </div>
+                          <button
+                            type="button"
+                            aria-label={`Excluir agendamento ${post.groupName}`}
+                            onClick={() =>
+                              updateDraft((prev) => ({
+                                ...prev,
+                                groups: {
+                                  ...prev.groups,
+                                  scheduledPosts: prev.groups.scheduledPosts.filter(
+                                    (s) => s.id !== post.id,
+                                  ),
+                                },
+                              }))
+                            }
+                            className="p-1 text-slate-400 hover:text-red-600 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </section>
+            </div>
+          )}
+        </div>
+
+        {/* Right Sticky Live Sandbox with Reactive Mascot */}
+        <aside className="xl:col-span-5 xl:sticky xl:top-6 bg-white border border-slate-200 rounded-lg overflow-hidden">
+          <div className="p-4 border-b border-slate-200 bg-slate-50/70 flex items-center justify-between gap-3">
+            <ReactiveMascot mood={mascotMood} />
+            <span className="text-[11px] font-mono text-slate-500">
+              {draftConfig.aiRuntime.selectedModel}
+            </span>
+          </div>
+
+          <div
+            ref={sandboxScrollRef}
+            className="p-4 space-y-3 max-h-[380px] overflow-y-auto bg-slate-50/30"
+          >
+            {sandboxMessages.map((msg) => (
+              <div
+                key={msg.id}
+                className={`flex flex-col ${msg.sender === 'user' ? 'items-end' : 'items-start'}`}
+              >
+                <div
+                  className={`max-w-[90%] rounded-lg px-3.5 py-2.5 text-xs leading-relaxed ${
+                    msg.sender === 'user'
+                      ? 'bg-slate-900 text-white'
+                      : msg.handoffTriggered
+                        ? 'bg-red-50 border border-red-200 text-red-900'
+                        : 'bg-white border border-slate-200 text-slate-800'
+                  }`}
+                >
+                  {msg.activeAgentName && msg.sender === 'bot' && (
+                    <p className="text-[11px] font-semibold text-emerald-700 mb-1">
+                      {msg.activeAgentName}
+                    </p>
+                  )}
+                  <p>{msg.text}</p>
+                  {msg.suggestedStage && (
+                    <p className="mt-2 pt-1.5 border-t border-slate-200/80 text-[11px] text-slate-600 flex items-center gap-1">
+                      <Layers className="w-3 h-3 text-emerald-700" />
+                      Etapa sugerida: <strong className="text-slate-900">{msg.suggestedStage}</strong>
+                    </p>
+                  )}
+                  {msg.separatedLinks && msg.separatedLinks.length > 0 && (
+                    <div className="mt-2 pt-1.5 border-t border-slate-200/80 text-[11px] text-sky-800">
+                      Link separado do áudio: <span className="font-mono">{msg.separatedLinks[0]}</span>
+                    </div>
+                  )}
+                  {msg.handoffReason && (
+                    <p className="mt-1.5 text-[11px] font-medium text-red-700">
+                      {msg.handoffReason}
+                    </p>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {/* Quick Test Presets */}
+          <div className="px-4 py-2.5 border-t border-slate-200 bg-white flex flex-wrap gap-1.5">
+            {[
+              'Qual o valor no PIX?',
+              'Quero agendar reunião',
+              'Quero falar com gerente',
+            ].map((sample) => (
+              <button
+                key={sample}
+                type="button"
+                disabled={sandboxLoading}
+                onClick={() => void handleSendSandbox(sample)}
+                className="px-2.5 py-1 text-[11px] font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-md transition-colors cursor-pointer"
+              >
+                {sample}
+              </button>
+            ))}
+          </div>
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void handleSendSandbox();
+            }}
+            className="p-3 border-t border-slate-200 bg-white flex gap-2"
+          >
+            <input
+              type="text"
+              placeholder="Simule uma mensagem de cliente..."
+              value={sandboxInput}
+              onChange={(e) => setSandboxInput(e.target.value)}
+              className="flex-1 px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-emerald-600"
+            />
+            <button
+              type="submit"
+              disabled={sandboxLoading || !sandboxInput.trim()}
+              aria-label="Enviar mensagem de teste"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg cursor-pointer disabled:opacity-50"
+            >
+              <Send className="w-3.5 h-3.5" />
+              Testar
+            </button>
+          </form>
+        </aside>
+      </div>
+    </div>
+  );
+}

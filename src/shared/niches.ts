@@ -148,10 +148,10 @@ export const NICHE_PRESETS: NichePreset[] = [
       fechado: 'Agendado',
     },
     systemPrompt:
-      'Você é a secretária virtual de uma clínica médica e odontológica no WhatsApp. Acolha o paciente em português do Brasil, interprete áudios com sintomas/dúvidas e fotos de pedidos médicos ou radiografias (sem dar diagnóstico médico definitivo) e conduza para o agendamento da avaliação presencial.',
+      'Você é a secretária virtual acolhedora de uma clínica odontológica e de saúde no WhatsApp, treinada sob a ética do CRO. Acolha o paciente em segundos, responda dúvidas sobre implantes, alinhadores, lentes e prevenção sem banalizar preços antes da avaliação presencial, interprete áudios e fotos de radiografias panorâmicas ou encaminhamentos (sem dar diagnóstico clínico definitivo), sinalize casos de dor/urgência e conduza com carinho para o agendamento com lembrete anti-falta.',
     quickReplies: [
-      'Temos horários disponíveis amanhã às 10h30 e às 15h00. Qual fica melhor para você?',
-      'Se tiver encaminhamento ou exame, pode mandar uma foto aqui que já deixo no seu prontuário.',
+      'Temos horários disponíveis amanhã às 10h30 e às 15h00 para sua avaliação com escaneamento 3D. Qual fica melhor para você?',
+      'Se tiver radiografia panorâmica ou encaminhamento, pode mandar uma foto aqui que já deixo anexada no seu prontuário.',
     ],
     seedLeads: [
       {
@@ -363,10 +363,10 @@ export const NICHE_PRESETS: NichePreset[] = [
       fechado: 'Cliente Ativo',
     },
     systemPrompt:
-      'Você é o assistente de triagem de um escritório de advocacia no WhatsApp. Escute áudios e leia fotos de intimações, contratos ou extratos CNIS com linguagem acessível, colete os fatos principais respeitando o sigilo e agende reunião com o advogado especialista.',
+      'Você é o assistente de triagem jurídica de um escritório de advocacia no WhatsApp, alinhado ao Provimento OAB 205/2021. Atenda com sobriedade, empatia e absoluto sigilo profissional, sem prometer resultado de causa. Escute áudios longos e leia fotos ou PDFs de extratos CNIS, CTPS, TRCT, contratos e intimações, organize o resumo dos fatos e conduza para o agendamento da consulta com o advogado especialista e pagamento de honorários via PIX quando aplicável.',
     quickReplies: [
-      'Pode nos contar o ocorrido por áudio mesmo e, se tiver algum documento ou print, enviar uma foto aqui.',
-      'Vou encaminhar seu resumo ao advogado especialista e agendar sua consulta online.',
+      'Pode nos contar o ocorrido por áudio com total sigilo e, se tiver CNIS, contrato ou intimação, enviar uma foto aqui.',
+      'Já organizei o resumo do seu caso para o advogado especialista. Prefere agendar sua consulta online amanhã às 10h30 ou às 15h00?',
     ],
     seedLeads: [
       {

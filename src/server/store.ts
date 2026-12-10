@@ -87,6 +87,13 @@ import {
   type TenantCompanyProfile,
   type TenantKnowledgeBase,
 } from '../shared/tenantKnowledge.js';
+import {
+  createDefaultPlatformConfig,
+  type CalendarMeetingRecord,
+  type FollowUpHistoryItem,
+  type TenantPlatformConfig,
+  type TrainingQaItem,
+} from '../shared/agentPlatform.js';
 
 export interface AppStore {
   leads: Lead[];
@@ -800,6 +807,59 @@ export function createInitialStore(): AppStore {
 
 export const store = createInitialStore();
 
+interface TenantWorkspaceSnapshot {
+  leads: Lead[];
+  invoices: Invoice[];
+  settings: BotSettings;
+}
+
+const tenantWorkspaces = new Map<string, TenantWorkspaceSnapshot>();
+
+function saveCurrentTenantWorkspace(): void {
+  if (!store.activeTenantId) return;
+  tenantWorkspaces.set(store.activeTenantId, {
+    leads: store.leads,
+    invoices: store.invoices,
+    settings: { ...store.settings },
+  });
+}
+
+function buildFreshWorkspaceForTenant(tenant: TenantRecord): TenantWorkspaceSnapshot {
+  const preset = getNichePreset(tenant.nicheId);
+  return {
+    leads: cloneLeads(preset.seedLeads),
+    invoices: cloneInvoices(preset.seedInvoices),
+    settings: {
+      ...store.settings,
+      activeNicheId: preset.id,
+      botNiche: preset.name,
+      companyName: tenant.companyName,
+      systemPrompt: preset.systemPrompt,
+    },
+  };
+}
+
+export function getTenantWorkspaceData(tenantId: string): TenantWorkspaceSnapshot | null {
+  if (tenantId === store.activeTenantId) {
+    return {
+      leads: store.leads,
+      invoices: store.invoices,
+      settings: store.settings,
+    };
+  }
+  const existing = tenantWorkspaces.get(tenantId);
+  if (existing) return existing;
+  const tenant = store.tenants.find((t) => t.id === tenantId);
+  if (!tenant) return null;
+  const fresh = buildFreshWorkspaceForTenant(tenant);
+  tenantWorkspaces.set(tenantId, fresh);
+  return fresh;
+}
+
+export function deleteTenantWorkspaceData(tenantId: string): void {
+  tenantWorkspaces.delete(tenantId);
+}
+
 export function getActiveNiche(): NichePreset {
   return getNichePreset(store.settings.activeNicheId);
 }
@@ -892,6 +952,7 @@ export function applyNicheEnvironment(
     store.invoices = cloneInvoices(preset.seedInvoices);
     if (activeTenant) {
       activeTenant.catalogItems = createSeedCatalogForNiche(preset.id);
+      activeTenant.platformConfig = createDefaultPlatformConfig(preset, activeTenant.companyName);
       persistTenantsState();
     }
   }
@@ -974,6 +1035,7 @@ export function provisionTenant(input: {
   store.tenants.unshift(tenant);
 
   if (input.activateImmediately !== false) {
+    saveCurrentTenantWorkspace();
     store.activeTenantId = tenant.id;
     store.settings.activeNicheId = preset.id;
     store.settings.botNiche = preset.name;
@@ -981,6 +1043,9 @@ export function provisionTenant(input: {
     store.settings.systemPrompt = preset.systemPrompt;
     store.leads = cloneLeads(preset.seedLeads);
     store.invoices = cloneInvoices(preset.seedInvoices);
+    saveCurrentTenantWorkspace();
+  } else {
+    tenantWorkspaces.set(tenant.id, buildFreshWorkspaceForTenant(tenant));
   }
 
   recordTenantTelemetry(
@@ -1037,14 +1102,17 @@ export function activateTenantWorkspace(tenantId: string): TenantRecord | null {
   const tenant = store.tenants.find((t) => t.id === tenantId);
   if (!tenant) return null;
 
-  const preset = getNichePreset(tenant.nicheId);
+  if (store.activeTenantId !== tenant.id) {
+    saveCurrentTenantWorkspace();
+  }
+
+  const saved = tenantWorkspaces.get(tenant.id) ?? buildFreshWorkspaceForTenant(tenant);
+  tenantWorkspaces.set(tenant.id, saved);
+
   store.activeTenantId = tenant.id;
-  store.settings.activeNicheId = preset.id;
-  store.settings.botNiche = preset.name;
-  store.settings.companyName = tenant.companyName;
-  store.settings.systemPrompt = preset.systemPrompt;
-  store.leads = cloneLeads(preset.seedLeads);
-  store.invoices = cloneInvoices(preset.seedInvoices);
+  store.settings = { ...saved.settings, companyName: tenant.companyName };
+  store.leads = saved.leads;
+  store.invoices = saved.invoices;
 
   persistTenantsState();
   notifyStoreChanged();
@@ -2032,19 +2100,22 @@ export function recordCatalogMentionsFromText(tenantId: string, text: string): C
 // PIX INSTANT CONFIRMATION WEBHOOK STATE & VAULT HELPERS
 // =========================================================================
 
-function pixWebhookVaultKey(tenantId: string): string {
+export function pixWebhookVaultKey(tenantId: string): string {
   return `pix-webhook:${tenantId}`;
 }
 
-export function resolveTenantByIdentifier(identifier?: string): TenantRecord {
-  if (identifier && identifier.trim()) {
-    const clean = identifier.trim().toLowerCase();
-    const matched = store.tenants.find(
+export function resolveTenantByIdentifierStrict(identifier?: string): TenantRecord | null {
+  if (!identifier || !identifier.trim()) return null;
+  const clean = identifier.trim().toLowerCase();
+  return (
+    store.tenants.find(
       (t) => t.id.toLowerCase() === clean || t.slug.toLowerCase() === clean,
-    );
-    if (matched) return matched;
-  }
-  return getActiveTenant();
+    ) ?? null
+  );
+}
+
+export function resolveTenantByIdentifier(identifier?: string): TenantRecord {
+  return resolveTenantByIdentifierStrict(identifier) ?? getActiveTenant();
 }
 
 export function getTenantPixWebhookSecret(tenantId: string): string {
@@ -2210,6 +2281,146 @@ export function recordTenantPixWebhookLog(
   persistTenantsState();
   notifyStoreChanged();
   return record;
+}
+
+export function mcpTokenVaultKey(tenantId: string): string {
+  return `mcp_token_${tenantId}`;
+}
+
+function maskMcpToken(raw: string): string {
+  if (raw.length <= 10) return 'mcp_••••';
+  return `${raw.slice(0, 8)}••••${raw.slice(-4)}`;
+}
+
+export function getTenantPlatformConfig(tenantId: string): TenantPlatformConfig {
+  const tenant = store.tenants.find((t) => t.id === tenantId) ?? getActiveTenant();
+  if (!tenant.platformConfig) {
+    const niche = getNichePreset(tenant.nicheId);
+    tenant.platformConfig = createDefaultPlatformConfig(niche, tenant.companyName);
+  }
+  const existingSecret = getTenantKeySecret(mcpTokenVaultKey(tenant.id));
+  if (!existingSecret) {
+    const freshToken = `mcp_live_${crypto.randomBytes(18).toString('hex')}`;
+    storeTenantKeySecret(mcpTokenVaultKey(tenant.id), freshToken);
+    tenant.platformConfig.mcp.tokenMasked = maskMcpToken(freshToken);
+  } else {
+    tenant.platformConfig.mcp.tokenMasked = maskMcpToken(existingSecret);
+  }
+  return tenant.platformConfig;
+}
+
+export function getTenantMcpSecret(tenantId: string): string {
+  getTenantPlatformConfig(tenantId);
+  return getTenantKeySecret(mcpTokenVaultKey(tenantId)) ?? '';
+}
+
+export function rotateTenantMcpToken(tenantId: string): {
+  token: string;
+  config: TenantPlatformConfig;
+} {
+  const tenant = store.tenants.find((t) => t.id === tenantId) ?? getActiveTenant();
+  const cfg = getTenantPlatformConfig(tenant.id);
+  const freshToken = `mcp_live_${crypto.randomBytes(18).toString('hex')}`;
+  storeTenantKeySecret(mcpTokenVaultKey(tenant.id), freshToken);
+  cfg.mcp.tokenMasked = maskMcpToken(freshToken);
+  tenant.platformConfig = cfg;
+  persistTenantsState();
+  notifyStoreChanged();
+  return { token: freshToken, config: cfg };
+}
+
+export function updateTenantPlatformConfig(
+  tenantId: string,
+  patch: Partial<TenantPlatformConfig>,
+): TenantPlatformConfig {
+  const tenant = store.tenants.find((t) => t.id === tenantId) ?? getActiveTenant();
+  const current = getTenantPlatformConfig(tenant.id);
+  const next: TenantPlatformConfig = {
+    ...current,
+    ...(patch.trainingItems ? { trainingItems: patch.trainingItems } : {}),
+    ...(patch.agentTeam ? { agentTeam: patch.agentTeam } : {}),
+    ...(patch.customFunnel ? { customFunnel: patch.customFunnel } : {}),
+    ...(patch.handoff ? { handoff: { ...current.handoff, ...patch.handoff } } : {}),
+    ...(patch.numberFilters
+      ? { numberFilters: { ...current.numberFilters, ...patch.numberFilters } }
+      : {}),
+    ...(patch.groups ? { groups: { ...current.groups, ...patch.groups } } : {}),
+    ...(patch.aiRuntime ? { aiRuntime: { ...current.aiRuntime, ...patch.aiRuntime } } : {}),
+    ...(patch.calendar ? { calendar: { ...current.calendar, ...patch.calendar } } : {}),
+    ...(patch.externalTools ? { externalTools: patch.externalTools } : {}),
+    ...(patch.mcp
+      ? {
+          mcp: {
+            ...current.mcp,
+            ...patch.mcp,
+            tokenMasked: current.mcp.tokenMasked,
+          },
+        }
+      : {}),
+    ...(patch.followUp ? { followUp: { ...current.followUp, ...patch.followUp } } : {}),
+    ...(patch.customMessageTemplates
+      ? { customMessageTemplates: patch.customMessageTemplates.slice(0, 60) }
+      : {}),
+  };
+
+  tenant.platformConfig = next;
+  if (patch.aiRuntime?.selectedModel && tenant.id === store.activeTenantId) {
+    store.settings.geminiModel = patch.aiRuntime.selectedModel;
+  }
+  persistTenantsState();
+  notifyStoreChanged();
+  return next;
+}
+
+export function addOrUpdateTrainingQa(
+  tenantId: string,
+  item: TrainingQaItem,
+): TenantPlatformConfig {
+  const cfg = getTenantPlatformConfig(tenantId);
+  const idx = cfg.trainingItems.findIndex((t) => t.id === item.id);
+  if (idx >= 0) {
+    cfg.trainingItems[idx] = item;
+  } else {
+    cfg.trainingItems.unshift(item);
+  }
+  persistTenantsState();
+  notifyStoreChanged();
+  return cfg;
+}
+
+export function recordFollowUpSent(
+  tenantId: string,
+  entry: Omit<FollowUpHistoryItem, 'id' | 'sentAt'>,
+): FollowUpHistoryItem {
+  const cfg = getTenantPlatformConfig(tenantId);
+  const record: FollowUpHistoryItem = {
+    id: `fu-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+    sentAt: new Date().toISOString(),
+    ...entry,
+  };
+  cfg.followUp.history.unshift(record);
+  if (cfg.followUp.history.length > 50) {
+    cfg.followUp.history.length = 50;
+  }
+  persistTenantsState();
+  notifyStoreChanged();
+  return record;
+}
+
+export function upsertTenantCalendarEvent(
+  tenantId: string,
+  event: CalendarMeetingRecord,
+): CalendarMeetingRecord {
+  const cfg = getTenantPlatformConfig(tenantId);
+  const idx = cfg.calendar.events.findIndex((e) => e.id === event.id);
+  if (idx >= 0) {
+    cfg.calendar.events[idx] = event;
+  } else {
+    cfg.calendar.events.unshift(event);
+  }
+  persistTenantsState();
+  notifyStoreChanged();
+  return event;
 }
 
 

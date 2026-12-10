@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  Bot,
   Calculator,
   Check,
   Copy,
   Download,
+  FileCheck2,
   FileText,
   Globe,
   KeyRound,
@@ -14,11 +16,14 @@ import {
   LogOut,
   Menu,
   MessageSquare,
+  Plug,
   Plus,
+  Repeat,
   Settings,
   ShieldAlert,
   ShieldCheck,
   ShoppingBag,
+  Sparkles,
   Webhook,
   X,
 } from 'lucide-react';
@@ -73,6 +78,15 @@ import {
   updateTenantAiKeyApi,
   updateTenantKnowledgeApi,
   updateTenantLicenseApi,
+  addTrainingQaApi,
+  autoGenerateAgentTeamApi,
+  createCalendarEventApi,
+  decideTrainingQaApi,
+  rotateMcpTokenApi,
+  sendCalendarReminderApi,
+  sendFollowUpDraftApi,
+  testAgentSandboxApi,
+  updatePlatformConfigApi,
   updateTenantWebhookApi,
   validateLicenseKeyApi,
   type AppStateResponse,
@@ -80,6 +94,11 @@ import {
 import { formatBRL, type Invoice, type LeadStage } from '../shared/consortium';
 import { PLAN_SPECS, type TenantRecord } from '../shared/tenants';
 import { useFirebaseAuth } from './components/FirebaseAuthProvider';
+import { DashboardIaView } from './components/DashboardIaView';
+import { FollowUpView } from './components/FollowUpView';
+import { AgentStudioView } from './components/AgentStudioView';
+import { IntegrationsHubView } from './components/IntegrationsHubView';
+import { MessageTemplatesGalleryView } from './components/MessageTemplatesGalleryView';
 import { LeadsView } from './components/LeadsView';
 import { ConversationsView } from './components/ConversationsView';
 import { CatalogRankingView } from './components/CatalogRankingView';
@@ -95,8 +114,13 @@ import { NewLeadModal } from './components/NewLeadModal';
 import { QrMatrix } from './components/QrMatrix';
 
 type SectionKey =
+  | 'dashboard_ia'
   | 'crm'
   | 'conversas'
+  | 'followup'
+  | 'modelos'
+  | 'editor_agente'
+  | 'integracoes'
   | 'catalogo'
   | 'simulador'
   | 'faturas'
@@ -111,8 +135,13 @@ type AppSurface = 'landing' | 'workspace';
 const REF_STORAGE_KEY = 'zapsaas_partner_ref';
 
 const NAV_ITEMS: Array<{ key: SectionKey; label: string; icon: typeof LayoutDashboard }> = [
+  { key: 'dashboard_ia', label: 'Dashboard IA', icon: Sparkles },
   { key: 'crm', label: 'Painel CRM', icon: LayoutDashboard },
   { key: 'conversas', label: 'Conversas IA', icon: MessageSquare },
+  { key: 'followup', label: 'Follow-up', icon: Repeat },
+  { key: 'modelos', label: 'Modelos WhatsApp', icon: FileCheck2 },
+  { key: 'editor_agente', label: 'Editor & Equipe', icon: Bot },
+  { key: 'integracoes', label: 'Integrações & MCP', icon: Plug },
   { key: 'catalogo', label: 'Catálogo Business', icon: ShoppingBag },
   { key: 'simulador', label: 'Propostas e Cards', icon: Calculator },
   { key: 'faturas', label: 'Faturas e PIX', icon: FileText },
@@ -124,7 +153,7 @@ const NAV_ITEMS: Array<{ key: SectionKey; label: string; icon: typeof LayoutDash
 ];
 
 function getInitialRoute(): { surface: AppSurface; section: SectionKey } {
-  if (typeof window === 'undefined') return { surface: 'landing', section: 'crm' };
+  if (typeof window === 'undefined') return { surface: 'landing', section: 'dashboard_ia' };
   const path = window.location.pathname;
   const params = new URLSearchParams(window.location.search);
   const refParam = params.get('ref')?.trim();
@@ -138,6 +167,21 @@ function getInitialRoute(): { surface: AppSurface; section: SectionKey } {
   if (path.startsWith('/admin')) {
     return { surface: 'workspace', section: 'admin' };
   }
+  if (path.startsWith('/dashboard')) {
+    return { surface: 'workspace', section: 'dashboard_ia' };
+  }
+  if (path.startsWith('/followup')) {
+    return { surface: 'workspace', section: 'followup' };
+  }
+  if (path.startsWith('/modelos')) {
+    return { surface: 'workspace', section: 'modelos' };
+  }
+  if (path.startsWith('/agente')) {
+    return { surface: 'workspace', section: 'editor_agente' };
+  }
+  if (path.startsWith('/integracoes')) {
+    return { surface: 'workspace', section: 'integracoes' };
+  }
   if (path.startsWith('/catalogo')) {
     return { surface: 'workspace', section: 'catalogo' };
   }
@@ -148,9 +192,9 @@ function getInitialRoute(): { surface: AppSurface; section: SectionKey } {
     return { surface: 'workspace', section: 'webhooks' };
   }
   if (path.startsWith('/app') || params.get('autostart') === '1') {
-    return { surface: 'workspace', section: 'crm' };
+    return { surface: 'workspace', section: 'dashboard_ia' };
   }
-  return { surface: 'landing', section: 'crm' };
+  return { surface: 'landing', section: 'dashboard_ia' };
 }
 
 function getSavedPartnerRef(): string | undefined {
@@ -363,6 +407,7 @@ export function App() {
               pixWebhookLogs: next.pixWebhookLogs,
               pixWebhookSummary: next.pixWebhookSummary,
               pixWebhookProviders: next.pixWebhookProviders,
+              platformConfig: next.platformConfig,
               geminiConfigured: next.geminiConfigured,
               whatsappConnected: next.whatsappConnected,
             };
@@ -451,7 +496,7 @@ export function App() {
           </a>
         </div>
 
-        <nav aria-label="Navegação principal" className="flex-1 p-3 space-y-1">
+        <nav aria-label="Navegação principal" className="flex-1 p-3 space-y-1 overflow-y-auto">
           {visibleNavItems.map((item) => {
             const Icon = item.icon;
             const active = section === item.key;
@@ -465,13 +510,23 @@ export function App() {
                     const nextUrl =
                       item.key === 'admin'
                         ? '/admin'
-                        : item.key === 'catalogo'
-                          ? '/catalogo'
-                          : item.key === 'chaves'
-                            ? '/chaves'
-                            : item.key === 'webhooks'
-                              ? '/webhooks'
-                              : '/app';
+                        : item.key === 'dashboard_ia'
+                          ? '/dashboard'
+                          : item.key === 'followup'
+                            ? '/followup'
+                            : item.key === 'modelos'
+                              ? '/modelos'
+                              : item.key === 'editor_agente'
+                              ? '/agente'
+                              : item.key === 'integracoes'
+                                ? '/integracoes'
+                                : item.key === 'catalogo'
+                                  ? '/catalogo'
+                                  : item.key === 'chaves'
+                                    ? '/chaves'
+                                    : item.key === 'webhooks'
+                                      ? '/webhooks'
+                                      : '/app';
                     if (window.location.pathname !== nextUrl) {
                       window.history.pushState({}, '', nextUrl);
                     }
@@ -577,7 +632,7 @@ export function App() {
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <nav aria-label="Navegação mobile" className="flex-1 p-3 space-y-1">
+            <nav aria-label="Navegação mobile" className="flex-1 p-3 space-y-1 overflow-y-auto">
               {visibleNavItems.map((item) => {
                 const Icon = item.icon;
                 const active = section === item.key;
@@ -779,6 +834,129 @@ export function App() {
             </div>
           ) : (
             <>
+              {section === 'dashboard_ia' && (
+                <DashboardIaView
+                  leads={state.leads}
+                  platformConfig={state.platformConfig}
+                  onDecideTraining={async (id, payload) => {
+                    const res = await decideTrainingQaApi(id, payload);
+                    setState(res.state);
+                  }}
+                  onAddTraining={async (payload) => {
+                    const res = await addTrainingQaApi(payload);
+                    setState(res.state);
+                  }}
+                  onOpenLeadConversation={(leadId) => {
+                    setSelectedLeadId(leadId);
+                    setSection('conversas');
+                  }}
+                  onOpenFollowUp={() => setSection('followup')}
+                  onOpenAgentStudio={() => setSection('editor_agente')}
+                />
+              )}
+
+              {section === 'followup' && (
+                <FollowUpView
+                  leads={state.leads}
+                  sessions={state.sessions}
+                  companyName={state.activeTenant.companyName}
+                  platformConfig={state.platformConfig}
+                  onSendFollowUp={async (payload) => {
+                    const res = await sendFollowUpDraftApi(payload);
+                    setState(res.state);
+                    return { whatsappDelivered: res.whatsappDelivered };
+                  }}
+                  onSaveFollowUpConfig={async (followUp) => {
+                    const res = await updatePlatformConfigApi({ followUp });
+                    setState(res.state);
+                  }}
+                  onOpenLeadConversation={(leadId) => {
+                    setSelectedLeadId(leadId);
+                    setSection('conversas');
+                  }}
+                />
+              )}
+
+              {section === 'modelos' && (
+                <MessageTemplatesGalleryView
+                  companyName={state.activeTenant.companyName}
+                  leads={state.leads}
+                  whatsappConnected={state.whatsappConnected}
+                  customTemplates={state.platformConfig.customMessageTemplates ?? []}
+                  onSaveCustomTemplates={async (customMessageTemplates) => {
+                    const res = await updatePlatformConfigApi({ customMessageTemplates });
+                    setState(res.state);
+                  }}
+                  onSendToLead={async (leadId, text) => {
+                    const res = await sendLeadMessage(leadId, {
+                      text,
+                      sender: 'corretor',
+                      triggerAi: false,
+                      authorName:
+                        user?.displayName ||
+                        user?.email?.split('@')[0] ||
+                        state.activeTenant.ownerName,
+                    });
+                    setState((prev) =>
+                      prev
+                        ? {
+                            ...prev,
+                            leads: prev.leads.map((l) => (l.id === leadId ? res.lead : l)),
+                          }
+                        : prev,
+                    );
+                  }}
+                  onOpenLeadConversation={(leadId) => {
+                    setSelectedLeadId(leadId);
+                    setSection('conversas');
+                  }}
+                />
+              )}
+
+              {section === 'editor_agente' && (
+                <AgentStudioView
+                  companyName={state.activeTenant.companyName}
+                  systemPrompt={state.settings.systemPrompt}
+                  platformConfig={state.platformConfig}
+                  onSavePlatformConfig={async (patch) => {
+                    const res = await updatePlatformConfigApi(patch);
+                    setState(res.state);
+                  }}
+                  onTestAgent={async (payload) => testAgentSandboxApi(payload)}
+                  onAutoGenerateTeam={async () => {
+                    const res = await autoGenerateAgentTeamApi();
+                    setState(res.state);
+                  }}
+                />
+              )}
+
+              {section === 'integracoes' && (
+                <IntegrationsHubView
+                  platformConfig={state.platformConfig}
+                  onSavePlatformConfig={async (patch) => {
+                    const res = await updatePlatformConfigApi(patch);
+                    setState(res.state);
+                  }}
+                  onCreateCalendarEvent={async (payload) => {
+                    const res = await createCalendarEventApi(payload);
+                    setState(res.state);
+                  }}
+                  onSendCalendarReminder={async (eventId) => {
+                    const res = await sendCalendarReminderApi(eventId);
+                    setState(res.state);
+                    return {
+                      reminderText: res.reminderText,
+                      whatsappDelivered: res.whatsappDelivered,
+                    };
+                  }}
+                  onRotateMcpToken={async () => {
+                    const res = await rotateMcpTokenApi();
+                    setState(res.state);
+                    return { token: res.token };
+                  }}
+                />
+              )}
+
               {section === 'crm' && (
                 <LeadsView
                   activeNiche={state.activeNiche}

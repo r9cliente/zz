@@ -33,6 +33,7 @@ import {
   getTenantCatalogConfig,
   getTenantCatalogItems,
   getTenantKnowledgeBase,
+  getTenantPlatformConfig,
   getTimeStampShort,
   getWhatsAppBusinessStatus,
   notifyStoreChanged,
@@ -40,6 +41,13 @@ import {
   store,
   upsertSyncedWhatsAppCatalogItems,
 } from './store.js';
+import {
+  evaluateNumberFilter,
+  extractLinksFromText,
+  normalizeExtendedWhatsAppMessage,
+  sanitizeWhatsAppMarkdownLinks,
+  shouldRespondInGroup,
+} from '../shared/agentPlatform.js';
 import type { BaileysCatalogProductLike } from '../shared/catalog.js';
 import { emitTenantWebhookEvent } from './webhookDispatcher.js';
 
@@ -466,10 +474,38 @@ class WhatsAppManager {
   ): Promise<void> {
     const jid = msg.key.remoteJid;
     if (!jid || msg.key.fromMe || jid === 'status@broadcast') return;
-    if (store.settings.ignoreGroups && jid.endsWith('@g.us')) return;
 
+    const platformCfg = getTenantPlatformConfig(store.activeTenantId);
     const content = msg.message;
     if (!content) return;
+
+    const rawTextPreview =
+      content.conversation ||
+      content.extendedTextMessage?.text ||
+      content.imageMessage?.caption ||
+      '';
+    const isGroup = jid.endsWith('@g.us');
+    let isGroupMention = false;
+    if (isGroup) {
+      const mentionedJids = content.extendedTextMessage?.contextInfo?.mentionedJid ?? [];
+      isGroupMention = shouldRespondInGroup(
+        rawTextPreview,
+        mentionedJids,
+        sock.user?.id,
+        platformCfg.groups,
+      );
+      if (store.settings.ignoreGroups && !isGroupMention) return;
+    }
+
+    const senderFilterCheck = evaluateNumberFilter(
+      msg.key.participant || jid,
+      platformCfg.numberFilters,
+      {
+        isGroupMention,
+        bypassOnlyRespondForMentions: platformCfg.groups.bypassOnlyRespondForMentions,
+      },
+    );
+    if (!senderFilterCheck.allowed) return;
 
     const lead = findOrCreateLeadFromWhatsApp(jid, msg.pushName ?? undefined);
     const time = getTimeStampShort();
@@ -478,11 +514,11 @@ class WhatsAppManager {
 
     const imageMsg = content.imageMessage;
     const audioMsg = content.audioMessage;
-    const textContent =
-      content.conversation ||
-      content.extendedTextMessage?.text ||
-      imageMsg?.caption ||
-      '';
+    let textContent = rawTextPreview;
+    const extendedMsg =
+      !imageMsg && !audioMsg && !textContent.trim()
+        ? normalizeExtendedWhatsAppMessage(content as unknown as Record<string, unknown>)
+        : null;
 
     let imageBuffer: Buffer | undefined;
     let imageMimeType: string | undefined;
@@ -541,6 +577,15 @@ class WhatsAppManager {
         mediaMimeType: audioMime,
         transcript: audioTranscript,
       });
+    } else if (extendedMsg) {
+      textContent = extendedMsg.normalizedText;
+      lead.messages.push({
+        id: `msg-${Date.now()}-${Math.random().toString(16).slice(2, 6)}`,
+        sender: 'cliente',
+        text: extendedMsg.normalizedText,
+        timestamp: time,
+        mediaType: extendedMsg.mediaType,
+      });
     } else if (textContent.trim()) {
       lead.messages.push({
         id: `msg-${Date.now()}-${Math.random().toString(16).slice(2, 6)}`,
@@ -558,7 +603,7 @@ class WhatsAppManager {
       leadId: lead.id,
       customerName: lead.name,
       phone: lead.phone,
-      mediaType: imageMsg ? 'image' : audioMsg ? 'audio' : 'text',
+      mediaType: imageMsg ? 'image' : audioMsg ? 'audio' : extendedMsg?.mediaType ?? 'text',
       text: textContent.trim() || audioTranscript || '',
       channel: 'whatsapp_baileys',
     });
@@ -601,12 +646,17 @@ class WhatsAppManager {
         },
         tenantKnowledge: getTenantKnowledgeBase(store.activeTenantId),
       });
-      recordCatalogMentionsFromText(store.activeTenantId, replyText);
+      const cleanReply = sanitizeWhatsAppMarkdownLinks(replyText);
+      recordCatalogMentionsFromText(store.activeTenantId, cleanReply);
 
       if (shouldReplyWithAudio) {
+        const splitAudio = platformCfg.aiRuntime.separateLinksFromAudio
+          ? extractLinksFromText(cleanReply)
+          : { spokenText: cleanReply, links: [] };
+        const textForTts = splitAudio.spokenText || cleanReply;
         const wavBuffer = await synthesizeWithTenantOrEnv(
           activeKeys,
-          replyText,
+          textForTts,
           store.settings.ttsVoice,
           store.settings.ttsTone,
           store.settings.ttsSpeed,
@@ -621,20 +671,32 @@ class WhatsAppManager {
         lead.messages.push({
           id: `msg-${Date.now()}-ai`,
           sender: 'ia',
-          text: replyText,
+          text: textForTts,
           timestamp: getTimeStampShort(),
           mediaType: 'audio',
           mediaUrl: savedOut.url,
           mediaMimeType: 'audio/wav',
-          transcript: replyText,
+          transcript: textForTts,
           whatsappDelivered: true,
         });
+        if (splitAudio.links.length > 0) {
+          const linksText = `Links mencionados:\n${splitAudio.links.join('\n')}`;
+          await sock.sendMessage(jid, { text: linksText });
+          lead.messages.push({
+            id: `msg-${Date.now()}-links`,
+            sender: 'ia',
+            text: linksText,
+            timestamp: getTimeStampShort(),
+            mediaType: 'text',
+            whatsappDelivered: true,
+          });
+        }
       } else {
-        await sock.sendMessage(jid, { text: replyText });
+        await sock.sendMessage(jid, { text: cleanReply });
         lead.messages.push({
           id: `msg-${Date.now()}-ai`,
           sender: 'ia',
-          text: replyText,
+          text: cleanReply,
           timestamp: getTimeStampShort(),
           mediaType: 'text',
           whatsappDelivered: true,

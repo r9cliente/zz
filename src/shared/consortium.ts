@@ -4,7 +4,16 @@ export type LeadStage = 'novo' | 'qualificado' | 'simulacao' | 'proposta' | 'fec
 
 export type InvoiceStatus = 'pendente' | 'pago' | 'vencido';
 
-export type MessageMediaType = 'text' | 'image' | 'audio';
+export type MessageMediaType =
+  | 'text'
+  | 'image'
+  | 'audio'
+  | 'sticker'
+  | 'location'
+  | 'contact'
+  | 'video'
+  | 'document'
+  | 'poll';
 
 export type SessionStatus = 'desconectado' | 'conectando' | 'aguardando_qr' | 'conectado';
 

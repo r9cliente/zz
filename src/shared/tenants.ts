@@ -4,6 +4,7 @@ import type { TenantWebhookPublic, WebhookDeliveryRecord } from './webhooks.js';
 import type { CatalogProduct, CatalogSalesConfig } from './catalog.js';
 import type { PixWebhookConfig, PixWebhookLogRecord } from './pixWebhook.js';
 import type { TenantKnowledgeBase } from './tenantKnowledge.js';
+import type { TenantPlatformConfig } from './agentPlatform.js';
 
 export type PlanId = 'trial' | 'starter' | 'pro' | 'enterprise';
 export type LicenseStatus = 'ativa' | 'trial' | 'carencia' | 'suspensa' | 'expirada';
@@ -137,6 +138,7 @@ export interface TenantRecord {
   pixWebhookLogs?: PixWebhookLogRecord[];
   processedPixEndToEndIds?: string[];
   knowledgeBase?: TenantKnowledgeBase;
+  platformConfig?: TenantPlatformConfig;
 }
 
 export type TelemetryEventType =

@@ -3,11 +3,11 @@
     {
       "id": "tenant-clinica-sorriso-prime-7811",
       "slug": "clinica-sorriso-prime-7811",
-      "companyName": "Clinica Sorriso Prime",
+      "companyName": "Advocacia & Escritórios Jurídicos",
       "ownerName": "Dra. Helena Rocha",
       "ownerEmail": "helena@sorrisoprime.com.br",
       "ownerPhone": "(11) 98765-4321",
-      "nicheId": "consorcio",
+      "nicheId": "advocacia",
       "planId": "trial",
       "licenseKey": "ZAP-2NW9-DZNF-E55T",
       "licenseStatus": "trial",
@@ -122,7 +122,7 @@
         "lastScanSummary": "Varredura concluída: 2 página(s) varrida(s) · 1 perfil(is) indexado(s). Inteligência operacional atualizada."
       },
       "telemetry": {
-        "messagesText": 0,
+        "messagesText": 2,
         "audiosProcessed": 0,
         "imagesProcessed": 0,
         "leadsTotal": 2,
@@ -130,86 +130,86 @@
         "aiRepliesCount": 0,
         "avgLatencyMs": 420,
         "uptimePercent": 100,
-        "lastHeartbeatAt": "2026-12-10T11:11:38.194Z",
+        "lastHeartbeatAt": "2026-12-10T22:15:22.988Z",
         "agentVersion": "2.5.0"
       },
       "aiKeys": [],
       "catalogItems": [
         {
-          "id": "cat-consorcio-1",
-          "externalProductId": "wab_consorcio_101",
-          "retailerId": "CONS-IMV-350",
-          "name": "Carta Imóvel R$ 350 mil · Meia Parcela",
-          "description": "Prazo de 180 meses com meia parcela até contemplação e uso liberado de FGTS no lance.",
-          "category": "Imóvel",
-          "priceBRL": 350000,
+          "id": "cat-advocacia-1",
+          "externalProductId": "wab_advocacia_101",
+          "retailerId": "ADV-PREV-01",
+          "name": "Planejamento Previdenciário Completo + Cálculo INSS",
+          "description": "Análise de CNIS, simulação de melhor regra de aposentadoria e parecer jurídico.",
+          "category": "Previdenciário",
+          "priceBRL": 2800,
           "currency": "BRL",
           "availability": "in_stock",
           "isHidden": false,
           "source": "whatsapp_business_sync",
           "manualPriority": 92,
-          "offersCount": 68,
-          "clicksCount": 44,
-          "salesCount": 19,
-          "revenueBRL": 6650000,
-          "syncedAt": "2026-12-10T11:11:37.823Z"
-        },
-        {
-          "id": "cat-consorcio-2",
-          "externalProductId": "wab_consorcio_102",
-          "retailerId": "CONS-AUTO-120",
-          "name": "Carta Automóvel R$ 120 mil · Sem Juros",
-          "description": "84 meses para carro zero ou seminovo até 5 anos, lance embutido de até 25%.",
-          "category": "Automóvel",
-          "priceBRL": 120000,
-          "currency": "BRL",
-          "availability": "in_stock",
-          "isHidden": false,
-          "source": "whatsapp_business_sync",
-          "manualPriority": 84,
           "offersCount": 54,
-          "clicksCount": 38,
-          "salesCount": 15,
-          "revenueBRL": 1800000,
-          "syncedAt": "2026-12-10T11:11:37.823Z"
+          "clicksCount": 40,
+          "salesCount": 18,
+          "revenueBRL": 50400,
+          "syncedAt": "2026-12-10T21:55:59.928Z"
         },
         {
-          "id": "cat-consorcio-3",
-          "externalProductId": "wab_consorcio_103",
-          "retailerId": "CONS-PES-500",
-          "name": "Carta Pesados & Frota R$ 500 mil",
-          "description": "Ideal para caminhões, máquinas agrícolas e renovação de frota corporativa.",
-          "category": "Pesados",
-          "priceBRL": 500000,
+          "id": "cat-advocacia-2",
+          "externalProductId": "wab_advocacia_102",
+          "retailerId": "ADV-EMP-02",
+          "name": "Assessoria Jurídica Empresarial Mensal",
+          "description": "Contratos, preventivo trabalhista, revisão societária e suporte direto no WhatsApp.",
+          "category": "Empresarial",
+          "priceBRL": 3900,
           "currency": "BRL",
           "availability": "in_stock",
           "isHidden": false,
           "source": "whatsapp_business_sync",
-          "manualPriority": 74,
-          "offersCount": 28,
+          "manualPriority": 86,
+          "offersCount": 38,
+          "clicksCount": 25,
+          "salesCount": 11,
+          "revenueBRL": 42900,
+          "syncedAt": "2026-12-10T21:55:59.928Z"
+        },
+        {
+          "id": "cat-advocacia-3",
+          "externalProductId": "wab_advocacia_103",
+          "retailerId": "ADV-TRAB-03",
+          "name": "Diagnóstico e Defesa Trabalhista Estratégica",
+          "description": "Auditoria de passivo, cálculos rescisórios e representação em audiência.",
+          "category": "Trabalhista",
+          "priceBRL": 4500,
+          "currency": "BRL",
+          "availability": "in_stock",
+          "isHidden": false,
+          "source": "whatsapp_business_sync",
+          "manualPriority": 75,
+          "offersCount": 27,
           "clicksCount": 19,
-          "salesCount": 6,
-          "revenueBRL": 3000000,
-          "syncedAt": "2026-12-10T11:11:37.823Z"
+          "salesCount": 7,
+          "revenueBRL": 31500,
+          "syncedAt": "2026-12-10T21:55:59.928Z"
         },
         {
-          "id": "cat-consorcio-4",
-          "externalProductId": "wab_consorcio_104",
-          "retailerId": "CONS-SRV-60",
-          "name": "Carta Serviços & Reformas R$ 60 mil",
-          "description": "48 meses para reformas, cirurgias, energia solar ou intercâmbio com taxa reduzida.",
-          "category": "Serviços",
-          "priceBRL": 60000,
+          "id": "cat-advocacia-4",
+          "externalProductId": "wab_advocacia_104",
+          "retailerId": "ADV-CONS-04",
+          "name": "Consulta Jurídica Especializada (60 min)",
+          "description": "Atendimento online ou presencial com diagnóstico imediato do caso.",
+          "category": "Consulta",
+          "priceBRL": 550,
           "currency": "BRL",
           "availability": "in_stock",
           "isHidden": false,
           "source": "whatsapp_business_sync",
-          "manualPriority": 65,
-          "offersCount": 31,
-          "clicksCount": 17,
-          "salesCount": 7,
-          "revenueBRL": 420000,
-          "syncedAt": "2026-12-10T11:11:37.823Z"
+          "manualPriority": 64,
+          "offersCount": 49,
+          "clicksCount": 33,
+          "salesCount": 16,
+          "revenueBRL": 8800,
+          "syncedAt": "2026-12-10T21:55:59.928Z"
         }
       ],
       "catalogConfig": {
@@ -223,7 +223,7 @@
       "pixWebhookConfig": {
         "enabled": true,
         "provider": "efi",
-        "maskedSecret": "pixwh_85••••••••b11e",
+        "maskedSecret": "pixwh_21••••••••03ff",
         "secretConfigured": true,
         "autoMarkInvoicePaid": true,
         "autoMoveLeadToClosed": true,
@@ -231,7 +231,252 @@
         "strictAmountCheck": true,
         "updatedAt": "2026-12-10T11:11:37.824Z"
       },
-      "pixWebhookLogs": []
+      "pixWebhookLogs": [],
+      "platformConfig": {
+        "trainingItems": [
+          {
+            "id": "qa-adv-1",
+            "question": "Posso enviar áudio e foto do meu CNIS ou rescisão para análise inicial?",
+            "suggestedAnswer": "Sim! Na Advocacia & Escritórios Jurídicos, recebemos seu áudio e documentos com total sigilo profissional (OAB), organizamos os fatos principais e já reservamos sua consulta com o advogado especialista.",
+            "category": "Triagem Jurídica",
+            "confidence": 96,
+            "status": "pending",
+            "sourceLeadName": "Cláudia Peixoto",
+            "createdAt": "2026-12-10T21:55:59.929Z"
+          },
+          {
+            "id": "qa-adv-2",
+            "question": "Quanto custa a consulta jurídica e posso pagar via PIX?",
+            "suggestedAnswer": "Os honorários da consulta de diagnóstico são informados com transparência antes do agendamento e podem ser pagos via PIX com confirmação instantânea e envio imediato do link da reunião.",
+            "category": "Honorários & PIX",
+            "confidence": 94,
+            "status": "pending",
+            "sourceLeadName": "Lead Recente",
+            "createdAt": "2026-12-10T21:55:59.929Z"
+          },
+          {
+            "id": "qa-adv-3",
+            "question": "Vocês atendem clientes de outras cidades por videochamada?",
+            "suggestedAnswer": "Sim, realizamos consultas online em todo o Brasil via Google Meet com lembrete automático no WhatsApp antes da reunião.",
+            "category": "Atendimento Online",
+            "confidence": 93,
+            "status": "approved",
+            "createdAt": "2026-12-10T21:55:59.929Z"
+          }
+        ],
+        "agentTeam": [
+          {
+            "id": "agent-adv-triagem",
+            "name": "Dra. Sofia · Triagem Jurídica OAB",
+            "role": "Recepção Ética e Qualificação de Casos",
+            "objective": "Acolher novos clientes da Advocacia & Escritórios Jurídicos com sobriedade e sigilo, identificar a área jurídica e coletar fatos iniciais.",
+            "prompt": "Você é a assistente de triagem jurídica da Advocacia & Escritórios Jurídicos. Responda com empatia, clareza e rigor ético (Provimento OAB 205/2021), sem prometer resultado de causa. Ouça áudios, identifique se o caso é Trabalhista, Previdenciário, Família/Cível ou Empresarial e conduza para envio de documentos ou consulta.",
+            "handoffTriggers": [
+              "cnis",
+              "ctps",
+              "documento",
+              "rescisão",
+              "intimação",
+              "contrato",
+              "pdf",
+              "foto"
+            ],
+            "handoffTargetId": "agent-adv-docs",
+            "isEntryAgent": true,
+            "enabled": true
+          },
+          {
+            "id": "agent-adv-docs",
+            "name": "Dr. Rafael · Documentos & Viabilidade",
+            "role": "Análise de CNIS, CTPS e Prints",
+            "objective": "Receber documentos e fotos, listar comprovantes faltantes e preparar o dossiê para o advogado.",
+            "prompt": "Você organiza a documentação inicial na Advocacia & Escritórios Jurídicos. Interprete fotos de CNIS, CTPS, TRCT, contratos ou intimações, confirme recebimento com sigilo, solicite eventuais documentos faltantes e encaminhe para agendamento da consulta.",
+            "handoffTriggers": [
+              "agendar",
+              "consulta",
+              "reunião",
+              "horário",
+              "pix",
+              "honorários",
+              "valor"
+            ],
+            "handoffTargetId": "agent-adv-agenda",
+            "isEntryAgent": false,
+            "enabled": true
+          },
+          {
+            "id": "agent-adv-agenda",
+            "name": "Clara · Agenda & Honorários PIX",
+            "role": "Google Calendar e Cobrança de Consultas",
+            "objective": "Agendar consultas online/presenciais, enviar lembrete no WhatsApp e cobrar consulta/sinal via PIX.",
+            "prompt": "Você gerencia a agenda de consultas e honorários iniciais da Advocacia & Escritórios Jurídicos. Confirme data e horário disponíveis, emita link PIX quando aplicável e garanta lembrete no WhatsApp antes da reunião.",
+            "handoffTriggers": [
+              "falar com advogado",
+              "urgência",
+              "audiência hoje",
+              "reclamação"
+            ],
+            "isEntryAgent": false,
+            "enabled": true
+          }
+        ],
+        "customFunnel": [
+          {
+            "id": "novo",
+            "name": "Novo Caso",
+            "color": "#64748b",
+            "aiHint": "Mover quando o contato iniciar a conversa ou pedir primeiras informações.",
+            "order": 0
+          },
+          {
+            "id": "qualificado",
+            "name": "Triagem Docs",
+            "color": "#0284c7",
+            "aiHint": "Mover quando o lead informar necessidade, orçamento ou categoria de interesse.",
+            "order": 1
+          },
+          {
+            "id": "simulacao",
+            "name": "Reunião",
+            "color": "#d97706",
+            "aiHint": "Mover após enviar simulação, orçamento ou item ranqueado do catálogo.",
+            "order": 2
+          },
+          {
+            "id": "proposta",
+            "name": "Contrato",
+            "color": "#7c3aed",
+            "aiHint": "Mover quando o lead pedir fechamento, card PNG, agendamento ou link PIX.",
+            "order": 3
+          },
+          {
+            "id": "fechado",
+            "name": "Cliente Ativo",
+            "color": "#059669",
+            "aiHint": "Mover após confirmação de pagamento PIX ou aprovação final do cliente.",
+            "order": 4
+          }
+        ],
+        "handoff": {
+          "pauseOnHumanRequest": true,
+          "pauseDuration": "24h",
+          "includeConversationSummary": true,
+          "alertWhatsAppNumber": "",
+          "alertOnCriticalErrors": true,
+          "customRules": "Transferir para atendimento humano quando o lead solicitar negociação de desconto acima da tabela, reclamar de cobrança ou pedir ligação imediata.",
+          "disableOnManualOutbound": false
+        },
+        "numberFilters": {
+          "mode": "all",
+          "onlyRespondList": [],
+          "neverRespondList": []
+        },
+        "groups": {
+          "respondOnMention": false,
+          "mentionKeywords": [
+            "@bot",
+            "@ia",
+            "advocacia"
+          ],
+          "bypassOnlyRespondForMentions": true,
+          "scheduledPosts": [
+            {
+              "id": "gpost-1",
+              "groupName": "Grupo VIP Clientes",
+              "groupJid": "120363000000000000@g.us",
+              "message": "Bom dia! Condições atualizadas da Advocacia & Escritórios Jurídicos disponíveis hoje. Responda @bot para simular agora.",
+              "cronExpression": "0 9 * * 1-5",
+              "enabled": false
+            }
+          ]
+        },
+        "aiRuntime": {
+          "selectedModel": "gemini-4-hydrogen",
+          "gptVerbosity": "medium",
+          "gptReasoning": "minimal",
+          "geminiThinkingLevel": "medium",
+          "geminiMediaResolution": "medium",
+          "enableWebSearch": true,
+          "enableFileSearch": true,
+          "cancelOnNewMessage": true,
+          "singleMessageMode": false,
+          "markMessagesAsRead": true,
+          "includeContactName": true,
+          "audioAsTool": true,
+          "separateLinksFromAudio": true,
+          "responseDelaySec": 2,
+          "timezone": "America/Sao_Paulo"
+        },
+        "calendar": {
+          "connected": true,
+          "calendarEmail": "agenda@advocaciaescritriosjurdicos.com.br",
+          "customEventTitle": "Reunião Comercial — Advocacia & Escritórios Jurídicos",
+          "confirmationMessage": "Agendamento confirmado! Enviaremos um lembrete automático aqui no WhatsApp antes da reunião com o link da chamada.",
+          "requireCustomerEmail": false,
+          "whatsappReminderEnabled": true,
+          "reminderMinutesBefore": 30,
+          "workingHoursStart": "09:00",
+          "workingHoursEnd": "18:00",
+          "slotDurationMinutes": 30,
+          "events": [
+            {
+              "id": "cal-evt-1",
+              "customerName": "Mariana Costa",
+              "customerPhone": "+55 11 98765-4321",
+              "customerEmail": "mariana@exemplo.com.br",
+              "title": "Apresentação de Proposta — Advocacia & Escritórios Jurídicos",
+              "dateIso": "2026-12-10",
+              "timeSlot": "14:30",
+              "meetingLink": "https://meet.google.com/zap-demo-01",
+              "status": "agendada"
+            },
+            {
+              "id": "cal-evt-2",
+              "customerName": "Carlos Henrique",
+              "customerPhone": "+55 11 97123-8899",
+              "title": "Alinhamento Comercial — Advocacia & Escritórios Jurídicos",
+              "dateIso": "2026-12-10",
+              "timeSlot": "16:00",
+              "meetingLink": "https://meet.google.com/zap-demo-02",
+              "status": "lembrete_enviado",
+              "reminderSentAt": "2026-12-10T21:55:59.929Z"
+            }
+          ]
+        },
+        "externalTools": [
+          {
+            "id": "tool-1",
+            "name": "Consultar Disponibilidade / Tabela",
+            "description": "Consulta disponibilidade e preço atualizado no ERP externo da empresa.",
+            "method": "GET",
+            "url": "https://api.exemplo-erp.com.br/v1/catalogo/disponibilidade",
+            "enabled": false
+          }
+        ],
+        "mcp": {
+          "enabled": true,
+          "tokenMasked": "mcp_live••••1d4f",
+          "allowedTools": [
+            "list_conversations",
+            "read_messages",
+            "send_reply",
+            "toggle_ai_pause",
+            "update_agent_prompt"
+          ],
+          "callsCount": 0
+        },
+        "followUp": {
+          "enabled": true,
+          "stalledThresholdHours": 6,
+          "maxAttempts": 3,
+          "quietHoursStart": "21:00",
+          "quietHoursEnd": "08:00",
+          "strategyPrompt": "Retome conversas paradas de forma cordial, citando a última dúvida ou proposta enviada e oferecendo um próximo passo simples.",
+          "history": []
+        },
+        "customMessageTemplates": []
+      },
+      "webhooks": []
     },
     {
       "id": "tenant-solar-horizonte-engenharia-8869",
@@ -826,6 +1071,22 @@
   ],
   "activeTenantId": "tenant-clinica-sorriso-prime-7811",
   "telemetryEvents": [
+    {
+      "id": "evt-1796940922988-731",
+      "tenantId": "tenant-clinica-sorriso-prime-7811",
+      "companyName": "Advocacia & Escritórios Jurídicos",
+      "type": "message_text",
+      "summary": "Mensagem trocada com Cláudia Peixoto",
+      "timestamp": "2026-12-10T22:15:22.988Z"
+    },
+    {
+      "id": "evt-1796940777591-391",
+      "tenantId": "tenant-clinica-sorriso-prime-7811",
+      "companyName": "Advocacia & Escritórios Jurídicos",
+      "type": "message_text",
+      "summary": "Mensagem trocada com Cláudia Peixoto",
+      "timestamp": "2026-12-10T22:12:57.591Z"
+    },
     {
       "id": "evt-1796901098194-745",
       "tenantId": "tenant-clinica-sorriso-prime-7811",
