@@ -1,11 +1,25 @@
-import { useState, type FormEvent } from 'react';
-import { Check, Copy, ExternalLink, Plus, X } from 'lucide-react';
+import { useMemo, useState, type FormEvent } from 'react';
+import { Check, Copy, ExternalLink, Plus, X, Zap } from 'lucide-react';
 import { formatBRL, type Invoice, type InvoiceStatus, type Lead } from '../../shared/consortium';
+import type {
+  PixWebhookConfig,
+  PixWebhookLogRecord,
+  PixWebhookProviderId,
+  PixWebhookProviderSpec,
+  PixWebhookSummary,
+} from '../../shared/pixWebhook';
 import { QrMatrix } from './QrMatrix';
+import { PixInstantWebhookPanel } from './PixInstantWebhookPanel';
 
 interface InvoicesViewProps {
   invoices: Invoice[];
   leads: Lead[];
+  tenantSlug: string;
+  publicBaseUrl: string;
+  pixWebhookConfig: PixWebhookConfig;
+  pixWebhookLogs: PixWebhookLogRecord[];
+  pixWebhookSummary: PixWebhookSummary;
+  pixWebhookProviders: PixWebhookProviderSpec[];
   onCreateInvoice: (payload: {
     leadId?: string;
     customerName: string;
@@ -14,6 +28,29 @@ interface InvoicesViewProps {
     dueDate: string;
   }) => Promise<void>;
   onUpdateStatus: (id: string, status: InvoiceStatus) => Promise<void>;
+  onUpdatePixWebhookConfig: (
+    patch: Partial<{
+      enabled: boolean;
+      provider: PixWebhookProviderId;
+      autoMarkInvoicePaid: boolean;
+      autoMoveLeadToClosed: boolean;
+      autoSendWhatsAppReceipt: boolean;
+      strictAmountCheck: boolean;
+      customSecret: string;
+    }>,
+  ) => Promise<{ rotatedSecret?: string }>;
+  onRotatePixWebhookSecret: () => Promise<string>;
+  onSimulatePixWebhook: (payload: {
+    invoiceId?: string;
+    provider?: PixWebhookProviderId;
+  }) => Promise<{
+    ok: boolean;
+    status: string;
+    invoiceId?: string;
+    endToEndId?: string;
+    reason?: string;
+    signedHeaderPreview?: string;
+  }>;
 }
 
 const STATUS_META: Record<InvoiceStatus, { label: string; colorClass: string }> = {
@@ -22,7 +59,21 @@ const STATUS_META: Record<InvoiceStatus, { label: string; colorClass: string }> 
   vencido: { label: 'Vencido', colorClass: 'text-red-700' },
 };
 
-export function InvoicesView({ invoices, leads, onCreateInvoice, onUpdateStatus }: InvoicesViewProps) {
+export function InvoicesView({
+  invoices,
+  leads,
+  tenantSlug,
+  publicBaseUrl,
+  pixWebhookConfig,
+  pixWebhookLogs,
+  pixWebhookSummary,
+  pixWebhookProviders,
+  onCreateInvoice,
+  onUpdateStatus,
+  onUpdatePixWebhookConfig,
+  onRotatePixWebhookSecret,
+  onSimulatePixWebhook,
+}: InvoicesViewProps) {
   const [customerName, setCustomerName] = useState(leads[0]?.name ?? '');
   const [description, setDescription] = useState('Adesão Consórcio — 1ª Parcela');
   const [amount, setAmount] = useState('1490');
@@ -31,6 +82,21 @@ export function InvoicesView({ invoices, leads, onCreateInvoice, onUpdateStatus 
   const [formError, setFormError] = useState<string | null>(null);
   const [previewInvoice, setPreviewInvoice] = useState<Invoice | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  const totals = useMemo(() => {
+    let pendingAmount = 0;
+    let paidAmount = 0;
+    let webhookPaidCount = 0;
+    for (const inv of invoices) {
+      if (inv.status === 'pago') {
+        paidAmount += inv.amount;
+        if (inv.paidVia === 'pix_webhook') webhookPaidCount += 1;
+      } else {
+        pendingAmount += inv.amount;
+      }
+    }
+    return { pendingAmount, paidAmount, webhookPaidCount };
+  }, [invoices]);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -69,12 +135,57 @@ export function InvoicesView({ invoices, leads, onCreateInvoice, onUpdateStatus 
     }
   };
 
+  const livePreviewInvoice = previewInvoice
+    ? invoices.find((inv) => inv.id === previewInvoice.id) ?? previewInvoice
+    : null;
+
   return (
     <div className="space-y-6">
+      {/* Top KPI strip */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div className="bg-white border border-slate-200 rounded-lg p-5">
+          <p className="text-xs text-slate-500">Cobranças em aberto</p>
+          <p className="mt-1.5 text-2xl font-semibold text-slate-900 font-mono tabular-nums">
+            {formatBRL(totals.pendingAmount)}
+          </p>
+          <p className="mt-1 text-xs text-slate-500 font-mono tabular-nums">
+            {invoices.filter((i) => i.status !== 'pago').length} faturas aguardando PIX
+          </p>
+        </div>
+
+        <div className="bg-white border border-slate-200 rounded-lg p-5">
+          <p className="text-xs text-slate-500">Total recebido (PIX &amp; Boleto)</p>
+          <p className="mt-1.5 text-2xl font-semibold text-emerald-700 font-mono tabular-nums">
+            {formatBRL(totals.paidAmount)}
+          </p>
+          <p className="mt-1 text-xs text-slate-500 font-mono tabular-nums">
+            {invoices.filter((i) => i.status === 'pago').length} liquidadas · {totals.webhookPaidCount}{' '}
+            automáticas
+          </p>
+        </div>
+
+        <div className="bg-white border border-slate-200 rounded-lg p-5">
+          <p className="text-xs text-slate-500">Confirmação instantânea PIX</p>
+          <p
+            className={`mt-1.5 text-2xl font-semibold font-mono tabular-nums ${
+              pixWebhookConfig.enabled ? 'text-emerald-700' : 'text-slate-500'
+            }`}
+          >
+            {pixWebhookConfig.enabled ? 'Ativo' : 'Pausado'}
+          </p>
+          <p className="mt-1 text-xs text-slate-500 font-mono tabular-nums">
+            {pixWebhookSummary.confirmedCount} webhooks confirmados ·{' '}
+            {formatBRL(pixWebhookSummary.confirmedVolumeBRL)}
+          </p>
+        </div>
+      </div>
+
+      {/* Create invoice */}
       <section className="bg-white border border-slate-200 rounded-lg p-6">
         <h2 className="text-base font-semibold text-slate-900">Emitir nova fatura PIX / Boleto</h2>
         <p className="mt-1 text-xs text-slate-500">
-          Gere cobranças com código PIX Copia e Cola e link público <span className="font-mono">/fatura/:id</span>.
+          Gere cobranças com código PIX Copia e Cola, link público{' '}
+          <span className="font-mono">/fatura/:id</span> e baixa automática via webhook PIX.
         </p>
 
         <form onSubmit={(e) => void handleSubmit(e)} className="mt-4 grid grid-cols-1 md:grid-cols-12 gap-4 items-end">
@@ -153,6 +264,7 @@ export function InvoicesView({ invoices, leads, onCreateInvoice, onUpdateStatus 
         )}
       </section>
 
+      {/* Invoices table */}
       <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
         <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
           <h2 className="text-sm font-semibold text-slate-900">Faturas emitidas</h2>
@@ -188,11 +300,26 @@ export function InvoicesView({ invoices, leads, onCreateInvoice, onUpdateStatus 
                       {formatBRL(invoice.amount)}
                     </td>
                     <td className="py-3.5 px-4">
-                      <span className={`text-xs font-medium ${statusMeta.colorClass}`}>
-                        {statusMeta.label}
-                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <span className={`text-xs font-medium ${statusMeta.colorClass}`}>
+                          {statusMeta.label}
+                        </span>
+                        {invoice.paidVia === 'pix_webhook' && (
+                          <span className="inline-flex items-center gap-0.5 text-[11px] font-medium text-emerald-700">
+                            · <Zap className="w-3 h-3" /> PIX Webhook
+                          </span>
+                        )}
+                      </div>
                       {invoice.paidAt && (
                         <div className="text-xs text-slate-400 font-mono tabular-nums">{invoice.paidAt}</div>
+                      )}
+                      {invoice.pixEndToEndId && (
+                        <div
+                          title={invoice.pixEndToEndId}
+                          className="text-[11px] text-slate-400 font-mono truncate max-w-[180px]"
+                        >
+                          E2E {invoice.pixEndToEndId}
+                        </div>
                       )}
                     </td>
                     <td className="py-3.5 px-4">
@@ -235,7 +362,21 @@ export function InvoicesView({ invoices, leads, onCreateInvoice, onUpdateStatus 
         </div>
       </section>
 
-      {previewInvoice && (
+      {/* Instant PIX Confirmation Webhook Panel */}
+      <PixInstantWebhookPanel
+        tenantSlug={tenantSlug}
+        publicBaseUrl={publicBaseUrl}
+        invoices={invoices}
+        config={pixWebhookConfig}
+        logs={pixWebhookLogs}
+        summary={pixWebhookSummary}
+        providers={pixWebhookProviders}
+        onUpdateConfig={onUpdatePixWebhookConfig}
+        onRotateSecret={onRotatePixWebhookSecret}
+        onSimulateWebhook={onSimulatePixWebhook}
+      />
+
+      {livePreviewInvoice && (
         <div
           role="dialog"
           aria-modal="true"
@@ -246,10 +387,10 @@ export function InvoicesView({ invoices, leads, onCreateInvoice, onUpdateStatus 
             <div className="flex items-start justify-between gap-4 border-b border-slate-200 pb-4">
               <div>
                 <h3 id="invoice-modal-title" className="text-base font-semibold text-slate-900">
-                  Fatura {previewInvoice.id}
+                  Fatura {livePreviewInvoice.id}
                 </h3>
                 <p className="text-xs text-slate-500">
-                  {previewInvoice.customerName} · Vencimento {previewInvoice.dueDate}
+                  {livePreviewInvoice.customerName} · Vencimento {livePreviewInvoice.dueDate}
                 </p>
               </div>
               <button
@@ -264,24 +405,37 @@ export function InvoicesView({ invoices, leads, onCreateInvoice, onUpdateStatus 
 
             <div className="flex flex-col sm:flex-row gap-5 items-center">
               <QrMatrix
-                value={previewInvoice.pixCode}
+                value={livePreviewInvoice.pixCode}
                 size={148}
-                label={`QR Code PIX da fatura ${previewInvoice.id}`}
+                label={`QR Code PIX da fatura ${livePreviewInvoice.id}`}
               />
               <div className="flex-1 space-y-2 text-sm w-full">
-                <p className="text-xs text-slate-500">{previewInvoice.description}</p>
+                <p className="text-xs text-slate-500">{livePreviewInvoice.description}</p>
                 <p className="text-2xl font-semibold text-slate-900 font-mono tabular-nums">
-                  {formatBRL(previewInvoice.amount)}
+                  {formatBRL(livePreviewInvoice.amount)}
                 </p>
                 <p className="text-xs text-slate-500">
                   Link público:{' '}
                   <a
-                    href={`/fatura/${previewInvoice.id}`}
+                    href={`/fatura/${livePreviewInvoice.id}`}
                     className="font-mono text-emerald-700 underline underline-offset-2"
                   >
-                    /fatura/{previewInvoice.id}
+                    /fatura/{livePreviewInvoice.id}
                   </a>
                 </p>
+                {livePreviewInvoice.paidVia === 'pix_webhook' && livePreviewInvoice.pixEndToEndId && (
+                  <div className="pt-2 border-t border-slate-200 text-xs text-emerald-800 space-y-0.5">
+                    <p className="font-medium">Confirmado via Webhook PIX</p>
+                    <p className="font-mono text-[11px] break-all">
+                      E2E: {livePreviewInvoice.pixEndToEndId}
+                    </p>
+                    {livePreviewInvoice.pixPayerName && (
+                      <p className="text-[11px] text-slate-600">
+                        Pagador: {livePreviewInvoice.pixPayerName}
+                      </p>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
 
@@ -294,16 +448,20 @@ export function InvoicesView({ invoices, leads, onCreateInvoice, onUpdateStatus 
                   id="pix-copy-field"
                   type="text"
                   readOnly
-                  value={previewInvoice.pixCode}
+                  value={livePreviewInvoice.pixCode}
                   className="flex-1 px-3 py-2 text-xs font-mono bg-slate-50 border border-slate-200 rounded-md text-slate-700"
                 />
                 <button
                   type="button"
-                  onClick={() => void handleCopyPix(previewInvoice)}
+                  onClick={() => void handleCopyPix(livePreviewInvoice)}
                   className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-800 bg-white border border-slate-300 rounded-md hover:bg-slate-50 whitespace-nowrap cursor-pointer"
                 >
-                  {copiedId === previewInvoice.id ? <Check className="w-3.5 h-3.5 text-emerald-700" /> : <Copy className="w-3.5 h-3.5" />}
-                  {copiedId === previewInvoice.id ? 'Copiado' : 'Copiar PIX'}
+                  {copiedId === livePreviewInvoice.id ? (
+                    <Check className="w-3.5 h-3.5 text-emerald-700" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5" />
+                  )}
+                  {copiedId === livePreviewInvoice.id ? 'Copiado' : 'Copiar PIX'}
                 </button>
               </div>
             </div>
@@ -311,7 +469,7 @@ export function InvoicesView({ invoices, leads, onCreateInvoice, onUpdateStatus 
             <div className="space-y-1">
               <p className="text-xs font-medium text-slate-700">Linha digitável (Boleto FEBRABAN)</p>
               <p className="text-xs font-mono tabular-nums text-slate-600 bg-slate-50 border border-slate-200 rounded-md px-3 py-2 break-all">
-                {previewInvoice.boletoLine}
+                {livePreviewInvoice.boletoLine}
               </p>
             </div>
           </div>

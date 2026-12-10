@@ -1,0 +1,1134 @@
+import { useMemo, useState, type FormEvent } from 'react';
+import {
+  Activity,
+  Check,
+  Copy,
+  CreditCard,
+  Download,
+  ExternalLink,
+  Handshake,
+  KeyRound,
+  Laptop,
+  Plus,
+  RefreshCw,
+  Search,
+  ShieldAlert,
+  ShieldCheck,
+  Trash2,
+  TrendingUp,
+  X,
+} from 'lucide-react';
+import type { NicheCatalogItem } from '../api';
+import { formatBRL } from '../../shared/consortium';
+import {
+  calculateQuotaUsagePercent,
+  evaluateLicenseStatus,
+  PLAN_SPECS,
+  type FleetTelemetrySummary,
+  type LicenseStatus,
+  type LicenseValidationResult,
+  type PlanId,
+  type TelemetryEvent,
+  type TenantRecord,
+} from '../../shared/tenants';
+import type {
+  BillingGatewayId,
+  BillingTransactionRecord,
+  CommissionRecord,
+  CommissionStatus,
+  ExternalGatewayId,
+  GatewayConfigPublic,
+  MrrAnalyticsSummary,
+  PartnerAffiliateRecord,
+  PartnerStatus,
+} from '../../shared/billing';
+import type { SupabasePublicConfig } from '../../shared/tenantInstaller';
+import { AdminMrrPanel } from './AdminMrrPanel';
+import { AdminGatewaysPanel } from './AdminGatewaysPanel';
+import { AdminCommissionsPanel } from './AdminCommissionsPanel';
+import { AdminInstallerSupabasePanel } from './AdminInstallerSupabasePanel';
+
+type AdminTabKey = 'tenants' | 'mrr' | 'gateways' | 'comissoes' | 'instalador';
+
+interface AdminLicensesViewProps {
+  tenants: TenantRecord[];
+  activeTenantId: string;
+  niches: NicheCatalogItem[];
+  telemetrySummary: FleetTelemetrySummary;
+  telemetryEvents: TelemetryEvent[];
+  mrrAnalytics: MrrAnalyticsSummary | null;
+  billingTransactions: BillingTransactionRecord[];
+  gateways: GatewayConfigPublic[];
+  partners: PartnerAffiliateRecord[];
+  commissions: CommissionRecord[];
+  supabaseConfig: SupabasePublicConfig;
+  onProvisionTenant: (payload: {
+    companyName: string;
+    ownerName: string;
+    ownerEmail: string;
+    ownerPhone: string;
+    nicheId: string;
+    planId: PlanId;
+    activateImmediately: boolean;
+  }) => Promise<void>;
+  onActivateTenant: (tenantId: string) => Promise<void>;
+  onUpdateLicense: (
+    tenantId: string,
+    patch: {
+      planId?: PlanId;
+      status?: LicenseStatus;
+      renewDays?: number;
+      graceHours?: number;
+      regenerateKey?: boolean;
+    },
+  ) => Promise<void>;
+  onDeleteTenant: (tenantId: string) => Promise<void>;
+  onValidateLicenseKey: (
+    licenseKey: string,
+  ) => Promise<{ found: boolean; tenant: TenantRecord | null; validation: LicenseValidationResult }>;
+  onSendHeartbeat: (tenantId: string) => Promise<void>;
+  onRecordBillingPayment: (payload: {
+    tenantId: string;
+    planId: PlanId;
+    gateway: BillingGatewayId;
+    grossAmountBRL: number;
+    partnerId?: string;
+    billingCycleDays?: number;
+    note?: string;
+  }) => Promise<void>;
+  onSaveGateway: (
+    gatewayId: ExternalGatewayId,
+    patch: {
+      enabled: boolean;
+      mode: 'test' | 'live';
+      acceptPix: boolean;
+      acceptCard: boolean;
+      acceptBoleto: boolean;
+      autoRenewLicenses: boolean;
+      planPriceIds: Record<Exclude<PlanId, 'trial'>, string>;
+    },
+  ) => Promise<void>;
+  onCreateCheckout: (payload: {
+    gateway: ExternalGatewayId;
+    tenantId: string;
+    planId: Exclude<PlanId, 'trial'>;
+  }) => Promise<{ checkoutUrl: string; sessionId: string; message: string }>;
+  onAddPartner: (payload: {
+    name: string;
+    email: string;
+    referralCode: string;
+    commissionRatePercent: number;
+    pixKey: string;
+  }) => Promise<void>;
+  onUpdatePartnerStatus: (partnerId: string, status: PartnerStatus) => Promise<void>;
+  onDeletePartner: (partnerId: string) => Promise<void>;
+  onUpdateCommissionStatus: (commissionId: string, status: CommissionStatus) => Promise<void>;
+  onSaveSupabaseConfig: (patch: {
+    projectUrl?: string;
+    autoSyncTenants?: boolean;
+  }) => Promise<void>;
+  onTestSupabase: () => Promise<{ ok: boolean; message: string }>;
+  onDownloadInstallerZip: (
+    tenantId: string,
+    slug: string,
+    options?: { superAdminUrl?: string; supabaseUrl?: string; port?: number },
+  ) => Promise<void>;
+  onFetchSupabaseSql: () => Promise<string>;
+}
+
+const STATUS_META: Record<LicenseStatus, { label: string; tone: string }> = {
+  ativa: { label: 'Ativa', tone: 'text-emerald-700' },
+  trial: { label: 'Trial', tone: 'text-sky-700' },
+  carencia: { label: 'Em carência', tone: 'text-amber-700' },
+  suspensa: { label: 'Suspensa', tone: 'text-red-700' },
+  expirada: { label: 'Expirada', tone: 'text-red-700' },
+};
+
+const EVENT_LABELS: Record<TelemetryEvent['type'], string> = {
+  tenant_created: 'Provisionamento',
+  heartbeat: 'Heartbeat',
+  message_text: 'Mensagem',
+  audio_ptt: 'Áudio PTT',
+  image_card: 'Imagem / Card',
+  license_updated: 'Licença',
+  whatsapp_session: 'WhatsApp',
+  webhook_delivery: 'Webhook',
+  billing_payment: 'Faturamento',
+};
+
+function formatDateBR(iso: string): string {
+  const ms = Date.parse(iso);
+  if (Number.isNaN(ms)) return '—';
+  const d = new Date(ms);
+  return d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' });
+}
+
+function formatRelativeTime(iso: string): string {
+  const ms = Date.parse(iso);
+  if (Number.isNaN(ms)) return '—';
+  const diffSec = Math.max(0, Math.round((Date.now() - ms) / 1000));
+  if (diffSec < 60) return 'agora';
+  const diffMin = Math.round(diffSec / 60);
+  if (diffMin < 60) return `há ${diffMin} min`;
+  const diffHours = Math.round(diffMin / 60);
+  if (diffHours < 24) return `há ${diffHours}h`;
+  return `há ${Math.round(diffHours / 24)}d`;
+}
+
+export function AdminLicensesView({
+  tenants,
+  activeTenantId,
+  niches,
+  telemetrySummary,
+  telemetryEvents,
+  mrrAnalytics,
+  billingTransactions,
+  gateways,
+  partners,
+  commissions,
+  supabaseConfig,
+  onProvisionTenant,
+  onActivateTenant,
+  onUpdateLicense,
+  onDeleteTenant,
+  onValidateLicenseKey,
+  onSendHeartbeat,
+  onRecordBillingPayment,
+  onSaveGateway,
+  onCreateCheckout,
+  onAddPartner,
+  onUpdatePartnerStatus,
+  onDeletePartner,
+  onUpdateCommissionStatus,
+  onSaveSupabaseConfig,
+  onTestSupabase,
+  onDownloadInstallerZip,
+  onFetchSupabaseSql,
+}: AdminLicensesViewProps) {
+  const [activeTab, setActiveTab] = useState<AdminTabKey>('tenants');
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'todos' | LicenseStatus>('todos');
+  const [nicheFilter, setNicheFilter] = useState<string>('todos');
+  const [selectedTenantId, setSelectedTenantId] = useState<string | null>(tenants[0]?.id ?? null);
+  const [copiedKeyId, setCopiedKeyId] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  // License key validator state
+  const [keyToValidate, setKeyToValidate] = useState('');
+  const [validatingKey, setValidatingKey] = useState(false);
+  const [validationOutput, setValidationOutput] = useState<{
+    found: boolean;
+    tenant: TenantRecord | null;
+    validation: LicenseValidationResult;
+  } | null>(null);
+
+  // Create tenant inline form
+  const [showCreateForm, setShowCreateForm] = useState(false);
+  const [newCompany, setNewCompany] = useState('');
+  const [newOwner, setNewOwner] = useState('');
+  const [newEmail, setNewEmail] = useState('');
+  const [newPhone, setNewPhone] = useState('');
+  const [newNicheId, setNewNicheId] = useState<string>(niches[0]?.id ?? 'consorcio');
+  const [newPlanId, setNewPlanId] = useState<PlanId>('pro');
+  const [creatingTenant, setCreatingTenant] = useState(false);
+
+  const nicheMap = useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const n of niches) map[n.id] = n.name;
+    return map;
+  }, [niches]);
+
+  const enrichedTenants = useMemo(
+    () =>
+      tenants.map((tenant) => ({
+        tenant,
+        evalRes: evaluateLicenseStatus(tenant),
+      })),
+    [tenants],
+  );
+
+  const filteredTenants = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return enrichedTenants.filter(({ tenant, evalRes }) => {
+      if (statusFilter !== 'todos' && evalRes.effectiveStatus !== statusFilter) return false;
+      if (nicheFilter !== 'todos' && tenant.nicheId !== nicheFilter) return false;
+      if (!q) return true;
+      return (
+        tenant.companyName.toLowerCase().includes(q) ||
+        tenant.ownerName.toLowerCase().includes(q) ||
+        tenant.ownerEmail.toLowerCase().includes(q) ||
+        tenant.licenseKey.toLowerCase().includes(q)
+      );
+    });
+  }, [enrichedTenants, search, statusFilter, nicheFilter]);
+
+  const inspectedEntry = useMemo(
+    () =>
+      enrichedTenants.find((e) => e.tenant.id === selectedTenantId) ??
+      filteredTenants[0] ??
+      enrichedTenants[0] ??
+      null,
+    [enrichedTenants, filteredTenants, selectedTenantId],
+  );
+
+  const runAction = async (tenantId: string, label: string, fn: () => Promise<void>) => {
+    setBusyId(tenantId);
+    setErrorMsg(null);
+    setFeedback(null);
+    try {
+      await fn();
+      setFeedback(label);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Erro ao executar ação.');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleValidateSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!keyToValidate.trim()) return;
+    setValidatingKey(true);
+    setErrorMsg(null);
+    try {
+      const result = await onValidateLicenseKey(keyToValidate.trim());
+      setValidationOutput(result);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Erro ao validar chave.');
+    } finally {
+      setValidatingKey(false);
+    }
+  };
+
+  const handleCreateTenant = async (e: FormEvent) => {
+    e.preventDefault();
+    setCreatingTenant(true);
+    setErrorMsg(null);
+    setFeedback(null);
+    try {
+      await onProvisionTenant({
+        companyName: newCompany.trim(),
+        ownerName: newOwner.trim(),
+        ownerEmail: newEmail.trim(),
+        ownerPhone: newPhone.trim(),
+        nicheId: newNicheId,
+        planId: newPlanId,
+        activateImmediately: false,
+      });
+      setNewCompany('');
+      setNewOwner('');
+      setNewEmail('');
+      setNewPhone('');
+      setShowCreateForm(false);
+      setFeedback('Novo tenant provisionado com chave de licença ativa.');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Erro ao provisionar tenant.');
+    } finally {
+      setCreatingTenant(false);
+    }
+  };
+
+  const copyLicense = (tenant: TenantRecord) => {
+    void navigator.clipboard.writeText(tenant.licenseKey);
+    setCopiedKeyId(tenant.id);
+    setTimeout(() => setCopiedKeyId(null), 1800);
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Super Admin Sub-Navigation Bar */}
+      <div className="bg-white border border-slate-200 rounded-lg p-1.5 flex flex-wrap items-center gap-1">
+        {(
+          [
+            { key: 'tenants', label: 'Tenants & Licenças', icon: ShieldCheck },
+            { key: 'mrr', label: 'Faturamento (MRR)', icon: TrendingUp },
+            { key: 'gateways', label: 'Gateways (Stripe & MP)', icon: CreditCard },
+            { key: 'comissoes', label: 'Comissões & Parceiros', icon: Handshake },
+            { key: 'instalador', label: 'Instalador & Supabase', icon: Laptop },
+          ] as const
+        ).map((tab) => {
+          const Icon = tab.icon;
+          const active = activeTab === tab.key;
+          return (
+            <button
+              key={tab.key}
+              type="button"
+              onClick={() => setActiveTab(tab.key)}
+              className={`inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                active
+                  ? 'bg-emerald-700 text-white'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+              }`}
+            >
+              <Icon className="w-3.5 h-3.5" />
+              {tab.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {activeTab === 'mrr' && mrrAnalytics && (
+        <AdminMrrPanel
+          analytics={mrrAnalytics}
+          transactions={billingTransactions}
+          tenants={tenants}
+          partners={partners}
+          onRecordPayment={onRecordBillingPayment}
+        />
+      )}
+
+      {activeTab === 'gateways' && (
+        <AdminGatewaysPanel
+          gateways={gateways}
+          tenants={tenants}
+          onSaveGateway={onSaveGateway}
+          onCreateCheckout={onCreateCheckout}
+        />
+      )}
+
+      {activeTab === 'comissoes' && mrrAnalytics && (
+        <AdminCommissionsPanel
+          analytics={mrrAnalytics}
+          partners={partners}
+          commissions={commissions}
+          onAddPartner={onAddPartner}
+          onUpdatePartnerStatus={onUpdatePartnerStatus}
+          onDeletePartner={onDeletePartner}
+          onUpdateCommissionStatus={onUpdateCommissionStatus}
+        />
+      )}
+
+      {activeTab === 'instalador' && (
+        <AdminInstallerSupabasePanel
+          tenants={tenants}
+          supabaseConfig={supabaseConfig}
+          onSaveSupabaseConfig={onSaveSupabaseConfig}
+          onTestSupabase={onTestSupabase}
+          onDownloadInstallerZip={onDownloadInstallerZip}
+          onFetchSupabaseSql={onFetchSupabaseSql}
+        />
+      )}
+
+      {activeTab === 'tenants' && (
+        <>
+      {/* KPI Fleet Summary */}
+      <section aria-label="Resumo da frota de tenants" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-1">
+          <p className="text-xs text-slate-500">Tenants ativos e em trial</p>
+          <p className="text-2xl font-bold text-slate-900 font-mono tabular-nums">
+            {telemetrySummary.activeCount + telemetrySummary.trialCount} / {telemetrySummary.totalTenants}
+          </p>
+          <p className="text-xs text-slate-500">
+            {telemetrySummary.graceCount} em carência · {telemetrySummary.blockedCount} bloqueados
+          </p>
+        </div>
+
+        <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-1">
+          <p className="text-xs text-slate-500">Receita recorrente (MRR)</p>
+          <p className="text-2xl font-bold text-emerald-700 font-mono tabular-nums">
+            {formatBRL(telemetrySummary.mrrBRL)}
+          </p>
+          <p className="text-xs text-slate-500">
+            {telemetrySummary.activeCount + telemetrySummary.graceCount} assinaturas pagas
+          </p>
+        </div>
+
+        <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-1">
+          <p className="text-xs text-slate-500">Mensagens & mídia processadas</p>
+          <p className="text-2xl font-bold text-slate-900 font-mono tabular-nums">
+            {(
+              telemetrySummary.totalMessages +
+              telemetrySummary.totalAudios +
+              telemetrySummary.totalImages
+            ).toLocaleString('pt-BR')}
+          </p>
+          <p className="text-xs text-slate-500 font-mono tabular-nums">
+            {telemetrySummary.totalAudios.toLocaleString('pt-BR')} áudios ·{' '}
+            {telemetrySummary.totalImages.toLocaleString('pt-BR')} imagens/cards
+          </p>
+        </div>
+
+        <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-1">
+          <p className="text-xs text-slate-500">Sessões Baileys & latência IA</p>
+          <p className="text-2xl font-bold text-slate-900 font-mono tabular-nums">
+            {telemetrySummary.activeWhatsAppSessions} online
+          </p>
+          <p className="text-xs text-slate-500 font-mono tabular-nums">
+            Latência média {telemetrySummary.avgLatencyMs} ms · {telemetrySummary.totalLeads.toLocaleString('pt-BR')} leads
+          </p>
+        </div>
+      </section>
+
+      {/* License Validator + Create Tenant Action Bar */}
+      <section className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <form onSubmit={(e) => void handleValidateSubmit(e)} className="flex flex-wrap items-center gap-2 flex-1">
+            <label htmlFor="validate-license-input" className="text-xs font-medium text-slate-700 whitespace-nowrap">
+              Validar licença:
+            </label>
+            <input
+              id="validate-license-input"
+              type="text"
+              value={keyToValidate}
+              onChange={(e) => setKeyToValidate(e.target.value)}
+              placeholder="ZAP-XXXX-XXXX-XXXX"
+              className="w-56 px-3 py-2 text-xs font-mono uppercase border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+            />
+            <button
+              type="submit"
+              disabled={validatingKey || !keyToValidate.trim()}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-800 bg-slate-100 hover:bg-slate-200 rounded-lg disabled:opacity-50 whitespace-nowrap cursor-pointer"
+            >
+              <KeyRound className="w-3.5 h-3.5" />
+              {validatingKey ? 'Validando...' : 'Verificar chave'}
+            </button>
+          </form>
+
+          <button
+            type="button"
+            onClick={() => setShowCreateForm((v) => !v)}
+            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            {showCreateForm ? <X className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
+            {showCreateForm ? 'Fechar cadastro' : 'Provisionar novo tenant'}
+          </button>
+        </div>
+
+        {validationOutput && (
+          <div
+            className={`p-3.5 rounded-lg border text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2 ${
+              validationOutput.validation.allowed
+                ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                : 'bg-red-50 border-red-200 text-red-900'
+            }`}
+          >
+            <div className="flex items-start gap-2">
+              {validationOutput.validation.allowed ? (
+                <ShieldCheck className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
+              ) : (
+                <ShieldAlert className="w-4 h-4 text-red-700 shrink-0 mt-0.5" />
+              )}
+              <div>
+                <p className="font-semibold">
+                  {validationOutput.found && validationOutput.tenant
+                    ? `${validationOutput.tenant.companyName} (${PLAN_SPECS[validationOutput.tenant.planId].name})`
+                    : 'Chave não localizada'}
+                </p>
+                <p className="mt-0.5">{validationOutput.validation.reason}</p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setValidationOutput(null)}
+              className="text-xs underline self-end sm:self-center cursor-pointer"
+            >
+              Limpar
+            </button>
+          </div>
+        )}
+
+        {showCreateForm && (
+          <form
+            onSubmit={(e) => void handleCreateTenant(e)}
+            className="pt-4 border-t border-slate-200 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end"
+          >
+            <div className="space-y-1">
+              <label htmlFor="admin-new-company" className="block text-xs font-medium text-slate-700">
+                Empresa
+              </label>
+              <input
+                id="admin-new-company"
+                type="text"
+                required
+                value={newCompany}
+                onChange={(e) => setNewCompany(e.target.value)}
+                placeholder="Ex: Clínica Vida"
+                className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg"
+              />
+            </div>
+            <div className="space-y-1">
+              <label htmlFor="admin-new-owner" className="block text-xs font-medium text-slate-700">
+                Responsável
+              </label>
+              <input
+                id="admin-new-owner"
+                type="text"
+                required
+                value={newOwner}
+                onChange={(e) => setNewOwner(e.target.value)}
+                placeholder="Nome completo"
+                className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg"
+              />
+            </div>
+            <div className="space-y-1">
+              <label htmlFor="admin-new-email" className="block text-xs font-medium text-slate-700">
+                E-mail
+              </label>
+              <input
+                id="admin-new-email"
+                type="email"
+                required
+                value={newEmail}
+                onChange={(e) => setNewEmail(e.target.value)}
+                placeholder="contato@empresa.com"
+                className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg"
+              />
+            </div>
+            <div className="space-y-1">
+              <label htmlFor="admin-new-phone" className="block text-xs font-medium text-slate-700">
+                WhatsApp
+              </label>
+              <input
+                id="admin-new-phone"
+                type="tel"
+                required
+                value={newPhone}
+                onChange={(e) => setNewPhone(e.target.value)}
+                placeholder="11 99999-8888"
+                className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg"
+              />
+            </div>
+            <div className="space-y-1">
+              <label htmlFor="admin-new-niche" className="block text-xs font-medium text-slate-700">
+                Nicho
+              </label>
+              <select
+                id="admin-new-niche"
+                value={newNicheId}
+                onChange={(e) => setNewNicheId(e.target.value)}
+                className="w-full px-2.5 py-2 text-xs bg-white border border-slate-300 rounded-lg"
+              >
+                {niches.map((n) => (
+                  <option key={n.id} value={n.id}>
+                    {n.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="flex gap-2">
+              <div className="space-y-1 flex-1">
+                <label htmlFor="admin-new-plan" className="block text-xs font-medium text-slate-700">
+                  Plano
+                </label>
+                <select
+                  id="admin-new-plan"
+                  value={newPlanId}
+                  onChange={(e) => setNewPlanId(e.target.value as PlanId)}
+                  className="w-full px-2.5 py-2 text-xs bg-white border border-slate-300 rounded-lg"
+                >
+                  <option value="trial">Trial</option>
+                  <option value="starter">Starter</option>
+                  <option value="pro">Pro</option>
+                  <option value="enterprise">Enterprise</option>
+                </select>
+              </div>
+              <button
+                type="submit"
+                disabled={creatingTenant}
+                className="px-3.5 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg whitespace-nowrap cursor-pointer"
+              >
+                {creatingTenant ? '...' : 'Criar'}
+              </button>
+            </div>
+          </form>
+        )}
+
+        {feedback && <p className="text-xs font-medium text-emerald-700">{feedback}</p>}
+        {errorMsg && (
+          <p role="alert" className="text-xs font-medium text-red-700 bg-red-50 border border-red-200 rounded-md px-3 py-2">
+            {errorMsg}
+          </p>
+        )}
+      </section>
+
+      {/* Main Split: Tenants License Table + Selected Tenant Telemetry Inspector */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+        <section className="xl:col-span-8 bg-white border border-slate-200 rounded-lg overflow-hidden">
+          <div className="p-4 border-b border-slate-200 space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div
+                className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg overflow-x-auto"
+                role="tablist"
+                aria-label="Filtrar tenants por status de licença"
+              >
+                {(['todos', 'ativa', 'trial', 'carencia', 'suspensa', 'expirada'] as const).map((st) => (
+                  <button
+                    key={st}
+                    type="button"
+                    role="tab"
+                    aria-selected={statusFilter === st}
+                    onClick={() => setStatusFilter(st)}
+                    className={`px-2.5 py-1 text-xs font-medium rounded-md whitespace-nowrap shrink-0 cursor-pointer ${
+                      statusFilter === st ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
+                    }`}
+                  >
+                    {st === 'todos' ? 'Todos' : STATUS_META[st].label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex items-center gap-2">
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <label htmlFor="tenant-search" className="sr-only">
+                    Buscar tenant ou chave
+                  </label>
+                  <input
+                    id="tenant-search"
+                    type="search"
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    placeholder="Empresa, e-mail ou ZAP-..."
+                    className="w-48 pl-8 pr-2.5 py-1.5 text-xs border border-slate-300 rounded-lg"
+                  />
+                </div>
+
+                <label htmlFor="tenant-niche-filter" className="sr-only">
+                  Filtrar por nicho
+                </label>
+                <select
+                  id="tenant-niche-filter"
+                  value={nicheFilter}
+                  onChange={(e) => setNicheFilter(e.target.value)}
+                  className="px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg"
+                >
+                  <option value="todos">Todos os nichos</option>
+                  {niches.map((n) => (
+                    <option key={n.id} value={n.id}>
+                      {n.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="border-b border-slate-200 text-xs text-slate-500 bg-slate-50/70">
+                  <th className="py-3 px-4 font-medium">Tenant / Nicho</th>
+                  <th className="py-3 px-4 font-medium">Plano & Licença</th>
+                  <th className="py-3 px-4 font-medium">Status</th>
+                  <th className="py-3 px-4 font-medium text-right">Cota Msgs</th>
+                  <th className="py-3 px-4 font-medium text-right">Ações</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200 text-xs">
+                {filteredTenants.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="py-10 px-4 text-center text-slate-500">
+                      Nenhum tenant encontrado com os filtros aplicados.
+                    </td>
+                  </tr>
+                ) : (
+                  filteredTenants.map(({ tenant, evalRes }) => {
+                    const plan = PLAN_SPECS[tenant.planId];
+                    const usagePct = calculateQuotaUsagePercent(
+                      tenant.telemetry.messagesText,
+                      plan.monthlyMessagesLimit,
+                    );
+                    const isSelected = inspectedEntry?.tenant.id === tenant.id;
+                    const isCurrentWorkspace = tenant.id === activeTenantId;
+                    const meta = STATUS_META[evalRes.effectiveStatus];
+
+                    return (
+                      <tr
+                        key={tenant.id}
+                        className={`transition-colors ${
+                          isSelected ? 'bg-emerald-50/40' : 'hover:bg-slate-50/80'
+                        }`}
+                      >
+                        <td className="py-3.5 px-4">
+                          <button
+                            type="button"
+                            onClick={() => setSelectedTenantId(tenant.id)}
+                            className="text-left group cursor-pointer"
+                          >
+                            <p className="font-semibold text-slate-900 group-hover:text-emerald-700">
+                              {tenant.companyName}
+                              {isCurrentWorkspace && (
+                                <span className="ml-1.5 text-emerald-700 font-normal">· em uso</span>
+                              )}
+                            </p>
+                            <p className="text-slate-500 mt-0.5">
+                              {nicheMap[tenant.nicheId] ?? tenant.nicheId} · {tenant.ownerName}
+                            </p>
+                          </button>
+                        </td>
+
+                        <td className="py-3.5 px-3.5 whitespace-nowrap">
+                          <p className="font-medium text-slate-900">
+                            {plan.name} · {formatBRL(plan.monthlyPriceBRL)}
+                          </p>
+                          <div className="mt-0.5 flex items-center gap-1.5 font-mono text-slate-500">
+                            <span className="whitespace-nowrap">{tenant.licenseKey}</span>
+                            <button
+                              type="button"
+                              aria-label={`Copiar chave ${tenant.licenseKey}`}
+                              onClick={() => copyLicense(tenant)}
+                              className="text-slate-400 hover:text-slate-700 cursor-pointer shrink-0"
+                            >
+                              {copiedKeyId === tenant.id ? (
+                                <Check className="w-3 h-3 text-emerald-700" />
+                              ) : (
+                                <Copy className="w-3 h-3" />
+                              )}
+                            </button>
+                          </div>
+                        </td>
+
+                        <td className="py-3.5 px-4">
+                          <p className={`font-semibold ${meta.tone}`}>{meta.label}</p>
+                          <p className="text-slate-500 font-mono tabular-nums mt-0.5">
+                            Vence {formatDateBR(tenant.expiresAt)}
+                          </p>
+                        </td>
+
+                        <td className="py-3.5 px-4 text-right font-mono tabular-nums">
+                          <p className="text-slate-900 font-medium">
+                            {tenant.telemetry.messagesText.toLocaleString('pt-BR')} /{' '}
+                            {plan.monthlyMessagesLimit.toLocaleString('pt-BR')}
+                          </p>
+                          <div className="mt-1 w-24 ml-auto h-1.5 bg-slate-200 rounded-full overflow-hidden">
+                            <div
+                              className={`h-full rounded-full ${
+                                usagePct >= 90 ? 'bg-red-600' : usagePct >= 70 ? 'bg-amber-600' : 'bg-emerald-700'
+                              }`}
+                              style={{ width: `${usagePct}%` }}
+                            />
+                          </div>
+                        </td>
+
+                        <td className="py-3.5 px-4 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setSelectedTenantId(tenant.id)}
+                              className="px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 cursor-pointer"
+                            >
+                              Gerenciar
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busyId === tenant.id}
+                              onClick={() =>
+                                void runAction(
+                                  tenant.id,
+                                  `Workspace alternado para ${tenant.companyName}.`,
+                                  () => onActivateTenant(tenant.id),
+                                )
+                              }
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-emerald-800 bg-emerald-50 hover:bg-emerald-100 rounded-md cursor-pointer"
+                            >
+                              <ExternalLink className="w-3 h-3" />
+                              Abrir
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        {/* Right: License Control & Deep Telemetry Panel */}
+        <aside className="xl:col-span-4 bg-white border border-slate-200 rounded-lg p-5 space-y-5">
+          {inspectedEntry ? (
+            <>
+              <div className="space-y-1 pb-4 border-b border-slate-200">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <h3 className="text-base font-semibold text-slate-900">
+                      {inspectedEntry.tenant.companyName}
+                    </h3>
+                    <p className="text-xs text-slate-500">
+                      {inspectedEntry.tenant.ownerName} · {inspectedEntry.tenant.ownerEmail}
+                    </p>
+                  </div>
+                  <span className={`text-xs font-semibold ${STATUS_META[inspectedEntry.evalRes.effectiveStatus].tone}`}>
+                    {STATUS_META[inspectedEntry.evalRes.effectiveStatus].label}
+                  </span>
+                </div>
+                <p className="text-xs text-slate-600 pt-1">{inspectedEntry.evalRes.reason}</p>
+              </div>
+
+              {/* License Controls */}
+              <div className="space-y-3">
+                <p className="text-xs font-semibold text-slate-900">Controle de licença</p>
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div className="space-y-1">
+                    <label htmlFor="inspect-plan" className="block text-xs text-slate-600">
+                      Plano contratado
+                    </label>
+                    <select
+                      id="inspect-plan"
+                      value={inspectedEntry.tenant.planId}
+                      disabled={busyId === inspectedEntry.tenant.id}
+                      onChange={(e) =>
+                        void runAction(
+                          inspectedEntry.tenant.id,
+                          `Plano de ${inspectedEntry.tenant.companyName} atualizado.`,
+                          () =>
+                            onUpdateLicense(inspectedEntry.tenant.id, {
+                              planId: e.target.value as PlanId,
+                            }),
+                        )
+                      }
+                      className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md"
+                    >
+                      <option value="trial">Trial (R$ 0)</option>
+                      <option value="starter">Starter (R$ 197)</option>
+                      <option value="pro">Pro (R$ 497)</option>
+                      <option value="enterprise">Enterprise (R$ 1.290)</option>
+                    </select>
+                  </div>
+
+                  <div className="space-y-1">
+                    <label htmlFor="inspect-grace" className="block text-xs text-slate-600">
+                      Carência (horas)
+                    </label>
+                    <select
+                      id="inspect-grace"
+                      value={inspectedEntry.tenant.graceHours}
+                      disabled={busyId === inspectedEntry.tenant.id}
+                      onChange={(e) =>
+                        void runAction(
+                          inspectedEntry.tenant.id,
+                          `Carência ajustada para ${e.target.value}h.`,
+                          () =>
+                            onUpdateLicense(inspectedEntry.tenant.id, {
+                              graceHours: Number(e.target.value),
+                            }),
+                        )
+                      }
+                      className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md font-mono"
+                    >
+                      <option value={24}>24h</option>
+                      <option value={48}>48h</option>
+                      <option value={72}>72h</option>
+                      <option value={120}>120h</option>
+                      <option value={168}>168h (7d)</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    disabled={busyId === inspectedEntry.tenant.id}
+                    onClick={() =>
+                      void runAction(
+                        inspectedEntry.tenant.id,
+                        `Licença de ${inspectedEntry.tenant.companyName} renovada por +30 dias.`,
+                        () =>
+                          onUpdateLicense(inspectedEntry.tenant.id, {
+                            renewDays: 30,
+                            status: inspectedEntry.tenant.planId === 'trial' ? 'trial' : 'ativa',
+                          }),
+                      )
+                    }
+                    className="px-3 py-1.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-md cursor-pointer"
+                  >
+                    Renovar +30 dias
+                  </button>
+
+                  {inspectedEntry.evalRes.effectiveStatus === 'suspensa' ? (
+                    <button
+                      type="button"
+                      disabled={busyId === inspectedEntry.tenant.id}
+                      onClick={() =>
+                        void runAction(
+                          inspectedEntry.tenant.id,
+                          `Licença de ${inspectedEntry.tenant.companyName} reativada.`,
+                          () =>
+                            onUpdateLicense(inspectedEntry.tenant.id, {
+                              status: inspectedEntry.tenant.planId === 'trial' ? 'trial' : 'ativa',
+                            }),
+                        )
+                      }
+                      className="px-3 py-1.5 text-xs font-medium text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-md hover:bg-emerald-100 cursor-pointer"
+                    >
+                      Reativar licença
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={busyId === inspectedEntry.tenant.id}
+                      onClick={() =>
+                        void runAction(
+                          inspectedEntry.tenant.id,
+                          `Licença de ${inspectedEntry.tenant.companyName} suspensa.`,
+                          () =>
+                            onUpdateLicense(inspectedEntry.tenant.id, {
+                              status: 'suspensa',
+                            }),
+                        )
+                      }
+                      className="px-3 py-1.5 text-xs font-medium text-red-700 bg-white border border-red-200 rounded-md hover:bg-red-50 cursor-pointer"
+                    >
+                      Suspender licença
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    disabled={busyId === inspectedEntry.tenant.id}
+                    onClick={() =>
+                      void runAction(
+                        inspectedEntry.tenant.id,
+                        `Nova chave de licença emitida para ${inspectedEntry.tenant.companyName}.`,
+                        () =>
+                          onUpdateLicense(inspectedEntry.tenant.id, {
+                            regenerateKey: true,
+                          }),
+                      )
+                    }
+                    className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 cursor-pointer"
+                  >
+                    <RefreshCw className="w-3 h-3" />
+                    Nova chave
+                  </button>
+                </div>
+              </div>
+
+              {/* Telemetry Breakdown */}
+              <div className="pt-4 border-t border-slate-200 space-y-3">
+                <div className="flex items-center justify-between">
+                  <p className="text-xs font-semibold text-slate-900">Telemetria do tenant</p>
+                  <button
+                    type="button"
+                    disabled={busyId === inspectedEntry.tenant.id}
+                    onClick={() =>
+                      void runAction(
+                        inspectedEntry.tenant.id,
+                        `Heartbeat de telemetria registrado para ${inspectedEntry.tenant.companyName}.`,
+                        () => onSendHeartbeat(inspectedEntry.tenant.id),
+                      )
+                    }
+                    className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 hover:underline cursor-pointer"
+                  >
+                    <Activity className="w-3.5 h-3.5" />
+                    Coletar heartbeat
+                  </button>
+                </div>
+
+                <dl className="grid grid-cols-2 gap-2.5 text-xs">
+                  <div className="p-2.5 bg-slate-50 rounded-md">
+                    <dt className="text-slate-500">Áudios PTT / Transcrições</dt>
+                    <dd className="mt-0.5 font-semibold text-slate-900 font-mono tabular-nums">
+                      {inspectedEntry.tenant.telemetry.audiosProcessed.toLocaleString('pt-BR')} /{' '}
+                      {PLAN_SPECS[inspectedEntry.tenant.planId].monthlyAudioLimit.toLocaleString('pt-BR')}
+                    </dd>
+                  </div>
+                  <div className="p-2.5 bg-slate-50 rounded-md">
+                    <dt className="text-slate-500">Imagens & Cards PNG</dt>
+                    <dd className="mt-0.5 font-semibold text-slate-900 font-mono tabular-nums">
+                      {inspectedEntry.tenant.telemetry.imagesProcessed.toLocaleString('pt-BR')} /{' '}
+                      {PLAN_SPECS[inspectedEntry.tenant.planId].monthlyCardsLimit.toLocaleString('pt-BR')}
+                    </dd>
+                  </div>
+                  <div className="p-2.5 bg-slate-50 rounded-md">
+                    <dt className="text-slate-500">Respostas IA / Latência</dt>
+                    <dd className="mt-0.5 font-semibold text-slate-900 font-mono tabular-nums">
+                      {inspectedEntry.tenant.telemetry.aiRepliesCount.toLocaleString('pt-BR')} ·{' '}
+                      {inspectedEntry.tenant.telemetry.avgLatencyMs} ms
+                    </dd>
+                  </div>
+                  <div className="p-2.5 bg-slate-50 rounded-md">
+                    <dt className="text-slate-500">Último heartbeat</dt>
+                    <dd className="mt-0.5 font-semibold text-slate-900 font-mono tabular-nums">
+                      {formatRelativeTime(inspectedEntry.tenant.telemetry.lastHeartbeatAt)} ·{' '}
+                      {inspectedEntry.tenant.telemetry.uptimePercent}%
+                    </dd>
+                  </div>
+                </dl>
+
+                <div className="pt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+                  <span className="font-mono">
+                    Sessões Baileys: {inspectedEntry.tenant.telemetry.activeSessions}/
+                    {PLAN_SPECS[inspectedEntry.tenant.planId].maxSessions}
+                  </span>
+                  <div className="flex items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void onDownloadInstallerZip(
+                          inspectedEntry.tenant.id,
+                          inspectedEntry.tenant.slug,
+                        )
+                      }
+                      className="inline-flex items-center gap-1 font-medium text-emerald-700 hover:underline cursor-pointer"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      Instalador (.zip)
+                    </button>
+                    {tenants.length > 1 && (
+                      <button
+                        type="button"
+                        disabled={busyId === inspectedEntry.tenant.id}
+                        onClick={() =>
+                          void runAction(
+                            inspectedEntry.tenant.id,
+                            `Tenant ${inspectedEntry.tenant.companyName} removido.`,
+                            () => onDeleteTenant(inspectedEntry.tenant.id),
+                          )
+                        }
+                        className="inline-flex items-center gap-1 text-red-700 hover:underline cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        Remover tenant
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </>
+          ) : (
+            <p className="text-xs text-slate-500">Selecione um tenant na tabela para inspecionar.</p>
+          )}
+        </aside>
+      </div>
+
+      {/* Live Telemetry Event Log */}
+      <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+        <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
+          <h3 className="text-sm font-semibold text-slate-900">
+            Eventos recentes de telemetria e licenciamento
+          </h3>
+          <span className="text-xs text-slate-500 font-mono tabular-nums">
+            {telemetryEvents.length} registros
+          </span>
+        </div>
+        <ul className="divide-y divide-slate-200 max-h-72 overflow-y-auto">
+          {telemetryEvents.slice(0, 15).map((evt) => (
+            <li
+              key={evt.id}
+              className="px-5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
+            >
+              <div className="min-w-0">
+                <span className="font-semibold text-slate-900">{evt.companyName}</span>
+                <span className="mx-1.5 text-slate-300" aria-hidden="true">
+                  ·
+                </span>
+                <span className="text-emerald-700 font-medium">{EVENT_LABELS[evt.type]}</span>
+                <p className="text-slate-600 mt-0.5">{evt.summary}</p>
+              </div>
+              <span className="text-slate-500 font-mono tabular-nums whitespace-nowrap shrink-0">
+                {formatRelativeTime(evt.timestamp)}
+              </span>
+            </li>
+          ))}
+        </ul>
+      </section>
+        </>
+      )}
+    </div>
+  );
+}

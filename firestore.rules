@@ -1,0 +1,408 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny catch-all safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Core Primitives ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'r9cliente@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    // --- Validation Blueprints ---
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'displayName', 'role', 'tenantId', 'createdAt', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        isValidString(data.email, 5, 180) &&
+        isValidString(data.displayName, 1, 120) &&
+        data.role in ['super_admin', 'tenant_owner'] &&
+        (!('tenantId' in data) || isValidId(data.tenantId)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAdminGrant(data) {
+      return data.keys().hasAll(['uid', 'email', 'grantedBy', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'grantedBy', 'createdAt']) &&
+        isValidId(data.uid) &&
+        isValidString(data.email, 5, 180) &&
+        isValidId(data.grantedBy) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidTenantAccount(data) {
+      return data.keys().hasAll([
+          'id', 'slug', 'companyName', 'ownerUid', 'ownerName', 'ownerEmail',
+          'nicheId', 'planId', 'licenseKey', 'licenseStatus', 'graceHours',
+          'expiresAt', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'slug', 'companyName', 'ownerUid', 'ownerName', 'ownerEmail',
+          'nicheId', 'planId', 'licenseKey', 'licenseStatus', 'graceHours',
+          'partnerCode', 'expiresAt', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidString(data.slug, 2, 120) &&
+        isValidString(data.companyName, 2, 120) &&
+        isValidId(data.ownerUid) &&
+        isValidString(data.ownerName, 2, 120) &&
+        isValidString(data.ownerEmail, 5, 180) &&
+        isValidString(data.nicheId, 2, 64) &&
+        data.planId in ['trial', 'starter', 'pro', 'enterprise'] &&
+        isValidString(data.licenseKey, 6, 64) &&
+        data.licenseStatus in ['ativa', 'trial', 'carencia', 'suspensa', 'expirada'] &&
+        data.graceHours is number && data.graceHours >= 0 && data.graceHours <= 720 &&
+        (!('partnerCode' in data) || isValidString(data.partnerCode, 0, 40)) &&
+        isValidString(data.expiresAt, 10, 64) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidBillingTransaction(data) {
+      return data.keys().hasAll([
+          'id', 'tenantId', 'ownerUid', 'companyName', 'planId', 'gateway',
+          'status', 'grossAmountBRL', 'gatewayFeeBRL', 'netAmountBRL',
+          'commissionAmountBRL', 'externalRef', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'tenantId', 'ownerUid', 'companyName', 'planId', 'gateway',
+          'status', 'grossAmountBRL', 'gatewayFeeBRL', 'netAmountBRL',
+          'partnerId', 'commissionAmountBRL', 'externalRef', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.tenantId) &&
+        isValidId(data.ownerUid) &&
+        isValidString(data.companyName, 2, 120) &&
+        data.planId in ['trial', 'starter', 'pro', 'enterprise'] &&
+        data.gateway in ['stripe', 'mercadopago', 'manual_pix'] &&
+        data.status in ['pago', 'pendente', 'falhou', 'estornado'] &&
+        data.grossAmountBRL is number && data.grossAmountBRL >= 0 && data.grossAmountBRL <= 1000000 &&
+        data.gatewayFeeBRL is number && data.gatewayFeeBRL >= 0 && data.gatewayFeeBRL <= 100000 &&
+        data.netAmountBRL is number && data.netAmountBRL >= -100000 && data.netAmountBRL <= 1000000 &&
+        (!('partnerId' in data) || isValidId(data.partnerId)) &&
+        data.commissionAmountBRL is number && data.commissionAmountBRL >= 0 && data.commissionAmountBRL <= 500000 &&
+        isValidString(data.externalRef, 1, 180) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPartnerAffiliate(data) {
+      return data.keys().hasAll([
+          'id', 'name', 'email', 'referralCode', 'commissionRatePercent',
+          'pixKey', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'name', 'email', 'referralCode', 'commissionRatePercent',
+          'pixKey', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidString(data.name, 2, 120) &&
+        isValidString(data.email, 5, 180) &&
+        isValidString(data.referralCode, 3, 40) &&
+        data.commissionRatePercent is number && data.commissionRatePercent >= 1 && data.commissionRatePercent <= 60 &&
+        isValidString(data.pixKey, 3, 160) &&
+        data.status in ['ativo', 'pausado'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCommissionPayout(data) {
+      return data.keys().hasAll([
+          'id', 'partnerId', 'partnerName', 'transactionId', 'tenantId',
+          'companyName', 'baseAmountBRL', 'ratePercent', 'commissionAmountBRL',
+          'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'partnerId', 'partnerName', 'transactionId', 'tenantId',
+          'companyName', 'baseAmountBRL', 'ratePercent', 'commissionAmountBRL',
+          'status', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.partnerId) &&
+        isValidString(data.partnerName, 2, 120) &&
+        isValidId(data.transactionId) &&
+        isValidId(data.tenantId) &&
+        isValidString(data.companyName, 2, 120) &&
+        data.baseAmountBRL is number && data.baseAmountBRL >= 0 && data.baseAmountBRL <= 1000000 &&
+        data.ratePercent is number && data.ratePercent >= 1 && data.ratePercent <= 60 &&
+        data.commissionAmountBRL is number && data.commissionAmountBRL >= 0 && data.commissionAmountBRL <= 500000 &&
+        data.status in ['pendente', 'aprovada', 'paga', 'cancelada'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidGatewayConfig(data) {
+      return data.keys().hasAll([
+          'id', 'enabled', 'mode', 'acceptPix', 'acceptCard', 'acceptBoleto',
+          'autoRenewLicenses', 'starterPriceId', 'proPriceId', 'enterprisePriceId', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'enabled', 'mode', 'acceptPix', 'acceptCard', 'acceptBoleto',
+          'autoRenewLicenses', 'starterPriceId', 'proPriceId', 'enterprisePriceId', 'updatedAt'
+        ]) &&
+        data.id in ['stripe', 'mercadopago'] &&
+        data.enabled is bool &&
+        data.mode in ['test', 'live'] &&
+        data.acceptPix is bool &&
+        data.acceptCard is bool &&
+        data.acceptBoleto is bool &&
+        data.autoRenewLicenses is bool &&
+        isValidString(data.starterPriceId, 0, 120) &&
+        isValidString(data.proPriceId, 0, 120) &&
+        isValidString(data.enterprisePriceId, 0, 120) &&
+        data.updatedAt is timestamp;
+    }
+
+    // --- /users/{userId} ---
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().uid == userId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (isOwner(userId) && incoming().role == 'tenant_owner')
+        );
+
+      allow update: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          (
+            isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'tenantId', 'updatedAt'])
+          ) ||
+          (
+            isOwner(userId) &&
+            incoming().role == existing().role &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'tenantId', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // --- /admins/{userId} ---
+    match /admins/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isAdmin() &&
+        isValidId(userId) &&
+        isValidAdminGrant(incoming()) &&
+        incoming().uid == userId &&
+        incoming().grantedBy == request.auth.uid &&
+        incoming().createdAt == request.time;
+
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // --- /tenants/{tenantId} ---
+    match /tenants/{tenantId} {
+      allow get: if isSignedIn() && isValidId(tenantId) && (isAdmin() || existing().ownerUid == request.auth.uid);
+      allow list: if isSignedIn() && (isAdmin() || resource.data.ownerUid == request.auth.uid);
+
+      allow create: if isVerifiedUser() &&
+        isValidId(tenantId) &&
+        isValidTenantAccount(incoming()) &&
+        incoming().id == tenantId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            incoming().ownerUid == request.auth.uid &&
+            incoming().planId == 'trial' &&
+            incoming().licenseStatus == 'trial'
+          )
+        );
+
+      allow update: if isVerifiedUser() &&
+        isValidId(tenantId) &&
+        isValidTenantAccount(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          (
+            isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'companyName', 'ownerName', 'ownerEmail', 'nicheId', 'planId',
+              'licenseKey', 'licenseStatus', 'graceHours', 'partnerCode', 'expiresAt', 'updatedAt'
+            ])
+          ) ||
+          (
+            existing().ownerUid == request.auth.uid &&
+            existing().licenseStatus != 'suspensa' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['companyName', 'nicheId', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(tenantId);
+    }
+
+    // --- /billingTransactions/{transactionId} ---
+    match /billingTransactions/{transactionId} {
+      allow get: if isSignedIn() && isValidId(transactionId) && (isAdmin() || existing().ownerUid == request.auth.uid);
+      allow list: if isSignedIn() && (isAdmin() || resource.data.ownerUid == request.auth.uid);
+
+      allow create: if isAdmin() &&
+        isValidId(transactionId) &&
+        isValidBillingTransaction(incoming()) &&
+        incoming().id == transactionId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/tenants/$(incoming().tenantId));
+
+      allow update: if isAdmin() &&
+        isValidId(transactionId) &&
+        isValidBillingTransaction(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().tenantId == existing().tenantId &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          (
+            existing().status != 'estornado' &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'gatewayFeeBRL', 'netAmountBRL', 'commissionAmountBRL', 'updatedAt'
+            ])
+          ) ||
+          (
+            isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(transactionId);
+    }
+
+    // --- /partners/{partnerId} ---
+    match /partners/{partnerId} {
+      allow get: if isAdmin() && isValidId(partnerId);
+      allow list: if isAdmin();
+
+      allow create: if isAdmin() &&
+        isValidId(partnerId) &&
+        isValidPartnerAffiliate(incoming()) &&
+        incoming().id == partnerId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isAdmin() &&
+        isValidId(partnerId) &&
+        isValidPartnerAffiliate(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'email', 'referralCode', 'commissionRatePercent', 'pixKey', 'status', 'updatedAt'
+        ]);
+
+      allow delete: if isAdmin() && isValidId(partnerId);
+    }
+
+    // --- /commissions/{commissionId} ---
+    match /commissions/{commissionId} {
+      allow get: if isAdmin() && isValidId(commissionId);
+      allow list: if isAdmin();
+
+      allow create: if isAdmin() &&
+        isValidId(commissionId) &&
+        isValidCommissionPayout(incoming()) &&
+        incoming().id == commissionId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/partners/$(incoming().partnerId)) &&
+        exists(/databases/$(database)/documents/tenants/$(incoming().tenantId)) &&
+        exists(/databases/$(database)/documents/billingTransactions/$(incoming().transactionId));
+
+      allow update: if isAdmin() &&
+        isValidId(commissionId) &&
+        isValidCommissionPayout(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().partnerId == existing().partnerId &&
+        incoming().transactionId == existing().transactionId &&
+        incoming().tenantId == existing().tenantId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          (existing().status == 'pendente' && incoming().status in ['aprovada', 'paga', 'cancelada']) ||
+          (existing().status == 'aprovada' && incoming().status in ['paga', 'cancelada']) ||
+          isAdmin()
+        ) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+
+      allow delete: if isAdmin() && isValidId(commissionId);
+    }
+
+    // --- /gatewaySettings/{gatewayId} ---
+    match /gatewaySettings/{gatewayId} {
+      allow get: if isAdmin() && isValidId(gatewayId);
+      allow list: if isAdmin();
+
+      allow create: if isAdmin() &&
+        isValidId(gatewayId) &&
+        isValidGatewayConfig(incoming()) &&
+        incoming().id == gatewayId &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isAdmin() &&
+        isValidId(gatewayId) &&
+        isValidGatewayConfig(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'enabled', 'mode', 'acceptPix', 'acceptCard', 'acceptBoleto',
+          'autoRenewLicenses', 'starterPriceId', 'proPriceId', 'enterprisePriceId', 'updatedAt'
+        ]);
+
+      allow delete: if isAdmin() && isValidId(gatewayId);
+    }
+  }
+}

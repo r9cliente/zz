@@ -1,0 +1,526 @@
+import { useEffect, useState, type FormEvent } from 'react';
+import {
+  Check,
+  FileText,
+  MessageSquare,
+  Pause,
+  Play,
+  Receipt,
+  Save,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { formatBRL, type Invoice, type Lead, type LeadStage } from '../../shared/consortium';
+import type { NichePreset } from '../../shared/niches';
+
+interface LeadDetailDrawerProps {
+  lead: Lead;
+  activeNiche: NichePreset;
+  leadInvoices: Invoice[];
+  onClose: () => void;
+  onUpdateLead: (
+    leadId: string,
+    patch: Partial<{
+      name: string;
+      phone: string;
+      category: string;
+      stage: LeadStage;
+      aiPaused: boolean;
+      notes: string;
+      creditAmount: number;
+      termMonths: number;
+    }>,
+  ) => Promise<void>;
+  onSelectConversation: (leadId: string) => void;
+  onCreateQuickInvoice: (payload: {
+    leadId: string;
+    customerName: string;
+    description: string;
+    amount: number;
+    dueDate: string;
+  }) => Promise<void>;
+  onDeleteLead: (leadId: string) => Promise<void>;
+}
+
+export function LeadDetailDrawer({
+  lead,
+  activeNiche,
+  leadInvoices,
+  onClose,
+  onUpdateLead,
+  onSelectConversation,
+  onCreateQuickInvoice,
+  onDeleteLead,
+}: LeadDetailDrawerProps) {
+  const [name, setName] = useState(lead.name);
+  const [phone, setPhone] = useState(lead.phone);
+  const [category, setCategory] = useState(lead.category);
+  const [creditAmount, setCreditAmount] = useState(String(lead.creditAmount));
+  const [termMonths, setTermMonths] = useState(String(lead.termMonths));
+  const [stage, setStage] = useState<LeadStage>(lead.stage);
+  const [notes, setNotes] = useState(lead.notes);
+  const [saving, setSaving] = useState(false);
+  const [savedNotice, setSavedNotice] = useState(false);
+
+  const [showInvoiceForm, setShowInvoiceForm] = useState(false);
+  const [invDesc, setInvDesc] = useState(`Entrada / 1ª Parcela — ${activeNiche.name}`);
+  const [invAmount, setInvAmount] = useState(
+    String(Math.max(100, Math.round(lead.creditAmount / Math.max(lead.termMonths, 1)))),
+  );
+  const [invDueDate, setInvDueDate] = useState('2026-12-22');
+  const [invSubmitting, setInvSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setName(lead.name);
+    setPhone(lead.phone);
+    setCategory(lead.category);
+    setCreditAmount(String(lead.creditAmount));
+    setTermMonths(String(lead.termMonths));
+    setStage(lead.stage);
+    setNotes(lead.notes);
+    setSavedNotice(false);
+    setError(null);
+  }, [lead]);
+
+  const handleSave = async (e: FormEvent) => {
+    e.preventDefault();
+    const numericCredit = Number(creditAmount);
+    const numericTerm = Number(termMonths);
+    if (!name.trim() || !phone.trim() || !Number.isFinite(numericCredit) || numericCredit <= 0) {
+      setError('Preencha nome, WhatsApp e um valor numérico válido.');
+      return;
+    }
+
+    setSaving(true);
+    setError(null);
+    try {
+      await onUpdateLead(lead.id, {
+        name: name.trim(),
+        phone: phone.trim(),
+        category,
+        stage,
+        creditAmount: numericCredit,
+        termMonths: Number.isFinite(numericTerm) && numericTerm >= 1 ? Math.round(numericTerm) : 1,
+        notes: notes.trim(),
+      });
+      setSavedNotice(true);
+      setTimeout(() => setSavedNotice(false), 2000);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Erro ao salvar alterações do lead.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleQuickInvoice = async (e: FormEvent) => {
+    e.preventDefault();
+    const numericAmount = Number(invAmount);
+    if (!invDesc.trim() || !Number.isFinite(numericAmount) || numericAmount <= 0) {
+      setError('Informe descrição e valor maior que zero para gerar a cobrança PIX.');
+      return;
+    }
+    setInvSubmitting(true);
+    setError(null);
+    try {
+      await onCreateQuickInvoice({
+        leadId: lead.id,
+        customerName: lead.name,
+        description: invDesc.trim(),
+        amount: numericAmount,
+        dueDate: invDueDate,
+      });
+      setShowInvoiceForm(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Erro ao emitir cobrança PIX.');
+    } finally {
+      setInvSubmitting(false);
+    }
+  };
+
+  const recentMessages = lead.messages.slice(-4);
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="lead-drawer-title"
+      className="fixed inset-0 z-50 bg-slate-900/40 flex justify-end"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="bg-white w-full max-w-xl h-full border-l border-slate-200 flex flex-col overflow-hidden">
+        {/* Drawer header */}
+        <div className="px-6 py-4 border-b border-slate-200 flex items-start justify-between gap-4 shrink-0">
+          <div className="min-w-0">
+            <p className="text-[11px] font-mono uppercase tracking-wide text-slate-400">
+              Ficha CRM · {lead.id}
+            </p>
+            <h2 id="lead-drawer-title" className="text-base font-semibold text-slate-900 truncate">
+              {lead.name}
+            </h2>
+            <p className="text-xs text-slate-500 font-mono tabular-nums mt-0.5">
+              {lead.phone} · Última interação: {lead.lastInteraction}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Fechar ficha do lead"
+            className="p-1.5 text-slate-400 hover:text-slate-700 rounded-md cursor-pointer"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* Quick actions strip */}
+        <div className="px-6 py-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              onClose();
+              onSelectConversation(lead.id);
+            }}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-emerald-700 rounded-md hover:bg-emerald-800 whitespace-nowrap cursor-pointer"
+          >
+            <MessageSquare className="w-3.5 h-3.5" />
+            Abrir Chat WhatsApp
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void onUpdateLead(lead.id, { aiPaused: !lead.aiPaused })}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 whitespace-nowrap cursor-pointer"
+          >
+            {lead.aiPaused ? (
+              <Play className="w-3.5 h-3.5 text-emerald-700" />
+            ) : (
+              <Pause className="w-3.5 h-3.5 text-amber-700" />
+            )}
+            {lead.aiPaused ? 'Retomar IA' : 'Pausar IA'}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowInvoiceForm((prev) => !prev)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 whitespace-nowrap cursor-pointer"
+          >
+            <Receipt className="w-3.5 h-3.5 text-emerald-700" />
+            Gerar PIX
+          </button>
+        </div>
+
+        {/* Scrollable body */}
+        <div className="flex-1 overflow-y-auto px-6 py-5 space-y-6">
+          {error && (
+            <p
+              role="alert"
+              className="text-xs px-3 py-2 rounded-md bg-red-50 border border-red-200 text-red-700"
+            >
+              {error}
+            </p>
+          )}
+
+          {/* Inline quick PIX invoice creator */}
+          {showInvoiceForm && (
+            <form
+              onSubmit={(e) => void handleQuickInvoice(e)}
+              className="border border-emerald-200 bg-emerald-50/40 rounded-lg p-4 space-y-3"
+            >
+              <div className="flex items-center justify-between">
+                <p className="text-xs font-semibold text-emerald-900">
+                  Nova cobrança PIX vinculada ao lead
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setShowInvoiceForm(false)}
+                  className="text-xs text-slate-500 hover:text-slate-800 cursor-pointer"
+                >
+                  Cancelar
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+                <div className="sm:col-span-6 space-y-1">
+                  <label htmlFor="drawer-inv-desc" className="block text-[11px] font-medium text-slate-700">
+                    Descrição
+                  </label>
+                  <input
+                    id="drawer-inv-desc"
+                    type="text"
+                    value={invDesc}
+                    onChange={(e) => setInvDesc(e.target.value)}
+                    className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md text-slate-900"
+                  />
+                </div>
+                <div className="sm:col-span-3 space-y-1">
+                  <label htmlFor="drawer-inv-val" className="block text-[11px] font-medium text-slate-700">
+                    Valor (R$)
+                  </label>
+                  <input
+                    id="drawer-inv-val"
+                    type="number"
+                    min={1}
+                    step="0.01"
+                    value={invAmount}
+                    onChange={(e) => setInvAmount(e.target.value)}
+                    className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-white border border-slate-300 rounded-md text-slate-900"
+                  />
+                </div>
+                <div className="sm:col-span-3 space-y-1">
+                  <label htmlFor="drawer-inv-due" className="block text-[11px] font-medium text-slate-700">
+                    Vencimento
+                  </label>
+                  <input
+                    id="drawer-inv-due"
+                    type="date"
+                    value={invDueDate}
+                    onChange={(e) => setInvDueDate(e.target.value)}
+                    className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-white border border-slate-300 rounded-md text-slate-900"
+                  />
+                </div>
+              </div>
+
+              <div className="flex justify-end">
+                <button
+                  type="submit"
+                  disabled={invSubmitting}
+                  className="px-3 py-1.5 text-xs font-medium text-white bg-emerald-700 rounded-md hover:bg-emerald-800 disabled:opacity-60 cursor-pointer"
+                >
+                  {invSubmitting ? 'Gerando...' : 'Emitir fatura PIX'}
+                </button>
+              </div>
+            </form>
+          )}
+
+          {/* Editable CRM fields */}
+          <form onSubmit={(e) => void handleSave(e)} className="space-y-4">
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+              Dados comerciais &amp; qualificação
+            </h3>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <div className="space-y-1">
+                <label htmlFor="drawer-name" className="block text-xs font-medium text-slate-700">
+                  Nome do cliente
+                </label>
+                <input
+                  id="drawer-name"
+                  type="text"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label htmlFor="drawer-phone" className="block text-xs font-medium text-slate-700">
+                  WhatsApp
+                </label>
+                <input
+                  id="drawer-phone"
+                  type="text"
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  className="w-full px-3 py-2 text-sm font-mono tabular-nums border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label htmlFor="drawer-stage" className="block text-xs font-medium text-slate-700">
+                  Etapa do funil
+                </label>
+                <select
+                  id="drawer-stage"
+                  value={stage}
+                  onChange={(e) => setStage(e.target.value as LeadStage)}
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                >
+                  {(Object.entries(activeNiche.stageLabels) as Array<[LeadStage, string]>).map(
+                    ([key, label]) => (
+                      <option key={key} value={key}>
+                        {label}
+                      </option>
+                    ),
+                  )}
+                </select>
+              </div>
+
+              <div className="space-y-1">
+                <label htmlFor="drawer-cat" className="block text-xs font-medium text-slate-700">
+                  Categoria
+                </label>
+                <select
+                  id="drawer-cat"
+                  value={category}
+                  onChange={(e) => setCategory(e.target.value)}
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                >
+                  {activeNiche.categories.map((cat) => (
+                    <option key={cat.id} value={cat.id}>
+                      {cat.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="space-y-1">
+                <label htmlFor="drawer-val" className="block text-xs font-medium text-slate-700">
+                  {activeNiche.valueLabel} (R$)
+                </label>
+                <input
+                  id="drawer-val"
+                  type="number"
+                  min={1}
+                  step="1"
+                  value={creditAmount}
+                  onChange={(e) => setCreditAmount(e.target.value)}
+                  className="w-full px-3 py-2 text-sm font-mono tabular-nums border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label htmlFor="drawer-term" className="block text-xs font-medium text-slate-700">
+                  Prazo / Parcelas
+                </label>
+                <input
+                  id="drawer-term"
+                  type="number"
+                  min={1}
+                  value={termMonths}
+                  onChange={(e) => setTermMonths(e.target.value)}
+                  className="w-full px-3 py-2 text-sm font-mono tabular-nums border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <label htmlFor="drawer-notes" className="block text-xs font-medium text-slate-700">
+                Observações e contexto de negociação
+              </label>
+              <textarea
+                id="drawer-notes"
+                rows={3}
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                placeholder="Ex: Interesse em lance embutido, prefere contato após 18h..."
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              />
+            </div>
+
+            <div className="flex items-center justify-between pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  void onDeleteLead(lead.id).then(onClose);
+                }}
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-red-700 hover:underline cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                Excluir lead
+              </button>
+
+              <button
+                type="submit"
+                disabled={saving}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-emerald-700 rounded-md hover:bg-emerald-800 disabled:opacity-60 cursor-pointer"
+              >
+                {savedNotice ? <Check className="w-3.5 h-3.5" /> : <Save className="w-3.5 h-3.5" />}
+                {savedNotice ? 'Alterações salvas' : saving ? 'Salvando...' : 'Salvar ficha CRM'}
+              </button>
+            </div>
+          </form>
+
+          {/* Linked invoices */}
+          <div className="border-t border-slate-200 pt-5 space-y-3">
+            <div className="flex items-center justify-between">
+              <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                Faturas PIX vinculadas
+              </h3>
+              <span className="text-xs font-mono tabular-nums text-slate-500">
+                {leadInvoices.length}
+              </span>
+            </div>
+
+            {leadInvoices.length === 0 ? (
+              <p className="text-xs text-slate-500">
+                Nenhuma fatura vinculada a este lead ainda.
+              </p>
+            ) : (
+              <div className="divide-y divide-slate-200 border border-slate-200 rounded-md">
+                {leadInvoices.map((inv) => (
+                  <div key={inv.id} className="px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <FileText className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                        <span className="font-mono font-medium text-slate-800">{inv.id}</span>
+                        <span
+                          className={`font-medium ${
+                            inv.status === 'pago'
+                              ? 'text-emerald-700'
+                              : inv.status === 'vencido'
+                                ? 'text-red-700'
+                                : 'text-amber-700'
+                          }`}
+                        >
+                          {inv.status === 'pago'
+                            ? inv.paidVia === 'pix_webhook'
+                              ? 'Pago · PIX Webhook'
+                              : 'Pago'
+                            : inv.status === 'vencido'
+                              ? 'Vencido'
+                              : 'Pendente'}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-500 truncate mt-0.5">{inv.description}</p>
+                    </div>
+                    <div className="text-right font-mono tabular-nums shrink-0">
+                      <div className="font-medium text-slate-900">{formatBRL(inv.amount)}</div>
+                      <div className="text-[11px] text-slate-400">{inv.dueDate}</div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Recent chat snippet */}
+          <div className="border-t border-slate-200 pt-5 space-y-3">
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+              Últimas interações WhatsApp
+            </h3>
+            {recentMessages.length === 0 ? (
+              <p className="text-xs text-slate-500">Sem mensagens registradas ainda.</p>
+            ) : (
+              <div className="space-y-2">
+                {recentMessages.map((msg) => (
+                  <div
+                    key={msg.id}
+                    className={`p-3 rounded-md border text-xs ${
+                      msg.sender === 'cliente'
+                        ? 'bg-slate-50 border-slate-200 text-slate-800'
+                        : 'bg-emerald-50/50 border-emerald-200 text-slate-800'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between text-[11px] text-slate-500 mb-1">
+                      <span className="font-medium text-slate-700">
+                        {msg.sender === 'cliente'
+                          ? lead.name
+                          : msg.sender === 'ia'
+                            ? 'Assistente IA'
+                            : 'Atendente'}
+                      </span>
+                      <span className="font-mono tabular-nums">{msg.timestamp}</span>
+                    </div>
+                    <p className="leading-relaxed line-clamp-3">{msg.text}</p>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

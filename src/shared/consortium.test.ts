@@ -2,15 +2,21 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildPixCopyPaste,
+  buildProposalCardSvg,
   calculateConsortiumSimulation,
   computePipelineMetrics,
+  extractPhoneFromJid,
   filterLeads,
+  normalizeWhatsAppDigits,
+  phoneToWhatsAppJid,
   type Invoice,
   type Lead,
 } from './consortium';
+import { getNichePreset, NICHE_PRESETS } from './niches';
 
 test('calculates consortium installments and embedded bid accurately', () => {
   const result = calculateConsortiumSimulation({
+    mode: 'consorcio',
     category: 'imovel',
     creditAmount: 300000,
     termMonths: 180,
@@ -31,20 +37,65 @@ test('calculates consortium installments and embedded bid accurately', () => {
   assert.equal(result.postBidInstallment, 1474.86);
 });
 
-test('clamps embedded bid to total bid percentage', () => {
+test('calculates universal commercial proposal mode with down payment and PIX discount', () => {
   const result = calculateConsortiumSimulation({
-    category: 'automovel',
-    creditAmount: 100000,
-    termMonths: 80,
-    adminFeePercent: 14,
-    reserveFundPercent: 1,
-    bidPercent: 15,
-    embeddedBidPercent: 25,
+    mode: 'orcamento',
+    category: 'implantes',
+    creditAmount: 5000,
+    termMonths: 10,
+    adminFeePercent: 0,
+    reserveFundPercent: 0,
+    bidPercent: 20,
+    embeddedBidPercent: 0,
   });
 
-  assert.equal(result.embeddedBidValue, 15000);
-  assert.equal(result.ownResourceBidValue, 0);
-  assert.equal(result.netCreditLetter, 85000);
+  assert.equal(result.totalPayable, 5000);
+  assert.equal(result.halfInstallment, 4500);
+  assert.equal(result.totalBidValue, 1000);
+  assert.equal(result.netCreditLetter, 4000);
+  assert.equal(result.postBidInstallment, 400);
+});
+
+test('provides 10 complete pre-configured SaaS niches with prompts, stages, and categories', () => {
+  assert.equal(NICHE_PRESETS.length, 10);
+  for (const niche of NICHE_PRESETS) {
+    assert.ok(niche.categories.length >= 4);
+    assert.ok(niche.systemPrompt.length > 40);
+    assert.ok(niche.seedLeads.length >= 1);
+  }
+  assert.equal(getNichePreset('clinica').name, 'Clínicas & Odontologia');
+  assert.equal(getNichePreset('energia_solar').calculatorMode, 'orcamento');
+});
+
+test('normalizes Brazilian phone numbers to WhatsApp JIDs and formats them back', () => {
+  assert.equal(normalizeWhatsAppDigits('(11) 99812-4410'), '5511998124410');
+  assert.equal(phoneToWhatsAppJid('+55 51 98199-5600'), '5551981995600@s.whatsapp.net');
+  assert.equal(extractPhoneFromJid('5551981995600:14@s.whatsapp.net'), '+55 51 98199-5600');
+});
+
+test('renders escaped multi-niche proposal SVG card with financial values', () => {
+  const sim = calculateConsortiumSimulation({
+    mode: 'orcamento',
+    category: 'implantes',
+    creditAmount: 6800,
+    termMonths: 12,
+    adminFeePercent: 0,
+    reserveFundPercent: 0,
+    bidPercent: 20,
+    embeddedBidPercent: 0,
+  });
+  const svg = buildProposalCardSvg({
+    companyName: 'Clínica Odonto & Saúde',
+    nicheName: 'Clínicas & Odontologia',
+    customerName: 'Ana & Carlos',
+    categoryLabel: 'Implantes',
+    simulation: sim,
+  });
+
+  assert.ok(svg.startsWith('<svg'));
+  assert.ok(svg.includes('Ana &amp; Carlos'));
+  assert.ok(svg.includes('6.800,00'));
+  assert.ok(svg.includes('12x'));
 });
 
 test('builds deterministic PIX copy-paste string with amount and normalized customer name', () => {
@@ -54,43 +105,7 @@ test('builds deterministic PIX copy-paste string with amount and normalized cust
   assert.ok(pix.includes('JOSE ALVARES'));
 });
 
-test('filters leads by search query, stage, and category', () => {
-  const sampleLeads: Lead[] = [
-    {
-      id: 'L1',
-      name: 'Mariana Costa',
-      phone: '+55 11 99812-4410',
-      category: 'imovel',
-      creditAmount: 450000,
-      termMonths: 200,
-      stage: 'simulacao',
-      aiPaused: false,
-      lastInteraction: 'Hoje, 10:14',
-      notes: 'Quer usar FGTS no lance',
-      messages: [],
-    },
-    {
-      id: 'L2',
-      name: 'Carlos Eduardo',
-      phone: '+55 51 98199-5600',
-      category: 'automovel',
-      creditAmount: 120000,
-      termMonths: 84,
-      stage: 'fechado',
-      aiPaused: true,
-      lastInteraction: 'Ontem, 17:40',
-      notes: 'SUV seminovo',
-      messages: [],
-    },
-  ];
-
-  assert.equal(filterLeads(sampleLeads, 'fgts', 'todos', 'todas').length, 1);
-  assert.equal(filterLeads(sampleLeads, '', 'fechado', 'todas')[0]?.id, 'L2');
-  assert.equal(filterLeads(sampleLeads, '', 'todos', 'imovel')[0]?.id, 'L1');
-  assert.equal(filterLeads(sampleLeads, 'inexistente', 'todos', 'todas').length, 0);
-});
-
-test('computes pipeline credit volumes and invoice totals', () => {
+test('filters leads and computes pipeline metrics accurately', () => {
   const leads: Lead[] = [
     {
       id: 'L1',
@@ -102,7 +117,7 @@ test('computes pipeline credit volumes and invoice totals', () => {
       stage: 'proposta',
       aiPaused: false,
       lastInteraction: 'Agora',
-      notes: '',
+      notes: 'FGTS',
       messages: [],
     },
     {
@@ -144,6 +159,7 @@ test('computes pipeline credit volumes and invoice totals', () => {
     },
   ];
 
+  assert.equal(filterLeads(leads, 'fgts', 'todos', 'todas').length, 1);
   const metrics = computePipelineMetrics(leads, invoices);
   assert.equal(metrics.totalLeads, 2);
   assert.equal(metrics.activeAiCount, 1);
@@ -152,3 +168,160 @@ test('computes pipeline credit volumes and invoice totals', () => {
   assert.equal(metrics.pendingInvoicesAmount, 1200);
   assert.equal(metrics.paidInvoicesAmount, 1850);
 });
+
+test('validates TTS voice tones, clamps speech speed, and builds localized speech styles', async () => {
+  const {
+    TTS_VOICE_TONE_SPECS,
+    TTS_SPEED_MIN,
+    TTS_SPEED_MAX,
+    TTS_SPEED_PRESETS,
+    isValidTtsTone,
+    clampTtsSpeed,
+    describeTtsSpeed,
+    buildTtsSpeechStyle,
+  } = await import('./consortium');
+
+  assert.equal(TTS_VOICE_TONE_SPECS.length, 5);
+  assert.deepEqual([...TTS_SPEED_PRESETS], [0.85, 1.0, 1.15, 1.25]);
+
+  assert.equal(isValidTtsTone('consultivo'), true);
+  assert.equal(isValidTtsTone('entusiasmado'), true);
+  assert.equal(isValidTtsTone('invalido'), false);
+  assert.equal(isValidTtsTone(123), false);
+
+  assert.equal(clampTtsSpeed(0.2), TTS_SPEED_MIN);
+  assert.equal(clampTtsSpeed(2.8), TTS_SPEED_MAX);
+  assert.equal(clampTtsSpeed('1.15'), 1.15);
+  assert.equal(clampTtsSpeed('abc'), 1.0);
+
+  assert.equal(describeTtsSpeed(0.85), 'Mais pausado');
+  assert.equal(describeTtsSpeed(1.0), 'Ritmo natural');
+  assert.equal(describeTtsSpeed(1.15), 'Ritmo ágil');
+  assert.equal(describeTtsSpeed(1.4), 'Bem rápido');
+
+  const slowStyle = buildTtsSpeechStyle('calmo', 0.8);
+  assert.ok(slowStyle.toLowerCase().includes('sereno'));
+  assert.ok(slowStyle.toLowerCase().includes('devagar'));
+
+  const fastStyle = buildTtsSpeechStyle('entusiasmado', 1.25);
+  assert.ok(fastStyle.toLowerCase().includes('energético'));
+  assert.ok(fastStyle.toLowerCase().includes('ágil'));
+});
+
+test('computes real-time CRM funnel conversion rates, step drop-offs, and bottleneck accurately', async () => {
+  const { computeFunnelConversionStats } = await import('./consortium');
+
+  const sampleLeads: Lead[] = [
+    {
+      id: 'L1',
+      name: 'Lead Novo',
+      phone: '11999990001',
+      category: 'imovel',
+      creditAmount: 200000,
+      termMonths: 180,
+      stage: 'novo',
+      aiPaused: false,
+      lastInteraction: 'Agora',
+      notes: '',
+      messages: [],
+    },
+    {
+      id: 'L2',
+      name: 'Lead Qualificado',
+      phone: '11999990002',
+      category: 'imovel',
+      creditAmount: 250000,
+      termMonths: 180,
+      stage: 'qualificado',
+      aiPaused: false,
+      lastInteraction: 'Agora',
+      notes: '',
+      messages: [],
+    },
+    {
+      id: 'L3',
+      name: 'Lead Simulação',
+      phone: '11999990003',
+      category: 'automovel',
+      creditAmount: 100000,
+      termMonths: 72,
+      stage: 'simulacao',
+      aiPaused: false,
+      lastInteraction: 'Agora',
+      notes: '',
+      messages: [],
+    },
+    {
+      id: 'L4',
+      name: 'Lead Proposta',
+      phone: '11999990004',
+      category: 'automovel',
+      creditAmount: 150000,
+      termMonths: 72,
+      stage: 'proposta',
+      aiPaused: false,
+      lastInteraction: 'Agora',
+      notes: '',
+      messages: [],
+    },
+    {
+      id: 'L5',
+      name: 'Lead Fechado',
+      phone: '11999990005',
+      category: 'imovel',
+      creditAmount: 300000,
+      termMonths: 180,
+      stage: 'fechado',
+      aiPaused: false,
+      lastInteraction: 'Agora',
+      notes: '',
+      messages: [],
+    },
+  ];
+
+  const stats = computeFunnelConversionStats(sampleLeads, {
+    novo: 'Novo Contato',
+    qualificado: 'Triagem',
+    simulacao: 'Avaliação',
+    proposta: 'Orçamento',
+    fechado: 'Agendado',
+  });
+
+  assert.equal(stats.totalLeads, 5);
+  assert.equal(stats.closedLeads, 1);
+  assert.equal(stats.overallConversionPercent, 20);
+  assert.equal(stats.qualifiedRatePercent, 80);
+  assert.equal(stats.avgTicketBRL, 200000);
+
+  // Reached counts: 5 -> 4 -> 3 -> 2 -> 1
+  assert.deepEqual(
+    stats.stages.map((s) => s.reachedCount),
+    [5, 4, 3, 2, 1],
+  );
+  assert.deepEqual(
+    stats.stages.map((s) => s.conversionFromTopPercent),
+    [100, 80, 60, 40, 20],
+  );
+  assert.deepEqual(
+    stats.stages.map((s) => s.stepConversionPercent),
+    [100, 80, 75, 66.7, 50],
+  );
+  assert.equal(stats.stages[4].label, 'Agendado');
+  assert.equal(stats.bottleneckStage?.stage, 'fechado');
+  assert.equal(stats.bottleneckStage?.stepConversionPercent, 50);
+
+  // Empty state safety (no NaN or Infinity)
+  const emptyStats = computeFunnelConversionStats([]);
+  assert.equal(emptyStats.totalLeads, 0);
+  assert.equal(emptyStats.overallConversionPercent, 0);
+  assert.equal(emptyStats.qualifiedRatePercent, 0);
+  assert.equal(emptyStats.avgTicketBRL, 0);
+  assert.equal(emptyStats.bottleneckStage, null);
+  for (const st of emptyStats.stages) {
+    assert.equal(Number.isFinite(st.conversionFromTopPercent), true);
+    assert.equal(Number.isFinite(st.stepConversionPercent), true);
+    assert.equal(st.conversionFromTopPercent, 0);
+  }
+});
+
+

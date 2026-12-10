@@ -1,0 +1,230 @@
+import crypto from 'node:crypto';
+import dns from 'node:dns/promises';
+import {
+  buildWebhookEnvelope,
+  isPrivateOrReservedIp,
+  validateWebhookUrl,
+  type TenantWebhookPublic,
+  type WebhookDeliveryRecord,
+  type WebhookEventType,
+} from '../shared/webhooks.js';
+import type { TenantRecord } from '../shared/tenants.js';
+import { getTenantKeySecret } from './keyVault.js';
+import {
+  getTenantWebhooks,
+  recordWebhookDelivery,
+  store,
+  webhookHeadersVaultKey,
+  webhookVaultKey,
+} from './store.js';
+
+const WEBHOOK_TIMEOUT_MS = 8000;
+const MAX_RESPONSE_PREVIEW_CHARS = 320;
+
+export function signWebhookPayload(
+  secret: string,
+  timestamp: string,
+  rawBody: string,
+): string {
+  const hmac = crypto
+    .createHmac('sha256', secret)
+    .update(`${timestamp}.${rawBody}`)
+    .digest('hex');
+  return `sha256=${hmac}`;
+}
+
+async function assertPublicDestinationUrl(rawUrl: string): Promise<string> {
+  const urlCheck = validateWebhookUrl(rawUrl);
+  if (!urlCheck.valid) {
+    throw new Error(urlCheck.error);
+  }
+
+  const parsed = new URL(urlCheck.normalizedUrl);
+  let resolved: Array<{ address: string }>;
+  try {
+    resolved = await dns.lookup(parsed.hostname, { all: true });
+  } catch {
+    throw new Error(`Não foi possível resolver o domínio externo "${parsed.hostname}".`);
+  }
+
+  if (!resolved.length) {
+    throw new Error(`Domínio "${parsed.hostname}" não retornou endereço IP público.`);
+  }
+
+  for (const record of resolved) {
+    if (isPrivateOrReservedIp(record.address)) {
+      throw new Error(
+        `Destino bloqueado: o domínio "${parsed.hostname}" resolve para um endereço interno ou privado.`,
+      );
+    }
+  }
+
+  return urlCheck.normalizedUrl;
+}
+
+async function readBoundedText(response: Response, maxChars: number): Promise<string> {
+  try {
+    const reader = response.body?.getReader();
+    if (!reader) return '';
+    const decoder = new TextDecoder();
+    let result = '';
+    while (result.length < maxChars) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      result += decoder.decode(value, { stream: true });
+    }
+    try {
+      await reader.cancel();
+    } catch {
+      // ignore cancel errors
+    }
+    return result.slice(0, maxChars).trim();
+  } catch {
+    return '';
+  }
+}
+
+export async function dispatchWebhookToEndpoint(
+  tenant: TenantRecord,
+  webhook: TenantWebhookPublic,
+  event: WebhookEventType,
+  data: Record<string, unknown>,
+  triggeredBy: 'event' | 'test' | 'retry' = 'event',
+): Promise<WebhookDeliveryRecord> {
+  const deliveryId = `whdel_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
+  const occurredAt = new Date().toISOString();
+  const envelope = buildWebhookEnvelope({
+    deliveryId,
+    event,
+    tenant: {
+      id: tenant.id,
+      slug: tenant.slug,
+      companyName: tenant.companyName,
+      nicheId: tenant.nicheId,
+    },
+    data,
+    occurredAt,
+  });
+
+  const rawBody = JSON.stringify(envelope);
+  const timestamp = String(Math.floor(Date.now() / 1000));
+  const secret = getTenantKeySecret(webhookVaultKey(webhook.id)) ?? '';
+  const signature = secret ? signWebhookPayload(secret, timestamp, rawBody) : '';
+
+  const start = Date.now();
+  let status: 'delivered' | 'failed' = 'failed';
+  let httpStatus: number | null = null;
+  let responsePreview = '';
+
+  try {
+    const safeUrl = await assertPublicDestinationUrl(webhook.url);
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json; charset=utf-8',
+      'User-Agent': 'ZapSaaSPro-Webhooks/1.0',
+      'X-ZapSaaS-Event': event,
+      'X-ZapSaaS-Delivery': deliveryId,
+      'X-ZapSaaS-Timestamp': timestamp,
+      'X-ZapSaaS-Tenant': tenant.slug,
+    };
+
+    if (signature) {
+      headers['X-ZapSaaS-Signature-256'] = signature;
+    }
+
+    const rawHeadersJson = getTenantKeySecret(webhookHeadersVaultKey(webhook.id));
+    if (rawHeadersJson) {
+      try {
+        const decryptedHeaders = JSON.parse(rawHeadersJson) as Array<{
+          key?: string;
+          value?: string;
+        }>;
+        for (const custom of decryptedHeaders) {
+          if (custom?.key && custom?.value) {
+            headers[custom.key] = custom.value;
+          }
+        }
+      } catch {
+        // ignore corrupt header entry
+      }
+    }
+
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), WEBHOOK_TIMEOUT_MS);
+
+    try {
+      const res = await fetch(safeUrl, {
+        method: 'POST',
+        headers,
+        body: rawBody,
+        redirect: 'manual',
+        signal: controller.signal,
+      });
+      httpStatus = res.status;
+      const bodySnippet = await readBoundedText(res, MAX_RESPONSE_PREVIEW_CHARS);
+
+      if (res.status >= 200 && res.status < 300) {
+        status = 'delivered';
+        responsePreview = bodySnippet || `HTTP ${res.status} OK`;
+      } else if (res.status >= 300 && res.status < 400) {
+        status = 'failed';
+        responsePreview = `Redirecionamento HTTP ${res.status} não permitido por segurança — informe a URL final do endpoint.`;
+      } else {
+        status = 'failed';
+        responsePreview = bodySnippet
+          ? `HTTP ${res.status}: ${bodySnippet}`
+          : `Endpoint respondeu com HTTP ${res.status}.`;
+      }
+    } finally {
+      clearTimeout(timeoutId);
+    }
+  } catch (err) {
+    status = 'failed';
+    if (err instanceof Error && err.name === 'AbortError') {
+      responsePreview = `Tempo limite excedido (${WEBHOOK_TIMEOUT_MS / 1000}s) aguardando resposta do endpoint.`;
+    } else {
+      responsePreview =
+        err instanceof Error
+          ? err.message
+          : 'Falha de rede ao enviar evento para o endpoint externo.';
+    }
+  }
+
+  const latencyMs = Math.max(1, Date.now() - start);
+
+  const delivery: WebhookDeliveryRecord = {
+    id: deliveryId,
+    webhookId: webhook.id,
+    webhookName: webhook.name,
+    tenantId: tenant.id,
+    event,
+    targetUrl: webhook.url,
+    status,
+    httpStatus,
+    latencyMs,
+    triggeredBy,
+    occurredAt,
+    responsePreview: responsePreview.slice(0, MAX_RESPONSE_PREVIEW_CHARS),
+    payloadPreview: rawBody.slice(0, 1400),
+  };
+
+  recordWebhookDelivery(tenant.id, delivery);
+  return delivery;
+}
+
+export function emitTenantWebhookEvent(
+  tenantId: string,
+  event: WebhookEventType,
+  data: Record<string, unknown>,
+): void {
+  const tenant = store.tenants.find((t) => t.id === tenantId);
+  if (!tenant) return;
+
+  const matching = getTenantWebhooks(tenantId).filter(
+    (w) => w.enabled && w.events.includes(event),
+  );
+  if (matching.length === 0) return;
+
+  void Promise.allSettled(
+    matching.map((webhook) => dispatchWebhookToEndpoint(tenant, webhook, event, data, 'event')),
+  );
+}

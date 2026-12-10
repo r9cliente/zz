@@ -1,34 +1,171 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { Bot, Pause, Play, Send, User } from 'lucide-react';
-import { formatBRL, type Lead } from '../../shared/consortium';
-import { CATEGORY_LABELS, STAGE_LABELS } from './LeadsView';
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import {
+  Bot,
+  ImagePlus,
+  Lock,
+  Mic,
+  PanelRightClose,
+  PanelRightOpen,
+  Pause,
+  Play,
+  Search,
+  Send,
+  ShoppingBag,
+  Sparkles,
+  Square,
+  Upload,
+  User,
+  Volume2,
+  Wand2,
+  X,
+} from 'lucide-react';
+import {
+  formatBRL,
+  type Invoice,
+  type Lead,
+  type LeadStage,
+  type MessageMediaType,
+} from '../../shared/consortium';
+import type { NichePreset } from '../../shared/niches';
+import type { RankedCatalogProduct } from '../../shared/catalog';
+import {
+  COLLABORATOR_SNIPPETS,
+  computeInboxQueueCounts,
+  filterInboxLeads,
+  interpolateCollaboratorTemplate,
+  isLeadWaitingReply,
+  type InboxQueueFilter,
+} from '../../shared/inbox';
+import { CollaboratorSidePanel } from './CollaboratorSidePanel';
 
 interface ConversationsViewProps {
+  activeNiche: NichePreset;
   leads: Lead[];
+  invoices: Invoice[];
   selectedLeadId: string | null;
+  operatorName: string;
   geminiConfigured: boolean;
+  whatsappConnected: boolean;
+  isWhatsAppBusinessActive?: boolean;
+  catalogPrioritized?: boolean;
+  catalogItems?: RankedCatalogProduct[];
+  onRecordCatalogOffer?: (itemId: string) => Promise<void>;
   onSelectLead: (leadId: string) => void;
   onToggleAi: (leadId: string, paused: boolean) => Promise<void>;
+  onUpdateLead: (
+    leadId: string,
+    patch: Partial<{
+      stage: LeadStage;
+      aiPaused: boolean;
+      assignee: string;
+      tags: string[];
+      followUpAt: string;
+      notes: string;
+    }>,
+  ) => Promise<void>;
+  onRequestCopilot: (
+    leadId: string,
+    payload: { mode: 'suggest_reply' | 'summarize' | 'improve_draft'; draft?: string },
+  ) => Promise<{ text: string; usedLiveAi: boolean; providerName?: string }>;
+  onCreateAndSendPix: (payload: {
+    leadId: string;
+    customerName: string;
+    description: string;
+    amount: number;
+    dueDate: string;
+  }) => Promise<void>;
   onSendMessage: (
     leadId: string,
-    payload: { text: string; sender: 'cliente' | 'corretor'; triggerAi: boolean },
+    payload: {
+      text: string;
+      sender: 'cliente' | 'corretor';
+      triggerAi: boolean;
+      mediaType?: MessageMediaType;
+      mediaBase64?: string;
+      mediaMimeType?: string;
+      sendAsVoiceTts?: boolean;
+      isInternalNote?: boolean;
+      authorName?: string;
+    },
   ) => Promise<string | null>;
 }
 
+interface PendingAttachment {
+  mediaType: 'image' | 'audio';
+  base64: string;
+  mimeType: string;
+  previewUrl: string;
+  fileName: string;
+}
+
+type ComposerMode = 'corretor' | 'nota_interna' | 'cliente';
+
 export function ConversationsView({
+  activeNiche,
   leads,
+  invoices,
   selectedLeadId,
+  operatorName,
   geminiConfigured,
+  whatsappConnected,
+  isWhatsAppBusinessActive = false,
+  catalogPrioritized = true,
+  catalogItems = [],
+  onRecordCatalogOffer,
   onSelectLead,
   onToggleAi,
+  onUpdateLead,
+  onRequestCopilot,
+  onCreateAndSendPix,
   onSendMessage,
 }: ConversationsViewProps) {
-  const activeLead = leads.find((l) => l.id === selectedLeadId) ?? leads[0] ?? null;
+  const [inboxSearch, setInboxSearch] = useState('');
+  const [queueFilter, setQueueFilter] = useState<InboxQueueFilter>('todas');
+  const [sidePanelOpen, setSidePanelOpen] = useState(true);
+
+  const queueCounts = useMemo(() => computeInboxQueueCounts(leads), [leads]);
+  const filteredInbox = useMemo(
+    () => filterInboxLeads(leads, inboxSearch, queueFilter),
+    [leads, inboxSearch, queueFilter],
+  );
+
+  const activeLead =
+    leads.find((l) => l.id === selectedLeadId) ?? filteredInbox[0] ?? leads[0] ?? null;
+
+  const activeLeadInvoices = useMemo(() => {
+    if (!activeLead) return [];
+    return invoices.filter(
+      (inv) =>
+        inv.leadId === activeLead.id ||
+        inv.customerName.trim().toLowerCase() === activeLead.name.trim().toLowerCase(),
+    );
+  }, [activeLead, invoices]);
+
+  const topCatalogOffers = useMemo(
+    () => catalogItems.filter((item) => item.isEligibleForSales).slice(0, 3),
+    [catalogItems],
+  );
+
   const [draft, setDraft] = useState('');
-  const [senderMode, setSenderMode] = useState<'corretor' | 'cliente'>('corretor');
+  const [composerMode, setComposerMode] = useState<ComposerMode>('corretor');
+  const [sendAsVoiceTts, setSendAsVoiceTts] = useState(false);
+  const [attachment, setAttachment] = useState<PendingAttachment | null>(null);
+  const [recording, setRecording] = useState(false);
   const [sending, setSending] = useState(false);
+  const [copilotBusy, setCopilotBusy] = useState<'suggest' | 'improve' | null>(null);
   const [feedbackError, setFeedbackError] = useState<string | null>(null);
+
   const messagesContainerRef = useRef<HTMLDivElement | null>(null);
+  const imageInputRef = useRef<HTMLInputElement | null>(null);
+  const audioInputRef = useRef<HTMLInputElement | null>(null);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const recordedChunksRef = useRef<Blob[]>([]);
+
+  const categoryMap = useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const c of activeNiche.categories) map[c.id] = c.label;
+    return map;
+  }, [activeNiche]);
 
   useEffect(() => {
     const el = messagesContainerRef.current;
@@ -37,12 +174,125 @@ export function ConversationsView({
     }
   }, [activeLead?.id, activeLead?.messages.length]);
 
+  const clearAttachment = () => {
+    if (attachment?.previewUrl.startsWith('blob:')) {
+      URL.revokeObjectURL(attachment.previewUrl);
+    }
+    setAttachment(null);
+  };
+
+  const handleFileChange = (e: ChangeEvent<HTMLInputElement>, mediaType: 'image' | 'audio') => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (file.size > 15 * 1024 * 1024) {
+      setFeedbackError('Arquivo muito grande (limite de 15 MB).');
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = typeof reader.result === 'string' ? reader.result : '';
+      if (!result) return;
+      clearAttachment();
+      setAttachment({
+        mediaType,
+        base64: result,
+        mimeType: file.type || (mediaType === 'image' ? 'image/png' : 'audio/mpeg'),
+        previewUrl: URL.createObjectURL(file),
+        fileName: file.name,
+      });
+      setFeedbackError(null);
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const toggleRecording = async () => {
+    if (recording && mediaRecorderRef.current) {
+      mediaRecorderRef.current.stop();
+      setRecording(false);
+      return;
+    }
+
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setFeedbackError('Gravação pelo microfone não suportada neste navegador. Use o botão de anexar áudio.');
+      return;
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
+        ? 'audio/webm;codecs=opus'
+        : 'audio/webm';
+      const recorder = new MediaRecorder(stream, { mimeType });
+      recordedChunksRef.current = [];
+
+      recorder.ondataavailable = (ev) => {
+        if (ev.data.size > 0) recordedChunksRef.current.push(ev.data);
+      };
+
+      recorder.onstop = () => {
+        stream.getTracks().forEach((t) => t.stop());
+        const blob = new Blob(recordedChunksRef.current, { type: mimeType });
+        const reader = new FileReader();
+        reader.onload = () => {
+          const result = typeof reader.result === 'string' ? reader.result : '';
+          if (!result) return;
+          clearAttachment();
+          setAttachment({
+            mediaType: 'audio',
+            base64: result,
+            mimeType,
+            previewUrl: URL.createObjectURL(blob),
+            fileName: 'gravacao-voz.webm',
+          });
+        };
+        reader.readAsDataURL(blob);
+      };
+
+      mediaRecorderRef.current = recorder;
+      recorder.start();
+      setRecording(true);
+      setFeedbackError(null);
+    } catch {
+      setFeedbackError('Permissão de microfone negada. Você pode anexar um arquivo de áudio (.ogg, .mp3 ou .wav).');
+    }
+  };
+
+  const handleCopilotDraft = async (mode: 'suggest_reply' | 'improve_draft') => {
+    if (!activeLead) return;
+    if (mode === 'improve_draft' && !draft.trim()) {
+      setFeedbackError('Escreva um rascunho curto primeiro para o Copiloto melhorar o texto.');
+      return;
+    }
+    setCopilotBusy(mode === 'suggest_reply' ? 'suggest' : 'improve');
+    setFeedbackError(null);
+    try {
+      const res = await onRequestCopilot(activeLead.id, {
+        mode,
+        draft: draft.trim() || undefined,
+      });
+      setDraft(res.text);
+      if (composerMode !== 'corretor') setComposerMode('corretor');
+    } catch (err) {
+      setFeedbackError(err instanceof Error ? err.message : 'Erro ao consultar o Copiloto IA.');
+    } finally {
+      setCopilotBusy(null);
+    }
+  };
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (!activeLead) return;
     const text = draft.trim();
-    if (!text) {
-      setFeedbackError('Digite uma mensagem antes de enviar.');
+    const isInternal = composerMode === 'nota_interna';
+
+    if (!text && (!attachment || isInternal)) {
+      setFeedbackError(
+        isInternal
+          ? 'Digite uma nota interna para a equipe antes de salvar.'
+          : 'Digite uma mensagem ou anexe uma imagem/áudio antes de enviar.',
+      );
       return;
     }
 
@@ -51,10 +301,17 @@ export function ConversationsView({
     try {
       const aiErr = await onSendMessage(activeLead.id, {
         text,
-        sender: senderMode,
-        triggerAi: senderMode === 'cliente' && !activeLead.aiPaused,
+        sender: composerMode === 'cliente' ? 'cliente' : 'corretor',
+        triggerAi: composerMode === 'cliente' && !activeLead.aiPaused,
+        mediaType: !isInternal && attachment ? attachment.mediaType : 'text',
+        mediaBase64: !isInternal ? attachment?.base64 : undefined,
+        mediaMimeType: !isInternal ? attachment?.mimeType : undefined,
+        sendAsVoiceTts: !isInternal && sendAsVoiceTts,
+        isInternalNote: isInternal,
+        authorName: isInternal ? operatorName : undefined,
       });
       setDraft('');
+      clearAttachment();
       if (aiErr) {
         setFeedbackError(aiErr);
       }
@@ -68,89 +325,283 @@ export function ConversationsView({
   if (!activeLead) {
     return (
       <div className="bg-white border border-slate-200 rounded-lg p-12 text-center">
-        <p className="text-sm font-medium text-slate-900">Nenhuma conversa ativa.</p>
-        <p className="mt-1 text-xs text-slate-500">Cadastre um lead para testar o atendimento WhatsApp IA.</p>
+        <p className="text-sm font-medium text-slate-900">Nenhuma conversa ativa neste ambiente.</p>
+        <p className="mt-1 text-xs text-slate-500">
+          Conecte o WhatsApp via Baileys ou cadastre um novo lead para iniciar atendimentos por texto, áudio e imagem.
+        </p>
       </div>
     );
   }
 
-  return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-      <aside className="lg:col-span-4 bg-white border border-slate-200 rounded-lg overflow-hidden">
-        <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-slate-900">Conversas WhatsApp</h2>
-          <span className="text-xs text-slate-500 font-mono tabular-nums">{leads.length}</span>
-        </div>
-        <ul className="divide-y divide-slate-200 max-h-[580px] overflow-y-auto">
-          {leads.map((lead) => {
-            const isSelected = lead.id === activeLead.id;
-            const lastMsg = lead.messages[lead.messages.length - 1];
-            return (
-              <li key={lead.id}>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onSelectLead(lead.id);
-                    setFeedbackError(null);
-                  }}
-                  className={`w-full text-left px-4 py-3.5 transition-colors cursor-pointer ${
-                    isSelected ? 'bg-emerald-50/70' : 'hover:bg-slate-50'
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-sm font-semibold text-slate-900 truncate">{lead.name}</span>
-                    <span className="text-xs text-slate-500 font-mono tabular-nums shrink-0">
-                      {lead.lastInteraction}
-                    </span>
-                  </div>
-                  <p className="mt-1 text-xs text-slate-600 truncate">
-                    {lastMsg ? lastMsg.text : 'Sem mensagens ainda'}
-                  </p>
-                  <div className="mt-1.5 flex items-center gap-2 text-xs text-slate-500">
-                    <span>{CATEGORY_LABELS[lead.category]}</span>
-                    <span aria-hidden="true">·</span>
-                    <span className="font-mono tabular-nums">{formatBRL(lead.creditAmount)}</span>
-                    <span aria-hidden="true">·</span>
-                    <span className={lead.aiPaused ? 'text-amber-700 font-medium' : 'text-emerald-700 font-medium'}>
-                      {lead.aiPaused ? 'IA pausada' : 'IA ativa'}
-                    </span>
-                  </div>
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-      </aside>
+  const activeCategoryLabel = categoryMap[activeLead.category] ?? activeLead.category;
+  const activeStageLabel = activeNiche.stageLabels[activeLead.stage] ?? activeLead.stage;
 
-      <section className="lg:col-span-8 bg-white border border-slate-200 rounded-lg flex flex-col min-h-[580px]">
-        <header className="px-5 py-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-          <div>
-            <h2 className="text-base font-semibold text-slate-900">{activeLead.name}</h2>
-            <p className="text-xs text-slate-500 font-mono tabular-nums">
-              {activeLead.phone} · {CATEGORY_LABELS[activeLead.category]} · {formatBRL(activeLead.creditAmount)} · {STAGE_LABELS[activeLead.stage]}
-            </p>
+  return (
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+      {/* LEFT PANE: SMART COLLABORATOR INBOX */}
+      <aside
+        aria-label="Fila de conversas WhatsApp"
+        className="lg:col-span-4 xl:col-span-3 bg-white border border-slate-200 rounded-lg overflow-hidden"
+      >
+        <div className="p-3.5 border-b border-slate-200 space-y-2.5">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-semibold text-slate-900">Fila de Atendimento</h2>
+            <span className="text-xs text-slate-500 font-mono tabular-nums">
+              {filteredInbox.length}/{leads.length}
+            </span>
           </div>
-          <div className="flex items-center gap-2 shrink-0">
+
+          <div className="relative">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <label htmlFor="inbox-search" className="sr-only">
+              Buscar conversas por cliente, telefone, tag ou mensagem
+            </label>
+            <input
+              id="inbox-search"
+              type="search"
+              value={inboxSearch}
+              onChange={(e) => setInboxSearch(e.target.value)}
+              placeholder="Buscar cliente, tag ou msg..."
+              className="w-full pl-8 pr-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-md text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:bg-white"
+            />
+          </div>
+
+          <div
+            role="tablist"
+            aria-label="Filtrar fila de atendimento"
+            className="grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-md"
+          >
+            {(
+              [
+                { id: 'todas', label: 'Todas' },
+                { id: 'aguardando', label: 'Aguardando' },
+                { id: 'humano', label: 'Humano' },
+                { id: 'ia_ativa', label: 'IA ativa' },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={queueFilter === tab.id}
+                onClick={() => setQueueFilter(tab.id)}
+                className={`px-2 py-1 text-[11px] font-medium rounded flex items-center justify-between gap-1 cursor-pointer transition-colors ${
+                  queueFilter === tab.id
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <span className="truncate">{tab.label}</span>
+                <span className="font-mono tabular-nums text-[10px] text-slate-500">
+                  {queueCounts[tab.id]}
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {filteredInbox.length === 0 ? (
+          <div className="p-6 text-center space-y-2">
+            <p className="text-xs font-medium text-slate-700">Nenhuma conversa nesta fila.</p>
             <button
               type="button"
+              onClick={() => {
+                setInboxSearch('');
+                setQueueFilter('todas');
+              }}
+              className="text-xs text-emerald-700 hover:underline cursor-pointer"
+            >
+              Ver todas as conversas
+            </button>
+          </div>
+        ) : (
+          <ul className="divide-y divide-slate-200 max-h-[580px] overflow-y-auto">
+            {filteredInbox.map((lead) => {
+              const isSelected = lead.id === activeLead.id;
+              const waiting = isLeadWaitingReply(lead);
+              const customerFacingMsgs = lead.messages.filter((m) => !m.isInternalNote);
+              const lastMsg =
+                customerFacingMsgs[customerFacingMsgs.length - 1] ??
+                lead.messages[lead.messages.length - 1];
+              return (
+                <li key={lead.id}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onSelectLead(lead.id);
+                      setFeedbackError(null);
+                    }}
+                    className={`w-full text-left px-3.5 py-3 transition-colors cursor-pointer ${
+                      isSelected ? 'bg-emerald-50/70' : 'hover:bg-slate-50'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-slate-900 truncate">
+                        {lead.name}
+                      </span>
+                      <span className="text-[11px] text-slate-400 font-mono tabular-nums shrink-0">
+                        {lead.lastInteraction}
+                      </span>
+                    </div>
+
+                    <p className="mt-1 text-xs text-slate-600 truncate">
+                      {lastMsg
+                        ? lastMsg.mediaType === 'audio'
+                          ? `[Áudio] ${lastMsg.text}`
+                          : lastMsg.mediaType === 'image'
+                            ? `[Imagem] ${lastMsg.text}`
+                            : lastMsg.text
+                        : 'Sem mensagens ainda'}
+                    </p>
+
+                    <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-500">
+                      <span className="font-mono tabular-nums text-slate-700">
+                        {formatBRL(lead.creditAmount)}
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span
+                        className={
+                          lead.aiPaused
+                            ? 'text-amber-700 font-medium'
+                            : 'text-emerald-700 font-medium'
+                        }
+                      >
+                        {lead.aiPaused ? 'Humano' : 'IA ativa'}
+                      </span>
+                      {waiting && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="text-emerald-700 font-semibold">Aguardando</span>
+                        </>
+                      )}
+                    </div>
+
+                    {(lead.assignee || (lead.tags && lead.tags.length > 0)) && (
+                      <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px] text-slate-500">
+                        {lead.assignee && (
+                          <span className="text-slate-600 font-medium truncate max-w-[110px]">
+                            @{lead.assignee}
+                          </span>
+                        )}
+                        {(lead.tags ?? []).slice(0, 2).map((tag) => (
+                          <span
+                            key={tag}
+                            className="px-1.5 py-0.5 bg-slate-100 border border-slate-200 rounded text-slate-700"
+                          >
+                            {tag}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </aside>
+
+      {/* CENTER PANE: CONVERSATION THREAD & COLLABORATOR COMPOSER */}
+      <section
+        className={`${
+          sidePanelOpen ? 'lg:col-span-8 xl:col-span-6' : 'lg:col-span-8 xl:col-span-9'
+        } bg-white border border-slate-200 rounded-lg flex flex-col min-h-[660px]`}
+      >
+        <header className="px-4 sm:px-5 py-3.5 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <h2 className="text-sm sm:text-base font-semibold text-slate-900 truncate">
+                {activeLead.name}
+              </h2>
+              {activeLead.assignee && (
+                <span className="text-[11px] font-medium text-slate-500 truncate">
+                  · Resp: {activeLead.assignee}
+                </span>
+              )}
+            </div>
+            <p className="text-xs text-slate-500 font-mono tabular-nums truncate mt-0.5">
+              {activeLead.phone} · {activeCategoryLabel} · {formatBRL(activeLead.creditAmount)}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <label htmlFor="chat-lead-stage" className="sr-only">
+              Etapa do lead no funil
+            </label>
+            <select
+              id="chat-lead-stage"
+              value={activeLead.stage}
+              onChange={(e) =>
+                void onUpdateLead(activeLead.id, { stage: e.target.value as LeadStage })
+              }
+              className="px-2.5 py-1.5 text-xs font-medium bg-white border border-slate-300 rounded-md text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+            >
+              {(Object.entries(activeNiche.stageLabels) as Array<[LeadStage, string]>).map(
+                ([key, label]) => (
+                  <option key={key} value={key}>
+                    {label}
+                  </option>
+                ),
+              )}
+            </select>
+
+            <button
+              type="button"
+              title={activeLead.aiPaused ? 'Retomar atendimento automático da IA' : 'Assumir atendimento humano e pausar IA'}
               onClick={() => void onToggleAi(activeLead.id, !activeLead.aiPaused)}
-              className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-md border transition-colors whitespace-nowrap cursor-pointer ${
                 activeLead.aiPaused
                   ? 'bg-emerald-700 text-white border-emerald-700 hover:bg-emerald-800'
                   : 'bg-white text-slate-800 border-slate-300 hover:bg-slate-50'
               }`}
             >
-              {activeLead.aiPaused ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
-              {activeLead.aiPaused ? 'Retomar IA nesta conversa' : 'Pausar IA nesta conversa'}
+              {activeLead.aiPaused ? (
+                <Play className="w-3.5 h-3.5" />
+              ) : (
+                <Pause className="w-3.5 h-3.5" />
+              )}
+              {activeLead.aiPaused ? 'Retomar IA' : 'Pausar IA'}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSidePanelOpen((prev) => !prev)}
+              aria-label={sidePanelOpen ? 'Ocultar painel do colaborador' : 'Mostrar painel do colaborador'}
+              title={sidePanelOpen ? 'Ocultar painel lateral' : 'Mostrar painel do colaborador'}
+              className="hidden xl:inline-flex items-center justify-center p-1.5 text-slate-600 bg-white border border-slate-300 rounded-md hover:bg-slate-50 cursor-pointer"
+            >
+              {sidePanelOpen ? (
+                <PanelRightClose className="w-4 h-4" />
+              ) : (
+                <PanelRightOpen className="w-4 h-4" />
+              )}
             </button>
           </div>
         </header>
 
+        {/* Thread messages */}
         <div
           ref={messagesContainerRef}
-          className="flex-1 p-5 space-y-4 overflow-y-auto max-h-[400px] bg-slate-50/50"
+          className="flex-1 p-4 sm:p-5 space-y-3.5 overflow-y-auto max-h-[380px] bg-slate-50/50"
         >
           {activeLead.messages.map((msg) => {
+            if (msg.isInternalNote) {
+              return (
+                <div key={msg.id} className="flex justify-center">
+                  <div className="w-full max-w-[92%] rounded-md px-3.5 py-2.5 bg-amber-50/90 border border-amber-200 text-xs text-amber-950 space-y-1">
+                    <div className="flex items-center justify-between gap-2 text-[11px] text-amber-800">
+                      <span className="inline-flex items-center gap-1.5 font-semibold">
+                        <Lock className="w-3 h-3" />
+                        Nota interna · {msg.authorName ?? 'Equipe'} (não enviada ao cliente)
+                      </span>
+                      <span className="font-mono tabular-nums">{msg.timestamp}</span>
+                    </div>
+                    <p className="whitespace-pre-wrap leading-relaxed">{msg.text}</p>
+                  </div>
+                </div>
+              );
+            }
+
             const isIncoming = msg.sender === 'cliente';
             return (
               <div
@@ -158,7 +609,7 @@ export function ConversationsView({
                 className={`flex flex-col ${isIncoming ? 'items-start' : 'items-end'}`}
               >
                 <div
-                  className={`max-w-[82%] rounded-lg px-4 py-3 text-sm leading-relaxed border ${
+                  className={`max-w-[85%] rounded-lg px-4 py-3 text-sm leading-relaxed border space-y-2 ${
                     isIncoming
                       ? 'bg-white border-slate-200 text-slate-800'
                       : msg.sender === 'ia'
@@ -167,7 +618,7 @@ export function ConversationsView({
                   }`}
                 >
                   <div
-                    className={`mb-1 flex items-center gap-1.5 text-xs ${
+                    className={`flex items-center gap-1.5 text-xs ${
                       msg.sender === 'corretor' ? 'text-slate-300' : 'text-slate-500'
                     }`}
                   >
@@ -181,84 +632,391 @@ export function ConversationsView({
                         ? activeLead.name
                         : msg.sender === 'ia'
                           ? 'Assistente IA'
-                          : 'Corretor'}
+                          : 'Atendente'}
                     </span>
                     <span aria-hidden="true">·</span>
                     <span className="font-mono tabular-nums">{msg.timestamp}</span>
+                    {msg.whatsappDelivered && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span
+                          className={
+                            msg.sender === 'corretor' ? 'text-emerald-300' : 'text-emerald-700'
+                          }
+                        >
+                          Entregue WhatsApp
+                        </span>
+                      </>
+                    )}
                   </div>
-                  <p className="whitespace-pre-wrap">{msg.text}</p>
+
+                  {msg.mediaType === 'image' && msg.mediaUrl && (
+                    <a
+                      href={msg.mediaUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="block overflow-hidden rounded-md border border-slate-200/80"
+                    >
+                      <img
+                        src={msg.mediaUrl}
+                        alt={msg.text || 'Imagem da conversa'}
+                        referrerPolicy="no-referrer"
+                        className="max-h-60 w-auto object-contain bg-white"
+                      />
+                    </a>
+                  )}
+
+                  {msg.mediaType === 'audio' && msg.mediaUrl && (
+                    <div className="space-y-1.5">
+                      <audio controls src={msg.mediaUrl} className="max-w-full h-9" />
+                      {msg.transcript && (
+                        <p
+                          className={`text-xs ${
+                            msg.sender === 'corretor' ? 'text-slate-300' : 'text-slate-600'
+                          }`}
+                        >
+                          Transcrição: {msg.transcript}
+                        </p>
+                      )}
+                    </div>
+                  )}
+
+                  {msg.text && (!msg.transcript || msg.text !== msg.transcript) && (
+                    <p className="whitespace-pre-wrap">{msg.text}</p>
+                  )}
                 </div>
               </div>
             );
           })}
         </div>
 
-        <form onSubmit={(e) => void handleSubmit(e)} className="p-4 border-t border-slate-200 space-y-3 bg-white">
+        {/* Collaborator Composer */}
+        <form
+          onSubmit={(e) => void handleSubmit(e)}
+          className={`p-4 border-t border-slate-200 space-y-2.5 ${
+            composerMode === 'nota_interna' ? 'bg-amber-50/40' : 'bg-white'
+          }`}
+        >
+          {/* Business Catalog Top-3 Ranked Quick Offers */}
+          {isWhatsAppBusinessActive && catalogPrioritized && topCatalogOffers.length > 0 && (
+            <div className="flex items-center gap-2 overflow-x-auto pb-0.5">
+              <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-800 whitespace-nowrap shrink-0">
+                <ShoppingBag className="w-3.5 h-3.5 text-emerald-700" />
+                Catálogo Business:
+              </span>
+              {topCatalogOffers.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => {
+                    const offerText = `Separei a opção #${item.rank} do nosso catálogo oficial para você: ${item.name} por ${formatBRL(item.priceBRL)}${item.description ? ` — ${item.description}` : ''}. Posso reservar ou enviar as condições agora?`;
+                    setDraft(offerText);
+                    setComposerMode('corretor');
+                    if (onRecordCatalogOffer) {
+                      void onRecordCatalogOffer(item.id);
+                    }
+                  }}
+                  className="px-2.5 py-1 text-xs text-emerald-900 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 rounded-md whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <span className="font-mono font-semibold mr-1">#{item.rank}</span>
+                  {item.name.slice(0, 28)}
+                  {item.name.length > 28 ? '…' : ''} ·{' '}
+                  <span className="font-mono tabular-nums">{formatBRL(item.priceBRL)}</span>
+                </button>
+              ))}
+            </div>
+          )}
+
+          {/* Smart Snippets with {{nome}} / {{valor}} interpolation + Niche Quick Replies */}
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+            <span className="text-[11px] font-medium text-slate-500 whitespace-nowrap shrink-0">
+              Atalhos:
+            </span>
+            {COLLABORATOR_SNIPPETS.map((snippet) => (
+              <button
+                key={snippet.id}
+                type="button"
+                onClick={() => {
+                  setDraft(
+                    interpolateCollaboratorTemplate(
+                      snippet.template,
+                      activeLead,
+                      activeCategoryLabel,
+                      activeStageLabel,
+                    ),
+                  );
+                  setComposerMode('corretor');
+                }}
+                className="px-2 py-1 text-[11px] text-slate-700 bg-slate-100 hover:bg-slate-200 rounded border border-slate-200 whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <span className="font-mono text-emerald-700 mr-1">{snippet.shortcut}</span>
+                {snippet.title}
+              </button>
+            ))}
+            {activeNiche.quickReplies.slice(0, 2).map((qr, idx) => (
+              <button
+                key={idx}
+                type="button"
+                onClick={() => {
+                  setDraft(qr);
+                  setComposerMode('corretor');
+                }}
+                className="px-2 py-1 text-[11px] text-slate-600 bg-white border border-slate-200 hover:bg-slate-50 rounded whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                {qr.slice(0, 34)}…
+              </button>
+            ))}
+          </div>
+
+          {/* Mode Selector + AI Copilot Controls */}
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
               <button
                 type="button"
-                onClick={() => setSenderMode('corretor')}
-                className={`px-3 py-1 text-xs font-medium rounded-md transition-colors cursor-pointer ${
-                  senderMode === 'corretor' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
+                onClick={() => setComposerMode('corretor')}
+                className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors cursor-pointer ${
+                  composerMode === 'corretor'
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                Responder como Corretor
+                Responder {whatsappConnected ? '(WhatsApp)' : ''}
               </button>
               <button
                 type="button"
-                onClick={() => setSenderMode('cliente')}
-                className={`px-3 py-1 text-xs font-medium rounded-md transition-colors cursor-pointer ${
-                  senderMode === 'cliente' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
+                onClick={() => setComposerMode('nota_interna')}
+                className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-md transition-colors cursor-pointer ${
+                  composerMode === 'nota_interna'
+                    ? 'bg-amber-100 text-amber-950 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                Simular mensagem do Cliente (testar IA)
+                <Lock className="w-3 h-3" />
+                Nota Interna
+              </button>
+              <button
+                type="button"
+                onClick={() => setComposerMode('cliente')}
+                className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors cursor-pointer ${
+                  composerMode === 'cliente'
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Simular Cliente
               </button>
             </div>
-            <span className="text-xs text-slate-500">
-              {senderMode === 'cliente'
-                ? activeLead.aiPaused
-                  ? 'IA pausada: a mensagem será registrada sem resposta automática.'
-                  : geminiConfigured
-                    ? 'Resposta automática via Gemini ativada.'
-                    : 'Configure GEMINI_API_KEY em Secrets para resposta automática.'
-                : 'Envio manual direto na conversa.'}
-            </span>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                disabled={copilotBusy !== null}
+                onClick={() => void handleCopilotDraft('suggest_reply')}
+                className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-md hover:bg-emerald-100 whitespace-nowrap cursor-pointer disabled:opacity-60"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                {copilotBusy === 'suggest' ? 'Sugerindo...' : 'Sugerir resposta IA'}
+              </button>
+              <button
+                type="button"
+                disabled={copilotBusy !== null || !draft.trim()}
+                onClick={() => void handleCopilotDraft('improve_draft')}
+                className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 whitespace-nowrap cursor-pointer disabled:opacity-50"
+              >
+                <Wand2 className="w-3.5 h-3.5" />
+                {copilotBusy === 'improve' ? 'Melhorando...' : 'Melhorar texto'}
+              </button>
+            </div>
           </div>
 
+          {attachment && composerMode !== 'nota_interna' && (
+            <div className="flex items-center justify-between gap-3 p-2.5 bg-slate-50 border border-slate-200 rounded-lg">
+              <div className="flex items-center gap-3 min-w-0">
+                {attachment.mediaType === 'image' ? (
+                  <img
+                    src={attachment.previewUrl}
+                    alt="Prévia do anexo"
+                    className="w-12 h-12 rounded object-cover border border-slate-200 shrink-0"
+                  />
+                ) : (
+                  <audio controls src={attachment.previewUrl} className="h-8 max-w-[220px]" />
+                )}
+                <div className="min-w-0">
+                  <p className="text-xs font-medium text-slate-900 truncate">{attachment.fileName}</p>
+                  <p className="text-xs text-slate-500">
+                    {attachment.mediaType === 'image'
+                      ? 'Imagem pronta para análise IA / envio WhatsApp'
+                      : 'Áudio pronto para transcrição IA / envio PTT'}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={clearAttachment}
+                aria-label="Remover anexo"
+                className="p-1.5 text-slate-400 hover:text-slate-700 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          )}
+
           {feedbackError && (
-            <p role="alert" className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-md px-3 py-2">
+            <p
+              role="alert"
+              className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-md px-3 py-2"
+            >
               {feedbackError}
             </p>
           )}
 
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap sm:flex-nowrap items-end gap-2">
+            <input
+              ref={imageInputRef}
+              type="file"
+              accept="image/*"
+              onChange={(e) => handleFileChange(e, 'image')}
+              className="hidden"
+            />
+            <input
+              ref={audioInputRef}
+              type="file"
+              accept="audio/*"
+              onChange={(e) => handleFileChange(e, 'audio')}
+              className="hidden"
+            />
+
+            {composerMode !== 'nota_interna' && (
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => imageInputRef.current?.click()}
+                  aria-label="Anexar imagem"
+                  title="Anexar imagem (PNG, JPG, WebP)"
+                  className="p-2.5 text-slate-600 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 hover:text-slate-900 cursor-pointer shrink-0"
+                >
+                  <ImagePlus className="w-4 h-4" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => audioInputRef.current?.click()}
+                  aria-label="Anexar arquivo de áudio"
+                  title="Anexar arquivo de áudio (.ogg, .mp3, .wav)"
+                  className="p-2.5 text-slate-600 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 hover:text-slate-900 cursor-pointer shrink-0"
+                >
+                  <Upload className="w-4 h-4" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => void toggleRecording()}
+                  aria-label={recording ? 'Parar gravação de áudio' : 'Gravar mensagem de voz'}
+                  title={recording ? 'Parar gravação' : 'Gravar áudio pelo microfone'}
+                  className={`p-2.5 border rounded-lg cursor-pointer shrink-0 ${
+                    recording
+                      ? 'bg-red-600 border-red-600 text-white hover:bg-red-700'
+                      : 'bg-white border-slate-300 text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                  }`}
+                >
+                  {recording ? <Square className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+                </button>
+              </div>
+            )}
+
             <label htmlFor="chat-message-input" className="sr-only">
               Mensagem da conversa
             </label>
-            <input
+            <textarea
               id="chat-message-input"
-              type="text"
+              rows={2}
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey) {
+                  e.preventDefault();
+                  if (!sending) {
+                    void handleSubmit(e as unknown as FormEvent);
+                  }
+                }
+              }}
               placeholder={
-                senderMode === 'corretor'
-                  ? 'Escreva uma resposta humana para o cliente...'
-                  : 'Digite uma pergunta de teste como cliente (ex: posso usar FGTS no lance?)...'
+                composerMode === 'nota_interna'
+                  ? 'Escreva uma nota interna para a equipe (nunca é enviada ao cliente)...'
+                  : composerMode === 'corretor'
+                    ? 'Escreva a resposta para o cliente ou use o Copiloto IA (Enter envia)...'
+                    : 'Simule pergunta do cliente para testar a resposta da IA...'
               }
-              className="flex-1 px-3.5 py-2.5 text-sm border border-slate-300 rounded-lg text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:border-emerald-600"
+              className={`flex-1 min-w-[180px] px-3.5 py-2 text-sm border rounded-lg text-slate-900 placeholder:text-slate-400 resize-none leading-snug focus:outline-none focus:ring-2 ${
+                composerMode === 'nota_interna'
+                  ? 'bg-white border-amber-300 focus:ring-amber-500 focus:border-amber-500'
+                  : 'bg-white border-slate-300 focus:ring-emerald-600 focus:border-emerald-600'
+              }`}
             />
             <button
               type="submit"
               disabled={sending}
-              className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium text-white bg-emerald-700 rounded-lg hover:bg-emerald-800 disabled:opacity-60 whitespace-nowrap cursor-pointer"
+              className={`inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium text-white rounded-lg disabled:opacity-60 whitespace-nowrap cursor-pointer ${
+                composerMode === 'nota_interna'
+                  ? 'bg-amber-600 hover:bg-amber-700'
+                  : 'bg-emerald-700 hover:bg-emerald-800'
+              }`}
             >
-              <Send className="w-4 h-4" />
-              {sending ? 'Enviando...' : 'Enviar'}
+              {composerMode === 'nota_interna' ? (
+                <Lock className="w-4 h-4" />
+              ) : (
+                <Send className="w-4 h-4" />
+              )}
+              {sending
+                ? 'Enviando...'
+                : composerMode === 'nota_interna'
+                  ? 'Salvar Nota'
+                  : 'Enviar'}
             </button>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+            {composerMode !== 'nota_interna' ? (
+              <label className="inline-flex items-center gap-1.5 text-xs text-slate-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={sendAsVoiceTts}
+                  onChange={(e) => setSendAsVoiceTts(e.target.checked)}
+                  className="w-3.5 h-3.5 rounded border-slate-300 text-emerald-700 focus:ring-emerald-600"
+                />
+                <Volume2 className="w-3.5 h-3.5 text-slate-500" />
+                Enviar resposta em áudio (voz IA)
+              </label>
+            ) : (
+              <span className="text-amber-800">
+                Modo nota interna ativo: visível apenas no painel da sua equipe.
+              </span>
+            )}
+
+            <span className="text-[11px] text-slate-500">
+              {whatsappConnected
+                ? 'WhatsApp real conectado'
+                : 'Conecte o WhatsApp em "WhatsApp e IA" para entrega real'}
+              {!geminiConfigured ? ' · Cadastre uma chave em Chaves de API para IA ao vivo' : ''}
+            </span>
           </div>
         </form>
       </section>
+
+      {/* RIGHT PANE: COLLABORATOR CONTEXT & ACTIONS PANEL */}
+      {sidePanelOpen && (
+        <div className="lg:col-span-12 xl:col-span-3">
+          <CollaboratorSidePanel
+            lead={activeLead}
+            activeNiche={activeNiche}
+            leadInvoices={activeLeadInvoices}
+            operatorName={operatorName}
+            onUpdateLead={onUpdateLead}
+            onRequestSummary={(leadId) => onRequestCopilot(leadId, { mode: 'summarize' })}
+            onCreateAndSendPix={onCreateAndSendPix}
+          />
+        </div>
+      )}
     </div>
   );
 }

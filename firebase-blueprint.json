@@ -1,0 +1,449 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Perfil autenticado do usuário no ZapSaaSPro com papel RBAC e vínculo de tenant.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "UID do Firebase Auth do usuário.",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "E-mail verificado do usuário (PII isolada ao dono ou Super Admin).",
+          "maxLength": 180
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Nome de exibição da conta.",
+          "maxLength": 120
+        },
+        "role": {
+          "type": "string",
+          "enum": ["super_admin", "tenant_owner"],
+          "description": "Papel de acesso do usuário na plataforma."
+        },
+        "tenantId": {
+          "type": "string",
+          "description": "Identificador do tenant vinculado ao usuário.",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp do servidor na criação do perfil."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp do servidor na última atualização."
+        }
+      },
+      "required": ["uid", "email", "displayName", "role", "createdAt", "updatedAt"]
+    },
+    "AdminGrant": {
+      "title": "AdminGrant",
+      "description": "Registro confiável de usuários com permissão de Super Admin.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 180
+        },
+        "grantedBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "grantedBy", "createdAt"]
+    },
+    "TenantAccount": {
+      "title": "TenantAccount",
+      "description": "Conta multi-tenant com nicho, licença, plano contratado e código de parceiro.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "slug": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "companyName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "ownerName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "ownerEmail": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 180
+        },
+        "nicheId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "planId": {
+          "type": "string",
+          "enum": ["trial", "starter", "pro", "enterprise"]
+        },
+        "licenseKey": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "licenseStatus": {
+          "type": "string",
+          "enum": ["ativa", "trial", "carencia", "suspensa", "expirada"]
+        },
+        "graceHours": {
+          "type": "number"
+        },
+        "partnerCode": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time",
+          "maxLength": 64
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "slug",
+        "companyName",
+        "ownerUid",
+        "ownerName",
+        "ownerEmail",
+        "nicheId",
+        "planId",
+        "licenseKey",
+        "licenseStatus",
+        "graceHours",
+        "expiresAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "BillingTransaction": {
+      "title": "BillingTransaction",
+      "description": "Lançamento financeiro recorrente (Stripe, Mercado Pago ou PIX manual) vinculado a um tenant.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "tenantId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "companyName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "planId": {
+          "type": "string",
+          "enum": ["trial", "starter", "pro", "enterprise"]
+        },
+        "gateway": {
+          "type": "string",
+          "enum": ["stripe", "mercadopago", "manual_pix"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pago", "pendente", "falhou", "estornado"]
+        },
+        "grossAmountBRL": {
+          "type": "number"
+        },
+        "gatewayFeeBRL": {
+          "type": "number"
+        },
+        "netAmountBRL": {
+          "type": "number"
+        },
+        "partnerId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "commissionAmountBRL": {
+          "type": "number"
+        },
+        "externalRef": {
+          "type": "string",
+          "maxLength": 180
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "tenantId",
+        "ownerUid",
+        "companyName",
+        "planId",
+        "gateway",
+        "status",
+        "grossAmountBRL",
+        "gatewayFeeBRL",
+        "netAmountBRL",
+        "commissionAmountBRL",
+        "externalRef",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PartnerAffiliate": {
+      "title": "PartnerAffiliate",
+      "description": "Parceiro ou afiliado comercial com taxa de comissão recorrente e chave PIX.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 180
+        },
+        "referralCode": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 40
+        },
+        "commissionRatePercent": {
+          "type": "number"
+        },
+        "pixKey": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "status": {
+          "type": "string",
+          "enum": ["ativo", "pausado"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "email",
+        "referralCode",
+        "commissionRatePercent",
+        "pixKey",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CommissionPayout": {
+      "title": "CommissionPayout",
+      "description": "Comissão recorrente gerada para um parceiro a partir de cobrança confirmada de tenant.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "partnerId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "partnerName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "transactionId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "tenantId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "companyName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "baseAmountBRL": {
+          "type": "number"
+        },
+        "ratePercent": {
+          "type": "number"
+        },
+        "commissionAmountBRL": {
+          "type": "number"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pendente", "aprovada", "paga", "cancelada"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "partnerId",
+        "partnerName",
+        "transactionId",
+        "tenantId",
+        "companyName",
+        "baseAmountBRL",
+        "ratePercent",
+        "commissionAmountBRL",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "GatewayConfigDoc": {
+      "title": "GatewayConfigDoc",
+      "description": "Configuração pública (sem segredos) dos gateways Stripe e Mercado Pago gerenciada pelo Super Admin.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "enum": ["stripe", "mercadopago"]
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["test", "live"]
+        },
+        "acceptPix": {
+          "type": "boolean"
+        },
+        "acceptCard": {
+          "type": "boolean"
+        },
+        "acceptBoleto": {
+          "type": "boolean"
+        },
+        "autoRenewLicenses": {
+          "type": "boolean"
+        },
+        "starterPriceId": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "proPriceId": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "enterprisePriceId": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "enabled",
+        "mode",
+        "acceptPix",
+        "acceptCard",
+        "acceptBoleto",
+        "autoRenewLicenses",
+        "starterPriceId",
+        "proPriceId",
+        "enterprisePriceId",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Perfis de usuários autenticados com isolamento de PII e proteção contra auto-escalação de papel."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminGrant" },
+      "description": "Tabela de controle de Super Admins gerenciada exclusivamente por Super Admins."
+    },
+    "/tenants/{tenantId}": {
+      "schema": { "$ref": "#/entities/TenantAccount" },
+      "description": "Tenants multi-nicho isolados por ownerUid e gerenciáveis pelo Super Admin."
+    },
+    "/billingTransactions/{transactionId}": {
+      "schema": { "$ref": "#/entities/BillingTransaction" },
+      "description": "Faturas recorrentes e pagamentos processados por Stripe, Mercado Pago ou PIX manual."
+    },
+    "/partners/{partnerId}": {
+      "schema": { "$ref": "#/entities/PartnerAffiliate" },
+      "description": "Cadastro de parceiros e afiliados com chave PIX e taxa de comissão."
+    },
+    "/commissions/{commissionId}": {
+      "schema": { "$ref": "#/entities/CommissionPayout" },
+      "description": "Lançamentos de comissões recorrentes vinculados a parceiros e transações."
+    },
+    "/gatewaySettings/{gatewayId}": {
+      "schema": { "$ref": "#/entities/GatewayConfigDoc" },
+      "description": "Preferências não-sensíveis dos gateways Stripe e Mercado Pago."
+    }
+  }
+}

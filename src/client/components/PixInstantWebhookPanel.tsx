@@ -1,0 +1,726 @@
+import { useMemo, useState } from 'react';
+import {
+  Check,
+  ChevronDown,
+  ChevronUp,
+  Code2,
+  Copy,
+  KeyRound,
+  RefreshCw,
+  Send,
+  ShieldCheck,
+  Zap,
+} from 'lucide-react';
+import { formatBRL, type Invoice } from '../../shared/consortium';
+import {
+  buildSamplePixWebhookPayload,
+  type PixWebhookConfig,
+  type PixWebhookEventStatus,
+  type PixWebhookLogRecord,
+  type PixWebhookProviderId,
+  type PixWebhookProviderSpec,
+  type PixWebhookSummary,
+} from '../../shared/pixWebhook';
+
+interface PixInstantWebhookPanelProps {
+  tenantSlug: string;
+  publicBaseUrl: string;
+  invoices: Invoice[];
+  config: PixWebhookConfig;
+  logs: PixWebhookLogRecord[];
+  summary: PixWebhookSummary;
+  providers: PixWebhookProviderSpec[];
+  onUpdateConfig: (
+    patch: Partial<{
+      enabled: boolean;
+      provider: PixWebhookProviderId;
+      autoMarkInvoicePaid: boolean;
+      autoMoveLeadToClosed: boolean;
+      autoSendWhatsAppReceipt: boolean;
+      strictAmountCheck: boolean;
+      customSecret: string;
+    }>,
+  ) => Promise<{ rotatedSecret?: string }>;
+  onRotateSecret: () => Promise<string>;
+  onSimulateWebhook: (payload: {
+    invoiceId?: string;
+    provider?: PixWebhookProviderId;
+  }) => Promise<{
+    ok: boolean;
+    status: string;
+    invoiceId?: string;
+    endToEndId?: string;
+    reason?: string;
+    signedHeaderPreview?: string;
+  }>;
+}
+
+const LOG_STATUS_META: Record<PixWebhookEventStatus, { label: string; colorClass: string }> = {
+  confirmed: { label: 'Confirmado', colorClass: 'text-emerald-700' },
+  idempotent: { label: 'Idempotente', colorClass: 'text-slate-600' },
+  amount_mismatch: { label: 'Valor divergente', colorClass: 'text-amber-700' },
+  not_found: { label: 'Fatura não encontrada', colorClass: 'text-amber-700' },
+  rejected_signature: { label: 'Assinatura rejeitada', colorClass: 'text-red-700' },
+  ignored: { label: 'Ignorado', colorClass: 'text-slate-500' },
+};
+
+function formatShortIsoTime(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  return date.toLocaleString('pt-BR', {
+    day: '2-digit',
+    month: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  });
+}
+
+export function PixInstantWebhookPanel({
+  tenantSlug,
+  publicBaseUrl,
+  invoices,
+  config,
+  logs,
+  summary,
+  providers,
+  onUpdateConfig,
+  onRotateSecret,
+  onSimulateWebhook,
+}: PixInstantWebhookPanelProps) {
+  const origin =
+    typeof window !== 'undefined' && window.location.origin
+      ? window.location.origin
+      : publicBaseUrl || 'http://localhost:3000';
+  const webhookUrl = `${origin.replace(/\/$/, '')}/api/pix/webhook/${encodeURIComponent(tenantSlug)}`;
+
+  const pendingInvoices = useMemo(
+    () => invoices.filter((inv) => inv.status !== 'pago'),
+    [invoices],
+  );
+  const [selectedInvoiceId, setSelectedInvoiceId] = useState<string>(
+    pendingInvoices[0]?.id ?? invoices[0]?.id ?? '',
+  );
+  const [copiedField, setCopiedField] = useState<string | null>(null);
+  const [revealedSecret, setRevealedSecret] = useState<string | null>(null);
+  const [showCustomSecret, setShowCustomSecret] = useState(false);
+  const [customSecretInput, setCustomSecretInput] = useState('');
+  const [showPayloadDocs, setShowPayloadDocs] = useState(false);
+  const [busyAction, setBusyAction] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<{ kind: 'success' | 'error'; text: string } | null>(
+    null,
+  );
+
+  const activeProvider =
+    providers.find((p) => p.id === config.provider) ?? providers[0];
+
+  const effectiveSelectedId =
+    invoices.some((inv) => inv.id === selectedInvoiceId)
+      ? selectedInvoiceId
+      : pendingInvoices[0]?.id ?? invoices[0]?.id ?? '';
+
+  const sampleInvoice =
+    invoices.find((inv) => inv.id === effectiveSelectedId) ??
+    pendingInvoices[0] ??
+    invoices[0] ?? {
+      id: 'FAT-2026-085',
+      customerName: 'Cliente Exemplo',
+      amount: 1490,
+    };
+
+  const samplePayloadJson = useMemo(
+    () =>
+      JSON.stringify(
+        buildSamplePixWebhookPayload(
+          config.provider,
+          sampleInvoice,
+          'E18236120202612101500s0123456789',
+        ),
+        null,
+        2,
+      ),
+    [config.provider, sampleInvoice],
+  );
+
+  const curlSnippet = useMemo(() => {
+    const tokenHeader = activeProvider?.authHeader || 'X-Pix-Token';
+    const authValue =
+      tokenHeader === 'Authorization'
+        ? 'Bearer <SEU_SEGREDO_WEBHOOK_PIX>'
+        : '<SEU_SEGREDO_WEBHOOK_PIX>';
+    return `curl -X POST "${webhookUrl}" \\\n  -H "Content-Type: application/json" \\\n  -H "${tokenHeader}: ${authValue}" \\\n  -d '${JSON.stringify(
+      buildSamplePixWebhookPayload(
+        config.provider,
+        sampleInvoice,
+        'E18236120202612101500s0123456789',
+      ),
+    )}'`;
+  }, [activeProvider, config.provider, sampleInvoice, webhookUrl]);
+
+  const copyText = async (key: string, value: string) => {
+    try {
+      await navigator.clipboard.writeText(value);
+    } catch {
+      // clipboard unavailable in restricted iframe
+    }
+    setCopiedField(key);
+    setTimeout(() => setCopiedField((prev) => (prev === key ? null : prev)), 2000);
+  };
+
+  const runUpdate = async (
+    actionKey: string,
+    patch: Parameters<PixInstantWebhookPanelProps['onUpdateConfig']>[0],
+    successMsg?: string,
+  ) => {
+    setBusyAction(actionKey);
+    setFeedback(null);
+    try {
+      const res = await onUpdateConfig(patch);
+      if (res.rotatedSecret) {
+        setRevealedSecret(res.rotatedSecret);
+      }
+      if (successMsg) {
+        setFeedback({ kind: 'success', text: successMsg });
+      }
+    } catch (err) {
+      setFeedback({
+        kind: 'error',
+        text: err instanceof Error ? err.message : 'Não foi possível atualizar o webhook PIX.',
+      });
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleRotateSecret = async () => {
+    setBusyAction('rotate');
+    setFeedback(null);
+    try {
+      const nextSecret = await onRotateSecret();
+      setRevealedSecret(nextSecret);
+      setFeedback({
+        kind: 'success',
+        text: 'Novo segredo HMAC/Token gerado. Copie e atualize no painel do seu banco/PSP.',
+      });
+    } catch (err) {
+      setFeedback({
+        kind: 'error',
+        text: err instanceof Error ? err.message : 'Erro ao rotacionar segredo do webhook PIX.',
+      });
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleSaveCustomSecret = async () => {
+    const trimmed = customSecretInput.trim();
+    if (trimmed.length < 12 || /\s/.test(trimmed)) {
+      setFeedback({
+        kind: 'error',
+        text: 'Informe um token com pelo menos 12 caracteres e sem espaços.',
+      });
+      return;
+    }
+    await runUpdate(
+      'custom-secret',
+      { customSecret: trimmed },
+      'Segredo personalizado do PSP salvo no cofre criptografado.',
+    );
+    setCustomSecretInput('');
+    setShowCustomSecret(false);
+  };
+
+  const handleSimulate = async () => {
+    setBusyAction('simulate');
+    setFeedback(null);
+    try {
+      const res = await onSimulateWebhook({
+        invoiceId: effectiveSelectedId || undefined,
+        provider: config.provider,
+      });
+      if (res.status === 'confirmed') {
+        setFeedback({
+          kind: 'success',
+          text: `Confirmação PIX recebida (${res.invoiceId}) · E2E ${res.endToEndId} · ${res.signedHeaderPreview ?? 'HMAC-SHA256 válido'}.`,
+        });
+      } else if (res.status === 'idempotent') {
+        setFeedback({
+          kind: 'success',
+          text: res.reason ?? 'Fatura já constava como paga (proteção idempotente ativa).',
+        });
+      } else {
+        setFeedback({
+          kind: 'error',
+          text: res.reason ?? `Evento processado com status: ${res.status}.`,
+        });
+      }
+    } catch (err) {
+      setFeedback({
+        kind: 'error',
+        text: err instanceof Error ? err.message : 'Erro ao simular webhook PIX.',
+      });
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  return (
+    <section
+      aria-label="Webhook de confirmação instantânea de PIX"
+      className="bg-white border border-slate-200 rounded-lg overflow-hidden"
+    >
+      {/* Header */}
+      <div className="px-6 py-5 border-b border-slate-200 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+        <div className="space-y-1">
+          <div className="flex items-center gap-2">
+            <Zap className="w-4 h-4 text-emerald-700 shrink-0" />
+            <h2 className="text-base font-semibold text-slate-900">
+              Webhook de Confirmação Instantânea de PIX
+            </h2>
+          </div>
+          <p className="text-xs text-slate-500">
+            Receba notificações em tempo real do seu banco ou PSP (Efí, Mercado Pago, Asaas,
+            OpenPix, Inter, PagBank) para dar baixa automática, mover o lead e enviar recibo no
+            WhatsApp.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-4">
+          <span
+            className={`text-xs font-medium ${config.enabled ? 'text-emerald-700' : 'text-slate-500'}`}
+          >
+            {config.enabled
+              ? 'Ativo · Escutando liquidações PIX'
+              : 'Pausado · Ignorando recebimentos'}
+          </span>
+          <button
+            type="button"
+            disabled={busyAction === 'toggle-enabled'}
+            onClick={() =>
+              void runUpdate(
+                'toggle-enabled',
+                { enabled: !config.enabled },
+                !config.enabled
+                  ? 'Webhook PIX ativado para confirmações instantâneas.'
+                  : 'Webhook PIX pausado.',
+              )
+            }
+            className={`px-3 py-1.5 text-xs font-medium rounded-md border whitespace-nowrap cursor-pointer disabled:opacity-60 ${
+              config.enabled
+                ? 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                : 'border-emerald-700 bg-emerald-700 text-white hover:bg-emerald-800'
+            }`}
+          >
+            {config.enabled ? 'Pausar webhook' : 'Ativar webhook'}
+          </button>
+        </div>
+      </div>
+
+      <div className="p-6 space-y-6">
+        {/* Endpoint URL + Provider */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          <div className="lg:col-span-7 space-y-2">
+            <label htmlFor="pix-webhook-url" className="block text-xs font-medium text-slate-700">
+              URL de destino do Webhook PIX (POST HTTPS)
+            </label>
+            <div className="flex gap-2">
+              <input
+                id="pix-webhook-url"
+                type="text"
+                readOnly
+                value={webhookUrl}
+                className="flex-1 min-w-0 px-3 py-2 text-xs font-mono bg-slate-50 border border-slate-200 rounded-md text-slate-800"
+              />
+              <button
+                type="button"
+                onClick={() => void copyText('url', webhookUrl)}
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-800 bg-white border border-slate-300 rounded-md hover:bg-slate-50 whitespace-nowrap cursor-pointer"
+              >
+                {copiedField === 'url' ? (
+                  <Check className="w-3.5 h-3.5 text-emerald-700" />
+                ) : (
+                  <Copy className="w-3.5 h-3.5" />
+                )}
+                {copiedField === 'url' ? 'Copiado' : 'Copiar URL'}
+              </button>
+            </div>
+            <p className="text-xs text-slate-500">
+              {activeProvider?.docsHint}
+            </p>
+          </div>
+
+          <div className="lg:col-span-5 space-y-2">
+            <label htmlFor="pix-provider-select" className="block text-xs font-medium text-slate-700">
+              Banco / Provedor PIX (PSP)
+            </label>
+            <select
+              id="pix-provider-select"
+              value={config.provider}
+              disabled={busyAction === 'provider'}
+              onChange={(e) =>
+                void runUpdate(
+                  'provider',
+                  { provider: e.target.value as PixWebhookProviderId },
+                  'Provedor PIX atualizado.',
+                )
+              }
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+            >
+              {providers.map((provider) => (
+                <option key={provider.id} value={provider.id}>
+                  {provider.name}
+                </option>
+              ))}
+            </select>
+            <p className="text-xs text-slate-500">
+              Aceita assinatura <span className="font-mono text-slate-700">X-Pix-Signature</span>{' '}
+              (HMAC-SHA256) ou cabeçalho{' '}
+              <span className="font-mono text-slate-700">
+                {activeProvider?.authHeader ?? 'X-Pix-Token'}
+              </span>
+              .
+            </p>
+          </div>
+        </div>
+
+        {/* Secret & Security */}
+        <div className="border border-slate-200 rounded-lg p-4 bg-slate-50/70 space-y-3">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div className="flex items-start gap-2.5">
+              <ShieldCheck className="w-4 h-4 text-emerald-700 mt-0.5 shrink-0" />
+              <div>
+                <p className="text-xs font-semibold text-slate-900">
+                  Segredo de Assinatura HMAC-SHA256 / Token do PSP
+                </p>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Armazenado criptografado no servidor:{' '}
+                  <span className="font-mono text-slate-800">{config.maskedSecret}</span>
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setShowCustomSecret((prev) => !prev)}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 whitespace-nowrap cursor-pointer"
+              >
+                <KeyRound className="w-3.5 h-3.5" />
+                Informar token do PSP
+              </button>
+              <button
+                type="button"
+                disabled={busyAction === 'rotate'}
+                onClick={() => void handleRotateSecret()}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 whitespace-nowrap cursor-pointer disabled:opacity-60"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${busyAction === 'rotate' ? 'animate-spin' : ''}`} />
+                Gerar novo segredo
+              </button>
+            </div>
+          </div>
+
+          {showCustomSecret && (
+            <div className="pt-2 border-t border-slate-200 flex flex-col sm:flex-row gap-2">
+              <input
+                type="password"
+                value={customSecretInput}
+                onChange={(e) => setCustomSecretInput(e.target.value)}
+                placeholder="Cole o token de webhook fornecido pelo Asaas, Efí ou Mercado Pago"
+                className="flex-1 px-3 py-1.5 text-xs font-mono bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              />
+              <button
+                type="button"
+                disabled={busyAction === 'custom-secret'}
+                onClick={() => void handleSaveCustomSecret()}
+                className="px-3 py-1.5 text-xs font-medium text-white bg-emerald-700 rounded-md hover:bg-emerald-800 whitespace-nowrap cursor-pointer disabled:opacity-60"
+              >
+                Salvar segredo
+              </button>
+            </div>
+          )}
+
+          {revealedSecret && (
+            <div className="pt-2 border-t border-emerald-200 bg-emerald-50/70 -mx-4 -mb-4 px-4 py-3 rounded-b-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-xs font-medium text-emerald-900">
+                  Novo segredo gerado (exibido apenas agora):
+                </p>
+                <p className="text-xs font-mono text-emerald-800 break-all mt-0.5">
+                  {revealedSecret}
+                </p>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => void copyText('secret', revealedSecret)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-emerald-900 bg-white border border-emerald-300 rounded-md hover:bg-emerald-50 cursor-pointer"
+                >
+                  {copiedField === 'secret' ? (
+                    <Check className="w-3.5 h-3.5 text-emerald-700" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5" />
+                  )}
+                  {copiedField === 'secret' ? 'Copiado' : 'Copiar segredo'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRevealedSecret(null)}
+                  className="px-2 py-1.5 text-xs text-slate-600 hover:text-slate-900 cursor-pointer"
+                >
+                  Ocultar
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Automation checkboxes */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <label className="flex items-start gap-2.5 p-3 border border-slate-200 rounded-md cursor-pointer hover:bg-slate-50/60">
+            <input
+              type="checkbox"
+              checked={config.autoMarkInvoicePaid}
+              onChange={(e) =>
+                void runUpdate('auto-paid', { autoMarkInvoicePaid: e.target.checked })
+              }
+              className="mt-0.5 accent-emerald-700"
+            />
+            <span className="text-xs text-slate-700 leading-relaxed">
+              <strong className="block text-slate-900 font-medium">Baixa automática</strong>
+              Marca a fatura como paga na hora
+            </span>
+          </label>
+
+          <label className="flex items-start gap-2.5 p-3 border border-slate-200 rounded-md cursor-pointer hover:bg-slate-50/60">
+            <input
+              type="checkbox"
+              checked={config.autoMoveLeadToClosed}
+              onChange={(e) =>
+                void runUpdate('auto-lead', { autoMoveLeadToClosed: e.target.checked })
+              }
+              className="mt-0.5 accent-emerald-700"
+            />
+            <span className="text-xs text-slate-700 leading-relaxed">
+              <strong className="block text-slate-900 font-medium">Avançar funil CRM</strong>
+              Move o lead para etapa Fechado
+            </span>
+          </label>
+
+          <label className="flex items-start gap-2.5 p-3 border border-slate-200 rounded-md cursor-pointer hover:bg-slate-50/60">
+            <input
+              type="checkbox"
+              checked={config.autoSendWhatsAppReceipt}
+              onChange={(e) =>
+                void runUpdate('auto-receipt', { autoSendWhatsAppReceipt: e.target.checked })
+              }
+              className="mt-0.5 accent-emerald-700"
+            />
+            <span className="text-xs text-slate-700 leading-relaxed">
+              <strong className="block text-slate-900 font-medium">Recibo no WhatsApp</strong>
+              Envia comprovante E2E ao cliente
+            </span>
+          </label>
+
+          <label className="flex items-start gap-2.5 p-3 border border-slate-200 rounded-md cursor-pointer hover:bg-slate-50/60">
+            <input
+              type="checkbox"
+              checked={config.strictAmountCheck}
+              onChange={(e) =>
+                void runUpdate('strict-amount', { strictAmountCheck: e.target.checked })
+              }
+              className="mt-0.5 accent-emerald-700"
+            />
+            <span className="text-xs text-slate-700 leading-relaxed">
+              <strong className="block text-slate-900 font-medium">Validar valor exato</strong>
+              Bloqueia PIX com valor abaixo da fatura
+            </span>
+          </label>
+        </div>
+
+        {/* Instant Confirmation Tester + Docs toggle */}
+        <div className="border-t border-slate-200 pt-5 flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+          <div className="flex-1 grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+            <div className="sm:col-span-7 space-y-1.5">
+              <label htmlFor="pix-sim-invoice" className="block text-xs font-medium text-slate-700">
+                Testar confirmação instantânea assinada (HMAC-SHA256 real)
+              </label>
+              <select
+                id="pix-sim-invoice"
+                value={effectiveSelectedId}
+                onChange={(e) => setSelectedInvoiceId(e.target.value)}
+                disabled={invoices.length === 0}
+                className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-md bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              >
+                {invoices.length === 0 ? (
+                  <option value="">Nenhuma fatura emitida</option>
+                ) : (
+                  invoices.map((inv) => (
+                    <option key={inv.id} value={inv.id}>
+                      {inv.id} · {inv.customerName} · {formatBRL(inv.amount)} ({inv.status})
+                    </option>
+                  ))
+                )}
+              </select>
+            </div>
+
+            <div className="sm:col-span-5 flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={busyAction === 'simulate' || !config.enabled || invoices.length === 0}
+                onClick={() => void handleSimulate()}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-emerald-700 rounded-md hover:bg-emerald-800 whitespace-nowrap cursor-pointer disabled:opacity-50"
+              >
+                <Send className="w-3.5 h-3.5" />
+                {busyAction === 'simulate' ? 'Enviando...' : 'Simular PIX confirmado'}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowPayloadDocs((prev) => !prev)}
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 whitespace-nowrap cursor-pointer"
+              >
+                <Code2 className="w-3.5 h-3.5" />
+                Payload &amp; cURL
+                {showPayloadDocs ? (
+                  <ChevronUp className="w-3.5 h-3.5" />
+                ) : (
+                  <ChevronDown className="w-3.5 h-3.5" />
+                )}
+              </button>
+            </div>
+          </div>
+
+          <div className="text-xs text-slate-500 font-mono tabular-nums lg:text-right">
+            {summary.confirmedCount} confirmados · {formatBRL(summary.confirmedVolumeBRL)}
+          </div>
+        </div>
+
+        {feedback && (
+          <p
+            role={feedback.kind === 'error' ? 'alert' : 'status'}
+            className={`text-xs px-3.5 py-2.5 rounded-md border ${
+              feedback.kind === 'error'
+                ? 'bg-red-50 border-red-200 text-red-800'
+                : 'bg-emerald-50 border-emerald-200 text-emerald-900'
+            }`}
+          >
+            {feedback.text}
+          </p>
+        )}
+
+        {showPayloadDocs && (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 border border-slate-200 rounded-lg p-4 bg-slate-50">
+            <div className="space-y-1.5 min-w-0">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-medium text-slate-700">
+                  Exemplo JSON ({activeProvider?.shortLabel})
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void copyText('json', samplePayloadJson)}
+                  className="text-xs text-emerald-700 hover:underline cursor-pointer"
+                >
+                  {copiedField === 'json' ? 'Copiado' : 'Copiar JSON'}
+                </button>
+              </div>
+              <pre className="text-[11px] leading-relaxed font-mono bg-white border border-slate-200 rounded-md p-3 overflow-x-auto text-slate-700">
+                {samplePayloadJson}
+              </pre>
+            </div>
+
+            <div className="space-y-1.5 min-w-0">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-medium text-slate-700">Teste via cURL</span>
+                <button
+                  type="button"
+                  onClick={() => void copyText('curl', curlSnippet)}
+                  className="text-xs text-emerald-700 hover:underline cursor-pointer"
+                >
+                  {copiedField === 'curl' ? 'Copiado' : 'Copiar cURL'}
+                </button>
+              </div>
+              <pre className="text-[11px] leading-relaxed font-mono bg-white border border-slate-200 rounded-md p-3 overflow-x-auto text-slate-700 whitespace-pre-wrap break-all">
+                {curlSnippet}
+              </pre>
+            </div>
+          </div>
+        )}
+
+        {/* Recent PIX Webhook Events Log */}
+        <div className="border-t border-slate-200 pt-5 space-y-3">
+          <div className="flex items-center justify-between">
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+              Eventos recentes de confirmação PIX
+            </h3>
+            <span className="text-xs text-slate-500 font-mono tabular-nums">
+              {logs.length} eventos · {summary.idempotentCount} idempotentes ·{' '}
+              {summary.rejectedCount} bloqueados
+            </span>
+          </div>
+
+          {logs.length === 0 ? (
+            <p className="text-xs text-slate-500 py-4 text-center border border-dashed border-slate-200 rounded-md">
+              Nenhuma notificação PIX recebida ainda. Configure a URL acima no seu banco/PSP ou
+              clique em &quot;Simular PIX confirmado&quot; para validar a baixa instantânea.
+            </p>
+          ) : (
+            <div className="overflow-x-auto border border-slate-200 rounded-md">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-medium text-slate-500">
+                    <th className="py-2.5 px-3">Recebido em</th>
+                    <th className="py-2.5 px-3">Status</th>
+                    <th className="py-2.5 px-3">Fatura / E2E ID</th>
+                    <th className="py-2.5 px-3 text-right">Valor</th>
+                    <th className="py-2.5 px-3">Detalhes</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200 text-xs">
+                  {logs.slice(0, 8).map((log) => {
+                    const meta = LOG_STATUS_META[log.status];
+                    return (
+                      <tr key={log.id} className="hover:bg-slate-50/80">
+                        <td className="py-2.5 px-3 font-mono tabular-nums text-slate-600 whitespace-nowrap">
+                          {formatShortIsoTime(log.receivedAt)}
+                        </td>
+                        <td className="py-2.5 px-3 whitespace-nowrap">
+                          <span className={`font-medium ${meta.colorClass}`}>{meta.label}</span>
+                          {log.simulated && (
+                            <span className="ml-1.5 text-[11px] text-slate-400">· teste</span>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-3 font-mono tabular-nums text-slate-700">
+                          <div>{log.invoiceId ?? '—'}</div>
+                          {log.endToEndId && (
+                            <div className="text-[11px] text-slate-400 truncate max-w-[200px]">
+                              {log.endToEndId}
+                            </div>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-3 text-right font-mono tabular-nums font-medium text-slate-900 whitespace-nowrap">
+                          {log.amountBRL !== undefined ? formatBRL(log.amountBRL) : '—'}
+                        </td>
+                        <td className="py-2.5 px-3 text-slate-600">
+                          <div>{log.message}</div>
+                          {log.whatsappReceiptSent !== undefined && log.status === 'confirmed' && (
+                            <div className="text-[11px] text-slate-400 mt-0.5">
+                              Recibo WhatsApp:{' '}
+                              {log.whatsappReceiptSent
+                                ? 'enviado via Baileys'
+                                : 'registrado na conversa'}
+                            </div>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      </div>
+    </section>
+  );
+}

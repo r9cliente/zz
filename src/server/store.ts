@@ -1,235 +1,2148 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import {
-  buildPixCopyPaste,
+  extractPhoneFromJid,
+  normalizeWhatsAppDigits,
+  phoneToWhatsAppJid,
   type BotSettings,
   type Invoice,
   type Lead,
   type WhatsAppSession,
 } from '../shared/consortium.js';
+import { getNichePreset, type NicheId, type NichePreset } from '../shared/niches.js';
+import {
+  addDaysToIso,
+  evaluateLicenseStatus,
+  generateLicenseKey,
+  slugifyCompanyName,
+  type LicenseStatus,
+  type PlanId,
+  type TelemetryEvent,
+  type TelemetryEventType,
+  type TenantRecord,
+} from '../shared/tenants.js';
+import crypto from 'node:crypto';
+import {
+  AI_PROVIDER_MAP,
+  maskApiKey,
+  type AiKeyRole,
+  type AiProviderId,
+  type TenantAiKeyPublic,
+} from '../shared/aiProviders.js';
+import {
+  WEBHOOK_PRESET_MAP,
+  maskWebhookHeaderValue,
+  maskWebhookSecret,
+  type TenantWebhookPublic,
+  type WebhookDeliveryRecord,
+  type WebhookEventType,
+  type WebhookHeaderEntry,
+  type WebhookSystemPresetId,
+} from '../shared/webhooks.js';
+import {
+  calculateCommissionForPayment,
+  type BillingGatewayId,
+  type BillingTransactionRecord,
+  type CommissionRecord,
+  type CommissionStatus,
+  type ExternalGatewayId,
+  type GatewayConfigPublic,
+  type PartnerAffiliateRecord,
+  type PartnerStatus,
+  type TransactionStatus,
+} from '../shared/billing.js';
+import {
+  isMercadoPagoConfigured,
+  isMercadoPagoWebhookSecretConfigured,
+  isStripeConfigured,
+  isStripeWebhookSecretConfigured,
+} from './billing.js';
+import {
+  clampManualPriority,
+  clampMaxPromptItems,
+  createDefaultCatalogSalesConfig,
+  createSeedCatalogForNiche,
+  detectMentionedCatalogProducts,
+  isValidRankingStrategy,
+  mapBaileysProductToCatalogItem,
+  rankCatalogProducts,
+  type BaileysCatalogProductLike,
+  type CatalogProduct,
+  type CatalogSalesConfig,
+  type RankedCatalogProduct,
+} from '../shared/catalog.js';
+import {
+  createDefaultPixWebhookConfig,
+  isValidPixWebhookProvider,
+  maskPixWebhookSecret,
+  type PixWebhookConfig,
+  type PixWebhookLogRecord,
+  type PixWebhookProviderId,
+} from '../shared/pixWebhook.js';
+import { generatePixWebhookSecret } from './pixWebhookCrypto.js';
+import { deleteTenantKeySecret, getTenantKeySecret, storeTenantKeySecret } from './keyVault.js';
 
 export interface AppStore {
   leads: Lead[];
   invoices: Invoice[];
   sessions: WhatsAppSession[];
   settings: BotSettings;
+  tenants: TenantRecord[];
+  activeTenantId: string;
+  telemetryEvents: TelemetryEvent[];
+  billingTransactions: BillingTransactionRecord[];
+  partners: PartnerAffiliateRecord[];
+  commissions: CommissionRecord[];
+  gatewayConfigs: Record<ExternalGatewayId, GatewayConfigPublic>;
 }
 
-function nowTimeLabel(): string {
-  const now = new Date();
-  const hh = String(now.getHours()).padStart(2, '0');
-  const mm = String(now.getMinutes()).padStart(2, '0');
-  return `Hoje, ${hh}:${mm}`;
+const DATA_DIR = path.resolve(process.cwd(), '.data');
+const TENANTS_STATE_FILE = path.join(DATA_DIR, 'tenants-state.json');
+
+interface PersistedTenantsState {
+  tenants: TenantRecord[];
+  activeTenantId: string;
+  telemetryEvents: TelemetryEvent[];
+  billingTransactions?: BillingTransactionRecord[];
+  partners?: PartnerAffiliateRecord[];
+  commissions?: CommissionRecord[];
+  gatewayConfigs?: Record<ExternalGatewayId, GatewayConfigPublic>;
 }
 
-export function createInitialStore(): AppStore {
-  const leads: Lead[] = [
-    {
-      id: 'lead-101',
-      name: 'Mariana Alencar',
-      phone: '+55 11 99812-4410',
-      category: 'imovel',
-      creditAmount: 450000,
-      termMonths: 200,
-      stage: 'simulacao',
-      aiPaused: false,
-      lastInteraction: 'Hoje, 10:18',
-      notes: 'Interesse em carta imobiliária com uso de FGTS no lance.',
-      messages: [
-        {
-          id: 'm-1',
-          sender: 'cliente',
-          text: 'Olá! Quero simular um consórcio de imóvel de R$ 450 mil usando meu FGTS como lance.',
-          timestamp: '10:12',
-        },
-        {
-          id: 'm-2',
-          sender: 'ia',
-          text: 'Olá Mariana! Ótima estratégia. Para R$ 450.000 em 200 meses (taxa 16% + 2% FR), a parcela integral fica em R$ 2.655,00 e a meia parcela até contemplação em R$ 1.327,50. Você já sabe quanto tem disponível no FGTS?',
-          timestamp: '10:13',
-        },
-        {
-          id: 'm-3',
-          sender: 'cliente',
-          text: 'Tenho cerca de R$ 95 mil no FGTS e posso complementar com lance embutido.',
-          timestamp: '10:18',
-        },
-      ],
-    },
-    {
-      id: 'lead-102',
-      name: 'Rafael Mendes',
-      phone: '+55 51 98199-5600',
-      category: 'automovel',
-      creditAmount: 140000,
-      termMonths: 84,
-      stage: 'proposta',
-      aiPaused: false,
-      lastInteraction: 'Hoje, 09:42',
-      notes: 'Troca de veículo por SUV seminovo. Aguardando assinatura da adesão.',
-      messages: [
-        {
-          id: 'm-4',
-          sender: 'cliente',
-          text: 'Qual a menor parcela para uma carta de R$ 140 mil para carro?',
-          timestamp: '09:35',
-        },
-        {
-          id: 'm-5',
-          sender: 'ia',
-          text: 'Para R$ 140.000 em 84 meses, a parcela integral sai por R$ 1.916,67 e no plano meia parcela fica em R$ 958,33 até a contemplação. Posso gerar sua fatura de adesão via PIX?',
-          timestamp: '09:36',
-        },
-        {
-          id: 'm-6',
-          sender: 'cliente',
-          text: 'Pode gerar sim, vou pagar ainda hoje.',
-          timestamp: '09:42',
-        },
-      ],
-    },
-    {
-      id: 'lead-103',
-      name: 'Fernanda Lemos',
-      phone: '+55 21 97401-8820',
-      category: 'pesados',
-      creditAmount: 620000,
-      termMonths: 120,
-      stage: 'qualificado',
-      aiPaused: true,
-      lastInteraction: 'Ontem, 18:05',
-      notes: 'Transportadora renovando frota (caminhão 3/4). Atendimento humano assumido.',
-      messages: [
-        {
-          id: 'm-7',
-          sender: 'cliente',
-          text: 'Precisamos de 2 cotas para caminhões pesados em nome do CNPJ.',
-          timestamp: '17:58',
-        },
-        {
-          id: 'm-8',
-          sender: 'corretor',
-          text: 'Boa tarde Fernanda! Assumi seu atendimento pessoalmente para estruturar os grupos PJ com lance fixo de 30%.',
-          timestamp: '18:05',
-        },
-      ],
-    },
-    {
-      id: 'lead-104',
-      name: 'Lucas Ferreira',
-      phone: '+55 31 99144-2390',
-      category: 'servicos',
-      creditAmount: 65000,
-      termMonths: 48,
-      stage: 'fechado',
-      aiPaused: true,
-      lastInteraction: 'Ontem, 15:20',
-      notes: 'Cota fechada para energia solar residencial. Primeira parcela liquidada.',
-      messages: [
-        {
-          id: 'm-9',
-          sender: 'cliente',
-          text: 'Comprovante enviado! Obrigado pela agilidade.',
-          timestamp: '15:20',
-        },
-      ],
-    },
-    {
-      id: 'lead-105',
-      name: 'Patrícia Nogueira',
-      phone: '+55 41 98821-7704',
-      category: 'imovel',
-      creditAmount: 320000,
-      termMonths: 180,
-      stage: 'novo',
-      aiPaused: false,
-      lastInteraction: 'Hoje, 11:02',
-      notes: 'Lead recebido via campanha de consórcio imobiliário sem entrada.',
-      messages: [
-        {
-          id: 'm-10',
-          sender: 'cliente',
-          text: 'Vi o anúncio de consórcio imobiliário sem juros. Como funciona o sorteio mensal?',
-          timestamp: '11:02',
-        },
-      ],
-    },
-  ];
+type ChangeListener = () => void;
+const listeners = new Set<ChangeListener>();
 
-  const invoices: Invoice[] = [
-    {
-      id: 'FAT-2026-084',
-      leadId: 'lead-102',
-      customerName: 'Rafael Mendes',
-      description: 'Adesão Consórcio Automóvel — Carta R$ 140.000 (84x)',
-      amount: 1916.67,
-      dueDate: '2026-12-12',
-      status: 'pendente',
-      pixCode: buildPixCopyPaste('FAT-2026-084', 'Rafael Mendes', 1916.67),
-      boletoLine: '23793.38128 60083.013528 56000.063304 1 99270000191667',
-    },
-    {
-      id: 'FAT-2026-083',
-      leadId: 'lead-104',
-      customerName: 'Lucas Ferreira',
-      description: '1ª Parcela Consórcio Serviços — Carta R$ 65.000 (48x)',
-      amount: 1584.38,
-      dueDate: '2026-12-08',
-      status: 'pago',
-      paidAt: '2026-12-08 15:18',
-      pixCode: buildPixCopyPaste('FAT-2026-083', 'Lucas Ferreira', 1584.38),
-      boletoLine: '23793.38128 60083.013528 56000.063304 4 99230000158438',
-    },
-    {
-      id: 'FAT-2026-081',
-      leadId: 'lead-101',
-      customerName: 'Mariana Alencar',
-      description: 'Reserva de Grupo Imobiliário — Carta R$ 450.000 (200x)',
-      amount: 1327.5,
-      dueDate: '2026-12-15',
-      status: 'pendente',
-      pixCode: buildPixCopyPaste('FAT-2026-081', 'Mariana Alencar', 1327.5),
-      boletoLine: '23793.38128 60083.013528 56000.063304 7 99300000132750',
-    },
-  ];
-
-  const sessions: WhatsAppSession[] = [
-    {
-      id: 'sess-principal',
-      name: 'Comercial Principal',
-      phone: '+55 51 98199-5600',
-      status: 'conectado',
-      lastSync: nowTimeLabel(),
-      qrPayload: 'consorciobot://pair/sess-principal/ready',
-      messagesToday: 148,
-    },
-    {
-      id: 'sess-imoveis',
-      name: 'Mesa Imobiliária PJ',
-      phone: '+55 11 94002-8922',
-      status: 'aguardando_qr',
-      lastSync: 'Aguardando leitura',
-      qrPayload: 'consorciobot://pair/sess-imoveis/20261209',
-      messagesToday: 0,
-    },
-  ];
-
-  const settings: BotSettings = {
-    botNiche: process.env.BOT_NICHE || 'Consórcio de Imóveis, Automóveis e Pesados',
-    aiProvider: process.env.AI_SELECTED === 'OPENAI' ? 'OPENAI' : 'GEMINI',
-    geminiModel: process.env.GEMINI_MODEL || 'gemini-4-hydrogen',
-    systemPrompt:
-      process.env.GEMINI_PROMPT ||
-      'Você é um consultor especialista em consórcios no WhatsApp. Responda em português do Brasil de forma clara, humana e objetiva. Explique parcelas integrais, meia parcela, lances livres e embutidos, e conduza o cliente para uma simulação ou reserva de cota.',
-    simulateTyping: true,
-    autoFollowUpHours: 24,
-    publicBaseUrl: process.env.SUPER_ADMIN_URL || 'http://localhost:3000',
+export function subscribeStoreChanges(listener: ChangeListener): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
   };
-
-  return { leads, invoices, sessions, settings };
 }
 
-export const store = createInitialStore();
+export function notifyStoreChanged(): void {
+  for (const listener of listeners) {
+    try {
+      listener();
+    } catch {
+      // ignore closed stream listeners
+    }
+  }
+}
 
 export function getTimeStampShort(): string {
   const now = new Date();
   return `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
 }
+
+function cloneLeads(leads: Lead[]): Lead[] {
+  return leads.map((l) => ({
+    ...l,
+    messages: l.messages.map((m) => ({ ...m })),
+  }));
+}
+
+function cloneInvoices(invoices: Invoice[]): Invoice[] {
+  return invoices.map((inv) => ({ ...inv }));
+}
+
+function createSeedTenants(): { tenants: TenantRecord[]; events: TelemetryEvent[] } {
+  const now = new Date();
+  const isoPlusDays = (days: number) => new Date(now.getTime() + days * 24 * 3600 * 1000).toISOString();
+  const isoMinusHours = (hours: number) => new Date(now.getTime() - hours * 3600 * 1000).toISOString();
+  const isoMinusMinutes = (mins: number) => new Date(now.getTime() - mins * 60 * 1000).toISOString();
+
+  const tenants: TenantRecord[] = [
+    {
+      id: 'tenant-prime-consorcio',
+      slug: 'prime-credito-consorcios',
+      companyName: 'Prime Crédito & Consórcios',
+      ownerName: 'Eduardo Nogueira',
+      ownerEmail: 'eduardo@primecredito.com.br',
+      ownerPhone: '+55 11 98410-9901',
+      partnerCode: 'AGENCIA20',
+      billingGateway: 'stripe',
+      nicheId: 'consorcio',
+      planId: 'pro',
+      licenseKey: process.env.LICENSE_KEY || generateLicenseKey('prime-credito-consorcios'),
+      licenseStatus: 'ativa',
+      graceHours: Number(process.env.LICENSE_GRACE_HOURS || 72),
+      createdAt: isoPlusDays(-42),
+      expiresAt: isoPlusDays(26),
+      telemetry: {
+        messagesText: 4820,
+        audiosProcessed: 615,
+        imagesProcessed: 240,
+        leadsTotal: 164,
+        activeSessions: 2,
+        aiRepliesCount: 3490,
+        avgLatencyMs: 580,
+        uptimePercent: 99.9,
+        lastHeartbeatAt: isoMinusMinutes(2),
+        agentVersion: '2.5.0',
+      },
+    },
+    {
+      id: 'tenant-odonto-prime',
+      slug: 'odontoprime-clinicas',
+      companyName: 'OdontoPrime Clínicas',
+      ownerName: 'Dra. Camila Duarte',
+      ownerEmail: 'camila@odontoprime.med.br',
+      ownerPhone: '+55 11 97320-4411',
+      partnerCode: 'CONSULTOR15',
+      billingGateway: 'mercadopago',
+      nicheId: 'clinica',
+      planId: 'pro',
+      licenseKey: generateLicenseKey('odontoprime-clinicas'),
+      licenseStatus: 'ativa',
+      graceHours: 72,
+      createdAt: isoPlusDays(-31),
+      expiresAt: isoPlusDays(19),
+      telemetry: {
+        messagesText: 6140,
+        audiosProcessed: 980,
+        imagesProcessed: 195,
+        leadsTotal: 218,
+        activeSessions: 3,
+        aiRepliesCount: 4510,
+        avgLatencyMs: 510,
+        uptimePercent: 99.8,
+        lastHeartbeatAt: isoMinusMinutes(4),
+        agentVersion: '2.5.0',
+      },
+    },
+    {
+      id: 'tenant-horizonte-imoveis',
+      slug: 'horizonte-imoveis-sp',
+      companyName: 'Horizonte Imóveis SP',
+      ownerName: 'Rodrigo Alencar',
+      ownerEmail: 'rodrigo@horizonteimoveis.com.br',
+      ownerPhone: '+55 11 99100-7780',
+      partnerCode: 'AGENCIA20',
+      billingGateway: 'stripe',
+      nicheId: 'imobiliaria',
+      planId: 'enterprise',
+      licenseKey: generateLicenseKey('horizonte-imoveis-sp'),
+      licenseStatus: 'ativa',
+      graceHours: 120,
+      createdAt: isoPlusDays(-85),
+      expiresAt: isoPlusDays(52),
+      telemetry: {
+        messagesText: 18420,
+        audiosProcessed: 2310,
+        imagesProcessed: 1120,
+        leadsTotal: 540,
+        activeSessions: 7,
+        aiRepliesCount: 14120,
+        avgLatencyMs: 495,
+        uptimePercent: 99.95,
+        lastHeartbeatAt: isoMinusMinutes(1),
+        agentVersion: '2.5.0',
+      },
+    },
+    {
+      id: 'tenant-solar-sul',
+      slug: 'solar-sul-engenharia',
+      companyName: 'Solar Sul Engenharia',
+      ownerName: 'Felipe Bastos',
+      ownerEmail: 'felipe@solarsul.eng.br',
+      ownerPhone: '+55 48 99612-3004',
+      nicheId: 'energia_solar',
+      planId: 'starter',
+      licenseKey: generateLicenseKey('solar-sul-engenharia'),
+      licenseStatus: 'ativa',
+      graceHours: 72,
+      createdAt: isoPlusDays(-33),
+      expiresAt: isoMinusHours(18),
+      telemetry: {
+        messagesText: 1890,
+        audiosProcessed: 275,
+        imagesProcessed: 140,
+        leadsTotal: 89,
+        activeSessions: 1,
+        aiRepliesCount: 1320,
+        avgLatencyMs: 645,
+        uptimePercent: 99.2,
+        lastHeartbeatAt: isoMinusMinutes(14),
+        agentVersion: '2.4.8',
+      },
+    },
+    {
+      id: 'tenant-autoveloce',
+      slug: 'autoveloce-multimarcas',
+      companyName: 'AutoVeloce Multimarcas',
+      ownerName: 'Marcelo Prado',
+      ownerEmail: 'marcelo@autoveloce.com.br',
+      ownerPhone: '+55 19 98840-5512',
+      nicheId: 'automotivo',
+      planId: 'trial',
+      licenseKey: generateLicenseKey('autoveloce-multimarcas'),
+      licenseStatus: 'trial',
+      graceHours: 48,
+      createdAt: isoPlusDays(-4),
+      expiresAt: isoPlusDays(10),
+      telemetry: {
+        messagesText: 185,
+        audiosProcessed: 42,
+        imagesProcessed: 19,
+        leadsTotal: 27,
+        activeSessions: 1,
+        aiRepliesCount: 144,
+        avgLatencyMs: 530,
+        uptimePercent: 100,
+        lastHeartbeatAt: isoMinusMinutes(6),
+        agentVersion: '2.5.0',
+      },
+    },
+    {
+      id: 'tenant-silva-advocacia',
+      slug: 'silva-rocha-advocacia',
+      companyName: 'Silva & Rocha Advocacia',
+      ownerName: 'Dr. Henrique Silva',
+      ownerEmail: 'henrique@silvarocha.adv.br',
+      ownerPhone: '+55 31 99210-1890',
+      nicheId: 'advocacia',
+      planId: 'starter',
+      licenseKey: generateLicenseKey('silva-rocha-advocacia'),
+      licenseStatus: 'suspensa',
+      graceHours: 72,
+      createdAt: isoPlusDays(-60),
+      expiresAt: isoPlusDays(12),
+      telemetry: {
+        messagesText: 940,
+        audiosProcessed: 190,
+        imagesProcessed: 32,
+        leadsTotal: 61,
+        activeSessions: 0,
+        aiRepliesCount: 710,
+        avgLatencyMs: 690,
+        uptimePercent: 97.4,
+        lastHeartbeatAt: isoMinusHours(28),
+        agentVersion: '2.4.5',
+      },
+    },
+  ];
+
+  const events: TelemetryEvent[] = [
+    {
+      id: 'evt-1',
+      tenantId: 'tenant-horizonte-imoveis',
+      companyName: 'Horizonte Imóveis SP',
+      type: 'heartbeat',
+      summary: 'Heartbeat recebido · 7 sessões Baileys ativas · latência média 495 ms',
+      timestamp: isoMinusMinutes(1),
+    },
+    {
+      id: 'evt-2',
+      tenantId: 'tenant-prime-consorcio',
+      companyName: 'Prime Crédito & Consórcios',
+      type: 'image_card',
+      summary: 'Card PNG de proposta comercial enviado para lead qualificado via WhatsApp',
+      timestamp: isoMinusMinutes(5),
+    },
+    {
+      id: 'evt-3',
+      tenantId: 'tenant-odonto-prime',
+      companyName: 'OdontoPrime Clínicas',
+      type: 'audio_ptt',
+      summary: 'Áudio de paciente transcrito e respondido com voz PTT (Gemini TTS)',
+      timestamp: isoMinusMinutes(11),
+    },
+    {
+      id: 'evt-4',
+      tenantId: 'tenant-solar-sul',
+      companyName: 'Solar Sul Engenharia',
+      type: 'license_updated',
+      summary: 'Licença entrou em período de carência (72h) aguardando renovação mensal',
+      timestamp: isoMinusHours(2),
+    },
+  ];
+
+  return { tenants, events };
+}
+
+function createDefaultGatewayConfigs(): Record<ExternalGatewayId, GatewayConfigPublic> {
+  return {
+    stripe: {
+      id: 'stripe',
+      name: 'Stripe Billing',
+      enabled: true,
+      mode: 'test',
+      credentialsConfigured: isStripeConfigured(),
+      webhookSecretConfigured: isStripeWebhookSecretConfigured(),
+      webhookPath: '/api/billing/webhooks/stripe',
+      acceptPix: false,
+      acceptCard: true,
+      acceptBoleto: true,
+      autoRenewLicenses: true,
+      feePercent: 3.99,
+      fixedFeeBRL: 0.39,
+      planPriceIds: {
+        starter: '',
+        pro: '',
+        enterprise: '',
+      },
+    },
+    mercadopago: {
+      id: 'mercadopago',
+      name: 'Mercado Pago',
+      enabled: true,
+      mode: 'test',
+      credentialsConfigured: isMercadoPagoConfigured(),
+      webhookSecretConfigured: isMercadoPagoWebhookSecretConfigured(),
+      webhookPath: '/api/billing/webhooks/mercadopago',
+      acceptPix: true,
+      acceptCard: true,
+      acceptBoleto: true,
+      autoRenewLicenses: true,
+      feePercent: 2.99,
+      fixedFeeBRL: 0,
+      planPriceIds: {
+        starter: '',
+        pro: '',
+        enterprise: '',
+      },
+    },
+  };
+}
+
+function createSeedBillingData(): {
+  partners: PartnerAffiliateRecord[];
+  transactions: BillingTransactionRecord[];
+  commissions: CommissionRecord[];
+} {
+  const now = new Date();
+  const isoMonthsAgo = (monthsAgo: number, day: number) =>
+    new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - monthsAgo, day, 14, 0, 0)).toISOString();
+
+  const partners: PartnerAffiliateRecord[] = [
+    {
+      id: 'partner-agencia-escala',
+      name: 'Agência Escala Digital',
+      email: 'financeiro@escaladigital.com.br',
+      referralCode: 'AGENCIA20',
+      commissionRatePercent: 20,
+      pixKey: 'financeiro@escaladigital.com.br',
+      status: 'ativo',
+      createdAt: isoMonthsAgo(5, 3),
+    },
+    {
+      id: 'partner-rafael-consultoria',
+      name: 'Rafael Mendes · Consultoria IA',
+      email: 'rafael@mendesia.com.br',
+      referralCode: 'CONSULTOR15',
+      commissionRatePercent: 15,
+      pixKey: '11988201144',
+      status: 'ativo',
+      createdAt: isoMonthsAgo(3, 10),
+    },
+    {
+      id: 'partner-rede-franquias',
+      name: 'Rede Franquias Sul',
+      email: 'comercial@redefranquiassul.com.br',
+      referralCode: 'FRANQUIA25',
+      commissionRatePercent: 25,
+      pixKey: '38.442.190/0001-55',
+      status: 'pausado',
+      createdAt: isoMonthsAgo(4, 18),
+    },
+  ];
+
+  const seedPayments: Array<{
+    id: string;
+    tenantId: string;
+    companyName: string;
+    planId: PlanId;
+    gateway: BillingGatewayId;
+    gross: number;
+    partnerId?: string;
+    monthsAgo: number;
+    day: number;
+    ref: string;
+    commStatus?: CommissionStatus;
+  }> = [
+    {
+      id: 'tx-2026-07-01',
+      tenantId: 'tenant-horizonte-imoveis',
+      companyName: 'Horizonte Imóveis SP',
+      planId: 'enterprise',
+      gateway: 'stripe',
+      gross: 1290,
+      partnerId: 'partner-agencia-escala',
+      monthsAgo: 5,
+      day: 12,
+      ref: 'in_stripe_0701',
+      commStatus: 'paga',
+    },
+    {
+      id: 'tx-2026-08-01',
+      tenantId: 'tenant-horizonte-imoveis',
+      companyName: 'Horizonte Imóveis SP',
+      planId: 'enterprise',
+      gateway: 'stripe',
+      gross: 1290,
+      partnerId: 'partner-agencia-escala',
+      monthsAgo: 4,
+      day: 12,
+      ref: 'in_stripe_0801',
+      commStatus: 'paga',
+    },
+    {
+      id: 'tx-2026-09-01',
+      tenantId: 'tenant-horizonte-imoveis',
+      companyName: 'Horizonte Imóveis SP',
+      planId: 'enterprise',
+      gateway: 'stripe',
+      gross: 1290,
+      partnerId: 'partner-agencia-escala',
+      monthsAgo: 3,
+      day: 12,
+      ref: 'in_stripe_0901',
+      commStatus: 'paga',
+    },
+    {
+      id: 'tx-2026-09-02',
+      tenantId: 'tenant-silva-advocacia',
+      companyName: 'Silva & Rocha Advocacia',
+      planId: 'starter',
+      gateway: 'mercadopago',
+      gross: 197,
+      monthsAgo: 3,
+      day: 19,
+      ref: 'mp_pay_0902',
+    },
+    {
+      id: 'tx-2026-10-01',
+      tenantId: 'tenant-horizonte-imoveis',
+      companyName: 'Horizonte Imóveis SP',
+      planId: 'enterprise',
+      gateway: 'stripe',
+      gross: 1290,
+      partnerId: 'partner-agencia-escala',
+      monthsAgo: 2,
+      day: 12,
+      ref: 'in_stripe_1001',
+      commStatus: 'paga',
+    },
+    {
+      id: 'tx-2026-10-02',
+      tenantId: 'tenant-prime-consorcio',
+      companyName: 'Prime Crédito & Consórcios',
+      planId: 'pro',
+      gateway: 'stripe',
+      gross: 497,
+      partnerId: 'partner-agencia-escala',
+      monthsAgo: 2,
+      day: 24,
+      ref: 'in_stripe_1002',
+      commStatus: 'paga',
+    },
+    {
+      id: 'tx-2026-11-01',
+      tenantId: 'tenant-horizonte-imoveis',
+      companyName: 'Horizonte Imóveis SP',
+      planId: 'enterprise',
+      gateway: 'stripe',
+      gross: 1290,
+      partnerId: 'partner-agencia-escala',
+      monthsAgo: 1,
+      day: 12,
+      ref: 'in_stripe_1101',
+      commStatus: 'aprovada',
+    },
+    {
+      id: 'tx-2026-11-02',
+      tenantId: 'tenant-prime-consorcio',
+      companyName: 'Prime Crédito & Consórcios',
+      planId: 'pro',
+      gateway: 'stripe',
+      gross: 497,
+      partnerId: 'partner-agencia-escala',
+      monthsAgo: 1,
+      day: 24,
+      ref: 'in_stripe_1102',
+      commStatus: 'aprovada',
+    },
+    {
+      id: 'tx-2026-11-03',
+      tenantId: 'tenant-odonto-prime',
+      companyName: 'OdontoPrime Clínicas',
+      planId: 'pro',
+      gateway: 'mercadopago',
+      gross: 497,
+      partnerId: 'partner-rafael-consultoria',
+      monthsAgo: 1,
+      day: 26,
+      ref: 'mp_pay_1103',
+      commStatus: 'paga',
+    },
+    {
+      id: 'tx-2026-11-04',
+      tenantId: 'tenant-solar-sul',
+      companyName: 'Solar Sul Engenharia',
+      planId: 'starter',
+      gateway: 'mercadopago',
+      gross: 197,
+      monthsAgo: 1,
+      day: 8,
+      ref: 'mp_pay_1104',
+    },
+    {
+      id: 'tx-2026-12-01',
+      tenantId: 'tenant-horizonte-imoveis',
+      companyName: 'Horizonte Imóveis SP',
+      planId: 'enterprise',
+      gateway: 'stripe',
+      gross: 1290,
+      partnerId: 'partner-agencia-escala',
+      monthsAgo: 0,
+      day: 3,
+      ref: 'in_stripe_1201',
+      commStatus: 'pendente',
+    },
+    {
+      id: 'tx-2026-12-02',
+      tenantId: 'tenant-prime-consorcio',
+      companyName: 'Prime Crédito & Consórcios',
+      planId: 'pro',
+      gateway: 'stripe',
+      gross: 497,
+      partnerId: 'partner-agencia-escala',
+      monthsAgo: 0,
+      day: 5,
+      ref: 'in_stripe_1202',
+      commStatus: 'pendente',
+    },
+    {
+      id: 'tx-2026-12-03',
+      tenantId: 'tenant-odonto-prime',
+      companyName: 'OdontoPrime Clínicas',
+      planId: 'pro',
+      gateway: 'mercadopago',
+      gross: 497,
+      partnerId: 'partner-rafael-consultoria',
+      monthsAgo: 0,
+      day: 7,
+      ref: 'mp_pay_1203',
+      commStatus: 'pendente',
+    },
+  ];
+
+  const transactions: BillingTransactionRecord[] = [];
+  const commissions: CommissionRecord[] = [];
+
+  for (const item of seedPayments) {
+    const partner = item.partnerId ? partners.find((p) => p.id === item.partnerId) : undefined;
+    const calc = calculateCommissionForPayment({
+      grossAmountBRL: item.gross,
+      gateway: item.gateway,
+      partner,
+    });
+    const occurredAt = isoMonthsAgo(item.monthsAgo, item.day);
+
+    transactions.unshift({
+      id: item.id,
+      tenantId: item.tenantId,
+      companyName: item.companyName,
+      planId: item.planId,
+      gateway: item.gateway,
+      status: 'pago',
+      grossAmountBRL: item.gross,
+      gatewayFeeBRL: calc.gatewayFeeBRL,
+      commissionAmountBRL: calc.commissionAmountBRL,
+      netAmountBRL: calc.netAmountBRL,
+      partnerId: partner?.id,
+      partnerName: partner?.name,
+      externalRef: item.ref,
+      billingCycleDays: 30,
+      occurredAt,
+    });
+
+    if (partner && calc.commissionAmountBRL > 0) {
+      commissions.unshift({
+        id: `comm-${item.id}`,
+        partnerId: partner.id,
+        partnerName: partner.name,
+        referralCode: partner.referralCode,
+        transactionId: item.id,
+        tenantId: item.tenantId,
+        companyName: item.companyName,
+        baseAmountBRL: item.gross,
+        ratePercent: partner.commissionRatePercent,
+        commissionAmountBRL: calc.commissionAmountBRL,
+        status: item.commStatus ?? 'pendente',
+        createdAt: occurredAt,
+        ...(item.commStatus === 'paga' ? { paidAt: occurredAt } : {}),
+      });
+    }
+  }
+
+  return { partners, transactions, commissions };
+}
+
+function loadPersistedTenants(): PersistedTenantsState | null {
+  try {
+    if (!fs.existsSync(TENANTS_STATE_FILE)) return null;
+    const raw = fs.readFileSync(TENANTS_STATE_FILE, 'utf-8');
+    const parsed = JSON.parse(raw) as PersistedTenantsState;
+    if (!Array.isArray(parsed.tenants) || parsed.tenants.length === 0) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function persistTenantsState(): void {
+  try {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    const snapshot: PersistedTenantsState = {
+      tenants: store.tenants,
+      activeTenantId: store.activeTenantId,
+      telemetryEvents: store.telemetryEvents.slice(0, 60),
+      billingTransactions: store.billingTransactions.slice(0, 200),
+      partners: store.partners,
+      commissions: store.commissions.slice(0, 200),
+      gatewayConfigs: store.gatewayConfigs,
+    };
+    fs.writeFileSync(TENANTS_STATE_FILE, JSON.stringify(snapshot, null, 2), 'utf-8');
+  } catch {
+    // ignore disk persistence failures in read-only environments
+  }
+}
+
+export function createInitialStore(): AppStore {
+  const persisted = loadPersistedTenants();
+  const seeded = createSeedTenants();
+  const seedBilling = createSeedBillingData();
+  const defaultGateways = createDefaultGatewayConfigs();
+
+  const tenants = persisted?.tenants ?? seeded.tenants;
+  const activeTenantId =
+    persisted?.activeTenantId && tenants.some((t) => t.id === persisted.activeTenantId)
+      ? persisted.activeTenantId
+      : tenants[0].id;
+  const telemetryEvents = persisted?.telemetryEvents ?? seeded.events;
+  const billingTransactions = persisted?.billingTransactions ?? seedBilling.transactions;
+  const partners = persisted?.partners ?? seedBilling.partners;
+  const commissions = persisted?.commissions ?? seedBilling.commissions;
+  const gatewayConfigs: Record<ExternalGatewayId, GatewayConfigPublic> = {
+    stripe: {
+      ...defaultGateways.stripe,
+      ...(persisted?.gatewayConfigs?.stripe ?? {}),
+      credentialsConfigured: isStripeConfigured(),
+      webhookSecretConfigured: isStripeWebhookSecretConfigured(),
+    },
+    mercadopago: {
+      ...defaultGateways.mercadopago,
+      ...(persisted?.gatewayConfigs?.mercadopago ?? {}),
+      credentialsConfigured: isMercadoPagoConfigured(),
+      webhookSecretConfigured: isMercadoPagoWebhookSecretConfigured(),
+    },
+  };
+
+  const activeTenant = tenants.find((t) => t.id === activeTenantId) ?? tenants[0];
+  const initialNiche = getNichePreset(activeTenant?.nicheId || process.env.BOT_NICHE || 'consorcio');
+
+  const sessions: WhatsAppSession[] = [
+    {
+      id: 'sess-principal',
+      name: 'Atendimento Principal',
+      phone: '',
+      status: 'desconectado',
+      accountType: 'business',
+      businessProfile: {
+        businessName: activeTenant?.companyName || initialNiche.name,
+        category: initialNiche.sector,
+      },
+      lastSync: 'Clique em Conectar para gerar QR Code real (Baileys)',
+      qrPayload: '',
+      messagesToday: 0,
+      engine: 'baileys',
+    },
+  ];
+
+  const settings: BotSettings = {
+    activeNicheId: initialNiche.id,
+    companyName: activeTenant?.companyName || initialNiche.name,
+    botNiche: initialNiche.name,
+    aiProvider: process.env.AI_SELECTED === 'OPENAI' ? 'OPENAI' : 'GEMINI',
+    geminiModel: process.env.GEMINI_MODEL || 'gemini-4-hydrogen',
+    systemPrompt: process.env.GEMINI_PROMPT || initialNiche.systemPrompt,
+    simulateTyping: true,
+    replyAudioWithAudio: true,
+    ignoreGroups: true,
+    ttsVoice: 'Kore',
+    ttsTone: 'consultivo',
+    ttsSpeed: 1.0,
+    autoFollowUpHours: 24,
+    publicBaseUrl: process.env.SUPER_ADMIN_URL || 'http://localhost:3000',
+  };
+
+  return {
+    leads: cloneLeads(initialNiche.seedLeads),
+    invoices: cloneInvoices(initialNiche.seedInvoices),
+    sessions,
+    settings,
+    tenants,
+    activeTenantId,
+    telemetryEvents,
+    billingTransactions,
+    partners,
+    commissions,
+    gatewayConfigs,
+  };
+}
+
+export const store = createInitialStore();
+
+export function getActiveNiche(): NichePreset {
+  return getNichePreset(store.settings.activeNicheId);
+}
+
+export function getActiveTenant(): TenantRecord {
+  return (
+    store.tenants.find((t) => t.id === store.activeTenantId) ??
+    store.tenants[0]
+  );
+}
+
+export function recordTenantTelemetry(
+  tenantId: string,
+  type: TelemetryEventType,
+  summary: string,
+  deltas?: Partial<{
+    messagesText: number;
+    audiosProcessed: number;
+    imagesProcessed: number;
+    leadsTotal: number;
+    aiRepliesCount: number;
+    activeSessions: number;
+    avgLatencyMs: number;
+    uptimePercent: number;
+    agentVersion: string;
+  }>,
+): TenantRecord | null {
+  const tenant = store.tenants.find((t) => t.id === tenantId);
+  if (!tenant) return null;
+
+  if (deltas) {
+    if (deltas.messagesText) tenant.telemetry.messagesText += deltas.messagesText;
+    if (deltas.audiosProcessed) tenant.telemetry.audiosProcessed += deltas.audiosProcessed;
+    if (deltas.imagesProcessed) tenant.telemetry.imagesProcessed += deltas.imagesProcessed;
+    if (deltas.leadsTotal) tenant.telemetry.leadsTotal += deltas.leadsTotal;
+    if (deltas.aiRepliesCount) tenant.telemetry.aiRepliesCount += deltas.aiRepliesCount;
+    if (typeof deltas.activeSessions === 'number') {
+      tenant.telemetry.activeSessions = Math.max(0, deltas.activeSessions);
+    }
+    if (typeof deltas.avgLatencyMs === 'number' && deltas.avgLatencyMs > 0) {
+      tenant.telemetry.avgLatencyMs = Math.round(deltas.avgLatencyMs);
+    }
+    if (typeof deltas.uptimePercent === 'number' && deltas.uptimePercent > 0) {
+      tenant.telemetry.uptimePercent = Math.min(100, Number(deltas.uptimePercent.toFixed(2)));
+    }
+    if (deltas.agentVersion) {
+      tenant.telemetry.agentVersion = deltas.agentVersion;
+    }
+  }
+
+  tenant.telemetry.lastHeartbeatAt = new Date().toISOString();
+
+  store.telemetryEvents.unshift({
+    id: `evt-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+    tenantId: tenant.id,
+    companyName: tenant.companyName,
+    type,
+    summary,
+    timestamp: new Date().toISOString(),
+  });
+  if (store.telemetryEvents.length > 60) {
+    store.telemetryEvents.length = 60;
+  }
+
+  persistTenantsState();
+  return tenant;
+}
+
+export function applyNicheEnvironment(
+  nicheId: NicheId | string,
+  options?: { loadDemoData?: boolean; companyName?: string },
+): NichePreset {
+  const preset = getNichePreset(nicheId);
+  store.settings.activeNicheId = preset.id;
+  store.settings.botNiche = preset.name;
+  store.settings.companyName = options?.companyName?.trim() || preset.name;
+  store.settings.systemPrompt = preset.systemPrompt;
+
+  const activeTenant = getActiveTenant();
+  if (activeTenant) {
+    activeTenant.nicheId = preset.id;
+    if (options?.companyName?.trim()) {
+      activeTenant.companyName = options.companyName.trim();
+    }
+    persistTenantsState();
+  }
+
+  if (options?.loadDemoData !== false) {
+    store.leads = cloneLeads(preset.seedLeads);
+    store.invoices = cloneInvoices(preset.seedInvoices);
+    if (activeTenant) {
+      activeTenant.catalogItems = createSeedCatalogForNiche(preset.id);
+      persistTenantsState();
+    }
+  }
+
+  notifyStoreChanged();
+  return preset;
+}
+
+export function provisionTenant(input: {
+  companyName: string;
+  ownerName: string;
+  ownerEmail: string;
+  ownerPhone: string;
+  nicheId: NicheId;
+  planId: PlanId;
+  partnerCode?: string;
+  ownerUid?: string;
+  activateImmediately?: boolean;
+}): TenantRecord {
+  const now = new Date();
+  const preset = getNichePreset(input.nicheId);
+  const slugBase = slugifyCompanyName(input.companyName);
+  const uniqueSuffix = String(Date.now()).slice(-4);
+  const id = `tenant-${slugBase}-${uniqueSuffix}`;
+  const days = input.planId === 'trial' ? 14 : 30;
+  const expiresAt = addDaysToIso(now.toISOString(), days, now);
+  const licenseStatus: LicenseStatus = input.planId === 'trial' ? 'trial' : 'ativa';
+
+  const tenant: TenantRecord = {
+    id,
+    slug: `${slugBase}-${uniqueSuffix}`,
+    companyName: input.companyName,
+    ownerName: input.ownerName,
+    ownerEmail: input.ownerEmail,
+    ownerPhone: input.ownerPhone,
+    ...(input.ownerUid ? { ownerUid: input.ownerUid } : {}),
+    ...(input.partnerCode?.trim() ? { partnerCode: input.partnerCode.trim().toUpperCase() } : {}),
+    nicheId: preset.id,
+    planId: input.planId,
+    licenseKey: generateLicenseKey(),
+    licenseStatus,
+    graceHours: Number(process.env.LICENSE_GRACE_HOURS || 72),
+    createdAt: now.toISOString(),
+    expiresAt,
+    telemetry: {
+      messagesText: 0,
+      audiosProcessed: 0,
+      imagesProcessed: 0,
+      leadsTotal: preset.seedLeads.length,
+      activeSessions: 0,
+      aiRepliesCount: 0,
+      avgLatencyMs: 420,
+      uptimePercent: 100,
+      lastHeartbeatAt: now.toISOString(),
+      agentVersion: '2.5.0',
+    },
+  };
+
+  store.tenants.unshift(tenant);
+
+  if (input.activateImmediately !== false) {
+    store.activeTenantId = tenant.id;
+    store.settings.activeNicheId = preset.id;
+    store.settings.botNiche = preset.name;
+    store.settings.companyName = tenant.companyName;
+    store.settings.systemPrompt = preset.systemPrompt;
+    store.leads = cloneLeads(preset.seedLeads);
+    store.invoices = cloneInvoices(preset.seedInvoices);
+  }
+
+  recordTenantTelemetry(
+    tenant.id,
+    'tenant_created',
+    `Novo tenant provisionado no nicho ${preset.name} (${input.planId.toUpperCase()}) · Licença ${tenant.licenseKey}`,
+  );
+  notifyStoreChanged();
+  return tenant;
+}
+
+export function activateTenantWorkspace(tenantId: string): TenantRecord | null {
+  const tenant = store.tenants.find((t) => t.id === tenantId);
+  if (!tenant) return null;
+
+  const preset = getNichePreset(tenant.nicheId);
+  store.activeTenantId = tenant.id;
+  store.settings.activeNicheId = preset.id;
+  store.settings.botNiche = preset.name;
+  store.settings.companyName = tenant.companyName;
+  store.settings.systemPrompt = preset.systemPrompt;
+  store.leads = cloneLeads(preset.seedLeads);
+  store.invoices = cloneInvoices(preset.seedInvoices);
+
+  persistTenantsState();
+  notifyStoreChanged();
+  return tenant;
+}
+
+export function updateTenantLicense(
+  tenantId: string,
+  patch: {
+    planId?: PlanId;
+    status?: LicenseStatus;
+    renewDays?: number;
+    graceHours?: number;
+    regenerateKey?: boolean;
+  },
+): TenantRecord | null {
+  const tenant = store.tenants.find((t) => t.id === tenantId);
+  if (!tenant) return null;
+
+  const changes: string[] = [];
+
+  if (patch.planId && patch.planId !== tenant.planId) {
+    tenant.planId = patch.planId;
+    if (patch.planId !== 'trial' && tenant.licenseStatus === 'trial') {
+      tenant.licenseStatus = 'ativa';
+    }
+    changes.push(`plano alterado para ${patch.planId.toUpperCase()}`);
+  }
+
+  if (typeof patch.renewDays === 'number' && patch.renewDays > 0) {
+    tenant.expiresAt = addDaysToIso(tenant.expiresAt, patch.renewDays);
+    if (tenant.licenseStatus === 'expirada' || tenant.licenseStatus === 'carencia') {
+      tenant.licenseStatus = tenant.planId === 'trial' ? 'trial' : 'ativa';
+    }
+    changes.push(`validade estendida em +${patch.renewDays} dias`);
+  }
+
+  if (patch.status) {
+    tenant.licenseStatus = patch.status;
+    changes.push(`status definido para ${patch.status}`);
+  }
+
+  if (typeof patch.graceHours === 'number' && patch.graceHours >= 0) {
+    tenant.graceHours = Math.min(720, Math.round(patch.graceHours));
+    changes.push(`carência ajustada para ${tenant.graceHours}h`);
+  }
+
+  if (patch.regenerateKey) {
+    tenant.licenseKey = generateLicenseKey();
+    changes.push(`nova chave emitida (${tenant.licenseKey})`);
+  }
+
+  const evalRes = evaluateLicenseStatus(tenant);
+  recordTenantTelemetry(
+    tenant.id,
+    'license_updated',
+    changes.length > 0
+      ? `Licença atualizada: ${changes.join(', ')} · Status efetivo: ${evalRes.effectiveStatus}`
+      : `Verificação administrativa da licença (${evalRes.effectiveStatus})`,
+  );
+
+  notifyStoreChanged();
+  return tenant;
+}
+
+export function findOrCreateLeadFromWhatsApp(jid: string, pushName?: string): Lead {
+  const digits = normalizeWhatsAppDigits(jid.split('@')[0] ?? '');
+  const existing = store.leads.find((lead) => {
+    const leadDigits = normalizeWhatsAppDigits(lead.jid?.split('@')[0] ?? lead.phone);
+    return leadDigits && digits && leadDigits === digits;
+  });
+
+  if (existing) {
+    existing.jid = jid;
+    if (pushName && existing.name.startsWith('WhatsApp ')) {
+      existing.name = pushName;
+    }
+    return existing;
+  }
+
+  const activeNiche = getActiveNiche();
+  const defaultCat = activeNiche.categories[0];
+  const formattedPhone = extractPhoneFromJid(jid);
+  const created: Lead = {
+    id: `lead-${Date.now()}`,
+    name: pushName?.trim() || `WhatsApp ${formattedPhone}`,
+    phone: formattedPhone,
+    jid: phoneToWhatsAppJid(jid),
+    category: defaultCat?.id ?? 'geral',
+    creditAmount: defaultCat?.defaultValue ?? 1000,
+    termMonths: defaultCat?.defaultTerm ?? 12,
+    stage: 'novo',
+    aiPaused: false,
+    lastInteraction: `Hoje, ${getTimeStampShort()}`,
+    notes: `Lead criado automaticamente via WhatsApp (Baileys) no ambiente ${activeNiche.name}.`,
+    messages: [],
+  };
+
+  store.leads.unshift(created);
+  recordTenantTelemetry(
+    store.activeTenantId,
+    'whatsapp_session',
+    `Novo contato WhatsApp capturado: ${created.name}`,
+    { leadsTotal: 1 },
+  );
+  return created;
+}
+
+export function getTenantAiKeys(tenantId: string): TenantAiKeyPublic[] {
+  const tenant = store.tenants.find((t) => t.id === tenantId);
+  if (!tenant) return [];
+  if (!Array.isArray(tenant.aiKeys)) {
+    tenant.aiKeys = [];
+  }
+  return tenant.aiKeys.slice().sort((a, b) => a.priority - b.priority);
+}
+
+export function addTenantAiKey(
+  tenantId: string,
+  input: {
+    providerId: AiProviderId;
+    label: string;
+    apiKey: string;
+    model: string;
+    role: AiKeyRole;
+    baseUrl?: string;
+    isDefault: boolean;
+  },
+): TenantAiKeyPublic | null {
+  const tenant = store.tenants.find((t) => t.id === tenantId);
+  if (!tenant) return null;
+  if (!Array.isArray(tenant.aiKeys)) tenant.aiKeys = [];
+
+  const shouldBeDefault = input.isDefault || tenant.aiKeys.length === 0;
+  if (shouldBeDefault) {
+    for (const k of tenant.aiKeys) k.isDefault = false;
+  }
+
+  const keyId = `aikey-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+  storeTenantKeySecret(keyId, input.apiKey);
+
+  const record: TenantAiKeyPublic = {
+    id: keyId,
+    tenantId: tenant.id,
+    providerId: input.providerId,
+    label: input.label,
+    maskedKey: maskApiKey(input.apiKey),
+    model: input.model,
+    role: input.role,
+    baseUrl: input.baseUrl,
+    enabled: true,
+    isDefault: shouldBeDefault,
+    priority: tenant.aiKeys.length + 1,
+    createdAt: new Date().toISOString(),
+  };
+
+  tenant.aiKeys.push(record);
+  recordTenantTelemetry(
+    tenant.id,
+    'license_updated',
+    `Nova chave de API cadastrada: ${record.label} (${AI_PROVIDER_MAP[record.providerId].name} · ${record.model})`,
+  );
+  notifyStoreChanged();
+  return record;
+}
+
+export function updateTenantAiKey(
+  tenantId: string,
+  keyId: string,
+  patch: Partial<{
+    label: string;
+    model: string;
+    role: AiKeyRole;
+    baseUrl: string | undefined;
+    enabled: boolean;
+    isDefault: boolean;
+    priority: number;
+    apiKey: string;
+    lastTestedAt: string;
+    lastTestOk: boolean;
+    lastTestMessage: string;
+    lastLatencyMs: number;
+  }>,
+): TenantAiKeyPublic | null {
+  const tenant = store.tenants.find((t) => t.id === tenantId);
+  if (!tenant || !Array.isArray(tenant.aiKeys)) return null;
+
+  const target = tenant.aiKeys.find((k) => k.id === keyId);
+  if (!target) return null;
+
+  if (typeof patch.label === 'string' && patch.label.trim().length >= 2) {
+    target.label = patch.label.trim().slice(0, 60);
+  }
+  if (typeof patch.model === 'string' && patch.model.trim().length >= 2) {
+    target.model = patch.model.trim().slice(0, 100);
+  }
+  if (patch.role) target.role = patch.role;
+  if ('baseUrl' in patch) target.baseUrl = patch.baseUrl;
+  if (typeof patch.enabled === 'boolean') target.enabled = patch.enabled;
+  if (typeof patch.apiKey === 'string' && patch.apiKey.trim().length >= 8) {
+    storeTenantKeySecret(target.id, patch.apiKey.trim());
+    target.maskedKey = maskApiKey(patch.apiKey.trim());
+  }
+  if (patch.isDefault) {
+    for (const k of tenant.aiKeys) k.isDefault = k.id === target.id;
+    target.enabled = true;
+  }
+  if (typeof patch.priority === 'number' && Number.isFinite(patch.priority)) {
+    const clamped = Math.max(1, Math.min(tenant.aiKeys.length, Math.round(patch.priority)));
+    const others = tenant.aiKeys
+      .filter((k) => k.id !== target.id)
+      .sort((a, b) => a.priority - b.priority);
+    others.splice(clamped - 1, 0, target);
+    others.forEach((k, idx) => {
+      k.priority = idx + 1;
+    });
+  }
+  if (patch.lastTestedAt) target.lastTestedAt = patch.lastTestedAt;
+  if (typeof patch.lastTestOk === 'boolean') target.lastTestOk = patch.lastTestOk;
+  if (typeof patch.lastTestMessage === 'string') target.lastTestMessage = patch.lastTestMessage;
+  if (typeof patch.lastLatencyMs === 'number') target.lastLatencyMs = patch.lastLatencyMs;
+
+  persistTenantsState();
+  notifyStoreChanged();
+  return target;
+}
+
+export function deleteTenantAiKey(tenantId: string, keyId: string): boolean {
+  const tenant = store.tenants.find((t) => t.id === tenantId);
+  if (!tenant || !Array.isArray(tenant.aiKeys)) return false;
+
+  const idx = tenant.aiKeys.findIndex((k) => k.id === keyId);
+  if (idx === -1) return false;
+
+  const [removed] = tenant.aiKeys.splice(idx, 1);
+  deleteTenantKeySecret(removed.id);
+
+  tenant.aiKeys.sort((a, b) => a.priority - b.priority).forEach((k, i) => {
+    k.priority = i + 1;
+  });
+  if (removed.isDefault && tenant.aiKeys.length > 0) {
+    const nextDefault = tenant.aiKeys.find((k) => k.enabled) ?? tenant.aiKeys[0];
+    if (nextDefault) nextDefault.isDefault = true;
+  }
+
+  recordTenantTelemetry(
+    tenant.id,
+    'license_updated',
+    `Chave de API removida: ${removed.label} (${AI_PROVIDER_MAP[removed.providerId].name})`,
+  );
+  notifyStoreChanged();
+  return true;
+}
+
+export function webhookVaultKey(webhookId: string): string {
+  return `whsec:${webhookId}`;
+}
+
+export function webhookHeadersVaultKey(webhookId: string): string {
+  return `whhdr:${webhookId}`;
+}
+
+export function generateWebhookSigningSecret(): string {
+  return `whsec_${crypto.randomBytes(24).toString('hex')}`;
+}
+
+export function getTenantWebhooks(tenantId: string): TenantWebhookPublic[] {
+  const tenant = store.tenants.find((t) => t.id === tenantId);
+  if (!tenant) return [];
+  if (!Array.isArray(tenant.webhooks)) {
+    tenant.webhooks = [];
+  }
+  return tenant.webhooks;
+}
+
+export function getTenantWebhookDeliveries(tenantId: string): WebhookDeliveryRecord[] {
+  const tenant = store.tenants.find((t) => t.id === tenantId);
+  if (!tenant) return [];
+  if (!Array.isArray(tenant.webhookDeliveries)) {
+    tenant.webhookDeliveries = [];
+  }
+  return tenant.webhookDeliveries;
+}
+
+export function addTenantWebhook(
+  tenantId: string,
+  input: {
+    name: string;
+    targetSystem: WebhookSystemPresetId;
+    url: string;
+    events: WebhookEventType[];
+    secret?: string;
+    headers: WebhookHeaderEntry[];
+  },
+): { webhook: TenantWebhookPublic; generatedSecretOnce?: string } | null {
+  const tenant = store.tenants.find((t) => t.id === tenantId);
+  if (!tenant) return null;
+  if (!Array.isArray(tenant.webhooks)) tenant.webhooks = [];
+  if (!Array.isArray(tenant.webhookDeliveries)) tenant.webhookDeliveries = [];
+
+  const webhookId = `wh-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+  const rawSecret = input.secret?.trim() || generateWebhookSigningSecret();
+  const autoGenerated = !input.secret?.trim();
+  storeTenantKeySecret(webhookVaultKey(webhookId), rawSecret);
+  if (input.headers.length > 0) {
+    storeTenantKeySecret(webhookHeadersVaultKey(webhookId), JSON.stringify(input.headers));
+  }
+
+  const record: TenantWebhookPublic = {
+    id: webhookId,
+    tenantId: tenant.id,
+    name: input.name,
+    targetSystem: input.targetSystem,
+    url: input.url,
+    events: input.events,
+    headers: input.headers.map((h) => ({
+      key: h.key,
+      value: maskWebhookHeaderValue(h.value),
+    })),
+    maskedSecret: maskWebhookSecret(rawSecret),
+    enabled: true,
+    createdAt: new Date().toISOString(),
+    successCount: 0,
+    failureCount: 0,
+  };
+
+  tenant.webhooks.unshift(record);
+  recordTenantTelemetry(
+    tenant.id,
+    'webhook_delivery',
+    `Novo webhook cadastrado: ${record.name} (${WEBHOOK_PRESET_MAP[record.targetSystem].name} · ${record.events.length} eventos)`,
+  );
+  notifyStoreChanged();
+  return {
+    webhook: record,
+    ...(autoGenerated ? { generatedSecretOnce: rawSecret } : {}),
+  };
+}
+
+export function updateTenantWebhook(
+  tenantId: string,
+  webhookId: string,
+  patch: Partial<{
+    name: string;
+    targetSystem: WebhookSystemPresetId;
+    url: string;
+    events: WebhookEventType[];
+    headers: WebhookHeaderEntry[];
+    enabled: boolean;
+    rotateSecret: boolean;
+    secret: string;
+  }>,
+): { webhook: TenantWebhookPublic; rotatedSecretOnce?: string } | null {
+  const tenant = store.tenants.find((t) => t.id === tenantId);
+  if (!tenant || !Array.isArray(tenant.webhooks)) return null;
+
+  const target = tenant.webhooks.find((w) => w.id === webhookId);
+  if (!target) return null;
+
+  let rotatedSecretOnce: string | undefined;
+
+  if (typeof patch.name === 'string' && patch.name.trim().length >= 2) {
+    target.name = patch.name.trim().slice(0, 60);
+  }
+  if (patch.targetSystem) target.targetSystem = patch.targetSystem;
+  if (typeof patch.url === 'string' && patch.url.trim()) target.url = patch.url.trim();
+  if (Array.isArray(patch.events) && patch.events.length > 0) target.events = patch.events;
+  if (Array.isArray(patch.headers)) {
+    if (patch.headers.length > 0) {
+      storeTenantKeySecret(webhookHeadersVaultKey(target.id), JSON.stringify(patch.headers));
+    } else {
+      deleteTenantKeySecret(webhookHeadersVaultKey(target.id));
+    }
+    target.headers = patch.headers.map((h) => ({
+      key: h.key,
+      value: maskWebhookHeaderValue(h.value),
+    }));
+  }
+  if (typeof patch.enabled === 'boolean') target.enabled = patch.enabled;
+
+  if (patch.rotateSecret) {
+    const nextSecret = generateWebhookSigningSecret();
+    storeTenantKeySecret(webhookVaultKey(target.id), nextSecret);
+    target.maskedSecret = maskWebhookSecret(nextSecret);
+    rotatedSecretOnce = nextSecret;
+  } else if (typeof patch.secret === 'string' && patch.secret.trim().length >= 12) {
+    const nextSecret = patch.secret.trim();
+    storeTenantKeySecret(webhookVaultKey(target.id), nextSecret);
+    target.maskedSecret = maskWebhookSecret(nextSecret);
+  }
+
+  persistTenantsState();
+  notifyStoreChanged();
+  return {
+    webhook: target,
+    ...(rotatedSecretOnce ? { rotatedSecretOnce } : {}),
+  };
+}
+
+export function deleteTenantWebhook(tenantId: string, webhookId: string): boolean {
+  const tenant = store.tenants.find((t) => t.id === tenantId);
+  if (!tenant || !Array.isArray(tenant.webhooks)) return false;
+
+  const idx = tenant.webhooks.findIndex((w) => w.id === webhookId);
+  if (idx === -1) return false;
+
+  const [removed] = tenant.webhooks.splice(idx, 1);
+  deleteTenantKeySecret(webhookVaultKey(removed.id));
+  deleteTenantKeySecret(webhookHeadersVaultKey(removed.id));
+
+  recordTenantTelemetry(
+    tenant.id,
+    'webhook_delivery',
+    `Webhook removido: ${removed.name}`,
+  );
+  notifyStoreChanged();
+  return true;
+}
+
+export function recordWebhookDelivery(
+  tenantId: string,
+  delivery: WebhookDeliveryRecord,
+): void {
+  const tenant = store.tenants.find((t) => t.id === tenantId);
+  if (!tenant) return;
+  if (!Array.isArray(tenant.webhookDeliveries)) tenant.webhookDeliveries = [];
+  if (!Array.isArray(tenant.webhooks)) tenant.webhooks = [];
+
+  tenant.webhookDeliveries.unshift(delivery);
+  if (tenant.webhookDeliveries.length > 40) {
+    tenant.webhookDeliveries.length = 40;
+  }
+
+  const webhook = tenant.webhooks.find((w) => w.id === delivery.webhookId);
+  if (webhook) {
+    webhook.lastDeliveryAt = delivery.occurredAt;
+    webhook.lastStatusCode = delivery.httpStatus;
+    webhook.lastDeliveryOk = delivery.status === 'delivered';
+    if (delivery.status === 'delivered') {
+      webhook.successCount += 1;
+      delete webhook.lastErrorMessage;
+    } else {
+      webhook.failureCount += 1;
+      webhook.lastErrorMessage = delivery.responsePreview;
+    }
+  }
+
+  persistTenantsState();
+  notifyStoreChanged();
+}
+
+export function getPublicGatewayConfigs(): GatewayConfigPublic[] {
+  return (['stripe', 'mercadopago'] as const).map((id) => ({
+    ...store.gatewayConfigs[id],
+    credentialsConfigured: id === 'stripe' ? isStripeConfigured() : isMercadoPagoConfigured(),
+    webhookSecretConfigured:
+      id === 'stripe' ? isStripeWebhookSecretConfigured() : isMercadoPagoWebhookSecretConfigured(),
+  }));
+}
+
+export function updateGatewayConfig(
+  gatewayId: ExternalGatewayId,
+  patch: Partial<{
+    enabled: boolean;
+    mode: 'test' | 'live';
+    acceptPix: boolean;
+    acceptCard: boolean;
+    acceptBoleto: boolean;
+    autoRenewLicenses: boolean;
+    planPriceIds: Partial<Record<Exclude<PlanId, 'trial'>, string>>;
+  }>,
+): GatewayConfigPublic {
+  const current = store.gatewayConfigs[gatewayId];
+  if (typeof patch.enabled === 'boolean') current.enabled = patch.enabled;
+  if (patch.mode === 'test' || patch.mode === 'live') current.mode = patch.mode;
+  if (typeof patch.acceptPix === 'boolean') current.acceptPix = patch.acceptPix;
+  if (typeof patch.acceptCard === 'boolean') current.acceptCard = patch.acceptCard;
+  if (typeof patch.acceptBoleto === 'boolean') current.acceptBoleto = patch.acceptBoleto;
+  if (typeof patch.autoRenewLicenses === 'boolean') {
+    current.autoRenewLicenses = patch.autoRenewLicenses;
+  }
+  if (patch.planPriceIds) {
+    if (typeof patch.planPriceIds.starter === 'string') {
+      current.planPriceIds.starter = patch.planPriceIds.starter.trim().slice(0, 120);
+    }
+    if (typeof patch.planPriceIds.pro === 'string') {
+      current.planPriceIds.pro = patch.planPriceIds.pro.trim().slice(0, 120);
+    }
+    if (typeof patch.planPriceIds.enterprise === 'string') {
+      current.planPriceIds.enterprise = patch.planPriceIds.enterprise.trim().slice(0, 120);
+    }
+  }
+  current.credentialsConfigured =
+    gatewayId === 'stripe' ? isStripeConfigured() : isMercadoPagoConfigured();
+  current.webhookSecretConfigured =
+    gatewayId === 'stripe'
+      ? isStripeWebhookSecretConfigured()
+      : isMercadoPagoWebhookSecretConfigured();
+
+  persistTenantsState();
+  notifyStoreChanged();
+  return current;
+}
+
+export function recordGatewayWebhookPing(gatewayId: ExternalGatewayId, eventName: string): void {
+  const current = store.gatewayConfigs[gatewayId];
+  current.lastWebhookAt = new Date().toISOString();
+  current.lastWebhookEvent = eventName;
+  persistTenantsState();
+}
+
+export function addPartnerAffiliate(input: {
+  name: string;
+  email: string;
+  referralCode: string;
+  commissionRatePercent: number;
+  pixKey: string;
+}): PartnerAffiliateRecord {
+  const duplicate = store.partners.find(
+    (p) => p.referralCode.toUpperCase() === input.referralCode.toUpperCase(),
+  );
+  if (duplicate) {
+    throw new Error(`Já existe um parceiro cadastrado com o código ${input.referralCode}.`);
+  }
+
+  const record: PartnerAffiliateRecord = {
+    id: `partner-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+    name: input.name,
+    email: input.email,
+    referralCode: input.referralCode,
+    commissionRatePercent: input.commissionRatePercent,
+    pixKey: input.pixKey,
+    status: 'ativo',
+    createdAt: new Date().toISOString(),
+  };
+  store.partners.unshift(record);
+  persistTenantsState();
+  notifyStoreChanged();
+  return record;
+}
+
+export function updatePartnerAffiliate(
+  partnerId: string,
+  patch: Partial<{
+    name: string;
+    email: string;
+    commissionRatePercent: number;
+    pixKey: string;
+    status: PartnerStatus;
+  }>,
+): PartnerAffiliateRecord | null {
+  const partner = store.partners.find((p) => p.id === partnerId);
+  if (!partner) return null;
+  if (typeof patch.name === 'string' && patch.name.trim().length >= 2) {
+    partner.name = patch.name.trim().slice(0, 100);
+  }
+  if (typeof patch.email === 'string' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(patch.email.trim())) {
+    partner.email = patch.email.trim().toLowerCase();
+  }
+  if (
+    typeof patch.commissionRatePercent === 'number' &&
+    patch.commissionRatePercent >= 1 &&
+    patch.commissionRatePercent <= 60
+  ) {
+    partner.commissionRatePercent = patch.commissionRatePercent;
+  }
+  if (typeof patch.pixKey === 'string' && patch.pixKey.trim().length >= 4) {
+    partner.pixKey = patch.pixKey.trim().slice(0, 140);
+  }
+  if (patch.status === 'ativo' || patch.status === 'pausado') {
+    partner.status = patch.status;
+  }
+  persistTenantsState();
+  notifyStoreChanged();
+  return partner;
+}
+
+export function deletePartnerAffiliate(partnerId: string): boolean {
+  const idx = store.partners.findIndex((p) => p.id === partnerId);
+  if (idx === -1) return false;
+  store.partners.splice(idx, 1);
+  persistTenantsState();
+  notifyStoreChanged();
+  return true;
+}
+
+export function recordBillingPayment(input: {
+  tenantId: string;
+  planId: PlanId;
+  gateway: BillingGatewayId;
+  grossAmountBRL: number;
+  status?: TransactionStatus;
+  externalRef?: string;
+  partnerId?: string;
+  partnerCode?: string;
+  billingCycleDays?: number;
+  renewLicense?: boolean;
+  note?: string;
+}): {
+  transaction: BillingTransactionRecord;
+  commission: CommissionRecord | null;
+  tenant: TenantRecord;
+} | null {
+  const tenant = store.tenants.find((t) => t.id === input.tenantId);
+  if (!tenant) return null;
+
+  const status: TransactionStatus = input.status ?? 'pago';
+  const cycleDays = Math.max(1, Math.min(365, Math.round(input.billingCycleDays ?? 30)));
+
+  const resolvedPartner =
+    (input.partnerId ? store.partners.find((p) => p.id === input.partnerId) : undefined) ??
+    (input.partnerCode
+      ? store.partners.find((p) => p.referralCode.toUpperCase() === input.partnerCode!.toUpperCase())
+      : undefined) ??
+    (tenant.partnerCode
+      ? store.partners.find((p) => p.referralCode.toUpperCase() === tenant.partnerCode!.toUpperCase())
+      : undefined) ??
+    null;
+
+  if (resolvedPartner && !tenant.partnerCode) {
+    tenant.partnerCode = resolvedPartner.referralCode;
+  }
+  tenant.billingGateway = input.gateway;
+
+  const calc = calculateCommissionForPayment({
+    grossAmountBRL: input.grossAmountBRL,
+    gateway: input.gateway,
+    partner: status === 'pago' ? resolvedPartner : null,
+  });
+
+  const nowIso = new Date().toISOString();
+  const txId = `tx-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+  const transaction: BillingTransactionRecord = {
+    id: txId,
+    tenantId: tenant.id,
+    companyName: tenant.companyName,
+    planId: input.planId,
+    gateway: input.gateway,
+    status,
+    grossAmountBRL: input.grossAmountBRL,
+    gatewayFeeBRL: calc.gatewayFeeBRL,
+    commissionAmountBRL: calc.commissionAmountBRL,
+    netAmountBRL: calc.netAmountBRL,
+    partnerId: resolvedPartner?.id,
+    partnerName: resolvedPartner?.name,
+    externalRef: input.externalRef?.trim() || `${input.gateway}_${Date.now()}`,
+    billingCycleDays: cycleDays,
+    occurredAt: nowIso,
+    ...(input.note?.trim() ? { note: input.note.trim().slice(0, 180) } : {}),
+  };
+
+  store.billingTransactions.unshift(transaction);
+
+  let commission: CommissionRecord | null = null;
+  if (status === 'pago' && resolvedPartner && calc.commissionAmountBRL > 0) {
+    commission = {
+      id: `comm-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      partnerId: resolvedPartner.id,
+      partnerName: resolvedPartner.name,
+      referralCode: resolvedPartner.referralCode,
+      transactionId: transaction.id,
+      tenantId: tenant.id,
+      companyName: tenant.companyName,
+      baseAmountBRL: transaction.grossAmountBRL,
+      ratePercent: resolvedPartner.commissionRatePercent,
+      commissionAmountBRL: calc.commissionAmountBRL,
+      status: 'pendente',
+      createdAt: nowIso,
+    };
+    store.commissions.unshift(commission);
+  }
+
+  if (status === 'pago' && input.renewLicense !== false) {
+    tenant.planId = input.planId;
+    tenant.licenseStatus = input.planId === 'trial' ? 'trial' : 'ativa';
+    tenant.expiresAt = addDaysToIso(tenant.expiresAt, cycleDays);
+  } else if (status === 'falhou' || status === 'estornado') {
+    tenant.licenseStatus = 'suspensa';
+  }
+
+  recordTenantTelemetry(
+    tenant.id,
+    'billing_payment',
+    status === 'pago'
+      ? `Pagamento confirmado via ${input.gateway.toUpperCase()} · R$ ${transaction.grossAmountBRL.toFixed(2)} (${input.planId.toUpperCase()}) · licença renovada +${cycleDays}d`
+      : `Evento de cobrança (${status}) via ${input.gateway.toUpperCase()} · Ref ${transaction.externalRef}`,
+  );
+
+  notifyStoreChanged();
+  return { transaction, commission, tenant };
+}
+
+export function updateCommissionStatus(
+  commissionId: string,
+  status: CommissionStatus,
+): CommissionRecord | null {
+  const target = store.commissions.find((c) => c.id === commissionId);
+  if (!target) return null;
+  target.status = status;
+  if (status === 'paga') {
+    target.paidAt = new Date().toISOString();
+  }
+  persistTenantsState();
+  notifyStoreChanged();
+  return target;
+}
+
+export function getWhatsAppBusinessStatus(): {
+  isBusinessAccount: boolean;
+  source: 'live_baileys' | 'configured_session' | 'none';
+  businessProfileName?: string;
+  sessionId?: string;
+} {
+  const connected = store.sessions.filter((s) => s.status === 'conectado');
+  if (connected.length > 0) {
+    const bizLive = connected.find((s) => s.accountType === 'business');
+    if (bizLive) {
+      return {
+        isBusinessAccount: true,
+        source: 'live_baileys',
+        businessProfileName: bizLive.businessProfile?.businessName || store.settings.companyName,
+        sessionId: bizLive.id,
+      };
+    }
+    return {
+      isBusinessAccount: false,
+      source: 'live_baileys',
+      sessionId: connected[0].id,
+    };
+  }
+
+  const configuredBiz = store.sessions.find((s) => s.accountType === 'business');
+  if (configuredBiz) {
+    return {
+      isBusinessAccount: true,
+      source: 'configured_session',
+      businessProfileName:
+        configuredBiz.businessProfile?.businessName || store.settings.companyName,
+      sessionId: configuredBiz.id,
+    };
+  }
+
+  return { isBusinessAccount: false, source: 'none' };
+}
+
+export function getTenantCatalogConfig(tenantId: string): CatalogSalesConfig {
+  const tenant = store.tenants.find((t) => t.id === tenantId) ?? getActiveTenant();
+  if (!tenant.catalogConfig) {
+    tenant.catalogConfig = createDefaultCatalogSalesConfig();
+  }
+  return tenant.catalogConfig;
+}
+
+export function getTenantCatalogItems(tenantId: string): CatalogProduct[] {
+  const tenant = store.tenants.find((t) => t.id === tenantId) ?? getActiveTenant();
+  if (!tenant.catalogItems || tenant.catalogItems.length === 0) {
+    tenant.catalogItems = createSeedCatalogForNiche(tenant.nicheId);
+  }
+  return tenant.catalogItems;
+}
+
+export function getTenantRankedCatalog(tenantId: string): RankedCatalogProduct[] {
+  const items = getTenantCatalogItems(tenantId);
+  const config = getTenantCatalogConfig(tenantId);
+  return rankCatalogProducts(items, config);
+}
+
+export function updateTenantCatalogConfig(
+  tenantId: string,
+  patch: Partial<CatalogSalesConfig>,
+): CatalogSalesConfig {
+  const tenant = store.tenants.find((t) => t.id === tenantId) ?? getActiveTenant();
+  const current = getTenantCatalogConfig(tenant.id);
+  const next: CatalogSalesConfig = {
+    ...current,
+    ...(typeof patch.prioritizeBusinessCatalog === 'boolean'
+      ? { prioritizeBusinessCatalog: patch.prioritizeBusinessCatalog }
+      : {}),
+    ...(isValidRankingStrategy(patch.rankingStrategy)
+      ? { rankingStrategy: patch.rankingStrategy }
+      : {}),
+    ...(patch.maxItemsInAiPrompt !== undefined
+      ? { maxItemsInAiPrompt: clampMaxPromptItems(patch.maxItemsInAiPrompt) }
+      : {}),
+    ...(typeof patch.autoSyncOnConnect === 'boolean'
+      ? { autoSyncOnConnect: patch.autoSyncOnConnect }
+      : {}),
+    ...(typeof patch.autoDetectOfferMentions === 'boolean'
+      ? { autoDetectOfferMentions: patch.autoDetectOfferMentions }
+      : {}),
+    ...(typeof patch.onlyInStock === 'boolean' ? { onlyInStock: patch.onlyInStock } : {}),
+  };
+  tenant.catalogConfig = next;
+  persistTenantsState();
+  notifyStoreChanged();
+  return next;
+}
+
+export function addTenantCatalogItem(
+  tenantId: string,
+  input: {
+    name: string;
+    description?: string;
+    category?: string;
+    priceBRL: number;
+    retailerId?: string;
+    productUrl?: string;
+    imageUrl?: string;
+    manualPriority?: number;
+    availability?: 'in_stock' | 'out_of_stock';
+  },
+): CatalogProduct {
+  const tenant = store.tenants.find((t) => t.id === tenantId) ?? getActiveTenant();
+  const list = getTenantCatalogItems(tenant.id);
+  const item: CatalogProduct = {
+    id: `cat-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+    retailerId: input.retailerId?.trim() || undefined,
+    name: input.name.trim().slice(0, 120),
+    description: (input.description ?? '').trim().slice(0, 400),
+    category: (input.category ?? '').trim().slice(0, 60) || 'Catálogo',
+    priceBRL: Math.max(0, Number(input.priceBRL) || 0),
+    currency: 'BRL',
+    availability: input.availability === 'out_of_stock' ? 'out_of_stock' : 'in_stock',
+    isHidden: false,
+    productUrl: input.productUrl?.trim() || undefined,
+    imageUrl: input.imageUrl?.trim() || undefined,
+    source: 'manual',
+    manualPriority: clampManualPriority(input.manualPriority ?? 70),
+    offersCount: 0,
+    clicksCount: 0,
+    salesCount: 0,
+    revenueBRL: 0,
+    syncedAt: new Date().toISOString(),
+  };
+  list.unshift(item);
+  persistTenantsState();
+  notifyStoreChanged();
+  return item;
+}
+
+export function updateTenantCatalogItem(
+  tenantId: string,
+  itemId: string,
+  patch: Partial<{
+    name: string;
+    description: string;
+    category: string;
+    priceBRL: number;
+    retailerId: string;
+    productUrl: string;
+    imageUrl: string;
+    manualPriority: number;
+    availability: 'in_stock' | 'out_of_stock';
+    isHidden: boolean;
+  }>,
+): CatalogProduct | null {
+  const tenant = store.tenants.find((t) => t.id === tenantId) ?? getActiveTenant();
+  const list = getTenantCatalogItems(tenant.id);
+  const item = list.find((p) => p.id === itemId);
+  if (!item) return null;
+
+  if (typeof patch.name === 'string' && patch.name.trim().length >= 2) {
+    item.name = patch.name.trim().slice(0, 120);
+  }
+  if (typeof patch.description === 'string') {
+    item.description = patch.description.trim().slice(0, 400);
+  }
+  if (typeof patch.category === 'string' && patch.category.trim()) {
+    item.category = patch.category.trim().slice(0, 60);
+  }
+  if (typeof patch.priceBRL === 'number' && Number.isFinite(patch.priceBRL) && patch.priceBRL >= 0) {
+    item.priceBRL = Math.round(patch.priceBRL * 100) / 100;
+  }
+  if (typeof patch.retailerId === 'string') {
+    item.retailerId = patch.retailerId.trim() || undefined;
+  }
+  if (typeof patch.productUrl === 'string') {
+    item.productUrl = patch.productUrl.trim() || undefined;
+  }
+  if (typeof patch.imageUrl === 'string') {
+    item.imageUrl = patch.imageUrl.trim() || undefined;
+  }
+  if (patch.manualPriority !== undefined) {
+    item.manualPriority = clampManualPriority(patch.manualPriority);
+  }
+  if (patch.availability === 'in_stock' || patch.availability === 'out_of_stock') {
+    item.availability = patch.availability;
+  }
+  if (typeof patch.isHidden === 'boolean') {
+    item.isHidden = patch.isHidden;
+  }
+
+  persistTenantsState();
+  notifyStoreChanged();
+  return item;
+}
+
+export function deleteTenantCatalogItem(tenantId: string, itemId: string): boolean {
+  const tenant = store.tenants.find((t) => t.id === tenantId) ?? getActiveTenant();
+  const list = getTenantCatalogItems(tenant.id);
+  const idx = list.findIndex((p) => p.id === itemId);
+  if (idx === -1) return false;
+  list.splice(idx, 1);
+  persistTenantsState();
+  notifyStoreChanged();
+  return true;
+}
+
+export function upsertSyncedWhatsAppCatalogItems(
+  tenantId: string,
+  baileysProducts: BaileysCatalogProductLike[],
+): { syncedCount: number; items: CatalogProduct[] } {
+  const tenant = store.tenants.find((t) => t.id === tenantId) ?? getActiveTenant();
+  const existingList = getTenantCatalogItems(tenant.id);
+  const byExternalId = new Map<string, CatalogProduct>();
+  for (const item of existingList) {
+    if (item.externalProductId) {
+      byExternalId.set(item.externalProductId, item);
+    }
+  }
+
+  const mapped = baileysProducts.map((bp) =>
+    mapBaileysProductToCatalogItem(bp, byExternalId.get(bp.id), getActiveNiche().name),
+  );
+  const syncedExternalIds = new Set(mapped.map((m) => m.externalProductId).filter(Boolean));
+  const manualOnly = existingList.filter(
+    (item) => item.source === 'manual' && !syncedExternalIds.has(item.externalProductId),
+  );
+
+  tenant.catalogItems = [...mapped, ...manualOnly];
+  persistTenantsState();
+  notifyStoreChanged();
+  return { syncedCount: mapped.length, items: tenant.catalogItems };
+}
+
+export function recordCatalogItemOffer(tenantId: string, itemId: string): CatalogProduct | null {
+  const tenant = store.tenants.find((t) => t.id === tenantId) ?? getActiveTenant();
+  const list = getTenantCatalogItems(tenant.id);
+  const item = list.find((p) => p.id === itemId);
+  if (!item) return null;
+  item.offersCount += 1;
+  persistTenantsState();
+  notifyStoreChanged();
+  return item;
+}
+
+export function recordCatalogItemSale(
+  tenantId: string,
+  itemId: string,
+  amountBRL?: number,
+): CatalogProduct | null {
+  const tenant = store.tenants.find((t) => t.id === tenantId) ?? getActiveTenant();
+  const list = getTenantCatalogItems(tenant.id);
+  const item = list.find((p) => p.id === itemId);
+  if (!item) return null;
+  const saleValue =
+    typeof amountBRL === 'number' && Number.isFinite(amountBRL) && amountBRL > 0
+      ? amountBRL
+      : item.priceBRL;
+  item.salesCount += 1;
+  item.offersCount = Math.max(item.offersCount, item.salesCount);
+  item.revenueBRL = Math.round((item.revenueBRL + saleValue) * 100) / 100;
+  persistTenantsState();
+  notifyStoreChanged();
+  return item;
+}
+
+export function recordCatalogMentionsFromText(tenantId: string, text: string): CatalogProduct[] {
+  const config = getTenantCatalogConfig(tenantId);
+  const biz = getWhatsAppBusinessStatus();
+  if (!biz.isBusinessAccount || !config.prioritizeBusinessCatalog || !config.autoDetectOfferMentions) {
+    return [];
+  }
+  const list = getTenantCatalogItems(tenantId);
+  const matched = detectMentionedCatalogProducts(text, list);
+  if (matched.length === 0) return [];
+  for (const item of matched) {
+    item.offersCount += 1;
+  }
+  persistTenantsState();
+  return matched;
+}
+
+// =========================================================================
+// PIX INSTANT CONFIRMATION WEBHOOK STATE & VAULT HELPERS
+// =========================================================================
+
+function pixWebhookVaultKey(tenantId: string): string {
+  return `pix-webhook:${tenantId}`;
+}
+
+export function resolveTenantByIdentifier(identifier?: string): TenantRecord {
+  if (identifier && identifier.trim()) {
+    const clean = identifier.trim().toLowerCase();
+    const matched = store.tenants.find(
+      (t) => t.id.toLowerCase() === clean || t.slug.toLowerCase() === clean,
+    );
+    if (matched) return matched;
+  }
+  return getActiveTenant();
+}
+
+export function getTenantPixWebhookSecret(tenantId: string): string {
+  const tenant = store.tenants.find((t) => t.id === tenantId) ?? getActiveTenant();
+  const vaultId = pixWebhookVaultKey(tenant.id);
+  const stored = getTenantKeySecret(vaultId);
+  if (stored) return stored;
+
+  const envSecret = process.env.PIX_WEBHOOK_SECRET?.trim();
+  if (envSecret) {
+    if (!tenant.pixWebhookConfig) {
+      tenant.pixWebhookConfig = createDefaultPixWebhookConfig(maskPixWebhookSecret(envSecret));
+    } else {
+      tenant.pixWebhookConfig.maskedSecret = maskPixWebhookSecret(envSecret);
+      tenant.pixWebhookConfig.secretConfigured = true;
+    }
+    return envSecret;
+  }
+
+  const generated = generatePixWebhookSecret();
+  storeTenantKeySecret(vaultId, generated);
+  const masked = maskPixWebhookSecret(generated);
+  if (!tenant.pixWebhookConfig) {
+    tenant.pixWebhookConfig = createDefaultPixWebhookConfig(masked);
+  } else {
+    tenant.pixWebhookConfig.maskedSecret = masked;
+    tenant.pixWebhookConfig.secretConfigured = true;
+  }
+  persistTenantsState();
+  return generated;
+}
+
+export function getTenantPixWebhookConfig(tenantId: string): PixWebhookConfig {
+  const tenant = store.tenants.find((t) => t.id === tenantId) ?? getActiveTenant();
+  const secret = getTenantPixWebhookSecret(tenant.id);
+  const masked = maskPixWebhookSecret(secret);
+  if (!tenant.pixWebhookConfig) {
+    tenant.pixWebhookConfig = createDefaultPixWebhookConfig(masked);
+  } else {
+    tenant.pixWebhookConfig.maskedSecret = masked;
+    tenant.pixWebhookConfig.secretConfigured = Boolean(secret);
+  }
+  return tenant.pixWebhookConfig;
+}
+
+export function updateTenantPixWebhookConfig(
+  tenantId: string,
+  patch: Partial<{
+    enabled: boolean;
+    provider: PixWebhookProviderId;
+    autoMarkInvoicePaid: boolean;
+    autoMoveLeadToClosed: boolean;
+    autoSendWhatsAppReceipt: boolean;
+    strictAmountCheck: boolean;
+    customSecret: string;
+  }>,
+): { config: PixWebhookConfig; rotatedSecret?: string } {
+  const tenant = store.tenants.find((t) => t.id === tenantId) ?? getActiveTenant();
+  const current = getTenantPixWebhookConfig(tenant.id);
+
+  let rotatedSecret: string | undefined;
+  let maskedSecret = current.maskedSecret;
+  if (typeof patch.customSecret === 'string' && patch.customSecret.trim().length >= 12) {
+    const cleanSecret = patch.customSecret.trim();
+    storeTenantKeySecret(pixWebhookVaultKey(tenant.id), cleanSecret);
+    maskedSecret = maskPixWebhookSecret(cleanSecret);
+    rotatedSecret = cleanSecret;
+  }
+
+  const next: PixWebhookConfig = {
+    ...current,
+    ...(typeof patch.enabled === 'boolean' ? { enabled: patch.enabled } : {}),
+    ...(isValidPixWebhookProvider(patch.provider) ? { provider: patch.provider } : {}),
+    ...(typeof patch.autoMarkInvoicePaid === 'boolean'
+      ? { autoMarkInvoicePaid: patch.autoMarkInvoicePaid }
+      : {}),
+    ...(typeof patch.autoMoveLeadToClosed === 'boolean'
+      ? { autoMoveLeadToClosed: patch.autoMoveLeadToClosed }
+      : {}),
+    ...(typeof patch.autoSendWhatsAppReceipt === 'boolean'
+      ? { autoSendWhatsAppReceipt: patch.autoSendWhatsAppReceipt }
+      : {}),
+    ...(typeof patch.strictAmountCheck === 'boolean'
+      ? { strictAmountCheck: patch.strictAmountCheck }
+      : {}),
+    maskedSecret,
+    secretConfigured: true,
+    updatedAt: new Date().toISOString(),
+  };
+
+  tenant.pixWebhookConfig = next;
+  persistTenantsState();
+  notifyStoreChanged();
+  return { config: next, rotatedSecret };
+}
+
+export function rotateTenantPixWebhookSecret(tenantId: string): {
+  secret: string;
+  config: PixWebhookConfig;
+} {
+  const tenant = store.tenants.find((t) => t.id === tenantId) ?? getActiveTenant();
+  const fresh = generatePixWebhookSecret();
+  storeTenantKeySecret(pixWebhookVaultKey(tenant.id), fresh);
+  const current = getTenantPixWebhookConfig(tenant.id);
+  const next: PixWebhookConfig = {
+    ...current,
+    maskedSecret: maskPixWebhookSecret(fresh),
+    secretConfigured: true,
+    updatedAt: new Date().toISOString(),
+  };
+  tenant.pixWebhookConfig = next;
+  persistTenantsState();
+  notifyStoreChanged();
+  return { secret: fresh, config: next };
+}
+
+export function getTenantPixWebhookLogs(tenantId: string): PixWebhookLogRecord[] {
+  const tenant = store.tenants.find((t) => t.id === tenantId) ?? getActiveTenant();
+  if (!Array.isArray(tenant.pixWebhookLogs)) {
+    tenant.pixWebhookLogs = [];
+  }
+  return tenant.pixWebhookLogs;
+}
+
+export function getTenantProcessedPixEndToEndIds(tenantId: string): Set<string> {
+  const tenant = store.tenants.find((t) => t.id === tenantId) ?? getActiveTenant();
+  if (!Array.isArray(tenant.processedPixEndToEndIds)) {
+    tenant.processedPixEndToEndIds = [];
+  }
+  return new Set(tenant.processedPixEndToEndIds);
+}
+
+export function recordTenantPixWebhookLog(
+  tenantId: string,
+  entry: Omit<PixWebhookLogRecord, 'id' | 'receivedAt'>,
+  processedEndToEndId?: string,
+): PixWebhookLogRecord {
+  const tenant = store.tenants.find((t) => t.id === tenantId) ?? getActiveTenant();
+  const logs = getTenantPixWebhookLogs(tenant.id);
+  const record: PixWebhookLogRecord = {
+    id: `pixlog-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+    receivedAt: new Date().toISOString(),
+    ...entry,
+  };
+  logs.unshift(record);
+  if (logs.length > 40) {
+    logs.length = 40;
+  }
+  tenant.pixWebhookLogs = logs;
+
+  if (processedEndToEndId) {
+    if (!Array.isArray(tenant.processedPixEndToEndIds)) {
+      tenant.processedPixEndToEndIds = [];
+    }
+    if (!tenant.processedPixEndToEndIds.includes(processedEndToEndId)) {
+      tenant.processedPixEndToEndIds.unshift(processedEndToEndId);
+      if (tenant.processedPixEndToEndIds.length > 200) {
+        tenant.processedPixEndToEndIds.length = 200;
+      }
+    }
+  }
+
+  persistTenantsState();
+  notifyStoreChanged();
+  return record;
+}
+
+
+

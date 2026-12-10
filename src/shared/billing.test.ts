@@ -1,0 +1,206 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  calculateCommissionForPayment,
+  computeMrrAnalytics,
+  estimateGatewayFeeBRL,
+  evaluateTenantQuotaGate,
+  validateNewPartnerInput,
+  type BillingTransactionRecord,
+  type CommissionRecord,
+} from './billing.js';
+import type { TenantRecord } from './tenants.js';
+
+function makeTenant(overrides: Partial<TenantRecord> = {}): TenantRecord {
+  const now = new Date('2026-12-09T12:00:00Z');
+  return {
+    id: 'tenant-1',
+    slug: 'empresa-1',
+    companyName: 'Empresa 1',
+    ownerName: 'Ana',
+    ownerEmail: 'ana@empresa1.com',
+    ownerPhone: '+55 11 99999-0000',
+    nicheId: 'consorcio',
+    planId: 'pro',
+    licenseKey: 'ZAP-AAAA-BBBB-CCCC',
+    licenseStatus: 'ativa',
+    graceHours: 72,
+    createdAt: new Date(now.getTime() - 40 * 86400_000).toISOString(),
+    expiresAt: new Date(now.getTime() + 20 * 86400_000).toISOString(),
+    telemetry: {
+      messagesText: 500,
+      audiosProcessed: 40,
+      imagesProcessed: 15,
+      leadsTotal: 30,
+      activeSessions: 1,
+      aiRepliesCount: 320,
+      avgLatencyMs: 500,
+      uptimePercent: 99.9,
+      lastHeartbeatAt: now.toISOString(),
+      agentVersion: '2.5.0',
+    },
+    ...overrides,
+  };
+}
+
+test('estimateGatewayFeeBRL and calculateCommissionForPayment calculate exact fees and partner commission', () => {
+  const stripeFee = estimateGatewayFeeBRL('stripe', 497);
+  assert.equal(stripeFee, 20.22);
+
+  const mpFee = estimateGatewayFeeBRL('mercadopago', 497);
+  assert.equal(mpFee, 14.86);
+
+  const calc = calculateCommissionForPayment({
+    grossAmountBRL: 497,
+    gateway: 'mercadopago',
+    partner: {
+      id: 'partner-1',
+      name: 'Agência Growth',
+      referralCode: 'GROWTH20',
+      commissionRatePercent: 20,
+      status: 'ativo',
+    },
+  });
+
+  assert.equal(calc.gatewayFeeBRL, 14.86);
+  assert.equal(calc.commissionAmountBRL, 99.4);
+  assert.equal(calc.netAmountBRL, 382.74);
+
+  const pausedPartnerCalc = calculateCommissionForPayment({
+    grossAmountBRL: 497,
+    gateway: 'manual_pix',
+    partner: {
+      id: 'partner-2',
+      name: 'Parceiro Pausado',
+      referralCode: 'PAUSED',
+      commissionRatePercent: 25,
+      status: 'pausado',
+    },
+  });
+  assert.equal(pausedPartnerCalc.commissionAmountBRL, 0);
+  assert.equal(pausedPartnerCalc.netAmountBRL, 497);
+});
+
+test('evaluateTenantQuotaGate blocks suspended/expired licenses and over-quota actions', () => {
+  const now = new Date('2026-12-09T12:00:00Z');
+
+  const activeStarter = makeTenant({ planId: 'starter' });
+  assert.equal(evaluateTenantQuotaGate(activeStarter, 'whatsapp_message', 1, now).allowed, true);
+  assert.equal(evaluateTenantQuotaGate(activeStarter, 'new_session', 1, now).allowed, false);
+  assert.equal(evaluateTenantQuotaGate(activeStarter, 'new_session', 1, now).code, 'QUOTA_EXCEEDED');
+
+  const overAudio = makeTenant({
+    planId: 'trial',
+    licenseStatus: 'trial',
+    telemetry: {
+      ...makeTenant().telemetry,
+      audiosProcessed: 60,
+    },
+  });
+  const audioCheck = evaluateTenantQuotaGate(overAudio, 'whatsapp_audio', 1, now);
+  assert.equal(audioCheck.allowed, false);
+  assert.equal(audioCheck.httpStatus, 402);
+
+  const suspended = makeTenant({ licenseStatus: 'suspensa' });
+  const suspendedCheck = evaluateTenantQuotaGate(suspended, 'proposal_card', 1, now);
+  assert.equal(suspendedCheck.allowed, false);
+  assert.equal(suspendedCheck.code, 'LICENSE_BLOCKED');
+});
+
+test('computeMrrAnalytics aggregates MRR, ARR, churn, ARPA, plan/niche breakdown and 6-month series', () => {
+  const now = new Date('2026-12-09T12:00:00Z');
+  const tenants: TenantRecord[] = [
+    makeTenant({ id: 't1', planId: 'pro', nicheId: 'consorcio', licenseStatus: 'ativa' }), // 497
+    makeTenant({ id: 't2', planId: 'enterprise', nicheId: 'imobiliaria', licenseStatus: 'ativa' }), // 1290
+    makeTenant({ id: 't3', planId: 'trial', nicheId: 'clinica', licenseStatus: 'trial' }), // 0
+    makeTenant({ id: 't4', planId: 'starter', nicheId: 'advocacia', licenseStatus: 'suspensa' }), // blocked
+  ];
+
+  const transactions: BillingTransactionRecord[] = [
+    {
+      id: 'tx-1',
+      tenantId: 't1',
+      companyName: 'Empresa 1',
+      planId: 'pro',
+      gateway: 'stripe',
+      status: 'pago',
+      grossAmountBRL: 497,
+      gatewayFeeBRL: 20.22,
+      commissionAmountBRL: 99.4,
+      netAmountBRL: 377.38,
+      partnerId: 'p1',
+      partnerName: 'Agência Growth',
+      externalRef: 'pi_123',
+      billingCycleDays: 30,
+      occurredAt: '2026-12-05T10:00:00Z',
+    },
+    {
+      id: 'tx-2',
+      tenantId: 't2',
+      companyName: 'Empresa 2',
+      planId: 'enterprise',
+      gateway: 'mercadopago',
+      status: 'pago',
+      grossAmountBRL: 1290,
+      gatewayFeeBRL: 38.57,
+      commissionAmountBRL: 0,
+      netAmountBRL: 1251.43,
+      externalRef: 'mp_456',
+      billingCycleDays: 30,
+      occurredAt: '2026-11-15T10:00:00Z',
+    },
+  ];
+
+  const commissions: CommissionRecord[] = [
+    {
+      id: 'comm-1',
+      partnerId: 'p1',
+      partnerName: 'Agência Growth',
+      referralCode: 'GROWTH20',
+      transactionId: 'tx-1',
+      tenantId: 't1',
+      companyName: 'Empresa 1',
+      baseAmountBRL: 497,
+      ratePercent: 20,
+      commissionAmountBRL: 99.4,
+      status: 'pendente',
+      createdAt: '2026-12-05T10:00:00Z',
+    },
+  ];
+
+  const analytics = computeMrrAnalytics(tenants, transactions, commissions, now);
+  assert.equal(analytics.mrrBrutoBRL, 1787);
+  assert.equal(analytics.arrBRL, 21444);
+  assert.equal(analytics.payingTenantsCount, 2);
+  assert.equal(analytics.trialTenantsCount, 1);
+  assert.equal(analytics.churnedOrBlockedCount, 1);
+  assert.equal(analytics.churnRatePercent, 33.33);
+  assert.equal(analytics.collected30dBRL, 1787);
+  assert.equal(analytics.pendingCommissionsBRL, 99.4);
+  assert.equal(analytics.monthlySeries.length, 6);
+  assert.equal(analytics.byPlan.find((p) => p.planId === 'enterprise')?.mrrBRL, 1290);
+});
+
+test('validateNewPartnerInput enforces referral code, email, PIX key and 1-60% rate bounds', () => {
+  const bad = validateNewPartnerInput({
+    name: 'A',
+    email: 'invalid',
+    referralCode: 'X',
+    commissionRatePercent: 80,
+    pixKey: '',
+  });
+  assert.equal(bad.valid, false);
+
+  const ok = validateNewPartnerInput({
+    name: 'Agência Escala Digital',
+    email: 'PARCEIRO@ESCALA.COM.BR',
+    referralCode: 'escala-25!',
+    commissionRatePercent: 25,
+    pixKey: 'financeiro@escala.com.br',
+  });
+  assert.equal(ok.valid, true);
+  if (ok.valid) {
+    assert.equal(ok.data.referralCode, 'ESCALA-25');
+    assert.equal(ok.data.email, 'parceiro@escala.com.br');
+  }
+});

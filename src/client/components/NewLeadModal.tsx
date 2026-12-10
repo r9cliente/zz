@@ -1,38 +1,58 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { X } from 'lucide-react';
-import type { ConsortiumCategory } from '../../shared/consortium';
+import type { NichePreset } from '../../shared/niches';
 
 interface NewLeadModalProps {
   open: boolean;
+  activeNiche: NichePreset;
   onClose: () => void;
   onCreate: (payload: {
     name: string;
     phone: string;
-    category: ConsortiumCategory;
+    category: string;
     creditAmount: number;
     termMonths: number;
     notes: string;
   }) => Promise<void>;
 }
 
-export function NewLeadModal({ open, onClose, onCreate }: NewLeadModalProps) {
+export function NewLeadModal({ open, activeNiche, onClose, onCreate }: NewLeadModalProps) {
+  const defaultCat = activeNiche.categories[0];
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
-  const [category, setCategory] = useState<ConsortiumCategory>('imovel');
-  const [creditAmount, setCreditAmount] = useState('300000');
-  const [termMonths, setTermMonths] = useState('180');
+  const [category, setCategory] = useState(defaultCat?.id ?? 'geral');
+  const [creditAmount, setCreditAmount] = useState(String(defaultCat?.defaultValue ?? 1000));
+  const [termMonths, setTermMonths] = useState(String(defaultCat?.defaultTerm ?? 12));
   const [notes, setNotes] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
+  useEffect(() => {
+    const first = activeNiche.categories[0];
+    if (first) {
+      setCategory(first.id);
+      setCreditAmount(String(first.defaultValue));
+      setTermMonths(String(first.defaultTerm));
+    }
+  }, [activeNiche.id]);
+
   if (!open) return null;
+
+  const handleCategoryChange = (nextCatId: string) => {
+    setCategory(nextCatId);
+    const found = activeNiche.categories.find((c) => c.id === nextCatId);
+    if (found) {
+      setCreditAmount(String(found.defaultValue));
+      setTermMonths(String(found.defaultTerm));
+    }
+  };
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     const numericCredit = Number(creditAmount);
     const numericTerm = Number(termMonths);
-    if (!name.trim() || !phone.trim() || !Number.isFinite(numericCredit) || numericCredit < 10000) {
-      setError('Preencha nome, telefone WhatsApp e valor da carta (mínimo R$ 10.000).');
+    if (!name.trim() || !phone.trim() || !Number.isFinite(numericCredit) || numericCredit <= 0) {
+      setError('Preencha nome, telefone WhatsApp e valor estimado maior que zero.');
       return;
     }
 
@@ -44,7 +64,7 @@ export function NewLeadModal({ open, onClose, onCreate }: NewLeadModalProps) {
         phone: phone.trim(),
         category,
         creditAmount: numericCredit,
-        termMonths: Math.max(12, numericTerm || 120),
+        termMonths: Math.max(1, numericTerm || 1),
         notes: notes.trim(),
       });
       setName('');
@@ -67,9 +87,12 @@ export function NewLeadModal({ open, onClose, onCreate }: NewLeadModalProps) {
     >
       <div className="bg-white border border-slate-200 rounded-lg max-w-md w-full p-6 space-y-5">
         <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-          <h2 id="new-lead-title" className="text-base font-semibold text-slate-900">
-            Cadastrar novo lead
-          </h2>
+          <div>
+            <h2 id="new-lead-title" className="text-base font-semibold text-slate-900">
+              Cadastrar novo lead
+            </h2>
+            <p className="text-xs text-slate-500">Ambiente {activeNiche.name}</p>
+          </div>
           <button
             type="button"
             onClick={onClose}
@@ -97,7 +120,7 @@ export function NewLeadModal({ open, onClose, onCreate }: NewLeadModalProps) {
 
           <div className="space-y-1.5">
             <label htmlFor="lead-phone" className="block text-xs font-medium text-slate-700">
-              Telefone WhatsApp
+              Telefone WhatsApp (com DDD)
             </label>
             <input
               id="lead-phone"
@@ -112,29 +135,30 @@ export function NewLeadModal({ open, onClose, onCreate }: NewLeadModalProps) {
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5">
               <label htmlFor="lead-category" className="block text-xs font-medium text-slate-700">
-                Segmento
+                Categoria
               </label>
               <select
                 id="lead-category"
                 value={category}
-                onChange={(e) => setCategory(e.target.value as ConsortiumCategory)}
+                onChange={(e) => handleCategoryChange(e.target.value)}
                 className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
               >
-                <option value="imovel">Imóvel</option>
-                <option value="automovel">Automóvel</option>
-                <option value="pesados">Pesados</option>
-                <option value="servicos">Serviços</option>
+                {activeNiche.categories.map((cat) => (
+                  <option key={cat.id} value={cat.id}>
+                    {cat.label}
+                  </option>
+                ))}
               </select>
             </div>
 
             <div className="space-y-1.5">
               <label htmlFor="lead-term" className="block text-xs font-medium text-slate-700">
-                Prazo (meses)
+                {activeNiche.termLabel}
               </label>
               <input
                 id="lead-term"
                 type="number"
-                min={12}
+                min={1}
                 max={240}
                 value={termMonths}
                 onChange={(e) => setTermMonths(e.target.value)}
@@ -145,13 +169,13 @@ export function NewLeadModal({ open, onClose, onCreate }: NewLeadModalProps) {
 
           <div className="space-y-1.5">
             <label htmlFor="lead-credit" className="block text-xs font-medium text-slate-700">
-              Valor da carta desejada (R$)
+              {activeNiche.valueLabel} (R$)
             </label>
             <input
               id="lead-credit"
               type="number"
-              min={10000}
-              step={5000}
+              min={1}
+              step={100}
               value={creditAmount}
               onChange={(e) => setCreditAmount(e.target.value)}
               className="w-full px-3 py-2 text-sm font-mono tabular-nums border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
@@ -167,7 +191,7 @@ export function NewLeadModal({ open, onClose, onCreate }: NewLeadModalProps) {
               rows={2}
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
-              placeholder="Ex: Interesse em lance fixo de 25% ou uso de FGTS"
+              placeholder="Detalhes do atendimento, preferências ou origem do contato"
               className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
             />
           </div>

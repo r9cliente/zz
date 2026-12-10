@@ -1,48 +1,165 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Calculator,
   Check,
   Copy,
+  Download,
   FileText,
+  Globe,
+  KeyRound,
+  Layers,
   LayoutDashboard,
+  Lock,
+  LogIn,
+  LogOut,
   Menu,
   MessageSquare,
   Plus,
   Settings,
+  ShieldAlert,
+  ShieldCheck,
+  ShoppingBag,
+  Webhook,
   X,
 } from 'lucide-react';
 import {
+  activateTenantApi,
+  addCatalogItemApi,
+  addPartnerApi,
+  addTenantAiKeyApi,
+  addTenantWebhookApi,
+  applyNiche,
+  createGatewayCheckoutApi,
   createInvoice,
   createLead,
   createSession,
+  deleteCatalogItemApi,
   deleteLead,
+  deletePartnerApi,
+  deleteTenantAiKeyApi,
+  deleteTenantApi,
+  deleteTenantWebhookApi,
+  downloadTenantInstallerZip,
   fetchAppState,
   fetchInvoiceById,
+  fetchSupabaseSchemaSql,
+  generateSimulationCard,
+  previewTtsVoiceApi,
+  provisionTenantApi,
+  recordBillingTransactionApi,
+  recordCatalogItemEventApi,
+  requestLeadCopilotApi,
+  retryTenantWebhookDeliveryApi,
+  rotatePixWebhookSecretApi,
   saveSettings,
   sendLeadMessage,
+  sendTenantHeartbeatApi,
+  simulatePixWebhookApi,
+  syncBusinessCatalogApi,
+  testSupabaseConnectionApi,
+  testTenantAiKeyApi,
+  testTenantWebhookApi,
+  updateCatalogConfigApi,
+  updateCatalogItemApi,
+  updateCommissionStatusApi,
+  updateGatewayConfigApi,
   updateInvoiceStatus,
   updateLead,
+  updatePartnerApi,
+  updatePixWebhookConfigApi,
   updateSession,
+  updateSupabaseConfigApi,
+  updateTenantAiKeyApi,
+  updateTenantLicenseApi,
+  updateTenantWebhookApi,
+  validateLicenseKeyApi,
   type AppStateResponse,
 } from './api';
 import { formatBRL, type Invoice, type LeadStage } from '../shared/consortium';
+import { PLAN_SPECS, type TenantRecord } from '../shared/tenants';
+import { useFirebaseAuth } from './components/FirebaseAuthProvider';
 import { LeadsView } from './components/LeadsView';
 import { ConversationsView } from './components/ConversationsView';
+import { CatalogRankingView } from './components/CatalogRankingView';
 import { SimulatorView } from './components/SimulatorView';
 import { InvoicesView } from './components/InvoicesView';
 import { WhatsAppSettingsView } from './components/WhatsAppSettingsView';
+import { TenantApiKeysView } from './components/TenantApiKeysView';
+import { TenantWebhooksView } from './components/TenantWebhooksView';
+import { NichesView } from './components/NichesView';
+import { AdminLicensesView } from './components/AdminLicensesView';
+import { LandingPage } from './components/LandingPage';
 import { NewLeadModal } from './components/NewLeadModal';
 import { QrMatrix } from './components/QrMatrix';
 
-type SectionKey = 'crm' | 'conversas' | 'simulador' | 'faturas' | 'configuracoes';
+type SectionKey =
+  | 'crm'
+  | 'conversas'
+  | 'catalogo'
+  | 'simulador'
+  | 'faturas'
+  | 'nichos'
+  | 'chaves'
+  | 'webhooks'
+  | 'configuracoes'
+  | 'admin';
+
+type AppSurface = 'landing' | 'workspace';
+
+const REF_STORAGE_KEY = 'zapsaas_partner_ref';
 
 const NAV_ITEMS: Array<{ key: SectionKey; label: string; icon: typeof LayoutDashboard }> = [
   { key: 'crm', label: 'Painel CRM', icon: LayoutDashboard },
   { key: 'conversas', label: 'Conversas IA', icon: MessageSquare },
-  { key: 'simulador', label: 'Simulador', icon: Calculator },
+  { key: 'catalogo', label: 'Catálogo Business', icon: ShoppingBag },
+  { key: 'simulador', label: 'Propostas e Cards', icon: Calculator },
   { key: 'faturas', label: 'Faturas e PIX', icon: FileText },
+  { key: 'nichos', label: 'Ambientes (Nichos)', icon: Layers },
+  { key: 'chaves', label: 'Chaves de API', icon: KeyRound },
+  { key: 'webhooks', label: 'Webhooks CRM/ERP', icon: Webhook },
   { key: 'configuracoes', label: 'WhatsApp e IA', icon: Settings },
+  { key: 'admin', label: 'Licenças & Receita', icon: ShieldCheck },
 ];
+
+function getInitialRoute(): { surface: AppSurface; section: SectionKey } {
+  if (typeof window === 'undefined') return { surface: 'landing', section: 'crm' };
+  const path = window.location.pathname;
+  const params = new URLSearchParams(window.location.search);
+  const refParam = params.get('ref')?.trim();
+  if (refParam) {
+    try {
+      window.sessionStorage.setItem(REF_STORAGE_KEY, refParam.toUpperCase());
+    } catch {
+      // ignore storage quota error
+    }
+  }
+  if (path.startsWith('/admin')) {
+    return { surface: 'workspace', section: 'admin' };
+  }
+  if (path.startsWith('/catalogo')) {
+    return { surface: 'workspace', section: 'catalogo' };
+  }
+  if (path.startsWith('/chaves')) {
+    return { surface: 'workspace', section: 'chaves' };
+  }
+  if (path.startsWith('/webhooks')) {
+    return { surface: 'workspace', section: 'webhooks' };
+  }
+  if (path.startsWith('/app') || params.get('autostart') === '1') {
+    return { surface: 'workspace', section: 'crm' };
+  }
+  return { surface: 'landing', section: 'crm' };
+}
+
+function getSavedPartnerRef(): string | undefined {
+  if (typeof window === 'undefined') return undefined;
+  try {
+    const val = window.sessionStorage.getItem(REF_STORAGE_KEY)?.trim();
+    return val || undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 function PublicInvoicePage({ invoiceId }: { invoiceId: string }) {
   const [invoice, setInvoice] = useState<Invoice | null>(null);
@@ -62,7 +179,7 @@ function PublicInvoicePage({ invoiceId }: { invoiceId: string }) {
           <h1 className="text-lg font-semibold text-slate-900">Fatura indisponível</h1>
           <p className="text-sm text-slate-600">{error}</p>
           <a
-            href="/"
+            href="/app"
             className="inline-block px-4 py-2 text-sm font-medium text-white bg-emerald-700 rounded-lg hover:bg-emerald-800"
           >
             Voltar ao painel
@@ -85,7 +202,7 @@ function PublicInvoicePage({ invoiceId }: { invoiceId: string }) {
       <div className="max-w-xl mx-auto bg-white border border-slate-200 rounded-lg p-6 sm:p-8 space-y-6">
         <div className="flex items-start justify-between border-b border-slate-200 pb-4">
           <div>
-            <p className="text-xs text-slate-500">ConsorcioBot Pro · Cobrança oficial</p>
+            <p className="text-xs text-slate-500">Cobrança oficial PIX / Boleto</p>
             <h1 className="mt-1 text-xl font-semibold text-slate-900">Fatura {invoice.id}</h1>
           </div>
           <span
@@ -138,7 +255,7 @@ function PublicInvoicePage({ invoiceId }: { invoiceId: string }) {
 
         <div className="pt-2 border-t border-slate-200 flex items-center justify-between text-xs text-slate-500">
           <span>Boleto: {invoice.boletoLine}</span>
-          <a href="/" className="text-emerald-700 font-medium hover:underline whitespace-nowrap ml-4">
+          <a href="/app" className="text-emerald-700 font-medium hover:underline whitespace-nowrap ml-4">
             Ir ao painel
           </a>
         </div>
@@ -154,12 +271,41 @@ export function App() {
     return <PublicInvoicePage invoiceId={decodeURIComponent(invoiceMatch[1])} />;
   }
 
+  const { user, authReady, isSuperAdmin, authError, signingIn, signInWithGoogle, signOut } =
+    useFirebaseAuth();
+  const isSuperAdminRef = useRef(isSuperAdmin);
+  isSuperAdminRef.current = isSuperAdmin;
+
+  const initialRoute = getInitialRoute();
+  const [surface, setSurface] = useState<AppSurface>(initialRoute.surface);
+  const [section, setSection] = useState<SectionKey>(initialRoute.section);
   const [state, setState] = useState<AppStateResponse | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [section, setSection] = useState<SectionKey>('crm');
   const [selectedLeadId, setSelectedLeadId] = useState<string | null>(null);
   const [newLeadOpen, setNewLeadOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [welcomeTenant, setWelcomeTenant] = useState<TenantRecord | null>(null);
+  const [copiedWelcomeKey, setCopiedWelcomeKey] = useState(false);
+  const [downloadingInstaller, setDownloadingInstaller] = useState(false);
+  const [installerError, setInstallerError] = useState<string | null>(null);
+  const [syncingAdminState, setSyncingAdminState] = useState(false);
+
+  const navigateSurface = (nextSurface: AppSurface, nextSection?: SectionKey) => {
+    setSurface(nextSurface);
+    if (nextSection) setSection(nextSection);
+    if (typeof window !== 'undefined') {
+      const targetPath =
+        nextSurface === 'landing'
+          ? '/'
+          : (nextSection ?? section) === 'admin'
+            ? '/admin'
+            : '/app';
+      if (window.location.pathname !== targetPath) {
+        window.history.pushState({}, '', targetPath);
+      }
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
 
   const reloadState = async () => {
     try {
@@ -171,11 +317,120 @@ export function App() {
     }
   };
 
+  const handleDownloadActiveTenantInstaller = async (tenant: TenantRecord) => {
+    setDownloadingInstaller(true);
+    setInstallerError(null);
+    try {
+      await downloadTenantInstallerZip(tenant.id, tenant.slug, {
+        superAdminUrl: typeof window !== 'undefined' ? window.location.origin : undefined,
+      });
+    } catch (err) {
+      setInstallerError(
+        err instanceof Error ? err.message : 'Não foi possível gerar o instalador local (.zip).',
+      );
+    } finally {
+      setDownloadingInstaller(false);
+    }
+  };
+
   useEffect(() => {
-    void reloadState();
+    const eventSource = new EventSource('/api/events');
+    eventSource.onmessage = (event) => {
+      try {
+        const next = JSON.parse(event.data) as AppStateResponse;
+        setState((prev) => {
+          if (prev && (prev.adminAuthorized || isSuperAdminRef.current)) {
+            return {
+              ...prev,
+              leads: next.leads,
+              invoices: next.invoices,
+              sessions: next.sessions,
+              settings: next.settings,
+              activeNiche: next.activeNiche,
+              activeTenant: next.activeTenant,
+              activeTenantAiKeys: next.activeTenantAiKeys,
+              activeLicenseValidation: next.activeLicenseValidation,
+              isWhatsAppBusinessActive: next.isWhatsAppBusinessActive,
+              businessAccountSource: next.businessAccountSource,
+              businessProfileName: next.businessProfileName,
+              catalogItems: next.catalogItems,
+              catalogConfig: next.catalogConfig,
+              catalogSummary: next.catalogSummary,
+              catalogStrategies: next.catalogStrategies,
+              pixWebhookConfig: next.pixWebhookConfig,
+              pixWebhookLogs: next.pixWebhookLogs,
+              pixWebhookSummary: next.pixWebhookSummary,
+              pixWebhookProviders: next.pixWebhookProviders,
+              geminiConfigured: next.geminiConfigured,
+              whatsappConnected: next.whatsappConnected,
+            };
+          }
+          return next;
+        });
+        setLoadError(null);
+      } catch {
+        // ignore malformed keepalive
+      }
+    };
+
+    const handlePopState = () => {
+      const route = getInitialRoute();
+      setSurface(route.surface);
+      setSection(route.section);
+    };
+    window.addEventListener('popstate', handlePopState);
+
+    return () => {
+      eventSource.close();
+      window.removeEventListener('popstate', handlePopState);
+    };
   }, []);
 
+  useEffect(() => {
+    if (!authReady) return;
+    setSyncingAdminState(true);
+    void reloadState().finally(() => setSyncingAdminState(false));
+  }, [authReady, user?.uid, isSuperAdmin]);
+
+  if (surface === 'landing') {
+    if (!state) {
+      return (
+        <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
+          <p className="text-sm text-slate-500">Carregando ZapSaaSPro...</p>
+        </div>
+      );
+    }
+
+    return (
+      <LandingPage
+        niches={state.niches}
+        activeTenantName={state.activeTenant?.companyName}
+        onProvisionTenant={async (payload) => {
+          const res = await provisionTenantApi({
+            ...payload,
+            partnerCode: getSavedPartnerRef(),
+            activateImmediately: true,
+          });
+          setState(res.state);
+          setSelectedLeadId(res.state.leads[0]?.id ?? null);
+          setWelcomeTenant(res.tenant);
+          navigateSurface('workspace', 'crm');
+        }}
+        onOpenWorkspace={() => navigateSurface('workspace', 'crm')}
+        onOpenSuperAdmin={() => navigateSurface('workspace', 'admin')}
+      />
+    );
+  }
+
+  const visibleNavItems = NAV_ITEMS.filter((item) => {
+    if (item.key === 'admin' && user && !isSuperAdmin) {
+      return false;
+    }
+    return true;
+  });
+
   const currentNav = NAV_ITEMS.find((item) => item.key === section) ?? NAV_ITEMS[0];
+  const workspaceLabel = state?.activeTenant?.companyName || state?.settings.companyName || 'ZapSaaSPro';
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 flex">
@@ -183,26 +438,43 @@ export function App() {
       <aside className="hidden md:flex md:flex-col w-64 shrink-0 bg-white border-r border-slate-200">
         <div className="h-16 px-6 flex items-center border-b border-slate-200">
           <a
-            href="/"
+            href="/app"
             onClick={(e) => {
               e.preventDefault();
               setSection('crm');
             }}
-            className="text-base font-bold tracking-tight text-slate-900 whitespace-nowrap"
+            className="text-base font-bold tracking-tight text-slate-900 whitespace-nowrap truncate"
           >
-            ConsorcioBot Pro
+            ZapSaaSPro
           </a>
         </div>
 
         <nav aria-label="Navegação principal" className="flex-1 p-3 space-y-1">
-          {NAV_ITEMS.map((item) => {
+          {visibleNavItems.map((item) => {
             const Icon = item.icon;
             const active = section === item.key;
             return (
               <button
                 key={item.key}
                 type="button"
-                onClick={() => setSection(item.key)}
+                onClick={() => {
+                  setSection(item.key);
+                  if (typeof window !== 'undefined') {
+                    const nextUrl =
+                      item.key === 'admin'
+                        ? '/admin'
+                        : item.key === 'catalogo'
+                          ? '/catalogo'
+                          : item.key === 'chaves'
+                            ? '/chaves'
+                            : item.key === 'webhooks'
+                              ? '/webhooks'
+                              : '/app';
+                    if (window.location.pathname !== nextUrl) {
+                      window.history.pushState({}, '', nextUrl);
+                    }
+                  }
+                }}
                 className={`w-full flex items-center gap-3 px-3 py-2.5 text-sm font-medium rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
                   active
                     ? 'bg-emerald-50 text-emerald-800'
@@ -216,13 +488,74 @@ export function App() {
           })}
         </nav>
 
-        <div className="p-4 border-t border-slate-200 text-xs text-slate-500 space-y-1">
-          <p className="font-medium text-slate-700">Operação WhatsApp IA</p>
-          <p className="font-mono tabular-nums">
-            {state
-              ? `${state.sessions.filter((s) => s.status === 'conectado').length} sessão ativa · ${state.leads.length} leads`
-              : 'Sincronizando...'}
-          </p>
+        <div className="p-4 border-t border-slate-200 text-xs text-slate-500 space-y-2.5">
+          <div className="space-y-0.5">
+            <p className="font-semibold text-slate-800 truncate">{workspaceLabel}</p>
+            {state?.activeTenant && (
+              <p className="font-mono tabular-nums text-slate-500">
+                {PLAN_SPECS[state.activeTenant.planId].name} ·{' '}
+                {state.activeLicenseValidation.effectiveStatus}
+              </p>
+            )}
+            <p className="font-mono tabular-nums">
+              {state
+                ? `${state.whatsappConnected ? 'Baileys online' : 'WhatsApp offline'} · ${state.leads.length} leads`
+                : 'Sincronizando...'}
+            </p>
+          </div>
+
+          {state?.activeTenant && (
+            <button
+              type="button"
+              disabled={downloadingInstaller}
+              onClick={() => void handleDownloadActiveTenantInstaller(state.activeTenant)}
+              className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium text-emerald-800 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100/70 rounded-md transition-colors cursor-pointer disabled:opacity-60"
+            >
+              <Download className="w-3.5 h-3.5 shrink-0" />
+              {downloadingInstaller ? 'Gerando .zip...' : 'Instalador Local (.zip)'}
+            </button>
+          )}
+          {installerError && <p className="text-[11px] text-red-700">{installerError}</p>}
+
+          <div className="pt-2 border-t border-slate-200 space-y-2">
+            {user ? (
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="font-medium text-slate-800 truncate">{user.email}</p>
+                  <p className="text-[11px] text-slate-500">
+                    {isSuperAdmin ? 'Super Admin' : 'Conta Tenant'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void signOut()}
+                  aria-label="Sair da conta Google"
+                  className="p-1.5 text-slate-500 hover:text-slate-900 rounded-md hover:bg-slate-100 cursor-pointer shrink-0"
+                  title="Sair"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                disabled={signingIn}
+                onClick={() => void signInWithGoogle()}
+                className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-800 bg-white border border-slate-200 hover:bg-slate-50 rounded-md transition-colors cursor-pointer disabled:opacity-60"
+              >
+                <LogIn className="w-3.5 h-3.5" />
+                {signingIn ? 'Autenticando...' : 'Entrar com Google'}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => navigateSurface('landing')}
+              className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-md transition-colors cursor-pointer"
+            >
+              <Globe className="w-3.5 h-3.5" />
+              Página de Vendas
+            </button>
+          </div>
         </div>
       </aside>
 
@@ -232,7 +565,7 @@ export function App() {
           <div className="fixed inset-0 bg-slate-900/40" onClick={() => setMobileMenuOpen(false)} />
           <aside className="relative w-64 max-w-[80vw] bg-white border-r border-slate-200 flex flex-col z-10">
             <div className="h-14 px-4 flex items-center justify-between border-b border-slate-200">
-              <span className="text-base font-bold text-slate-900">ConsorcioBot Pro</span>
+              <span className="text-base font-bold text-slate-900">ZapSaaSPro</span>
               <button
                 type="button"
                 aria-label="Fechar menu"
@@ -242,8 +575,8 @@ export function App() {
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <nav aria-label="Navegação mobile" className="p-3 space-y-1">
-              {NAV_ITEMS.map((item) => {
+            <nav aria-label="Navegação mobile" className="flex-1 p-3 space-y-1">
+              {visibleNavItems.map((item) => {
                 const Icon = item.icon;
                 const active = section === item.key;
                 return (
@@ -264,6 +597,56 @@ export function App() {
                 );
               })}
             </nav>
+            <div className="p-3 border-t border-slate-200 space-y-2">
+              {state?.activeTenant && (
+                <button
+                  type="button"
+                  disabled={downloadingInstaller}
+                  onClick={() => void handleDownloadActiveTenantInstaller(state.activeTenant)}
+                  className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-md"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  {downloadingInstaller ? 'Gerando .zip...' : 'Instalador Local (.zip)'}
+                </button>
+              )}
+              {user ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    void signOut();
+                  }}
+                  className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-md"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  Sair ({user.email?.split('@')[0]})
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={signingIn}
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    void signInWithGoogle();
+                  }}
+                  className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-800 bg-white border border-slate-200 rounded-md"
+                >
+                  <LogIn className="w-3.5 h-3.5" />
+                  Entrar com Google
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  navigateSurface('landing');
+                }}
+                className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-slate-100 rounded-md"
+              >
+                <Globe className="w-3.5 h-3.5" />
+                Página de Vendas
+              </button>
+            </div>
           </aside>
         </div>
       )}
@@ -281,7 +664,9 @@ export function App() {
               <Menu className="w-5 h-5" />
             </button>
             <div className="flex items-center gap-2 text-sm min-w-0">
-              <span className="text-slate-500 hidden sm:inline whitespace-nowrap">ConsorcioBot Pro</span>
+              <span className="text-slate-500 hidden sm:inline whitespace-nowrap truncate max-w-[220px]">
+                {workspaceLabel}
+              </span>
               <span className="text-slate-300 hidden sm:inline" aria-hidden="true">
                 /
               </span>
@@ -299,7 +684,79 @@ export function App() {
           </button>
         </header>
 
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto">
+        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto space-y-5">
+          {/* Welcome banner for newly provisioned tenant */}
+          {welcomeTenant && (
+            <div className="bg-emerald-50 border border-emerald-200 rounded-lg p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="space-y-0.5 text-xs">
+                <p className="font-semibold text-emerald-900">
+                  Tenant "{welcomeTenant.companyName}" iniciado com sucesso!
+                </p>
+                <p className="text-emerald-800">
+                  Chave de licença gerada:{' '}
+                  <span className="font-mono font-semibold">{welcomeTenant.licenseKey}</span> · Plano{' '}
+                  {PLAN_SPECS[welcomeTenant.planId].name}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  disabled={downloadingInstaller}
+                  onClick={() => void handleDownloadActiveTenantInstaller(welcomeTenant)}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-white bg-emerald-700 hover:bg-emerald-800 rounded-md cursor-pointer disabled:opacity-60"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  Baixar Instalador (.zip)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void navigator.clipboard.writeText(welcomeTenant.licenseKey);
+                    setCopiedWelcomeKey(true);
+                    setTimeout(() => setCopiedWelcomeKey(false), 1800);
+                  }}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-emerald-900 bg-white border border-emerald-300 rounded-md hover:bg-emerald-100/50 cursor-pointer"
+                >
+                  {copiedWelcomeKey ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                  {copiedWelcomeKey ? 'Copiada' : 'Copiar licença'}
+                </button>
+                <button
+                  type="button"
+                  aria-label="Fechar aviso de boas-vindas"
+                  onClick={() => setWelcomeTenant(null)}
+                  className="p-1.5 text-emerald-700 hover:text-emerald-900 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* License alert banner if active tenant is blocked or in grace period */}
+          {state && !state.activeLicenseValidation.allowed && section !== 'admin' && (
+            <div
+              role="alert"
+              className="bg-red-50 border border-red-200 rounded-lg p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
+            >
+              <div className="flex items-start gap-2 text-red-900">
+                <ShieldAlert className="w-4 h-4 text-red-700 shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-semibold">
+                    Licença de {state.activeTenant.companyName} está {state.activeLicenseValidation.effectiveStatus}.
+                  </p>
+                  <p className="mt-0.5 text-red-800">{state.activeLicenseValidation.reason}</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSection('admin')}
+                className="px-3.5 py-1.5 font-semibold text-white bg-red-700 hover:bg-red-800 rounded-md whitespace-nowrap cursor-pointer"
+              >
+                Gerenciar licença
+              </button>
+            </div>
+          )}
+
           {loadError ? (
             <div className="bg-white border border-red-200 rounded-lg p-6 space-y-3">
               <p className="text-sm font-medium text-red-700">Erro ao carregar dados do servidor</p>
@@ -322,6 +779,7 @@ export function App() {
             <>
               {section === 'crm' && (
                 <LeadsView
+                  activeNiche={state.activeNiche}
                   leads={state.leads}
                   invoices={state.invoices}
                   onOpenNewLeadModal={() => setNewLeadOpen(true)}
@@ -345,6 +803,20 @@ export function App() {
                         : prev,
                     );
                   }}
+                  onUpdateLead={async (leadId, patch) => {
+                    const updated = await updateLead(leadId, patch);
+                    setState((prev) =>
+                      prev
+                        ? { ...prev, leads: prev.leads.map((l) => (l.id === leadId ? updated : l)) }
+                        : prev,
+                    );
+                  }}
+                  onCreateQuickInvoice={async (payload) => {
+                    const created = await createInvoice(payload);
+                    setState((prev) =>
+                      prev ? { ...prev, invoices: [created, ...prev.invoices] } : prev,
+                    );
+                  }}
                   onDeleteLead={async (leadId) => {
                     await deleteLead(leadId);
                     setState((prev) =>
@@ -356,15 +828,56 @@ export function App() {
 
               {section === 'conversas' && (
                 <ConversationsView
+                  activeNiche={state.activeNiche}
                   leads={state.leads}
+                  invoices={state.invoices}
                   selectedLeadId={selectedLeadId}
+                  operatorName={user?.displayName || user?.email?.split('@')[0] || state.activeTenant.ownerName}
                   geminiConfigured={state.geminiConfigured}
+                  whatsappConnected={state.whatsappConnected}
+                  isWhatsAppBusinessActive={state.isWhatsAppBusinessActive}
+                  catalogPrioritized={state.catalogConfig.prioritizeBusinessCatalog}
+                  catalogItems={state.catalogItems}
+                  onRecordCatalogOffer={async (itemId) => {
+                    const res = await recordCatalogItemEventApi(itemId, { type: 'offer' });
+                    setState(res.state);
+                  }}
                   onSelectLead={setSelectedLeadId}
                   onToggleAi={async (leadId, paused) => {
                     const updated = await updateLead(leadId, { aiPaused: paused });
                     setState((prev) =>
                       prev
                         ? { ...prev, leads: prev.leads.map((l) => (l.id === leadId ? updated : l)) }
+                        : prev,
+                    );
+                  }}
+                  onUpdateLead={async (leadId, patch) => {
+                    const updated = await updateLead(leadId, patch);
+                    setState((prev) =>
+                      prev
+                        ? { ...prev, leads: prev.leads.map((l) => (l.id === leadId ? updated : l)) }
+                        : prev,
+                    );
+                  }}
+                  onRequestCopilot={async (leadId, payload) => {
+                    return requestLeadCopilotApi(leadId, payload);
+                  }}
+                  onCreateAndSendPix={async (payload) => {
+                    const created = await createInvoice(payload);
+                    const pixLink = `${window.location.origin}/fatura/${created.id}`;
+                    const pixText = `Segue sua cobrança PIX (${created.id}) no valor de ${formatBRL(created.amount)} — ${created.description}.\n\nLink da fatura: ${pixLink}\n\nPIX Copia e Cola:\n${created.pixCode}`;
+                    const { lead: updated } = await sendLeadMessage(payload.leadId, {
+                      text: pixText,
+                      sender: 'corretor',
+                      triggerAi: false,
+                    });
+                    setState((prev) =>
+                      prev
+                        ? {
+                            ...prev,
+                            invoices: [created, ...prev.invoices],
+                            leads: prev.leads.map((l) => (l.id === payload.leadId ? updated : l)),
+                          }
                         : prev,
                     );
                   }}
@@ -380,9 +893,49 @@ export function App() {
                 />
               )}
 
+              {section === 'catalogo' && (
+                <CatalogRankingView
+                  isWhatsAppBusinessActive={state.isWhatsAppBusinessActive}
+                  businessAccountSource={state.businessAccountSource}
+                  businessProfileName={state.businessProfileName}
+                  items={state.catalogItems}
+                  config={state.catalogConfig}
+                  summary={state.catalogSummary}
+                  strategies={state.catalogStrategies}
+                  onSyncCatalog={async () => {
+                    const res = await syncBusinessCatalogApi();
+                    setState(res.state);
+                    return { message: res.message, liveSynced: res.liveSynced };
+                  }}
+                  onUpdateConfig={async (patch) => {
+                    const res = await updateCatalogConfigApi(patch);
+                    setState(res.state);
+                  }}
+                  onAddItem={async (payload) => {
+                    const res = await addCatalogItemApi(payload);
+                    setState(res.state);
+                  }}
+                  onUpdateItem={async (itemId, patch) => {
+                    const res = await updateCatalogItemApi(itemId, patch);
+                    setState(res.state);
+                  }}
+                  onDeleteItem={async (itemId) => {
+                    const res = await deleteCatalogItemApi(itemId);
+                    setState(res.state);
+                  }}
+                  onRecordEvent={async (itemId, type) => {
+                    const res = await recordCatalogItemEventApi(itemId, { type });
+                    setState(res.state);
+                  }}
+                  onOpenWhatsAppSettings={() => setSection('configuracoes')}
+                />
+              )}
+
               {section === 'simulador' && (
                 <SimulatorView
+                  activeNiche={state.activeNiche}
                   leads={state.leads}
+                  whatsappConnected={state.whatsappConnected}
                   onAttachProposal={async (leadId, creditAmount, termMonths, summary) => {
                     const updated = await updateLead(leadId, {
                       creditAmount,
@@ -396,6 +949,15 @@ export function App() {
                         : prev,
                     );
                   }}
+                  onGenerateCard={async (payload) => {
+                    const res = await generateSimulationCard(payload);
+                    setState((prev) =>
+                      prev
+                        ? { ...prev, leads: prev.leads.map((l) => (l.id === payload.leadId ? res.lead : l)) }
+                        : prev,
+                    );
+                    return { imageUrl: res.imageUrl, whatsappDelivered: res.whatsappDelivered };
+                  }}
                 />
               )}
 
@@ -403,6 +965,12 @@ export function App() {
                 <InvoicesView
                   invoices={state.invoices}
                   leads={state.leads}
+                  tenantSlug={state.activeTenant.slug}
+                  publicBaseUrl={state.settings.publicBaseUrl}
+                  pixWebhookConfig={state.pixWebhookConfig}
+                  pixWebhookLogs={state.pixWebhookLogs}
+                  pixWebhookSummary={state.pixWebhookSummary}
+                  pixWebhookProviders={state.pixWebhookProviders}
                   onCreateInvoice={async (payload) => {
                     const created = await createInvoice(payload);
                     setState((prev) =>
@@ -416,6 +984,105 @@ export function App() {
                         ? { ...prev, invoices: prev.invoices.map((inv) => (inv.id === id ? updated : inv)) }
                         : prev,
                     );
+                  }}
+                  onUpdatePixWebhookConfig={async (patch) => {
+                    const res = await updatePixWebhookConfigApi(patch);
+                    setState(res.state);
+                    return { rotatedSecret: res.rotatedSecret };
+                  }}
+                  onRotatePixWebhookSecret={async () => {
+                    const res = await rotatePixWebhookSecretApi();
+                    setState(res.state);
+                    return res.secret;
+                  }}
+                  onSimulatePixWebhook={async (payload) => {
+                    const res = await simulatePixWebhookApi(payload);
+                    setState(res.state);
+                    return {
+                      ok: res.ok,
+                      status: res.status,
+                      invoiceId: res.invoiceId,
+                      endToEndId: res.endToEndId,
+                      reason: res.reason,
+                      signedHeaderPreview: res.signedHeaderPreview,
+                    };
+                  }}
+                />
+              )}
+
+              {section === 'nichos' && (
+                <NichesView
+                  niches={state.niches}
+                  activeNicheId={state.activeNiche.id}
+                  currentCompanyName={state.settings.companyName}
+                  onApplyNiche={async (payload) => {
+                    const updatedState = await applyNiche(payload);
+                    setState(updatedState);
+                    setSelectedLeadId(updatedState.leads[0]?.id ?? null);
+                  }}
+                />
+              )}
+
+              {section === 'chaves' && (
+                <TenantApiKeysView
+                  tenants={state.tenants}
+                  activeTenantId={state.activeTenant.id}
+                  providers={state.aiProviders}
+                  vaultPersistent={state.vaultPersistent}
+                  onAddKey={async (tenantId, payload) => {
+                    const res = await addTenantAiKeyApi(tenantId, payload);
+                    setState(res.state);
+                  }}
+                  onUpdateKey={async (tenantId, keyId, patch) => {
+                    const res = await updateTenantAiKeyApi(tenantId, keyId, patch);
+                    setState(res.state);
+                  }}
+                  onDeleteKey={async (tenantId, keyId) => {
+                    const res = await deleteTenantAiKeyApi(tenantId, keyId);
+                    setState(res.state);
+                  }}
+                  onTestKey={async (tenantId, keyId) => {
+                    const res = await testTenantAiKeyApi(tenantId, keyId);
+                    setState(res.state);
+                    return res.result;
+                  }}
+                />
+              )}
+
+              {section === 'webhooks' && (
+                <TenantWebhooksView
+                  tenants={state.tenants}
+                  activeTenantId={state.activeTenant.id}
+                  eventSpecs={state.webhookEvents}
+                  presets={state.webhookPresets}
+                  vaultPersistent={state.vaultPersistent}
+                  onAddWebhook={async (tenantId, payload) => {
+                    const res = await addTenantWebhookApi(tenantId, payload);
+                    setState(res.state);
+                    return { generatedSecretOnce: res.generatedSecretOnce };
+                  }}
+                  onUpdateWebhook={async (tenantId, webhookId, patch) => {
+                    const res = await updateTenantWebhookApi(tenantId, webhookId, patch);
+                    setState(res.state);
+                    return { rotatedSecretOnce: res.rotatedSecretOnce };
+                  }}
+                  onDeleteWebhook={async (tenantId, webhookId) => {
+                    const res = await deleteTenantWebhookApi(tenantId, webhookId);
+                    setState(res.state);
+                  }}
+                  onTestWebhook={async (tenantId, webhookId, event) => {
+                    const res = await testTenantWebhookApi(tenantId, webhookId, event);
+                    setState(res.state);
+                    return res.delivery;
+                  }}
+                  onRetryDelivery={async (tenantId, webhookId, deliveryId) => {
+                    const res = await retryTenantWebhookDeliveryApi(
+                      tenantId,
+                      webhookId,
+                      deliveryId,
+                    );
+                    setState(res.state);
+                    return res.delivery;
                   }}
                 />
               )}
@@ -431,34 +1098,233 @@ export function App() {
                       prev ? { ...prev, sessions: [...prev.sessions, created] } : prev,
                     );
                   }}
-                  onUpdateSession={async (id, action) => {
-                    const updated = await updateSession(id, action);
+                  onUpdateSession={async (id, action, pairingPhone, accountType) => {
+                    const updated = await updateSession(id, action, pairingPhone, accountType);
                     setState((prev) =>
                       prev
                         ? { ...prev, sessions: prev.sessions.map((s) => (s.id === id ? updated : s)) }
                         : prev,
                     );
+                    if (action === 'set_account_type') {
+                      void reloadState();
+                    }
                   }}
                   onSaveSettings={async (patch) => {
                     const updated = await saveSettings(patch);
                     setState((prev) => (prev ? { ...prev, settings: updated } : prev));
                   }}
+                  onPreviewTts={async (payload) => previewTtsVoiceApi(payload)}
+                  onOpenApiKeys={() => setSection('chaves')}
+                  onOpenCatalog={() => setSection('catalogo')}
                 />
+              )}
+
+              {section === 'admin' && (
+                <>
+                  {!authReady || (isSuperAdmin && !state.adminAuthorized && syncingAdminState) ? (
+                    <div className="bg-white border border-slate-200 rounded-lg p-8 text-center space-y-2">
+                      <p className="text-sm font-medium text-slate-900">
+                        Verificando credenciais Super Admin...
+                      </p>
+                      <p className="text-xs text-slate-500">
+                        Validando token Google no servidor para liberar receita, gateways e licenças.
+                      </p>
+                    </div>
+                  ) : !user ? (
+                    <section className="max-w-xl mx-auto bg-white border border-slate-200 rounded-lg p-6 sm:p-8 space-y-5">
+                      <div className="flex items-start gap-3">
+                        <div className="w-10 h-10 rounded-lg bg-emerald-50 border border-emerald-200 flex items-center justify-center shrink-0">
+                          <Lock className="w-5 h-5 text-emerald-700" />
+                        </div>
+                        <div className="space-y-1">
+                          <h2 className="text-base font-semibold text-slate-900">
+                            Acesso Super Admin · ZapSaaSPro
+                          </h2>
+                          <p className="text-xs text-slate-600 leading-relaxed">
+                            O painel de Licenças, Faturamento Recorrente (MRR), Gateways (Stripe e
+                            Mercado Pago), Comissões de Parceiros, Supabase e Instalador Local é
+                            protegido por autenticação Google verificada no servidor.
+                          </p>
+                        </div>
+                      </div>
+
+                      {authError && (
+                        <div
+                          role="alert"
+                          className="bg-red-50 border border-red-200 rounded-md px-3.5 py-2.5 text-xs text-red-800"
+                        >
+                          {authError}
+                        </div>
+                      )}
+
+                      <div className="flex flex-wrap items-center gap-3 pt-1">
+                        <button
+                          type="button"
+                          disabled={signingIn}
+                          onClick={() => void signInWithGoogle()}
+                          className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors cursor-pointer disabled:opacity-60"
+                        >
+                          <LogIn className="w-4 h-4" />
+                          {signingIn ? 'Conectando ao Google...' : 'Entrar com Google (Super Admin)'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => navigateSurface('workspace', 'crm')}
+                          className="px-4 py-2.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer"
+                        >
+                          Voltar ao Painel CRM
+                        </button>
+                      </div>
+                    </section>
+                  ) : !isSuperAdmin || !state.adminAuthorized ? (
+                    <section className="max-w-xl mx-auto bg-white border border-slate-200 rounded-lg p-6 sm:p-8 space-y-5">
+                      <div className="flex items-start gap-3">
+                        <div className="w-10 h-10 rounded-lg bg-amber-50 border border-amber-200 flex items-center justify-center shrink-0">
+                          <ShieldAlert className="w-5 h-5 text-amber-700" />
+                        </div>
+                        <div className="space-y-1">
+                          <h2 className="text-base font-semibold text-slate-900">
+                            Acesso restrito ao Super Admin
+                          </h2>
+                          <p className="text-xs text-slate-600 leading-relaxed">
+                            Você está autenticado como{' '}
+                            <span className="font-mono font-medium text-slate-900">
+                              {user.email}
+                            </span>
+                            . Contas de tenant têm acesso isolado apenas ao próprio workspace e não
+                            visualizam receita global, licenças de outros clientes ou comissões.
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-3 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => navigateSurface('workspace', 'crm')}
+                          className="px-4 py-2.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors cursor-pointer"
+                        >
+                          Voltar ao meu Painel CRM
+                        </button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await signOut();
+                            await signInWithGoogle();
+                          }}
+                          className="inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer"
+                        >
+                          <LogIn className="w-3.5 h-3.5" />
+                          Trocar conta Google
+                        </button>
+                      </div>
+                    </section>
+                  ) : (
+                    <AdminLicensesView
+                      tenants={state.tenants}
+                      activeTenantId={state.activeTenant.id}
+                      niches={state.niches}
+                      telemetrySummary={state.telemetrySummary}
+                      telemetryEvents={state.telemetryEvents}
+                      mrrAnalytics={state.mrrAnalytics}
+                      billingTransactions={state.billingTransactions}
+                      gateways={state.gateways}
+                      partners={state.partners}
+                      commissions={state.commissions}
+                      supabaseConfig={state.supabaseConfig}
+                      onProvisionTenant={async (payload) => {
+                        const res = await provisionTenantApi(payload);
+                        setState(res.state);
+                      }}
+                      onActivateTenant={async (tenantId) => {
+                        const res = await activateTenantApi(tenantId);
+                        setState(res.state);
+                        setSelectedLeadId(res.state.leads[0]?.id ?? null);
+                        setSection('crm');
+                      }}
+                      onUpdateLicense={async (tenantId, patch) => {
+                        const res = await updateTenantLicenseApi(tenantId, patch);
+                        setState(res.state);
+                      }}
+                      onDeleteTenant={async (tenantId) => {
+                        const res = await deleteTenantApi(tenantId);
+                        setState(res.state);
+                      }}
+                      onValidateLicenseKey={async (licenseKey) => validateLicenseKeyApi(licenseKey)}
+                      onSendHeartbeat={async (tenantId) => {
+                        const res = await sendTenantHeartbeatApi({
+                          tenantId,
+                          latencyMs: 380 + Math.floor(Math.random() * 190),
+                        });
+                        setState(res.state);
+                      }}
+                      onRecordBillingPayment={async (payload) => {
+                        const res = await recordBillingTransactionApi(payload);
+                        setState(res.state);
+                      }}
+                      onSaveGateway={async (gatewayId, patch) => {
+                        const res = await updateGatewayConfigApi(gatewayId, patch);
+                        setState(res.state);
+                      }}
+                      onCreateCheckout={async (payload) => {
+                        const res = await createGatewayCheckoutApi(payload);
+                        return {
+                          checkoutUrl: res.checkoutUrl,
+                          sessionId: res.sessionId,
+                          message: res.message,
+                        };
+                      }}
+                      onAddPartner={async (payload) => {
+                        const res = await addPartnerApi(payload);
+                        setState(res.state);
+                      }}
+                      onUpdatePartnerStatus={async (partnerId, status) => {
+                        const res = await updatePartnerApi(partnerId, { status });
+                        setState(res.state);
+                      }}
+                      onDeletePartner={async (partnerId) => {
+                        const res = await deletePartnerApi(partnerId);
+                        setState(res.state);
+                      }}
+                      onUpdateCommissionStatus={async (commissionId, status) => {
+                        const res = await updateCommissionStatusApi(commissionId, status);
+                        setState(res.state);
+                      }}
+                      onSaveSupabaseConfig={async (patch) => {
+                        const res = await updateSupabaseConfigApi(patch);
+                        setState(res.state);
+                      }}
+                      onTestSupabase={async () => {
+                        const res = await testSupabaseConnectionApi();
+                        setState((prev) =>
+                          prev ? { ...prev, supabaseConfig: res.supabaseConfig } : prev,
+                        );
+                        return { ok: res.ok, message: res.message };
+                      }}
+                      onDownloadInstallerZip={async (tenantId, slug, options) => {
+                        await downloadTenantInstallerZip(tenantId, slug, options);
+                      }}
+                      onFetchSupabaseSql={async () => fetchSupabaseSchemaSql()}
+                    />
+                  )}
+                </>
               )}
             </>
           )}
         </main>
       </div>
 
-      <NewLeadModal
-        open={newLeadOpen}
-        onClose={() => setNewLeadOpen(false)}
-        onCreate={async (payload) => {
-          const created = await createLead(payload);
-          setState((prev) => (prev ? { ...prev, leads: [created, ...prev.leads] } : prev));
-          setSection('crm');
-        }}
-      />
+      {state && (
+        <NewLeadModal
+          open={newLeadOpen}
+          activeNiche={state.activeNiche}
+          onClose={() => setNewLeadOpen(false)}
+          onCreate={async (payload) => {
+            const created = await createLead(payload);
+            setState((prev) => (prev ? { ...prev, leads: [created, ...prev.leads] } : prev));
+            setSection('crm');
+          }}
+        />
+      )}
     </div>
   );
 }

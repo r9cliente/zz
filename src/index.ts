@@ -6,24 +6,164 @@ import { fileURLToPath } from 'node:url';
 import {
   buildPixCopyPaste,
   calculateConsortiumSimulation,
-  type ConsortiumCategory,
+  clampTtsSpeed,
+  formatBRL,
+  isValidTtsTone,
+  phoneToWhatsAppJid,
   type InvoiceStatus,
   type LeadStage,
+  type TtsVoiceName,
+  type TtsVoiceTone,
 } from './shared/consortium.js';
-import { generateConsortiumReply, hasGeminiKey } from './server/gemini.js';
-import { getTimeStampShort, store } from './server/store.js';
+import { NICHE_PRESETS } from './shared/niches.js';
+import {
+  AI_PROVIDER_SPECS,
+  validateCustomProviderUrl,
+  validateNewAiKeyInput,
+  type AiKeyRole,
+} from './shared/aiProviders.js';
+import {
+  WEBHOOK_EVENT_SPECS,
+  WEBHOOK_SYSTEM_PRESETS,
+  buildSamplePayloadForEvent,
+  validateNewWebhookInput,
+  validateWebhookHeaders,
+  validateWebhookUrl,
+  type WebhookEventType,
+  type WebhookSystemPresetId,
+} from './shared/webhooks.js';
+import {
+  generateTenantAwareReply,
+  hasAnyAiConfiguredForTenant,
+  synthesizeWithTenantOrEnv,
+  testTenantAiKey,
+  transcribeWithTenantOrEnv,
+} from './server/aiRouter.js';
+import { deleteTenantKeySecret, hasPersistentVaultSecret } from './server/keyVault.js';
+import {
+  ensureMediaDir,
+  extensionFromMime,
+  MEDIA_DIR,
+  renderProposalCardPng,
+  saveMediaBuffer,
+} from './server/media.js';
+import {
+  activateTenantWorkspace,
+  addPartnerAffiliate,
+  addTenantAiKey,
+  addTenantWebhook,
+  applyNicheEnvironment,
+  deletePartnerAffiliate,
+  deleteTenantAiKey,
+  deleteTenantWebhook,
+  getActiveNiche,
+  getActiveTenant,
+  getPublicGatewayConfigs,
+  getTenantAiKeys,
+  getTenantWebhookDeliveries,
+  getTenantWebhooks,
+  getTimeStampShort,
+  notifyStoreChanged,
+  persistTenantsState,
+  provisionTenant,
+  recordBillingPayment,
+  recordGatewayWebhookPing,
+  recordTenantTelemetry,
+  store,
+  subscribeStoreChanges,
+  updateCommissionStatus,
+  updateGatewayConfig,
+  updatePartnerAffiliate,
+  updateTenantAiKey,
+  updateTenantLicense,
+  updateTenantWebhook,
+  webhookHeadersVaultKey,
+  addTenantCatalogItem,
+  deleteTenantCatalogItem,
+  getTenantCatalogConfig,
+  getTenantCatalogItems,
+  getTenantRankedCatalog,
+  getWhatsAppBusinessStatus,
+  recordCatalogItemOffer,
+  recordCatalogItemSale,
+  recordCatalogMentionsFromText,
+  updateTenantCatalogConfig,
+  updateTenantCatalogItem,
+  getTenantPixWebhookConfig,
+  getTenantPixWebhookLogs,
+  getTenantPixWebhookSecret,
+  getTenantProcessedPixEndToEndIds,
+  recordTenantPixWebhookLog,
+  resolveTenantByIdentifier,
+  rotateTenantPixWebhookSecret,
+  updateTenantPixWebhookConfig,
+  webhookVaultKey,
+} from './server/store.js';
+import {
+  CATALOG_RANKING_STRATEGIES,
+  computeCatalogAnalyticsSummary,
+  isSafeCatalogExternalUrl,
+  validateNewCatalogItemInput,
+} from './shared/catalog.js';
+import {
+  PIX_WEBHOOK_PROVIDERS,
+  buildSamplePixWebhookPayload,
+  computePixWebhookSummary,
+  evaluatePixReconciliation,
+  isValidPixWebhookProvider,
+  normalizeInboundPixPayload,
+  type PixWebhookProviderId,
+} from './shared/pixWebhook.js';
+import {
+  signPixWebhookPayload,
+  verifyInboundPixWebhookAuth,
+} from './server/pixWebhookCrypto.js';
+import {
+  buildFallbackCopilotResult,
+  sanitizeLeadTags,
+} from './shared/inbox.js';
+import {
+  PLAN_SPECS,
+  calculateFleetTelemetrySummary,
+  evaluateLicenseStatus,
+  validateTenantSignupInput,
+  type LicenseStatus,
+  type PlanId,
+} from './shared/tenants.js';
+import {
+  computeMrrAnalytics,
+  evaluateTenantQuotaGate,
+  validateNewPartnerInput,
+  type BillingGatewayId,
+  type CommissionStatus,
+  type ExternalGatewayId,
+  type PartnerStatus,
+  type TransactionStatus,
+} from './shared/billing.js';
+import {
+  buildTenantInstallerFiles,
+  type SupabasePublicConfig,
+} from './shared/tenantInstaller.js';
+import {
+  createGatewayCheckoutSession,
+  verifyMercadoPagoWebhookSignature,
+  verifyStripeWebhookSignature,
+} from './server/billing.js';
+import { attachAuthMiddleware, requireSuperAdmin } from './server/auth.js';
+import { buildZipBuffer } from './server/zipBuilder.js';
+import {
+  dispatchWebhookToEndpoint,
+  emitTenantWebhookEvent,
+} from './server/webhookDispatcher.js';
+import { whatsappManager } from './server/whatsapp.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const rootDir = path.resolve(__dirname, '..');
 
-const VALID_CATEGORIES: ConsortiumCategory[] = ['imovel', 'automovel', 'pesados', 'servicos'];
 const VALID_STAGES: LeadStage[] = ['novo', 'qualificado', 'simulacao', 'proposta', 'fechado'];
 const VALID_INVOICE_STATUSES: InvoiceStatus[] = ['pendente', 'pago', 'vencido'];
-
-function isValidCategory(value: unknown): value is ConsortiumCategory {
-  return typeof value === 'string' && VALID_CATEGORIES.includes(value as ConsortiumCategory);
-}
+const VALID_VOICES: TtsVoiceName[] = ['Kore', 'Puck', 'Zephyr', 'Fenrir'];
 
 function isValidStage(value: unknown): value is LeadStage {
   return typeof value === 'string' && VALID_STAGES.includes(value as LeadStage);
@@ -33,53 +173,242 @@ function isValidInvoiceStatus(value: unknown): value is InvoiceStatus {
   return typeof value === 'string' && VALID_INVOICE_STATUSES.includes(value as InvoiceStatus);
 }
 
+function isValidVoice(value: unknown): value is TtsVoiceName {
+  return typeof value === 'string' && VALID_VOICES.includes(value as TtsVoiceName);
+}
+
+const supabaseRuntimeState: {
+  projectUrlOverride: string;
+  autoSyncTenants: boolean;
+  lastTestedAt?: string;
+  lastTestOk?: boolean;
+  lastTestMessage?: string;
+} = {
+  projectUrlOverride: '',
+  autoSyncTenants: true,
+};
+
+function readSupabaseSchemaSql(): string {
+  try {
+    const schemaPath = path.join(rootDir, 'supabase', 'schema.sql');
+    if (fs.existsSync(schemaPath)) {
+      return fs.readFileSync(schemaPath, 'utf-8');
+    }
+  } catch {
+    // ignore missing schema
+  }
+  return '-- Execute supabase/schema.sql no SQL Editor do Supabase.\n';
+}
+
+function getSupabasePublicConfig(): SupabasePublicConfig {
+  const projectUrl = (supabaseRuntimeState.projectUrlOverride || process.env.SUPABASE_URL || '').trim();
+  const anonKey = (process.env.SUPABASE_ANON_KEY || '').trim();
+  const serviceRole = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+  const anonKeyMasked =
+    anonKey.length > 10 ? `${anonKey.slice(0, 8)}...${anonKey.slice(-4)}` : anonKey ? 'configurada' : '';
+  return {
+    projectUrl,
+    anonKeyConfigured: Boolean(anonKey),
+    serviceRoleConfigured: Boolean(serviceRole),
+    anonKeyMasked,
+    autoSyncTenants: supabaseRuntimeState.autoSyncTenants,
+    rlsEnabled: true,
+    ...(supabaseRuntimeState.lastTestedAt ? { lastTestedAt: supabaseRuntimeState.lastTestedAt } : {}),
+    ...(typeof supabaseRuntimeState.lastTestOk === 'boolean'
+      ? { lastTestOk: supabaseRuntimeState.lastTestOk }
+      : {}),
+    ...(supabaseRuntimeState.lastTestMessage
+      ? { lastTestMessage: supabaseRuntimeState.lastTestMessage }
+      : {}),
+  };
+}
+
+function resolvePublicBaseUrl(req?: Request): string {
+  const configured = process.env.SUPER_ADMIN_URL?.trim() || store.settings.publicBaseUrl?.trim();
+  if (configured && configured.startsWith('http') && !configured.includes('localhost:3000')) {
+    return configured.replace(/\/+$/, '');
+  }
+  if (req) {
+    const proto = (req.headers['x-forwarded-proto'] as string | undefined)?.split(',')[0]?.trim() || req.protocol || 'http';
+    const host = (req.headers['x-forwarded-host'] as string | undefined)?.split(',')[0]?.trim() || req.get('host');
+    if (host) return `${proto}://${host}`;
+  }
+  return configured || 'http://localhost:3000';
+}
+
+function buildStatePayload(options?: { isSuperAdmin?: boolean }) {
+  const isSuperAdmin = Boolean(options?.isSuperAdmin);
+  const activeTenant = getActiveTenant();
+  const activeTenantAiKeys = getTenantAiKeys(activeTenant.id);
+  const visibleTenants = isSuperAdmin ? store.tenants : [activeTenant];
+  const bizStatus = getWhatsAppBusinessStatus();
+  const rankedCatalog = getTenantRankedCatalog(activeTenant.id);
+  const catalogConfig = getTenantCatalogConfig(activeTenant.id);
+  const catalogSummary = computeCatalogAnalyticsSummary(rankedCatalog);
+  const pixWebhookConfig = getTenantPixWebhookConfig(activeTenant.id);
+  const pixWebhookLogs = getTenantPixWebhookLogs(activeTenant.id);
+  const pixWebhookSummary = computePixWebhookSummary(pixWebhookLogs);
+  return {
+    leads: store.leads,
+    invoices: store.invoices,
+    sessions: store.sessions,
+    settings: store.settings,
+    activeNiche: getActiveNiche(),
+    activeTenant,
+    activeTenantAiKeys,
+    activeLicenseValidation: evaluateLicenseStatus(activeTenant),
+    tenants: visibleTenants,
+    telemetrySummary: calculateFleetTelemetrySummary(visibleTenants),
+    telemetryEvents: isSuperAdmin
+      ? store.telemetryEvents
+      : store.telemetryEvents.filter((e) => e.tenantId === activeTenant.id).slice(0, 15),
+    adminAuthorized: isSuperAdmin,
+    mrrAnalytics: isSuperAdmin
+      ? computeMrrAnalytics(store.tenants, store.billingTransactions, store.commissions)
+      : null,
+    billingTransactions: isSuperAdmin ? store.billingTransactions : [],
+    gateways: isSuperAdmin ? getPublicGatewayConfigs() : [],
+    partners: isSuperAdmin ? store.partners : [],
+    commissions: isSuperAdmin ? store.commissions : [],
+    supabaseConfig: getSupabasePublicConfig(),
+    isWhatsAppBusinessActive: bizStatus.isBusinessAccount,
+    businessAccountSource: bizStatus.source,
+    businessProfileName: bizStatus.businessProfileName ?? store.settings.companyName,
+    catalogItems: rankedCatalog,
+    catalogConfig,
+    catalogSummary,
+    catalogStrategies: CATALOG_RANKING_STRATEGIES,
+    pixWebhookConfig,
+    pixWebhookLogs,
+    pixWebhookSummary,
+    pixWebhookProviders: PIX_WEBHOOK_PROVIDERS,
+    aiProviders: AI_PROVIDER_SPECS,
+    webhookEvents: WEBHOOK_EVENT_SPECS,
+    webhookPresets: WEBHOOK_SYSTEM_PRESETS,
+    vaultPersistent: hasPersistentVaultSecret(),
+    niches: NICHE_PRESETS.map(({ seedLeads, seedInvoices, ...meta }) => ({
+      ...meta,
+      seedLeadCount: seedLeads.length,
+      seedInvoiceCount: seedInvoices.length,
+    })),
+    geminiConfigured: hasAnyAiConfiguredForTenant(activeTenantAiKeys),
+    whatsappConnected: whatsappManager.hasConnectedSession(),
+  };
+}
+
 export async function createApp() {
+  await ensureMediaDir();
   const app = express();
-  app.use(express.json({ limit: '2mb' }));
+  app.use(
+    express.json({
+      limit: '25mb',
+      verify: (req, _res, buf) => {
+        (req as Request).rawBody = buf;
+      },
+    }),
+  );
+  app.use(attachAuthMiddleware);
 
   app.get('/api/health', (_req: Request, res: Response) => {
     res.json({
       status: 'ok',
-      service: 'consorciobot-pro',
+      service: 'whatsapp-ai-saas',
+      engine: 'baileys',
+      activeNiche: store.settings.activeNicheId,
       timestamp: new Date().toISOString(),
       uptimeSeconds: Math.round(process.uptime()),
-      geminiConfigured: hasGeminiKey(),
+      geminiConfigured: hasAnyAiConfiguredForTenant(getTenantAiKeys(store.activeTenantId)),
+      whatsappConnected: whatsappManager.hasConnectedSession(),
     });
   });
 
-  app.get('/api/state', (_req: Request, res: Response) => {
-    res.json({
-      leads: store.leads,
-      invoices: store.invoices,
-      sessions: store.sessions,
-      settings: store.settings,
-      geminiConfigured: hasGeminiKey(),
+  app.get('/api/state', (req: Request, res: Response) => {
+    res.json(buildStatePayload({ isSuperAdmin: Boolean(req.authUser?.isSuperAdmin) }));
+  });
+
+  app.get('/api/events', (req: Request, res: Response) => {
+    res.setHeader('Content-Type', 'text/event-stream');
+    res.setHeader('Cache-Control', 'no-cache');
+    res.setHeader('Connection', 'keep-alive');
+    res.flushHeaders?.();
+
+    const sendState = () => {
+      res.write(`data: ${JSON.stringify(buildStatePayload())}\n\n`);
+    };
+
+    sendState();
+    const unsubscribe = subscribeStoreChanges(sendState);
+    const keepAlive = setInterval(() => {
+      res.write(': keepalive\n\n');
+    }, 20000);
+
+    req.on('close', () => {
+      clearInterval(keepAlive);
+      unsubscribe();
     });
+  });
+
+  app.post('/api/niche/apply', (req: Request, res: Response) => {
+    const body = req.body as Record<string, unknown>;
+    const nicheId = typeof body.nicheId === 'string' ? body.nicheId.trim() : '';
+    if (!nicheId) {
+      res.status(400).json({ error: 'Informe o nicho que deseja ativar.' });
+      return;
+    }
+    const loadDemoData = body.loadDemoData !== false;
+    const companyName = typeof body.companyName === 'string' ? body.companyName : undefined;
+    applyNicheEnvironment(nicheId, { loadDemoData, companyName });
+    res.json(buildStatePayload({ isSuperAdmin: Boolean(req.authUser?.isSuperAdmin) }));
+  });
+
+  app.get('/api/media/:filename', (req: Request, res: Response) => {
+    const rawParam = Array.isArray(req.params.filename)
+      ? req.params.filename[0]
+      : req.params.filename;
+    const safeName = path.basename(rawParam ?? '');
+    if (!safeName || safeName !== rawParam) {
+      res.status(400).json({ error: 'Nome de arquivo inválido.' });
+      return;
+    }
+    const filePath = path.join(MEDIA_DIR, safeName);
+    if (!fs.existsSync(filePath)) {
+      res.status(404).json({ error: 'Mídia não encontrada.' });
+      return;
+    }
+    res.sendFile(filePath);
   });
 
   app.post('/api/leads', (req: Request, res: Response) => {
     const body = req.body as Record<string, unknown>;
+    const activeNiche = getActiveNiche();
     const name = typeof body.name === 'string' ? body.name.trim() : '';
     const phone = typeof body.phone === 'string' ? body.phone.trim() : '';
     const creditAmount = Number(body.creditAmount);
-    const termMonths = Number(body.termMonths || 120);
-    const category = isValidCategory(body.category) ? body.category : 'imovel';
+    const termMonths = Number(body.termMonths || activeNiche.categories[0]?.defaultTerm || 12);
+    const requestedCat = typeof body.category === 'string' ? body.category.trim() : '';
+    const category =
+      activeNiche.categories.find((c) => c.id === requestedCat)?.id ??
+      activeNiche.categories[0]?.id ??
+      'geral';
     const notes = typeof body.notes === 'string' ? body.notes.trim() : '';
 
-    if (!name || !phone || !Number.isFinite(creditAmount) || creditAmount < 10000) {
+    if (!name || !phone || !Number.isFinite(creditAmount) || creditAmount <= 0) {
       res.status(400).json({
-        error: 'Informe nome, telefone WhatsApp e valor de carta de crédito (mínimo R$ 10.000).',
+        error: 'Informe nome, telefone WhatsApp e valor estimado maior que zero.',
       });
       return;
     }
+
+    const catLabel = activeNiche.categories.find((c) => c.id === category)?.label ?? category;
 
     const newLead = {
       id: `lead-${Date.now()}`,
       name,
       phone,
+      jid: phoneToWhatsAppJid(phone),
       category,
       creditAmount,
-      termMonths: Math.max(12, Math.min(240, Math.round(termMonths))),
+      termMonths: Math.max(1, Math.min(240, Math.round(termMonths))),
       stage: 'novo' as LeadStage,
       aiPaused: false,
       lastInteraction: `Hoje, ${getTimeStampShort()}`,
@@ -88,13 +417,32 @@ export async function createApp() {
         {
           id: `msg-${Date.now()}`,
           sender: 'cliente' as const,
-          text: `Olá, tenho interesse em consórcio (${category}) no valor de R$ ${creditAmount.toLocaleString('pt-BR')}.`,
+          text: `Olá, tenho interesse em ${catLabel} (${activeNiche.name}) no valor estimado de R$ ${creditAmount.toLocaleString('pt-BR')}.`,
           timestamp: getTimeStampShort(),
+          mediaType: 'text' as const,
         },
       ],
     };
 
     store.leads.unshift(newLead);
+    recordTenantTelemetry(
+      store.activeTenantId,
+      'message_text',
+      `Novo lead cadastrado no CRM: ${newLead.name} (${catLabel})`,
+      { leadsTotal: 1 },
+    );
+    emitTenantWebhookEvent(store.activeTenantId, 'lead.created', {
+      leadId: newLead.id,
+      name: newLead.name,
+      phone: newLead.phone,
+      category: newLead.category,
+      categoryLabel: catLabel,
+      stage: newLead.stage,
+      estimatedValueBRL: newLead.creditAmount,
+      termMonths: newLead.termMonths,
+      source: 'crm_manual',
+    });
+    notifyStoreChanged();
     res.status(201).json(newLead);
   });
 
@@ -106,13 +454,43 @@ export async function createApp() {
     }
 
     const body = req.body as Record<string, unknown>;
+    const previousStage = lead.stage;
+    if (typeof body.name === 'string' && body.name.trim()) {
+      lead.name = body.name.trim().slice(0, 100);
+    }
+    if (typeof body.phone === 'string' && body.phone.trim()) {
+      lead.phone = body.phone.trim().slice(0, 40);
+      lead.jid = phoneToWhatsAppJid(lead.phone);
+    }
+    if (typeof body.category === 'string' && body.category.trim()) {
+      lead.category = body.category.trim().slice(0, 60);
+    }
     if (isValidStage(body.stage)) lead.stage = body.stage;
     if (typeof body.aiPaused === 'boolean') lead.aiPaused = body.aiPaused;
-    if (typeof body.notes === 'string') lead.notes = body.notes.trim();
-    if (typeof body.creditAmount === 'number' && body.creditAmount >= 10000) {
+    if (typeof body.assignee === 'string') {
+      const cleanAssignee = body.assignee.trim().slice(0, 80);
+      if (cleanAssignee) {
+        lead.assignee = cleanAssignee;
+      } else {
+        delete lead.assignee;
+      }
+    }
+    if (Array.isArray(body.tags)) {
+      lead.tags = sanitizeLeadTags(body.tags);
+    }
+    if (typeof body.followUpAt === 'string') {
+      const cleanFollowUp = body.followUpAt.trim().slice(0, 40);
+      if (cleanFollowUp) {
+        lead.followUpAt = cleanFollowUp;
+      } else {
+        delete lead.followUpAt;
+      }
+    }
+    if (typeof body.notes === 'string') lead.notes = body.notes.trim().slice(0, 800);
+    if (typeof body.creditAmount === 'number' && Number.isFinite(body.creditAmount) && body.creditAmount > 0) {
       lead.creditAmount = body.creditAmount;
     }
-    if (typeof body.termMonths === 'number' && body.termMonths >= 12) {
+    if (typeof body.termMonths === 'number' && Number.isFinite(body.termMonths) && body.termMonths >= 1) {
       lead.termMonths = Math.round(body.termMonths);
     }
     if (typeof body.proposalNote === 'string' && body.proposalNote.trim()) {
@@ -121,10 +499,23 @@ export async function createApp() {
         sender: 'corretor',
         text: body.proposalNote.trim(),
         timestamp: getTimeStampShort(),
+        mediaType: 'text',
       });
       lead.lastInteraction = `Hoje, ${getTimeStampShort()}`;
     }
 
+    if (lead.stage !== previousStage) {
+      emitTenantWebhookEvent(store.activeTenantId, 'lead.stage_changed', {
+        leadId: lead.id,
+        name: lead.name,
+        phone: lead.phone,
+        previousStage,
+        currentStage: lead.stage,
+        estimatedValueBRL: lead.creditAmount,
+      });
+    }
+
+    notifyStoreChanged();
     res.json(lead);
   });
 
@@ -135,6 +526,7 @@ export async function createApp() {
       return;
     }
     store.leads.splice(idx, 1);
+    notifyStoreChanged();
     res.json({ deleted: true });
   });
 
@@ -148,61 +540,436 @@ export async function createApp() {
     const body = req.body as Record<string, unknown>;
     const text = typeof body.text === 'string' ? body.text.trim() : '';
     const sender = body.sender === 'corretor' ? 'corretor' : 'cliente';
-    const triggerAi = Boolean(body.triggerAi);
+    const isInternalNote = Boolean(body.isInternalNote);
+    const authorName =
+      typeof body.authorName === 'string' && body.authorName.trim()
+        ? body.authorName.trim().slice(0, 60)
+        : undefined;
+    const triggerAi = !isInternalNote && Boolean(body.triggerAi);
+    const sendAsVoiceTts = !isInternalNote && Boolean(body.sendAsVoiceTts);
+    const mediaBase64 = typeof body.mediaBase64 === 'string' ? body.mediaBase64 : '';
+    const mediaMimeType = typeof body.mediaMimeType === 'string' ? body.mediaMimeType : '';
+    const mediaType =
+      body.mediaType === 'image' || body.mediaType === 'audio' ? body.mediaType : 'text';
 
-    if (!text) {
-      res.status(400).json({ error: 'Digite uma mensagem antes de enviar.' });
+    if (!text && !mediaBase64) {
+      res.status(400).json({ error: 'Digite uma mensagem ou anexe uma imagem/áudio antes de enviar.' });
+      return;
+    }
+
+    if (isInternalNote) {
+      lead.messages.push({
+        id: `note-${Date.now()}`,
+        sender: 'corretor',
+        text: text.slice(0, 1500),
+        timestamp: getTimeStampShort(),
+        mediaType: 'text',
+        isInternalNote: true,
+        authorName: authorName ?? req.authUser?.email?.split('@')[0] ?? 'Equipe',
+      });
+      notifyStoreChanged();
+      res.json({ lead, aiError: null, whatsappDelivered: false });
+      return;
+    }
+
+    const activeTenant = getActiveTenant();
+    const quotaGate = evaluateTenantQuotaGate(
+      activeTenant,
+      mediaType === 'audio' || sendAsVoiceTts ? 'whatsapp_audio' : 'whatsapp_message',
+      store.sessions.length,
+    );
+    if (!quotaGate.allowed) {
+      res.status(quotaGate.httpStatus).json({ error: quotaGate.reason, code: quotaGate.code });
       return;
     }
 
     const time = getTimeStampShort();
-    lead.messages.push({
-      id: `msg-${Date.now()}`,
-      sender,
-      text,
-      timestamp: time,
-    });
-    lead.lastInteraction = `Hoje, ${time}`;
+    let mediaUrl: string | undefined;
+    let mediaBuffer: Buffer | undefined;
+    let transcript: string | undefined;
+    let whatsappDelivered = false;
+    let aiError: string | null = null;
+    const targetJid = lead.jid || phoneToWhatsAppJid(lead.phone);
 
-    const activeSession = store.sessions.find((s) => s.status === 'conectado');
-    if (activeSession) {
-      activeSession.messagesToday += 1;
-      activeSession.lastSync = `Hoje, ${time}`;
+    if (mediaBase64) {
+      const cleanBase64 = mediaBase64.includes(',') ? mediaBase64.split(',')[1] ?? '' : mediaBase64;
+      mediaBuffer = Buffer.from(cleanBase64, 'base64');
+      const resolvedMime =
+        mediaMimeType || (mediaType === 'image' ? 'image/png' : 'audio/webm');
+      const saved = await saveMediaBuffer(
+        mediaBuffer,
+        resolvedMime,
+        mediaType === 'image' ? 'crm-img' : 'crm-audio',
+      );
+      mediaUrl = saved.url;
+
+      if (mediaType === 'audio' && sender === 'cliente') {
+        try {
+          transcript = await transcribeWithTenantOrEnv(
+            getTenantAiKeys(store.activeTenantId),
+            mediaBuffer,
+            resolvedMime,
+          );
+        } catch (err) {
+          aiError = err instanceof Error ? err.message : 'Erro ao transcrever o áudio.';
+        }
+      }
     }
 
-    let aiError: string | null = null;
+    if (sender === 'corretor' && sendAsVoiceTts && text && !mediaBuffer) {
+      try {
+        const wavBuffer = await synthesizeWithTenantOrEnv(
+          getTenantAiKeys(store.activeTenantId),
+          text,
+          store.settings.ttsVoice,
+          store.settings.ttsTone,
+          store.settings.ttsSpeed,
+        );
+        const saved = await saveMediaBuffer(wavBuffer, 'audio/wav', 'broker-tts');
+        mediaUrl = saved.url;
+        mediaBuffer = wavBuffer;
+        transcript = text;
+        if (whatsappManager.hasConnectedSession()) {
+          whatsappDelivered = await whatsappManager.sendAudioPtt(targetJid, wavBuffer, 'wav');
+        }
+        lead.messages.push({
+          id: `msg-${Date.now()}`,
+          sender: 'corretor',
+          text,
+          timestamp: time,
+          mediaType: 'audio',
+          mediaUrl,
+          mediaMimeType: 'audio/wav',
+          transcript: text,
+          whatsappDelivered,
+        });
+      } catch (err) {
+        aiError = err instanceof Error ? err.message : 'Erro ao sintetizar áudio de voz.';
+        res.status(502).json({ error: aiError, lead, aiError });
+        return;
+      }
+    } else {
+      if (sender === 'corretor' && whatsappManager.hasConnectedSession()) {
+        try {
+          if (mediaType === 'image' && mediaBuffer) {
+            whatsappDelivered = await whatsappManager.sendImage(
+              targetJid,
+              mediaBuffer,
+              mediaMimeType || 'image/png',
+              text || undefined,
+            );
+          } else if (mediaType === 'audio' && mediaBuffer) {
+            whatsappDelivered = await whatsappManager.sendAudioPtt(
+              targetJid,
+              mediaBuffer,
+              extensionFromMime(mediaMimeType || 'audio/webm'),
+            );
+          } else if (text) {
+            whatsappDelivered = await whatsappManager.sendText(targetJid, text);
+          }
+        } catch (err) {
+          aiError =
+            err instanceof Error
+              ? `Falha no envio via WhatsApp (Baileys): ${err.message}`
+              : 'Falha ao entregar mensagem pelo WhatsApp.';
+        }
+      }
+
+      lead.messages.push({
+        id: `msg-${Date.now()}`,
+        sender,
+        text:
+          text ||
+          transcript ||
+          (mediaType === 'image' ? 'Imagem anexada' : 'Mensagem de voz'),
+        timestamp: time,
+        mediaType,
+        mediaUrl,
+        mediaMimeType: mediaMimeType || undefined,
+        transcript,
+        whatsappDelivered,
+      });
+    }
+
+    lead.lastInteraction = `Hoje, ${time}`;
+
+    if (sender === 'corretor' && text) {
+      recordCatalogMentionsFromText(store.activeTenantId, text);
+    }
+
     if (triggerAi && sender === 'cliente' && !lead.aiPaused) {
       try {
-        const reply = await generateConsortiumReply(lead, store.settings, text);
-        lead.messages.push({
-          id: `msg-${Date.now() + 1}`,
-          sender: 'ia',
-          text: reply,
-          timestamp: getTimeStampShort(),
+        const activeKeys = getTenantAiKeys(store.activeTenantId);
+        const bizStatus = getWhatsAppBusinessStatus();
+        const { text: replyText } = await generateTenantAwareReply(activeKeys, lead, store.settings, {
+          text: text || undefined,
+          imageBuffer: mediaType === 'image' ? mediaBuffer : undefined,
+          imageMimeType: mediaType === 'image' ? mediaMimeType || 'image/jpeg' : undefined,
+          audioTranscript: transcript,
+          businessCatalog: {
+            isBusinessAccount: bizStatus.isBusinessAccount,
+            businessProfileName: bizStatus.businessProfileName,
+            items: getTenantCatalogItems(store.activeTenantId),
+            config: getTenantCatalogConfig(store.activeTenantId),
+          },
         });
-        if (activeSession) {
-          activeSession.messagesToday += 1;
+        recordCatalogMentionsFromText(store.activeTenantId, replyText);
+
+        const shouldUseAudioReply =
+          (mediaType === 'audio' && store.settings.replyAudioWithAudio) || sendAsVoiceTts;
+
+        if (shouldUseAudioReply) {
+          const wavBuffer = await synthesizeWithTenantOrEnv(
+            activeKeys,
+            replyText,
+            store.settings.ttsVoice,
+            store.settings.ttsTone,
+            store.settings.ttsSpeed,
+          );
+          const savedReply = await saveMediaBuffer(wavBuffer, 'audio/wav', 'ai-tts');
+          let deliveredAi = false;
+          if (whatsappManager.hasConnectedSession()) {
+            deliveredAi = await whatsappManager
+              .sendAudioPtt(targetJid, wavBuffer, 'wav')
+              .catch(() => false);
+          }
+          lead.messages.push({
+            id: `msg-${Date.now() + 1}`,
+            sender: 'ia',
+            text: replyText,
+            timestamp: getTimeStampShort(),
+            mediaType: 'audio',
+            mediaUrl: savedReply.url,
+            mediaMimeType: 'audio/wav',
+            transcript: replyText,
+            whatsappDelivered: deliveredAi,
+          });
+        } else {
+          lead.messages.push({
+            id: `msg-${Date.now() + 1}`,
+            sender: 'ia',
+            text: replyText,
+            timestamp: getTimeStampShort(),
+            mediaType: 'text',
+          });
         }
       } catch (err) {
         aiError = err instanceof Error ? err.message : 'Erro ao consultar o modelo Gemini.';
       }
     }
 
-    res.json({ lead, aiError });
+    const usedAudio = mediaType === 'audio' || sendAsVoiceTts;
+    const usedImage = mediaType === 'image';
+    recordTenantTelemetry(
+      store.activeTenantId,
+      usedAudio ? 'audio_ptt' : usedImage ? 'image_card' : 'message_text',
+      usedAudio
+        ? `Áudio PTT processado na conversa com ${lead.name}`
+        : usedImage
+          ? `Imagem processada na conversa com ${lead.name}`
+          : `Mensagem trocada com ${lead.name}`,
+      {
+        messagesText: !usedAudio && !usedImage ? 1 : 0,
+        audiosProcessed: usedAudio ? 1 : 0,
+        imagesProcessed: usedImage ? 1 : 0,
+        aiRepliesCount: triggerAi && sender === 'cliente' && !lead.aiPaused && !aiError ? 1 : 0,
+      },
+    );
+
+    emitTenantWebhookEvent(
+      store.activeTenantId,
+      sender === 'cliente' ? 'message.received' : 'message.sent',
+      {
+        leadId: lead.id,
+        customerName: lead.name,
+        phone: lead.phone,
+        sender,
+        mediaType,
+        text: text || transcript || '',
+        whatsappDelivered,
+      },
+    );
+
+    notifyStoreChanged();
+    res.json({ lead, aiError, whatsappDelivered });
+  });
+
+  app.post('/api/leads/:id/copilot', async (req: Request, res: Response) => {
+    const lead = store.leads.find((l) => l.id === req.params.id);
+    if (!lead) {
+      res.status(404).json({ error: 'Lead não encontrado.' });
+      return;
+    }
+
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const mode =
+      body.mode === 'summarize' || body.mode === 'improve_draft'
+        ? body.mode
+        : 'suggest_reply';
+    const draft = typeof body.draft === 'string' ? body.draft.trim().slice(0, 1200) : '';
+
+    const niche = getActiveNiche();
+    const categoryLabel =
+      niche.categories.find((c) => c.id === lead.category)?.label ?? lead.category;
+    const stageLabel = niche.stageLabels[lead.stage] ?? lead.stage;
+    const rankedCatalog = getTenantRankedCatalog(store.activeTenantId);
+    const topProduct = rankedCatalog.find((p) => p.isEligibleForSales) ?? null;
+    const bizStatus = getWhatsAppBusinessStatus();
+    const activeKeys = getTenantAiKeys(store.activeTenantId);
+
+    const fallbackText = buildFallbackCopilotResult({
+      mode,
+      lead,
+      categoryLabel,
+      stageLabel,
+      draft,
+      topProduct: topProduct ? { name: topProduct.name, priceBRL: topProduct.priceBRL } : null,
+    });
+
+    if (!hasAnyAiConfiguredForTenant(activeKeys)) {
+      res.json({ text: fallbackText, usedLiveAi: false, mode });
+      return;
+    }
+
+    const copilotDirective =
+      mode === 'summarize'
+        ? 'MODO COPILOTO INTERNO: Gere um resumo executivo curto em 3 tópicos (bullets com •) para o atendente humano contendo: 1) Interesse/valor do cliente, 2) Contexto ou objeção atual, 3) Próximo passo comercial recomendado. Responda apenas os 3 tópicos em português.'
+        : mode === 'improve_draft' && draft
+          ? `MODO COPILOTO INTERNO: Reescreva e melhore o rascunho abaixo do atendente humano para WhatsApp, deixando natural, persuasivo, cordial e objetivo (máximo 3 frases, sem inventar valores). Rascunho: "${draft}"`
+          : 'MODO COPILOTO INTERNO: Sugira a melhor próxima mensagem pronta para o atendente humano enviar ao cliente no WhatsApp agora, respondendo ao contexto recente e conduzindo para o próximo passo comercial. Retorne apenas o texto da mensagem pronta.';
+
+    try {
+      const { text, providerUsed } = await generateTenantAwareReply(
+        activeKeys,
+        lead,
+        store.settings,
+        {
+          text: copilotDirective,
+          businessCatalog: {
+            isBusinessAccount: bizStatus.isBusinessAccount,
+            businessProfileName: bizStatus.businessProfileName,
+            items: getTenantCatalogItems(store.activeTenantId),
+            config: getTenantCatalogConfig(store.activeTenantId),
+          },
+        },
+      );
+      res.json({
+        text: text.trim() || fallbackText,
+        usedLiveAi: true,
+        providerName: providerUsed,
+        mode,
+      });
+    } catch {
+      res.json({ text: fallbackText, usedLiveAi: false, mode });
+    }
   });
 
   app.post('/api/simulations', (req: Request, res: Response) => {
     const body = req.body as Record<string, unknown>;
+    const activeNiche = getActiveNiche();
     const result = calculateConsortiumSimulation({
-      category: isValidCategory(body.category) ? body.category : 'imovel',
-      creditAmount: Number(body.creditAmount || 300000),
-      termMonths: Number(body.termMonths || 180),
-      adminFeePercent: Number(body.adminFeePercent ?? 16),
-      reserveFundPercent: Number(body.reserveFundPercent ?? 2),
-      bidPercent: Number(body.bidPercent ?? 25),
-      embeddedBidPercent: Number(body.embeddedBidPercent ?? 15),
+      mode: activeNiche.calculatorMode,
+      category: typeof body.category === 'string' ? body.category : activeNiche.categories[0]?.id ?? 'geral',
+      creditAmount: Number(body.creditAmount || activeNiche.categories[0]?.defaultValue || 1000),
+      termMonths: Number(body.termMonths || activeNiche.categories[0]?.defaultTerm || 12),
+      adminFeePercent: Number(body.adminFeePercent ?? (activeNiche.calculatorMode === 'consorcio' ? 16 : 0)),
+      reserveFundPercent: Number(body.reserveFundPercent ?? (activeNiche.calculatorMode === 'consorcio' ? 2 : 0)),
+      bidPercent: Number(body.bidPercent ?? 20),
+      embeddedBidPercent: Number(body.embeddedBidPercent ?? (activeNiche.calculatorMode === 'consorcio' ? 15 : 0)),
     });
     res.json(result);
+  });
+
+  app.post('/api/simulations/card', async (req: Request, res: Response) => {
+    const body = req.body as Record<string, unknown>;
+    const leadId = typeof body.leadId === 'string' ? body.leadId : '';
+    const lead = store.leads.find((l) => l.id === leadId);
+    if (!lead) {
+      res.status(404).json({ error: 'Lead não encontrado para gerar o card da proposta.' });
+      return;
+    }
+
+    const cardQuota = evaluateTenantQuotaGate(
+      getActiveTenant(),
+      'proposal_card',
+      store.sessions.length,
+    );
+    if (!cardQuota.allowed) {
+      res.status(cardQuota.httpStatus).json({ error: cardQuota.reason, code: cardQuota.code });
+      return;
+    }
+
+    const activeNiche = getActiveNiche();
+    const category =
+      typeof body.category === 'string' && body.category ? body.category : lead.category;
+    const categoryLabel =
+      activeNiche.categories.find((c) => c.id === category)?.label ?? category;
+
+    const simulation = calculateConsortiumSimulation({
+      mode: activeNiche.calculatorMode,
+      category,
+      creditAmount: Number(body.creditAmount || lead.creditAmount),
+      termMonths: Number(body.termMonths || lead.termMonths),
+      adminFeePercent: Number(body.adminFeePercent ?? (activeNiche.calculatorMode === 'consorcio' ? 16 : 0)),
+      reserveFundPercent: Number(body.reserveFundPercent ?? (activeNiche.calculatorMode === 'consorcio' ? 2 : 0)),
+      bidPercent: Number(body.bidPercent ?? 20),
+      embeddedBidPercent: Number(body.embeddedBidPercent ?? (activeNiche.calculatorMode === 'consorcio' ? 15 : 0)),
+    });
+
+    const pngBuffer = await renderProposalCardPng({
+      companyName: store.settings.companyName || activeNiche.name,
+      nicheName: activeNiche.name,
+      customerName: lead.name,
+      categoryLabel,
+      simulation,
+    });
+    const saved = await saveMediaBuffer(pngBuffer, 'image/png', 'proposta-card');
+    const caption = `Proposta ${categoryLabel} — Valor R$ ${simulation.creditAmount.toLocaleString('pt-BR')} (${simulation.termMonths}x de R$ ${simulation.fullInstallment.toLocaleString('pt-BR', { minimumFractionDigits: 2 })})`;
+
+    let whatsappDelivered = false;
+    if (whatsappManager.hasConnectedSession()) {
+      const targetJid = lead.jid || phoneToWhatsAppJid(lead.phone);
+      whatsappDelivered = await whatsappManager
+        .sendImage(targetJid, pngBuffer, 'image/png', caption)
+        .catch(() => false);
+    }
+
+    lead.creditAmount = simulation.creditAmount;
+    lead.termMonths = simulation.termMonths;
+    lead.stage = 'simulacao';
+    lead.lastInteraction = `Hoje, ${getTimeStampShort()}`;
+    lead.messages.push({
+      id: `msg-${Date.now()}`,
+      sender: 'corretor',
+      text: caption,
+      timestamp: getTimeStampShort(),
+      mediaType: 'image',
+      mediaUrl: saved.url,
+      mediaMimeType: 'image/png',
+      whatsappDelivered,
+    });
+
+    recordTenantTelemetry(
+      store.activeTenantId,
+      'image_card',
+      `Card PNG de proposta (${categoryLabel}) gerado para ${lead.name}`,
+      { imagesProcessed: 1 },
+    );
+
+    emitTenantWebhookEvent(store.activeTenantId, 'proposal.generated', {
+      leadId: lead.id,
+      customerName: lead.name,
+      category,
+      categoryLabel,
+      amountBRL: simulation.creditAmount,
+      termMonths: simulation.termMonths,
+      installmentBRL: simulation.fullInstallment,
+      cardImageUrl: saved.url,
+      whatsappDelivered,
+    });
+
+    notifyStoreChanged();
+    res.json({ lead, imageUrl: saved.url, whatsappDelivered });
   });
 
   app.get('/api/invoices/:id', (req: Request, res: Response) => {
@@ -242,6 +1009,16 @@ export async function createApp() {
     };
 
     store.invoices.unshift(invoice);
+    emitTenantWebhookEvent(store.activeTenantId, 'invoice.created', {
+      invoiceId: invoice.id,
+      leadId: invoice.leadId || null,
+      customerName: invoice.customerName,
+      description: invoice.description,
+      amountBRL: invoice.amount,
+      dueDate: invoice.dueDate,
+      status: invoice.status,
+    });
+    notifyStoreChanged();
     res.status(201).json(invoice);
   });
 
@@ -252,23 +1029,391 @@ export async function createApp() {
       return;
     }
     const body = req.body as Record<string, unknown>;
+    const previousStatus = invoice.status;
     if (isValidInvoiceStatus(body.status)) {
       invoice.status = body.status;
       if (body.status === 'pago') {
         invoice.paidAt = `2026-12-09 ${getTimeStampShort()}`;
+        invoice.paidVia = 'manual';
       } else {
         delete invoice.paidAt;
+        delete invoice.paidVia;
+        delete invoice.pixEndToEndId;
+        delete invoice.pixTxid;
+        delete invoice.pixPayerName;
+        delete invoice.pixProvider;
       }
     }
+    if (previousStatus !== 'pago' && invoice.status === 'pago') {
+      emitTenantWebhookEvent(store.activeTenantId, 'invoice.paid', {
+        invoiceId: invoice.id,
+        leadId: invoice.leadId || null,
+        customerName: invoice.customerName,
+        amountBRL: invoice.amount,
+        paidAt: invoice.paidAt ?? new Date().toISOString(),
+        paidVia: invoice.paidVia ?? 'manual',
+        status: invoice.status,
+      });
+    }
+    notifyStoreChanged();
     res.json(invoice);
+  });
+
+  // =========================================================================
+  // PIX INSTANT CONFIRMATION WEBHOOK (INBOUND PSP + CONFIG + SIMULATOR)
+  // =========================================================================
+
+  async function processInboundPixWebhook(params: {
+    tenantId: string;
+    payload: unknown;
+    rawBody: Buffer | string;
+    headers: {
+      signatureHeader?: string;
+      tokenHeader?: string;
+      asaasTokenHeader?: string;
+      authorizationHeader?: string;
+    };
+    simulated?: boolean;
+  }) {
+    const config = getTenantPixWebhookConfig(params.tenantId);
+    if (!config.enabled) {
+      return {
+        httpStatus: 403,
+        body: {
+          ok: false,
+          error: 'Webhook de confirmação instantânea de PIX está desativado para este tenant.',
+        },
+      };
+    }
+
+    const secret = getTenantPixWebhookSecret(params.tenantId);
+    const authCheck = verifyInboundPixWebhookAuth({
+      rawBody: params.rawBody,
+      secret,
+      headers: params.headers,
+    });
+
+    if (!authCheck.valid) {
+      const log = recordTenantPixWebhookLog(params.tenantId, {
+        provider: config.provider,
+        status: 'rejected_signature',
+        simulated: params.simulated,
+        message: authCheck.reason ?? 'Falha na autenticação do webhook PIX.',
+      });
+      return {
+        httpStatus: 401,
+        body: {
+          ok: false,
+          error: authCheck.reason ?? 'Assinatura ou token do webhook PIX inválido.',
+          log,
+        },
+      };
+    }
+
+    const normalized = normalizeInboundPixPayload(params.payload, config.provider);
+    if (!normalized) {
+      return {
+        httpStatus: 400,
+        body: {
+          ok: false,
+          error:
+            'Payload PIX inválido. Envie o formato BACEN/Efí (pix[]), Asaas, Mercado Pago, OpenPix ou JSON com invoiceId/txid e endToEndId.',
+        },
+      };
+    }
+
+    const processedIds = getTenantProcessedPixEndToEndIds(params.tenantId);
+    const outcome = evaluatePixReconciliation({
+      invoices: store.invoices,
+      event: normalized,
+      processedEndToEndIds: processedIds,
+      strictAmountCheck: config.strictAmountCheck,
+    });
+
+    let whatsappReceiptSent = false;
+
+    if (outcome.status === 'confirmed' && outcome.invoice) {
+      const invoice = outcome.invoice;
+      if (config.autoMarkInvoicePaid) {
+        invoice.status = 'pago';
+        invoice.paidAt = `${new Date().toISOString().slice(0, 10)} ${getTimeStampShort()}`;
+        invoice.paidVia = 'pix_webhook';
+        invoice.pixEndToEndId = normalized.endToEndId;
+        invoice.pixTxid = normalized.txid ?? invoice.id;
+        invoice.pixPayerName = normalized.payerName ?? invoice.customerName;
+        invoice.pixProvider = normalized.provider;
+      }
+
+      const linkedLead =
+        (invoice.leadId ? store.leads.find((l) => l.id === invoice.leadId) : undefined) ??
+        store.leads.find(
+          (l) => l.name.trim().toLowerCase() === invoice.customerName.trim().toLowerCase(),
+        );
+
+      if (linkedLead && config.autoMoveLeadToClosed && linkedLead.stage !== 'fechado') {
+        linkedLead.stage = 'fechado';
+        linkedLead.lastInteraction = getTimeStampShort();
+      }
+
+      if (linkedLead && config.autoSendWhatsAppReceipt) {
+        const receiptText = `Pagamento PIX confirmado instantaneamente! Recebemos ${formatBRL(
+          normalized.amountBRL ?? invoice.amount,
+        )} referente à fatura ${invoice.id} (${invoice.description}). Comprovante E2E: ${normalized.endToEndId}. Obrigado!`;
+
+        let delivered = false;
+        if (whatsappManager.hasConnectedSession()) {
+          const targetJid = linkedLead.jid || phoneToWhatsAppJid(linkedLead.phone);
+          delivered = await whatsappManager.sendText(targetJid, receiptText);
+        }
+        whatsappReceiptSent = delivered;
+        linkedLead.messages.push({
+          id: `msg-pix-${Date.now()}`,
+          sender: 'ia',
+          text: receiptText,
+          timestamp: getTimeStampShort(),
+          mediaType: 'text',
+          whatsappDelivered: delivered,
+        });
+        linkedLead.lastInteraction = getTimeStampShort();
+      }
+
+      emitTenantWebhookEvent(params.tenantId, 'invoice.paid', {
+        invoiceId: invoice.id,
+        leadId: invoice.leadId || linkedLead?.id || null,
+        customerName: invoice.customerName,
+        payerName: normalized.payerName ?? invoice.customerName,
+        amountBRL: normalized.amountBRL ?? invoice.amount,
+        paidAt: invoice.paidAt ?? normalized.paidAt,
+        paidVia: 'pix_webhook',
+        pixProvider: normalized.provider,
+        pixEndToEndId: normalized.endToEndId,
+        pixTxid: normalized.txid ?? invoice.id,
+        status: invoice.status,
+      });
+
+      const log = recordTenantPixWebhookLog(
+        params.tenantId,
+        {
+          provider: normalized.provider,
+          status: 'confirmed',
+          invoiceId: invoice.id,
+          txid: normalized.txid,
+          endToEndId: normalized.endToEndId,
+          amountBRL: normalized.amountBRL ?? invoice.amount,
+          payerName: normalized.payerName ?? invoice.customerName,
+          simulated: params.simulated,
+          whatsappReceiptSent,
+          message: outcome.reason,
+        },
+        normalized.endToEndId,
+      );
+
+      return {
+        httpStatus: 200,
+        body: {
+          ok: true,
+          status: 'confirmed',
+          authMethod: authCheck.method,
+          invoiceId: invoice.id,
+          endToEndId: normalized.endToEndId,
+          whatsappReceiptSent,
+          invoice,
+          log,
+        },
+      };
+    }
+
+    const log = recordTenantPixWebhookLog(params.tenantId, {
+      provider: normalized.provider,
+      status: outcome.status,
+      invoiceId: outcome.invoice?.id ?? normalized.invoiceRef,
+      txid: normalized.txid,
+      endToEndId: normalized.endToEndId,
+      amountBRL: normalized.amountBRL,
+      payerName: normalized.payerName,
+      simulated: params.simulated,
+      message: outcome.reason,
+    });
+
+    return {
+      httpStatus: outcome.status === 'amount_mismatch' ? 422 : 200,
+      body: {
+        ok: outcome.status === 'idempotent' || outcome.status === 'ignored',
+        idempotent: outcome.status === 'idempotent',
+        status: outcome.status,
+        invoiceId: outcome.invoice?.id ?? normalized.invoiceRef,
+        endToEndId: normalized.endToEndId,
+        reason: outcome.reason,
+        log,
+      },
+    };
+  }
+
+  app.get('/api/pix/webhook/config', (req: Request, res: Response) => {
+    const tenant = getActiveTenant();
+    const config = getTenantPixWebhookConfig(tenant.id);
+    const logs = getTenantPixWebhookLogs(tenant.id);
+    const baseUrl = resolvePublicBaseUrl(req);
+    const sampleInvoice =
+      store.invoices.find((inv) => inv.status !== 'pago') ??
+      store.invoices[0] ?? {
+        id: 'FAT-2026-085',
+        customerName: 'Cliente Exemplo',
+        amount: 1490,
+      };
+    res.json({
+      config,
+      logs,
+      summary: computePixWebhookSummary(logs),
+      providers: PIX_WEBHOOK_PROVIDERS,
+      webhookUrl: `${baseUrl}/api/pix/webhook/${encodeURIComponent(tenant.slug)}`,
+      samplePayload: buildSamplePixWebhookPayload(config.provider, sampleInvoice),
+    });
+  });
+
+  app.put('/api/pix/webhook/config', (req: Request, res: Response) => {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    let customSecret: string | undefined;
+    if (typeof body.customSecret === 'string' && body.customSecret.trim()) {
+      const candidate = body.customSecret.trim();
+      if (candidate.length < 12 || /\s/.test(candidate)) {
+        res.status(400).json({
+          error: 'O segredo personalizado do webhook PIX deve ter ao menos 12 caracteres e sem espaços.',
+        });
+        return;
+      }
+      customSecret = candidate;
+    }
+
+    const result = updateTenantPixWebhookConfig(store.activeTenantId, {
+      enabled: typeof body.enabled === 'boolean' ? body.enabled : undefined,
+      provider: isValidPixWebhookProvider(body.provider) ? body.provider : undefined,
+      autoMarkInvoicePaid:
+        typeof body.autoMarkInvoicePaid === 'boolean' ? body.autoMarkInvoicePaid : undefined,
+      autoMoveLeadToClosed:
+        typeof body.autoMoveLeadToClosed === 'boolean' ? body.autoMoveLeadToClosed : undefined,
+      autoSendWhatsAppReceipt:
+        typeof body.autoSendWhatsAppReceipt === 'boolean'
+          ? body.autoSendWhatsAppReceipt
+          : undefined,
+      strictAmountCheck:
+        typeof body.strictAmountCheck === 'boolean' ? body.strictAmountCheck : undefined,
+      customSecret,
+    });
+
+    res.json({
+      config: result.config,
+      rotatedSecret: result.rotatedSecret,
+      state: buildStatePayload({ isSuperAdmin: Boolean(req.authUser?.isSuperAdmin) }),
+    });
+  });
+
+  app.post('/api/pix/webhook/rotate-secret', (req: Request, res: Response) => {
+    const { secret, config } = rotateTenantPixWebhookSecret(store.activeTenantId);
+    res.json({
+      secret,
+      config,
+      state: buildStatePayload({ isSuperAdmin: Boolean(req.authUser?.isSuperAdmin) }),
+    });
+  });
+
+  app.post('/api/pix/webhook/simulate', async (req: Request, res: Response) => {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const invoiceId = typeof body.invoiceId === 'string' ? body.invoiceId.trim() : '';
+    const providerOverride = isValidPixWebhookProvider(body.provider)
+      ? (body.provider as PixWebhookProviderId)
+      : undefined;
+
+    const targetInvoice =
+      (invoiceId ? store.invoices.find((inv) => inv.id === invoiceId) : undefined) ??
+      store.invoices.find((inv) => inv.status !== 'pago') ??
+      store.invoices[0];
+
+    if (!targetInvoice) {
+      res.status(404).json({ error: 'Nenhuma fatura disponível para simular confirmação PIX.' });
+      return;
+    }
+
+    const tenantId = store.activeTenantId;
+    const config = getTenantPixWebhookConfig(tenantId);
+    const provider = providerOverride ?? config.provider;
+    const secret = getTenantPixWebhookSecret(tenantId);
+    const e2eId = `E18236120${new Date().toISOString().replace(/\D/g, '').slice(0, 12)}s${Math.floor(100000 + Math.random() * 900000)}`;
+    const samplePayload = buildSamplePixWebhookPayload(provider, targetInvoice, e2eId);
+    const rawBody = Buffer.from(JSON.stringify(samplePayload), 'utf8');
+    const signature = `sha256=${signPixWebhookPayload(rawBody, secret)}`;
+
+    const outcome = await processInboundPixWebhook({
+      tenantId,
+      payload: samplePayload,
+      rawBody,
+      headers: { signatureHeader: signature },
+      simulated: true,
+    });
+
+    res.status(outcome.httpStatus).json({
+      ...outcome.body,
+      samplePayload,
+      signedHeaderPreview: `X-Pix-Signature: ${signature.slice(0, 24)}...`,
+      state: buildStatePayload({ isSuperAdmin: Boolean(req.authUser?.isSuperAdmin) }),
+    });
+  });
+
+  const handlePublicPixWebhook = async (req: Request, res: Response) => {
+    const tenantSlug = Array.isArray(req.params.tenantSlug)
+      ? req.params.tenantSlug[0]
+      : req.params.tenantSlug;
+    const tenant = resolveTenantByIdentifier(tenantSlug);
+    const rawBody = req.rawBody ?? Buffer.from(JSON.stringify(req.body ?? {}), 'utf8');
+
+    const signatureHeader =
+      req.header('x-pix-signature') ??
+      req.header('x-signature') ??
+      req.header('x-webhook-signature') ??
+      undefined;
+    const tokenHeader = req.header('x-pix-token') ?? req.header('x-webhook-token') ?? undefined;
+    const asaasTokenHeader = req.header('asaas-access-token') ?? undefined;
+    const authorizationHeader = req.header('authorization') ?? undefined;
+
+    const outcome = await processInboundPixWebhook({
+      tenantId: tenant.id,
+      payload: req.body,
+      rawBody,
+      headers: {
+        signatureHeader,
+        tokenHeader,
+        asaasTokenHeader,
+        authorizationHeader,
+      },
+      simulated: false,
+    });
+
+    res.status(outcome.httpStatus).json(outcome.body);
+  };
+
+  app.post('/api/pix/webhook', (req: Request, res: Response) => {
+    void handlePublicPixWebhook(req, res);
+  });
+
+  app.post('/api/pix/webhook/:tenantSlug', (req: Request, res: Response) => {
+    void handlePublicPixWebhook(req, res);
   });
 
   app.post('/api/sessions', (req: Request, res: Response) => {
     const body = req.body as Record<string, unknown>;
     const name = typeof body.name === 'string' ? body.name.trim() : '';
     const phone = typeof body.phone === 'string' ? body.phone.trim() : '';
-    if (!name || !phone) {
-      res.status(400).json({ error: 'Informe o nome da sessão e o número WhatsApp.' });
+    if (!name) {
+      res.status(400).json({ error: 'Informe o nome da sessão WhatsApp.' });
+      return;
+    }
+    const sessionQuota = evaluateTenantQuotaGate(
+      getActiveTenant(),
+      'new_session',
+      store.sessions.length,
+    );
+    if (!sessionQuota.allowed) {
+      res.status(sessionQuota.httpStatus).json({ error: sessionQuota.reason, code: sessionQuota.code });
       return;
     }
     const id = `sess-${Date.now()}`;
@@ -276,38 +1421,239 @@ export async function createApp() {
       id,
       name,
       phone,
-      status: 'aguardando_qr' as const,
-      lastSync: 'Aguardando leitura',
-      qrPayload: `consorciobot://pair/${id}/${Date.now()}`,
+      status: 'desconectado' as const,
+      lastSync: 'Pronto para conectar via Baileys',
+      qrPayload: '',
       messagesToday: 0,
+      engine: 'baileys' as const,
     };
     store.sessions.push(session);
+    notifyStoreChanged();
     res.status(201).json(session);
   });
 
-  app.patch('/api/sessions/:id', (req: Request, res: Response) => {
-    const session = store.sessions.find((s) => s.id === req.params.id);
+  app.patch('/api/sessions/:id', async (req: Request, res: Response) => {
+    const sessionId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    const session = store.sessions.find((s) => s.id === sessionId);
     if (!session) {
       res.status(404).json({ error: 'Sessão não encontrada.' });
       return;
     }
+
     const body = req.body as Record<string, unknown>;
-    if (body.action === 'connect') {
-      session.status = 'conectado';
-      session.lastSync = `Hoje, ${getTimeStampShort()}`;
-    } else if (body.action === 'disconnect') {
-      session.status = 'desconectado';
-      session.lastSync = 'Desconectado manualmente';
-    } else if (body.action === 'refresh_qr') {
-      session.status = 'aguardando_qr';
-      session.qrPayload = `consorciobot://pair/${session.id}/${Date.now()}`;
-      session.lastSync = 'Novo QR gerado';
+    const action = typeof body.action === 'string' ? body.action : '';
+    const pairingPhone = typeof body.pairingPhone === 'string' ? body.pairingPhone.trim() : '';
+
+    try {
+      if (action === 'connect' || action === 'refresh_qr') {
+        const updated = await whatsappManager.connectSession(session.id, {
+          pairingPhone: pairingPhone || undefined,
+        });
+        res.json(updated);
+        return;
+      }
+      if (action === 'disconnect') {
+        const updated = await whatsappManager.disconnectSession(session.id, false);
+        res.json(updated ?? session);
+        return;
+      }
+      if (action === 'logout') {
+        const updated = await whatsappManager.disconnectSession(session.id, true);
+        res.json(updated ?? session);
+        return;
+      }
+      if (action === 'set_account_type') {
+        const accountType = body.accountType === 'personal' ? 'personal' : 'business';
+        session.accountType = accountType;
+        if (accountType === 'business' && !session.businessProfile) {
+          session.businessProfile = {
+            businessName: store.settings.companyName,
+            category: getActiveNiche().sector,
+          };
+        }
+        notifyStoreChanged();
+        res.json(session);
+        return;
+      }
+      if (action === 'sync_catalog') {
+        const syncResult = await whatsappManager.syncBusinessCatalog(session.id);
+        res.json({ session, syncResult });
+        return;
+      }
+      res.status(400).json({ error: 'Ação de sessão inválida.' });
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Erro ao atualizar sessão WhatsApp.',
+      });
     }
-    res.json(session);
+  });
+
+  // =========================================================================
+  // WHATSAPP BUSINESS CATALOG & SALES RANKING ROUTES
+  // =========================================================================
+
+  app.get('/api/catalog', (_req: Request, res: Response) => {
+    const tenantId = store.activeTenantId;
+    const bizStatus = getWhatsAppBusinessStatus();
+    const items = getTenantRankedCatalog(tenantId);
+    const config = getTenantCatalogConfig(tenantId);
+    res.json({
+      isWhatsAppBusinessActive: bizStatus.isBusinessAccount,
+      businessAccountSource: bizStatus.source,
+      businessProfileName: bizStatus.businessProfileName ?? store.settings.companyName,
+      items,
+      config,
+      summary: computeCatalogAnalyticsSummary(items),
+      strategies: CATALOG_RANKING_STRATEGIES,
+    });
+  });
+
+  app.post('/api/catalog/sync', async (req: Request, res: Response) => {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const sessionId = typeof body.sessionId === 'string' ? body.sessionId : undefined;
+    try {
+      const result = await whatsappManager.syncBusinessCatalog(sessionId);
+      res.json({
+        ...result,
+        state: buildStatePayload({ isSuperAdmin: Boolean(req.authUser?.isSuperAdmin) }),
+      });
+    } catch (err) {
+      res.status(500).json({
+        error:
+          err instanceof Error ? err.message : 'Erro ao sincronizar catálogo do WhatsApp Business.',
+      });
+    }
+  });
+
+  app.put('/api/catalog/config', (req: Request, res: Response) => {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const updated = updateTenantCatalogConfig(store.activeTenantId, {
+      prioritizeBusinessCatalog:
+        typeof body.prioritizeBusinessCatalog === 'boolean'
+          ? body.prioritizeBusinessCatalog
+          : undefined,
+      rankingStrategy: typeof body.rankingStrategy === 'string' ? (body.rankingStrategy as never) : undefined,
+      maxItemsInAiPrompt:
+        body.maxItemsInAiPrompt !== undefined ? Number(body.maxItemsInAiPrompt) : undefined,
+      autoSyncOnConnect:
+        typeof body.autoSyncOnConnect === 'boolean' ? body.autoSyncOnConnect : undefined,
+      autoDetectOfferMentions:
+        typeof body.autoDetectOfferMentions === 'boolean'
+          ? body.autoDetectOfferMentions
+          : undefined,
+      onlyInStock: typeof body.onlyInStock === 'boolean' ? body.onlyInStock : undefined,
+    });
+    res.json({
+      config: updated,
+      state: buildStatePayload({ isSuperAdmin: Boolean(req.authUser?.isSuperAdmin) }),
+    });
+  });
+
+  app.post('/api/catalog/items', (req: Request, res: Response) => {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const validation = validateNewCatalogItemInput(body);
+    if (!validation.valid) {
+      res.status(400).json({ error: validation.error });
+      return;
+    }
+    const created = addTenantCatalogItem(store.activeTenantId, {
+      name: String(body.name),
+      description: typeof body.description === 'string' ? body.description : '',
+      category: typeof body.category === 'string' ? body.category : getActiveNiche().name,
+      priceBRL: Number(body.priceBRL),
+      retailerId: typeof body.retailerId === 'string' ? body.retailerId : undefined,
+      productUrl: typeof body.productUrl === 'string' ? body.productUrl : undefined,
+      imageUrl: typeof body.imageUrl === 'string' ? body.imageUrl : undefined,
+      manualPriority: body.manualPriority !== undefined ? Number(body.manualPriority) : 70,
+      availability: body.availability === 'out_of_stock' ? 'out_of_stock' : 'in_stock',
+    });
+    res.status(201).json({
+      item: created,
+      state: buildStatePayload({ isSuperAdmin: Boolean(req.authUser?.isSuperAdmin) }),
+    });
+  });
+
+  app.patch('/api/catalog/items/:id', (req: Request, res: Response) => {
+    const itemId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    const body = (req.body ?? {}) as Record<string, unknown>;
+
+    if (typeof body.productUrl === 'string' && body.productUrl.trim() && !isSafeCatalogExternalUrl(body.productUrl)) {
+      res.status(400).json({ error: 'URL do produto deve usar HTTPS público válido.' });
+      return;
+    }
+    if (typeof body.imageUrl === 'string' && body.imageUrl.trim() && !isSafeCatalogExternalUrl(body.imageUrl)) {
+      res.status(400).json({ error: 'URL da imagem deve usar HTTPS público válido.' });
+      return;
+    }
+
+    const updated = updateTenantCatalogItem(store.activeTenantId, itemId, {
+      name: typeof body.name === 'string' ? body.name : undefined,
+      description: typeof body.description === 'string' ? body.description : undefined,
+      category: typeof body.category === 'string' ? body.category : undefined,
+      priceBRL: body.priceBRL !== undefined ? Number(body.priceBRL) : undefined,
+      retailerId: typeof body.retailerId === 'string' ? body.retailerId : undefined,
+      productUrl: typeof body.productUrl === 'string' ? body.productUrl : undefined,
+      imageUrl: typeof body.imageUrl === 'string' ? body.imageUrl : undefined,
+      manualPriority:
+        body.manualPriority !== undefined ? Number(body.manualPriority) : undefined,
+      availability:
+        body.availability === 'in_stock' || body.availability === 'out_of_stock'
+          ? body.availability
+          : undefined,
+      isHidden: typeof body.isHidden === 'boolean' ? body.isHidden : undefined,
+    });
+    if (!updated) {
+      res.status(404).json({ error: 'Item do catálogo não encontrado.' });
+      return;
+    }
+    res.json({
+      item: updated,
+      state: buildStatePayload({ isSuperAdmin: Boolean(req.authUser?.isSuperAdmin) }),
+    });
+  });
+
+  app.delete('/api/catalog/items/:id', (req: Request, res: Response) => {
+    const itemId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    const deleted = deleteTenantCatalogItem(store.activeTenantId, itemId);
+    if (!deleted) {
+      res.status(404).json({ error: 'Item do catálogo não encontrado.' });
+      return;
+    }
+    res.json({
+      deleted: true,
+      state: buildStatePayload({ isSuperAdmin: Boolean(req.authUser?.isSuperAdmin) }),
+    });
+  });
+
+  app.post('/api/catalog/items/:id/event', (req: Request, res: Response) => {
+    const itemId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const eventType = body.type === 'sale' ? 'sale' : 'offer';
+    const amountBRL =
+      body.amountBRL !== undefined && Number.isFinite(Number(body.amountBRL))
+        ? Number(body.amountBRL)
+        : undefined;
+
+    const updated =
+      eventType === 'sale'
+        ? recordCatalogItemSale(store.activeTenantId, itemId, amountBRL)
+        : recordCatalogItemOffer(store.activeTenantId, itemId);
+
+    if (!updated) {
+      res.status(404).json({ error: 'Item do catálogo não encontrado.' });
+      return;
+    }
+    res.json({
+      item: updated,
+      state: buildStatePayload({ isSuperAdmin: Boolean(req.authUser?.isSuperAdmin) }),
+    });
   });
 
   app.put('/api/settings', (req: Request, res: Response) => {
     const body = req.body as Record<string, unknown>;
+    if (typeof body.companyName === 'string' && body.companyName.trim()) {
+      store.settings.companyName = body.companyName.trim();
+    }
     if (typeof body.botNiche === 'string' && body.botNiche.trim()) {
       store.settings.botNiche = body.botNiche.trim();
     }
@@ -320,21 +1666,1016 @@ export async function createApp() {
     if (typeof body.simulateTyping === 'boolean') {
       store.settings.simulateTyping = body.simulateTyping;
     }
+    if (typeof body.replyAudioWithAudio === 'boolean') {
+      store.settings.replyAudioWithAudio = body.replyAudioWithAudio;
+    }
+    if (typeof body.ignoreGroups === 'boolean') {
+      store.settings.ignoreGroups = body.ignoreGroups;
+    }
+    if (isValidVoice(body.ttsVoice)) {
+      store.settings.ttsVoice = body.ttsVoice;
+    }
+    if (isValidTtsTone(body.ttsTone)) {
+      store.settings.ttsTone = body.ttsTone;
+    }
+    if (body.ttsSpeed !== undefined) {
+      store.settings.ttsSpeed = clampTtsSpeed(body.ttsSpeed);
+    }
     if (typeof body.autoFollowUpHours === 'number' && body.autoFollowUpHours >= 1) {
       store.settings.autoFollowUpHours = Math.min(168, Math.round(body.autoFollowUpHours));
     }
     if (typeof body.publicBaseUrl === 'string' && body.publicBaseUrl.trim()) {
       store.settings.publicBaseUrl = body.publicBaseUrl.trim();
     }
+    notifyStoreChanged();
     res.json(store.settings);
   });
 
+  app.post('/api/settings/tts-preview', async (req: Request, res: Response) => {
+    const body = req.body as Record<string, unknown>;
+    const voice: TtsVoiceName = isValidVoice(body.voice) ? body.voice : store.settings.ttsVoice;
+    const tone: TtsVoiceTone = isValidTtsTone(body.tone) ? body.tone : store.settings.ttsTone;
+    const speed =
+      body.speed !== undefined ? clampTtsSpeed(body.speed) : store.settings.ttsSpeed;
+    const sampleText =
+      typeof body.text === 'string' && body.text.trim().length > 0
+        ? body.text.trim().slice(0, 320)
+        : `Olá! Aqui é o assistente da ${store.settings.companyName || 'sua empresa'}. Posso te ajudar agora mesmo pelo WhatsApp?`;
+
+    const activeKeys = getTenantAiKeys(store.activeTenantId);
+    try {
+      const wavBuffer = await synthesizeWithTenantOrEnv(activeKeys, sampleText, voice, tone, speed);
+      const saved = await saveMediaBuffer(wavBuffer, 'audio/wav', 'tts-preview');
+      res.json({
+        audioUrl: saved.url,
+        mimeType: 'audio/wav',
+        voice,
+        tone,
+        speed,
+      });
+    } catch (err) {
+      const message =
+        err instanceof Error
+          ? err.message
+          : 'Não foi possível gerar a amostra de voz. Cadastre uma chave do Google Gemini em Chaves de API.';
+      res.status(400).json({ error: message });
+    }
+  });
+
+  app.post('/api/tenants/provision', (req: Request, res: Response) => {
+    const body = req.body as Record<string, unknown>;
+    const validation = validateTenantSignupInput({
+      companyName: typeof body.companyName === 'string' ? body.companyName : '',
+      ownerName: typeof body.ownerName === 'string' ? body.ownerName : '',
+      ownerEmail: typeof body.ownerEmail === 'string' ? body.ownerEmail : '',
+      ownerPhone: typeof body.ownerPhone === 'string' ? body.ownerPhone : '',
+      nicheId: typeof body.nicheId === 'string' ? body.nicheId : '',
+      planId: typeof body.planId === 'string' ? body.planId : 'trial',
+    });
+
+    if (!validation.valid) {
+      res.status(400).json({ error: validation.error });
+      return;
+    }
+
+    const activateImmediately = body.activateImmediately !== false;
+    const isAdminCaller = Boolean(req.authUser?.isSuperAdmin);
+    const partnerCode = typeof body.partnerCode === 'string' ? body.partnerCode.trim() : undefined;
+    // Public signups always start as Trial unless provisioned by a verified Super Admin
+    const enforcedPlanId: PlanId = isAdminCaller ? validation.data.planId : 'trial';
+    const tenant = provisionTenant({
+      ...validation.data,
+      planId: enforcedPlanId,
+      partnerCode,
+      ownerUid: req.authUser?.uid,
+      activateImmediately,
+    });
+    res.status(201).json({
+      tenant,
+      validation: evaluateLicenseStatus(tenant),
+      state: buildStatePayload({ isSuperAdmin: isAdminCaller }),
+    });
+  });
+
+  app.post('/api/tenants/:id/activate', requireSuperAdmin, (req: Request, res: Response) => {
+    const tenantId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    const tenant = activateTenantWorkspace(tenantId ?? '');
+    if (!tenant) {
+      res.status(404).json({ error: 'Tenant não encontrado.' });
+      return;
+    }
+    res.json({
+      tenant,
+      validation: evaluateLicenseStatus(tenant),
+      state: buildStatePayload({ isSuperAdmin: true }),
+    });
+  });
+
+  app.patch('/api/tenants/:id/license', requireSuperAdmin, (req: Request, res: Response) => {
+    const tenantId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    const body = req.body as Record<string, unknown>;
+    const validPlans: PlanId[] = ['trial', 'starter', 'pro', 'enterprise'];
+    const validStatuses: LicenseStatus[] = ['ativa', 'trial', 'carencia', 'suspensa', 'expirada'];
+
+    const planId =
+      typeof body.planId === 'string' && validPlans.includes(body.planId as PlanId)
+        ? (body.planId as PlanId)
+        : undefined;
+    const status =
+      typeof body.status === 'string' && validStatuses.includes(body.status as LicenseStatus)
+        ? (body.status as LicenseStatus)
+        : undefined;
+    const renewDays =
+      typeof body.renewDays === 'number' && Number.isFinite(body.renewDays) && body.renewDays > 0
+        ? Math.min(3650, Math.round(body.renewDays))
+        : undefined;
+    const graceHours =
+      typeof body.graceHours === 'number' && Number.isFinite(body.graceHours) && body.graceHours >= 0
+        ? Math.min(720, Math.round(body.graceHours))
+        : undefined;
+    const regenerateKey = Boolean(body.regenerateKey);
+
+    const updated = updateTenantLicense(tenantId ?? '', {
+      planId,
+      status,
+      renewDays,
+      graceHours,
+      regenerateKey,
+    });
+
+    if (!updated) {
+      res.status(404).json({ error: 'Tenant não encontrado para atualização de licença.' });
+      return;
+    }
+
+    res.json({
+      tenant: updated,
+      validation: evaluateLicenseStatus(updated),
+      state: buildStatePayload({ isSuperAdmin: true }),
+    });
+  });
+
+  app.delete('/api/tenants/:id', requireSuperAdmin, (req: Request, res: Response) => {
+    const tenantId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    if (store.tenants.length <= 1) {
+      res.status(400).json({ error: 'É necessário manter ao menos um tenant ativo na plataforma.' });
+      return;
+    }
+    const idx = store.tenants.findIndex((t) => t.id === tenantId);
+    if (idx === -1) {
+      res.status(404).json({ error: 'Tenant não encontrado.' });
+      return;
+    }
+    const [removed] = store.tenants.splice(idx, 1);
+    for (const k of removed.aiKeys ?? []) {
+      deleteTenantKeySecret(k.id);
+    }
+    for (const w of removed.webhooks ?? []) {
+      deleteTenantKeySecret(webhookVaultKey(w.id));
+      deleteTenantKeySecret(webhookHeadersVaultKey(w.id));
+    }
+    if (store.activeTenantId === removed.id && store.tenants[0]) {
+      activateTenantWorkspace(store.tenants[0].id);
+    } else {
+      persistTenantsState();
+      notifyStoreChanged();
+    }
+    res.json({ deleted: true, state: buildStatePayload({ isSuperAdmin: true }) });
+  });
+
+  // Per-tenant local desktop installer (.zip) — available to Super Admin or the active tenant
+  app.get('/api/tenants/:id/installer.zip', (req: Request, res: Response) => {
+    const tenantId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    const activeTenant = getActiveTenant();
+    const isAdmin = Boolean(req.authUser?.isSuperAdmin);
+    if (!isAdmin && tenantId !== activeTenant.id) {
+      res.status(403).json({
+        error: 'Você só pode baixar o instalador local do seu próprio tenant.',
+      });
+      return;
+    }
+    const tenant = store.tenants.find((t) => t.id === tenantId);
+    if (!tenant) {
+      res.status(404).json({ error: 'Tenant não encontrado.' });
+      return;
+    }
+
+    const customUrl = typeof req.query.superAdminUrl === 'string' ? req.query.superAdminUrl : '';
+    const customSupabaseUrl = typeof req.query.supabaseUrl === 'string' ? req.query.supabaseUrl : '';
+    const customPort = Number(req.query.port || 3000);
+    const supabaseCfg = getSupabasePublicConfig();
+
+    const files = buildTenantInstallerFiles(
+      tenant,
+      {
+        superAdminUrl: customUrl || resolvePublicBaseUrl(req),
+        supabaseUrl: customSupabaseUrl || supabaseCfg.projectUrl,
+        supabaseAnonKey: process.env.SUPABASE_ANON_KEY || '',
+        appPort: Number.isFinite(customPort) ? customPort : 3000,
+      },
+      readSupabaseSchemaSql(),
+    );
+
+    const zipBuffer = buildZipBuffer(
+      files.map((f) => ({
+        name: `zapsaaspro-${tenant.slug}/${f.filename}`,
+        content: f.content,
+      })),
+    );
+
+    res.setHeader('Content-Type', 'application/zip');
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="instalador-zapsaaspro-${tenant.slug}.zip"`,
+    );
+    res.send(zipBuffer);
+  });
+
+  app.get('/api/supabase/schema.sql', (_req: Request, res: Response) => {
+    res.setHeader('Content-Type', 'text/sql; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="zapsaaspro-supabase-schema.sql"');
+    res.send(readSupabaseSchemaSql());
+  });
+
+  // --- Super Admin Recurring Revenue (MRR), Gateways, Partners, Commissions & Supabase Routes ---
+  app.get('/api/admin/overview', requireSuperAdmin, (_req: Request, res: Response) => {
+    res.json(buildStatePayload({ isSuperAdmin: true }));
+  });
+
+  app.put('/api/admin/billing/gateways/:id', requireSuperAdmin, (req: Request, res: Response) => {
+    const gatewayId = (Array.isArray(req.params.id) ? req.params.id[0] : req.params.id) as string;
+    if (gatewayId !== 'stripe' && gatewayId !== 'mercadopago') {
+      res.status(400).json({ error: 'Gateway inválido. Utilize stripe ou mercadopago.' });
+      return;
+    }
+    const body = req.body as Record<string, unknown>;
+    const updated = updateGatewayConfig(gatewayId as ExternalGatewayId, {
+      enabled: typeof body.enabled === 'boolean' ? body.enabled : undefined,
+      mode: body.mode === 'live' || body.mode === 'test' ? body.mode : undefined,
+      acceptPix: typeof body.acceptPix === 'boolean' ? body.acceptPix : undefined,
+      acceptCard: typeof body.acceptCard === 'boolean' ? body.acceptCard : undefined,
+      acceptBoleto: typeof body.acceptBoleto === 'boolean' ? body.acceptBoleto : undefined,
+      autoRenewLicenses:
+        typeof body.autoRenewLicenses === 'boolean' ? body.autoRenewLicenses : undefined,
+      planPriceIds:
+        body.planPriceIds && typeof body.planPriceIds === 'object'
+          ? (body.planPriceIds as Partial<Record<Exclude<PlanId, 'trial'>, string>>)
+          : undefined,
+    });
+    res.json({ gateway: updated, state: buildStatePayload({ isSuperAdmin: true }) });
+  });
+
+  app.post('/api/admin/billing/checkout', requireSuperAdmin, async (req: Request, res: Response) => {
+    const body = req.body as Record<string, unknown>;
+    const gateway = body.gateway === 'mercadopago' ? 'mercadopago' : 'stripe';
+    const tenantId = typeof body.tenantId === 'string' ? body.tenantId.trim() : '';
+    const planIdRaw = typeof body.planId === 'string' ? body.planId.trim() : 'pro';
+    const validPaidPlans: Array<Exclude<PlanId, 'trial'>> = ['starter', 'pro', 'enterprise'];
+    const planId = validPaidPlans.includes(planIdRaw as Exclude<PlanId, 'trial'>)
+      ? (planIdRaw as Exclude<PlanId, 'trial'>)
+      : 'pro';
+
+    const tenant = store.tenants.find((t) => t.id === tenantId);
+    if (!tenant) {
+      res.status(404).json({ error: 'Tenant não encontrado para gerar link de checkout.' });
+      return;
+    }
+
+    try {
+      const result = await createGatewayCheckoutSession({
+        gateway,
+        gatewayConfig: store.gatewayConfigs[gateway],
+        tenant,
+        planId,
+        publicBaseUrl: resolvePublicBaseUrl(req),
+      });
+      res.json(result);
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'Falha ao criar sessão de checkout no gateway.',
+      });
+    }
+  });
+
+  app.post('/api/admin/billing/transactions', requireSuperAdmin, (req: Request, res: Response) => {
+    const body = req.body as Record<string, unknown>;
+    const tenantId = typeof body.tenantId === 'string' ? body.tenantId.trim() : '';
+    const validPlans: PlanId[] = ['trial', 'starter', 'pro', 'enterprise'];
+    const planId = validPlans.includes(body.planId as PlanId) ? (body.planId as PlanId) : 'pro';
+    const validGateways: BillingGatewayId[] = ['stripe', 'mercadopago', 'manual_pix'];
+    const gateway = validGateways.includes(body.gateway as BillingGatewayId)
+      ? (body.gateway as BillingGatewayId)
+      : 'manual_pix';
+    const validStatuses: TransactionStatus[] = ['pago', 'pendente', 'falhou', 'estornado'];
+    const status = validStatuses.includes(body.status as TransactionStatus)
+      ? (body.status as TransactionStatus)
+      : 'pago';
+    const grossAmountBRL = Number(body.grossAmountBRL ?? PLAN_SPECS[planId].monthlyPriceBRL);
+    if (!Number.isFinite(grossAmountBRL) || grossAmountBRL < 0 || grossAmountBRL > 1_000_000) {
+      res.status(400).json({ error: 'Informe um valor bruto válido em R$.' });
+      return;
+    }
+
+    const result = recordBillingPayment({
+      tenantId,
+      planId,
+      gateway,
+      grossAmountBRL,
+      status,
+      partnerId: typeof body.partnerId === 'string' ? body.partnerId.trim() : undefined,
+      partnerCode: typeof body.partnerCode === 'string' ? body.partnerCode.trim() : undefined,
+      billingCycleDays:
+        typeof body.billingCycleDays === 'number' ? body.billingCycleDays : 30,
+      externalRef: typeof body.externalRef === 'string' ? body.externalRef.trim() : undefined,
+      note: typeof body.note === 'string' ? body.note.trim() : undefined,
+      renewLicense: body.renewLicense !== false,
+    });
+
+    if (!result) {
+      res.status(404).json({ error: 'Tenant não encontrado para registrar cobrança.' });
+      return;
+    }
+
+    res.status(201).json({
+      ...result,
+      state: buildStatePayload({ isSuperAdmin: true }),
+    });
+  });
+
+  app.post('/api/admin/partners', requireSuperAdmin, (req: Request, res: Response) => {
+    const body = req.body as Record<string, unknown>;
+    const check = validateNewPartnerInput({
+      name: body.name,
+      email: body.email,
+      referralCode: body.referralCode,
+      commissionRatePercent: body.commissionRatePercent,
+      pixKey: body.pixKey,
+    });
+    if (!check.valid) {
+      res.status(400).json({ error: check.error });
+      return;
+    }
+    try {
+      const partner = addPartnerAffiliate(check.data);
+      res.status(201).json({ partner, state: buildStatePayload({ isSuperAdmin: true }) });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Erro ao criar parceiro.' });
+    }
+  });
+
+  app.patch('/api/admin/partners/:id', requireSuperAdmin, (req: Request, res: Response) => {
+    const partnerId = (Array.isArray(req.params.id) ? req.params.id[0] : req.params.id) ?? '';
+    const body = req.body as Record<string, unknown>;
+    const status =
+      body.status === 'ativo' || body.status === 'pausado'
+        ? (body.status as PartnerStatus)
+        : undefined;
+    const updated = updatePartnerAffiliate(partnerId, {
+      name: typeof body.name === 'string' ? body.name : undefined,
+      email: typeof body.email === 'string' ? body.email : undefined,
+      commissionRatePercent:
+        typeof body.commissionRatePercent === 'number' ? body.commissionRatePercent : undefined,
+      pixKey: typeof body.pixKey === 'string' ? body.pixKey : undefined,
+      status,
+    });
+    if (!updated) {
+      res.status(404).json({ error: 'Parceiro não encontrado.' });
+      return;
+    }
+    res.json({ partner: updated, state: buildStatePayload({ isSuperAdmin: true }) });
+  });
+
+  app.delete('/api/admin/partners/:id', requireSuperAdmin, (req: Request, res: Response) => {
+    const partnerId = (Array.isArray(req.params.id) ? req.params.id[0] : req.params.id) ?? '';
+    const deleted = deletePartnerAffiliate(partnerId);
+    if (!deleted) {
+      res.status(404).json({ error: 'Parceiro não encontrado.' });
+      return;
+    }
+    res.json({ deleted: true, state: buildStatePayload({ isSuperAdmin: true }) });
+  });
+
+  app.patch('/api/admin/commissions/:id', requireSuperAdmin, (req: Request, res: Response) => {
+    const commissionId = (Array.isArray(req.params.id) ? req.params.id[0] : req.params.id) ?? '';
+    const body = req.body as Record<string, unknown>;
+    const validStatuses: CommissionStatus[] = ['pendente', 'aprovada', 'paga', 'cancelada'];
+    if (!validStatuses.includes(body.status as CommissionStatus)) {
+      res.status(400).json({ error: 'Status de comissão inválido.' });
+      return;
+    }
+    const updated = updateCommissionStatus(commissionId, body.status as CommissionStatus);
+    if (!updated) {
+      res.status(404).json({ error: 'Comissão não encontrada.' });
+      return;
+    }
+    res.json({ commission: updated, state: buildStatePayload({ isSuperAdmin: true }) });
+  });
+
+  app.put('/api/admin/supabase/config', requireSuperAdmin, (req: Request, res: Response) => {
+    const body = req.body as Record<string, unknown>;
+    if (typeof body.projectUrl === 'string') {
+      const trimmed = body.projectUrl.trim().replace(/\/+$/, '');
+      if (trimmed) {
+        try {
+          const parsed = new URL(trimmed);
+          if (parsed.protocol !== 'https:' || !parsed.hostname.endsWith('.supabase.co')) {
+            res.status(400).json({
+              error: 'A URL do Supabase deve usar HTTPS no formato https://<projeto>.supabase.co',
+            });
+            return;
+          }
+          supabaseRuntimeState.projectUrlOverride = parsed.origin;
+        } catch {
+          res.status(400).json({ error: 'URL do projeto Supabase inválida.' });
+          return;
+        }
+      } else {
+        supabaseRuntimeState.projectUrlOverride = '';
+      }
+    }
+    if (typeof body.autoSyncTenants === 'boolean') {
+      supabaseRuntimeState.autoSyncTenants = body.autoSyncTenants;
+    }
+    notifyStoreChanged();
+    res.json({
+      supabaseConfig: getSupabasePublicConfig(),
+      state: buildStatePayload({ isSuperAdmin: true }),
+    });
+  });
+
+  app.post('/api/admin/supabase/test', requireSuperAdmin, async (_req: Request, res: Response) => {
+    const cfg = getSupabasePublicConfig();
+    if (!cfg.projectUrl) {
+      res.status(400).json({
+        error: 'Informe a URL do projeto Supabase (ex: https://seu-projeto.supabase.co) ou configure SUPABASE_URL no servidor.',
+      });
+      return;
+    }
+    const apiKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY || '').trim();
+    const start = Date.now();
+    try {
+      const parsed = new URL(cfg.projectUrl);
+      if (parsed.protocol !== 'https:' || !parsed.hostname.endsWith('.supabase.co')) {
+        res.status(400).json({ error: 'URL Supabase inválida para teste de conectividade.' });
+        return;
+      }
+      const probe = await fetch(`${parsed.origin}/rest/v1/`, {
+        method: 'GET',
+        headers: apiKey ? { apikey: apiKey, Authorization: `Bearer ${apiKey}` } : {},
+      });
+      const latencyMs = Date.now() - start;
+      const ok = probe.status >= 200 && probe.status < 500;
+      supabaseRuntimeState.lastTestedAt = new Date().toISOString();
+      supabaseRuntimeState.lastTestOk = ok;
+      supabaseRuntimeState.lastTestMessage = ok
+        ? `Projeto Supabase acessível (HTTP ${probe.status} · ${latencyMs} ms).`
+        : `Resposta inesperada do Supabase (HTTP ${probe.status}).`;
+      res.json({
+        ok,
+        latencyMs,
+        message: supabaseRuntimeState.lastTestMessage,
+        supabaseConfig: getSupabasePublicConfig(),
+      });
+    } catch (err) {
+      supabaseRuntimeState.lastTestedAt = new Date().toISOString();
+      supabaseRuntimeState.lastTestOk = false;
+      supabaseRuntimeState.lastTestMessage =
+        err instanceof Error ? err.message : 'Falha de rede ao alcançar o projeto Supabase.';
+      res.status(502).json({
+        ok: false,
+        message: supabaseRuntimeState.lastTestMessage,
+        supabaseConfig: getSupabasePublicConfig(),
+      });
+    }
+  });
+
+  app.post('/api/tenants/:id/ai-keys', (req: Request, res: Response) => {
+    const tenantId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    const body = req.body as Record<string, unknown>;
+    const validation = validateNewAiKeyInput({
+      providerId: typeof body.providerId === 'string' ? body.providerId : '',
+      label: typeof body.label === 'string' ? body.label : '',
+      apiKey: typeof body.apiKey === 'string' ? body.apiKey : '',
+      model: typeof body.model === 'string' ? body.model : '',
+      role: typeof body.role === 'string' ? body.role : 'geral',
+      baseUrl: typeof body.baseUrl === 'string' ? body.baseUrl : undefined,
+      isDefault: Boolean(body.isDefault),
+    });
+
+    if (!validation.valid) {
+      res.status(400).json({ error: validation.error });
+      return;
+    }
+
+    const created = addTenantAiKey(tenantId ?? '', validation.data);
+    if (!created) {
+      res.status(404).json({ error: 'Tenant não encontrado.' });
+      return;
+    }
+
+    res.status(201).json({ key: created, state: buildStatePayload() });
+  });
+
+  app.patch('/api/tenants/:id/ai-keys/:keyId', (req: Request, res: Response) => {
+    const tenantId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    const keyId = Array.isArray(req.params.keyId) ? req.params.keyId[0] : req.params.keyId;
+    const body = req.body as Record<string, unknown>;
+
+    const validRoles: AiKeyRole[] = ['geral', 'chat_visao', 'audio_voz', 'fallback'];
+    const role =
+      typeof body.role === 'string' && validRoles.includes(body.role as AiKeyRole)
+        ? (body.role as AiKeyRole)
+        : undefined;
+
+    let baseUrlPatch: string | undefined;
+    if (typeof body.baseUrl === 'string' && body.baseUrl.trim()) {
+      const check = validateCustomProviderUrl(body.baseUrl);
+      if (!check.valid) {
+        res.status(400).json({ error: check.error });
+        return;
+      }
+      baseUrlPatch = check.normalizedUrl;
+    }
+
+    if (typeof body.apiKey === 'string' && body.apiKey.trim()) {
+      const candidate = body.apiKey.trim();
+      if (candidate.length < 8 || /\s/.test(candidate)) {
+        res.status(400).json({ error: 'Chave de API inválida (mínimo 8 caracteres, sem espaços).' });
+        return;
+      }
+    }
+
+    const updated = updateTenantAiKey(tenantId ?? '', keyId ?? '', {
+      label: typeof body.label === 'string' ? body.label : undefined,
+      model: typeof body.model === 'string' ? body.model : undefined,
+      role,
+      ...(baseUrlPatch ? { baseUrl: baseUrlPatch } : {}),
+      enabled: typeof body.enabled === 'boolean' ? body.enabled : undefined,
+      isDefault: typeof body.isDefault === 'boolean' ? body.isDefault : undefined,
+      priority: typeof body.priority === 'number' ? body.priority : undefined,
+      apiKey: typeof body.apiKey === 'string' && body.apiKey.trim() ? body.apiKey.trim() : undefined,
+    });
+
+    if (!updated) {
+      res.status(404).json({ error: 'Chave de API não encontrada para este tenant.' });
+      return;
+    }
+
+    res.json({ key: updated, state: buildStatePayload() });
+  });
+
+  app.delete('/api/tenants/:id/ai-keys/:keyId', (req: Request, res: Response) => {
+    const tenantId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    const keyId = Array.isArray(req.params.keyId) ? req.params.keyId[0] : req.params.keyId;
+    const deleted = deleteTenantAiKey(tenantId ?? '', keyId ?? '');
+    if (!deleted) {
+      res.status(404).json({ error: 'Chave de API não encontrada.' });
+      return;
+    }
+    res.json({ deleted: true, state: buildStatePayload() });
+  });
+
+  app.post('/api/tenants/:id/ai-keys/:keyId/test', async (req: Request, res: Response) => {
+    const tenantId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    const keyId = Array.isArray(req.params.keyId) ? req.params.keyId[0] : req.params.keyId;
+    const keyMeta = getTenantAiKeys(tenantId ?? '').find((k) => k.id === keyId);
+    if (!keyMeta) {
+      res.status(404).json({ error: 'Chave de API não encontrada.' });
+      return;
+    }
+
+    const result = await testTenantAiKey(keyMeta);
+    updateTenantAiKey(tenantId ?? '', keyId ?? '', {
+      lastTestedAt: new Date().toISOString(),
+      lastTestOk: result.ok,
+      lastTestMessage: result.message,
+      lastLatencyMs: result.latencyMs,
+    });
+
+    res.json({ result, state: buildStatePayload() });
+  });
+
+  app.post('/api/tenants/:id/webhooks', (req: Request, res: Response) => {
+    const tenantId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    const body = req.body as Record<string, unknown>;
+    const validation = validateNewWebhookInput({
+      name: body.name,
+      targetSystem: body.targetSystem,
+      url: body.url,
+      events: body.events,
+      secret: body.secret,
+      headers: Array.isArray(body.headers)
+        ? (body.headers as Array<{ key?: unknown; value?: unknown }>)
+        : [],
+    });
+
+    if (!validation.valid) {
+      res.status(400).json({ error: validation.error });
+      return;
+    }
+
+    const created = addTenantWebhook(tenantId ?? '', validation.data);
+    if (!created) {
+      res.status(404).json({ error: 'Tenant não encontrado.' });
+      return;
+    }
+
+    res.status(201).json({
+      webhook: created.webhook,
+      generatedSecretOnce: created.generatedSecretOnce,
+      state: buildStatePayload(),
+    });
+  });
+
+  app.patch('/api/tenants/:id/webhooks/:webhookId', (req: Request, res: Response) => {
+    const tenantId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    const webhookId = Array.isArray(req.params.webhookId)
+      ? req.params.webhookId[0]
+      : req.params.webhookId;
+    const body = req.body as Record<string, unknown>;
+
+    let urlPatch: string | undefined;
+    if (typeof body.url === 'string' && body.url.trim()) {
+      const check = validateWebhookUrl(body.url);
+      if (!check.valid) {
+        res.status(400).json({ error: check.error });
+        return;
+      }
+      urlPatch = check.normalizedUrl;
+    }
+
+    let eventsPatch: WebhookEventType[] | undefined;
+    if (Array.isArray(body.events)) {
+      const validIds = new Set<string>(WEBHOOK_EVENT_SPECS.map((e) => e.id));
+      const filtered = body.events.filter(
+        (evt): evt is WebhookEventType => typeof evt === 'string' && validIds.has(evt),
+      );
+      if (filtered.length === 0) {
+        res.status(400).json({ error: 'Selecione ao menos um evento válido para o webhook.' });
+        return;
+      }
+      eventsPatch = Array.from(new Set(filtered));
+    }
+
+    let headersPatch = undefined;
+    if (Array.isArray(body.headers)) {
+      const hCheck = validateWebhookHeaders(
+        body.headers as Array<{ key?: unknown; value?: unknown }>,
+      );
+      if (!hCheck.valid) {
+        res.status(400).json({ error: hCheck.error });
+        return;
+      }
+      headersPatch = hCheck.headers;
+    }
+
+    if (typeof body.secret === 'string' && body.secret.trim()) {
+      const candidate = body.secret.trim();
+      if (candidate.length < 12 || /\s/.test(candidate)) {
+        res.status(400).json({
+          error: 'O segredo de assinatura deve ter no mínimo 12 caracteres sem espaços.',
+        });
+        return;
+      }
+    }
+
+    const validPresets = new Set<string>(WEBHOOK_SYSTEM_PRESETS.map((p) => p.id));
+    const targetSystem =
+      typeof body.targetSystem === 'string' && validPresets.has(body.targetSystem)
+        ? (body.targetSystem as WebhookSystemPresetId)
+        : undefined;
+
+    const updated = updateTenantWebhook(tenantId ?? '', webhookId ?? '', {
+      name: typeof body.name === 'string' ? body.name : undefined,
+      targetSystem,
+      url: urlPatch,
+      events: eventsPatch,
+      headers: headersPatch,
+      enabled: typeof body.enabled === 'boolean' ? body.enabled : undefined,
+      rotateSecret: Boolean(body.rotateSecret),
+      secret: typeof body.secret === 'string' && body.secret.trim() ? body.secret.trim() : undefined,
+    });
+
+    if (!updated) {
+      res.status(404).json({ error: 'Webhook não encontrado para este tenant.' });
+      return;
+    }
+
+    res.json({
+      webhook: updated.webhook,
+      rotatedSecretOnce: updated.rotatedSecretOnce,
+      state: buildStatePayload(),
+    });
+  });
+
+  app.delete('/api/tenants/:id/webhooks/:webhookId', (req: Request, res: Response) => {
+    const tenantId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    const webhookId = Array.isArray(req.params.webhookId)
+      ? req.params.webhookId[0]
+      : req.params.webhookId;
+    const deleted = deleteTenantWebhook(tenantId ?? '', webhookId ?? '');
+    if (!deleted) {
+      res.status(404).json({ error: 'Webhook não encontrado.' });
+      return;
+    }
+    res.json({ deleted: true, state: buildStatePayload() });
+  });
+
+  app.post('/api/tenants/:id/webhooks/:webhookId/test', async (req: Request, res: Response) => {
+    const tenantId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    const webhookId = Array.isArray(req.params.webhookId)
+      ? req.params.webhookId[0]
+      : req.params.webhookId;
+    const tenant = store.tenants.find((t) => t.id === tenantId);
+    const webhook = getTenantWebhooks(tenantId ?? '').find((w) => w.id === webhookId);
+    if (!tenant || !webhook) {
+      res.status(404).json({ error: 'Webhook não encontrado para este tenant.' });
+      return;
+    }
+
+    const body = req.body as Record<string, unknown>;
+    const validIds = new Set<string>(WEBHOOK_EVENT_SPECS.map((e) => e.id));
+    const event: WebhookEventType =
+      typeof body.event === 'string' && validIds.has(body.event)
+        ? (body.event as WebhookEventType)
+        : webhook.events[0] ?? 'lead.created';
+
+    const sample = buildSamplePayloadForEvent(event, {
+      id: tenant.id,
+      slug: tenant.slug,
+      companyName: tenant.companyName,
+      nicheId: tenant.nicheId,
+    });
+
+    const delivery = await dispatchWebhookToEndpoint(
+      tenant,
+      webhook,
+      event,
+      { ...sample.data, testDispatch: true },
+      'test',
+    );
+
+    res.json({ delivery, state: buildStatePayload() });
+  });
+
+  app.post(
+    '/api/tenants/:id/webhooks/:webhookId/deliveries/:deliveryId/retry',
+    async (req: Request, res: Response) => {
+      const tenantId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+      const webhookId = Array.isArray(req.params.webhookId)
+        ? req.params.webhookId[0]
+        : req.params.webhookId;
+      const deliveryId = Array.isArray(req.params.deliveryId)
+        ? req.params.deliveryId[0]
+        : req.params.deliveryId;
+
+      const tenant = store.tenants.find((t) => t.id === tenantId);
+      const webhook = getTenantWebhooks(tenantId ?? '').find((w) => w.id === webhookId);
+      const previous = getTenantWebhookDeliveries(tenantId ?? '').find((d) => d.id === deliveryId);
+
+      if (!tenant || !webhook || !previous) {
+        res.status(404).json({ error: 'Disparo ou webhook não encontrado para reenvio.' });
+        return;
+      }
+
+      let data: Record<string, unknown> = { retriedFromDeliveryId: previous.id };
+      try {
+        const parsed = JSON.parse(previous.payloadPreview) as { data?: Record<string, unknown> };
+        if (parsed?.data && typeof parsed.data === 'object') {
+          data = { ...parsed.data, retriedFromDeliveryId: previous.id };
+        }
+      } catch {
+        // fallback to default retry data
+      }
+
+      const delivery = await dispatchWebhookToEndpoint(
+        tenant,
+        webhook,
+        previous.event,
+        data,
+        'retry',
+      );
+      res.json({ delivery, state: buildStatePayload() });
+    },
+  );
+
+  app.post('/api/licenses/validate', (req: Request, res: Response) => {
+    const body = req.body as Record<string, unknown>;
+    const rawKey = typeof body.licenseKey === 'string' ? body.licenseKey.trim().toUpperCase() : '';
+    if (!rawKey) {
+      res.status(400).json({ error: 'Informe uma chave de licença (ex: ZAP-XXXX-XXXX-XXXX).' });
+      return;
+    }
+    const tenant = store.tenants.find((t) => t.licenseKey.toUpperCase() === rawKey);
+    if (!tenant) {
+      res.json({
+        found: false,
+        tenant: null,
+        validation: {
+          effectiveStatus: 'expirada' as LicenseStatus,
+          allowed: false,
+          daysRemaining: 0,
+          inGracePeriod: false,
+          reason: 'Chave de licença não encontrada na base de tenants.',
+        },
+      });
+      return;
+    }
+
+    res.json({
+      found: true,
+      tenant,
+      validation: evaluateLicenseStatus(tenant),
+    });
+  });
+
   app.post('/api/telemetry/heartbeat', (req: Request, res: Response) => {
+    const body = req.body as Record<string, unknown>;
+    const tenantId = typeof body.tenantId === 'string' ? body.tenantId.trim() : '';
+    const licenseKey = typeof body.licenseKey === 'string' ? body.licenseKey.trim().toUpperCase() : '';
+
+    const target =
+      (tenantId ? store.tenants.find((t) => t.id === tenantId) : undefined) ??
+      (licenseKey ? store.tenants.find((t) => t.licenseKey.toUpperCase() === licenseKey) : undefined) ??
+      getActiveTenant();
+
+    const latencyMs =
+      typeof body.latencyMs === 'number' && Number.isFinite(body.latencyMs) && body.latencyMs > 0
+        ? Math.round(body.latencyMs)
+        : target.telemetry.avgLatencyMs;
+    const activeSessions =
+      typeof body.activeSessions === 'number' && Number.isFinite(body.activeSessions)
+        ? Math.max(0, Math.round(body.activeSessions))
+        : target.id === store.activeTenantId
+          ? store.sessions.filter((s) => s.status === 'conectado').length
+          : target.telemetry.activeSessions;
+    const agentVersion =
+      typeof body.agentVersion === 'string' && body.agentVersion.trim()
+        ? body.agentVersion.trim()
+        : target.telemetry.agentVersion;
+
+    const updated = recordTenantTelemetry(
+      target.id,
+      'heartbeat',
+      `Heartbeat recebido · ${activeSessions} sessão(ões) Baileys · latência ${latencyMs} ms · agente v${agentVersion}`,
+      {
+        activeSessions,
+        avgLatencyMs: latencyMs,
+        agentVersion,
+      },
+    );
+    notifyStoreChanged();
+
     res.json({
       ok: true,
       receivedAt: new Date().toISOString(),
-      agentId: (req.body as Record<string, unknown>)?.agentId ?? 'local-agent',
+      tenant: updated,
+      validation: updated ? evaluateLicenseStatus(updated) : null,
+      state: buildStatePayload({ isSuperAdmin: Boolean(req.authUser?.isSuperAdmin) }),
     });
+  });
+
+  // Real Stripe webhook with HMAC-SHA256 signature verification
+  app.post('/api/billing/webhooks/stripe', (req: Request, res: Response) => {
+    const secret = process.env.STRIPE_WEBHOOK_SECRET?.trim();
+    if (!secret) {
+      res.status(503).json({
+        error: 'STRIPE_WEBHOOK_SECRET não configurada no servidor.',
+      });
+      return;
+    }
+    const rawBody = req.rawBody ?? Buffer.from(JSON.stringify(req.body ?? {}));
+    const sigCheck = verifyStripeWebhookSignature(
+      rawBody,
+      req.header('stripe-signature') ?? undefined,
+      secret,
+    );
+    if (!sigCheck.valid) {
+      res.status(400).json({ error: sigCheck.reason || 'Assinatura Stripe inválida.' });
+      return;
+    }
+
+    const event = req.body as {
+      id?: string;
+      type?: string;
+      data?: {
+        object?: {
+          id?: string;
+          client_reference_id?: string;
+          amount_total?: number;
+          amount_paid?: number;
+          metadata?: Record<string, string>;
+        };
+      };
+    };
+    const eventType = event.type || 'unknown';
+    recordGatewayWebhookPing('stripe', eventType);
+
+    const obj = event.data?.object;
+    const tenantId = obj?.metadata?.tenantId || obj?.client_reference_id || '';
+    const planRaw = obj?.metadata?.planId || 'pro';
+    const validPlans: PlanId[] = ['trial', 'starter', 'pro', 'enterprise'];
+    const planId: PlanId = validPlans.includes(planRaw as PlanId) ? (planRaw as PlanId) : 'pro';
+    const partnerCode = obj?.metadata?.partnerCode;
+    const amountCents = obj?.amount_paid ?? obj?.amount_total ?? PLAN_SPECS[planId].monthlyPriceBRL * 100;
+    const grossAmountBRL = Math.max(0, Number(amountCents) / 100);
+
+    if (
+      tenantId &&
+      (eventType === 'checkout.session.completed' || eventType === 'invoice.paid')
+    ) {
+      recordBillingPayment({
+        tenantId,
+        planId,
+        gateway: 'stripe',
+        grossAmountBRL,
+        status: 'pago',
+        partnerCode,
+        externalRef: obj?.id || event.id || `stripe_${Date.now()}`,
+        billingCycleDays: 30,
+        renewLicense: store.gatewayConfigs.stripe.autoRenewLicenses,
+        note: `Webhook Stripe: ${eventType}`,
+      });
+    } else if (
+      tenantId &&
+      (eventType === 'invoice.payment_failed' || eventType === 'customer.subscription.deleted')
+    ) {
+      recordBillingPayment({
+        tenantId,
+        planId,
+        gateway: 'stripe',
+        grossAmountBRL,
+        status: 'falhou',
+        externalRef: obj?.id || event.id || `stripe_fail_${Date.now()}`,
+        renewLicense: false,
+        note: `Webhook Stripe: ${eventType}`,
+      });
+    }
+
+    res.json({ received: true, provider: 'stripe', eventType });
+  });
+
+  // Real Mercado Pago webhook with x-signature HMAC-SHA256 verification
+  app.post('/api/billing/webhooks/mercadopago', (req: Request, res: Response) => {
+    const secret = process.env.MERCADOPAGO_WEBHOOK_SECRET?.trim();
+    if (!secret) {
+      res.status(503).json({
+        error: 'MERCADOPAGO_WEBHOOK_SECRET não configurada no servidor.',
+      });
+      return;
+    }
+
+    const body = req.body as {
+      id?: string | number;
+      type?: string;
+      action?: string;
+      data?: { id?: string | number };
+      external_reference?: string;
+      transaction_amount?: number;
+      status?: string;
+    };
+    const dataId = String(body.data?.id ?? req.query['data.id'] ?? body.id ?? '');
+    const sigCheck = verifyMercadoPagoWebhookSignature({
+      xSignature: req.header('x-signature') ?? undefined,
+      xRequestId: req.header('x-request-id') ?? undefined,
+      dataId,
+      secret,
+    });
+    if (!sigCheck.valid) {
+      res.status(400).json({ error: sigCheck.reason || 'Assinatura Mercado Pago inválida.' });
+      return;
+    }
+
+    const eventName = body.action || body.type || 'payment.updated';
+    recordGatewayWebhookPing('mercadopago', eventName);
+
+    const extRef = typeof body.external_reference === 'string' ? body.external_reference : '';
+    const [tenantId, planRaw, partnerCode] = extRef.split('|');
+    const validPlans: PlanId[] = ['trial', 'starter', 'pro', 'enterprise'];
+    const planId: PlanId = validPlans.includes(planRaw as PlanId) ? (planRaw as PlanId) : 'pro';
+    const amountBRL =
+      typeof body.transaction_amount === 'number' && body.transaction_amount > 0
+        ? body.transaction_amount
+        : PLAN_SPECS[planId].monthlyPriceBRL;
+
+    if (tenantId) {
+      const paymentApproved =
+        !body.status || body.status === 'approved' || body.status === 'accredited';
+      recordBillingPayment({
+        tenantId,
+        planId,
+        gateway: 'mercadopago',
+        grossAmountBRL: amountBRL,
+        status: paymentApproved ? 'pago' : 'falhou',
+        partnerCode: partnerCode || undefined,
+        externalRef: dataId || `mp_${Date.now()}`,
+        billingCycleDays: 30,
+        renewLicense: paymentApproved && store.gatewayConfigs.mercadopago.autoRenewLicenses,
+        note: `Webhook Mercado Pago: ${eventName}`,
+      });
+    }
+
+    res.json({ received: true, provider: 'mercadopago', eventName });
   });
 
   app.post('/api/billing/webhook/:provider', (req: Request, res: Response) => {
@@ -344,6 +2685,16 @@ export async function createApp() {
     if (invoice) {
       invoice.status = 'pago';
       invoice.paidAt = `2026-12-09 ${getTimeStampShort()}`;
+      emitTenantWebhookEvent(store.activeTenantId, 'invoice.paid', {
+        invoiceId: invoice.id,
+        leadId: invoice.leadId || null,
+        customerName: invoice.customerName,
+        amountBRL: invoice.amount,
+        paidAt: invoice.paidAt,
+        status: invoice.status,
+        provider: req.params.provider,
+      });
+      notifyStoreChanged();
     }
     res.json({ received: true, provider: req.params.provider, matchedInvoice: invoice?.id ?? null });
   });
@@ -377,10 +2728,10 @@ const PORT = Number(process.env.PORT || 3000);
 createApp()
   .then((app) => {
     app.listen(PORT, '0.0.0.0', () => {
-      console.log(`ConsorcioBot Pro rodando em http://0.0.0.0:${PORT}`);
+      console.log(`WhatsApp IA SaaS (Baileys Multi-Nicho) rodando em http://0.0.0.0:${PORT}`);
     });
   })
   .catch((err) => {
-    console.error('Falha ao iniciar o servidor ConsorcioBot Pro:', err);
+    console.error('Falha ao iniciar o servidor:', err);
     process.exit(1);
   });
