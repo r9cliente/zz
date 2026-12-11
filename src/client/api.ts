@@ -89,6 +89,7 @@ import type {
   SuperAdminMandateId,
 } from '../shared/superAdminAi';
 import type { SiteAnalyticsSummary } from '../shared/siteAnalytics';
+import type { LgpdBannerConfig } from '../shared/lgpdBanner';
 
 export interface NicheCatalogItem extends Omit<NichePreset, 'seedLeads' | 'seedInvoices'> {
   seedLeadCount: number;
@@ -117,6 +118,7 @@ export interface AppStateResponse {
   superAdminAi: SuperAdminAiConfig | null;
   superAdminDiagnostics: FleetDiagnosticsReport | null;
   siteAnalyticsSummary: SiteAnalyticsSummary | null;
+  lgpdBannerConfig: LgpdBannerConfig;
   supabaseConfig: SupabasePublicConfig;
   isWhatsAppBusinessActive: boolean;
   businessAccountSource: 'live_baileys' | 'configured_session' | 'none';
@@ -1323,6 +1325,32 @@ export async function generateAiMessageTemplateApi(payload: {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
+  });
+  return parseJson(res);
+}
+
+export async function fetchPublicLgpdBannerApi(): Promise<{ config: LgpdBannerConfig }> {
+  const res = await fetch('/api/public/lgpd-banner');
+  return parseJson(res);
+}
+
+export async function updateAdminLgpdBannerApi(
+  config: Partial<LgpdBannerConfig>,
+): Promise<{ config: LgpdBannerConfig; state: AppStateResponse }> {
+  const res = await authFetch('/api/admin/lgpd-banner', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(config),
+  });
+  return parseJson(res);
+}
+
+export async function resetAdminLgpdBannerApi(): Promise<{
+  config: LgpdBannerConfig;
+  state: AppStateResponse;
+}> {
+  const res = await authFetch('/api/admin/lgpd-banner/reset', {
+    method: 'POST',
   });
   return parseJson(res);
 }

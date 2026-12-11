@@ -16,9 +16,16 @@ import {
   type VisitorUserInfo,
 } from '../shared/siteAnalytics.js';
 
+import {
+  DEFAULT_LGPD_BANNER_CONFIG,
+  validateLgpdBannerConfig,
+  type LgpdBannerConfig,
+} from '../shared/lgpdBanner.js';
+
 interface PersistedSiteAnalytics {
   visitors: SiteVisitorRecord[];
   sessions: SiteVisitSession[];
+  lgpdBannerConfig?: LgpdBannerConfig;
 }
 
 const DATA_DIR = path.resolve(process.cwd(), 'data');
@@ -32,16 +39,25 @@ function loadInitialAnalytics(): PersistedSiteAnalytics {
       const raw = fs.readFileSync(ANALYTICS_FILE, 'utf8');
       const parsed = JSON.parse(raw) as Partial<PersistedSiteAnalytics>;
       if (Array.isArray(parsed.visitors) && Array.isArray(parsed.sessions)) {
+        const validatedBanner = parsed.lgpdBannerConfig
+          ? validateLgpdBannerConfig(parsed.lgpdBannerConfig, DEFAULT_LGPD_BANNER_CONFIG)
+          : null;
         return {
           visitors: parsed.visitors.slice(0, MAX_VISITORS),
           sessions: parsed.sessions.slice(0, MAX_SESSIONS),
+          lgpdBannerConfig: validatedBanner?.valid
+            ? validatedBanner.config
+            : { ...DEFAULT_LGPD_BANNER_CONFIG },
         };
       }
     }
   } catch {
     // fall back to seed data
   }
-  return createSeedSiteAnalyticsData();
+  return {
+    ...createSeedSiteAnalyticsData(),
+    lgpdBannerConfig: { ...DEFAULT_LGPD_BANNER_CONFIG },
+  };
 }
 
 const analyticsState: PersistedSiteAnalytics = loadInitialAnalytics();
@@ -311,4 +327,28 @@ export function resetSiteAnalyticsData(): SiteAnalyticsSummary {
   analyticsState.sessions = [];
   schedulePersistAnalytics();
   return computeSiteAnalyticsSummary([], []);
+}
+
+export function getLgpdBannerConfig(): LgpdBannerConfig {
+  return analyticsState.lgpdBannerConfig ?? DEFAULT_LGPD_BANNER_CONFIG;
+}
+
+export function updateLgpdBannerConfig(
+  patch: unknown,
+): { valid: true; config: LgpdBannerConfig } | { valid: false; error: string } {
+  const current = getLgpdBannerConfig();
+  const check = validateLgpdBannerConfig(patch, current);
+  if (!check.valid) return check;
+  analyticsState.lgpdBannerConfig = check.config;
+  schedulePersistAnalytics();
+  return check;
+}
+
+export function resetLgpdBannerConfig(): LgpdBannerConfig {
+  analyticsState.lgpdBannerConfig = {
+    ...DEFAULT_LGPD_BANNER_CONFIG,
+    updatedAt: new Date().toISOString(),
+  };
+  schedulePersistAnalytics();
+  return analyticsState.lgpdBannerConfig;
 }

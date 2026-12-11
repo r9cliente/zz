@@ -146,9 +146,12 @@ import {
   type SuperAdminMandateId,
 } from './shared/superAdminAi.js';
 import {
+  getLgpdBannerConfig,
   getSiteAnalyticsSummary,
   ingestSiteAnalyticsEvent,
+  resetLgpdBannerConfig,
   resetSiteAnalyticsData,
+  updateLgpdBannerConfig,
 } from './server/siteAnalyticsStore.js';
 import type { AnalyticsCollectPayload } from './shared/siteAnalytics.js';
 import {
@@ -361,6 +364,7 @@ function buildStatePayload(options?: { isSuperAdmin?: boolean }) {
     superAdminAi: isSuperAdmin ? store.superAdminAi : null,
     superAdminDiagnostics: isSuperAdmin ? getSuperAdminDiagnosticsSnapshot() : null,
     siteAnalyticsSummary: isSuperAdmin ? getSiteAnalyticsSummary() : null,
+    lgpdBannerConfig: getLgpdBannerConfig(),
     supabaseConfig: sanitizeSupabaseConfigForCaller(getSupabasePublicConfig(), isSuperAdmin),
     isWhatsAppBusinessActive: bizStatus.isBusinessAccount,
     businessAccountSource: bizStatus.source,
@@ -2735,6 +2739,32 @@ export async function createApp() {
     const summary = resetSiteAnalyticsData();
     res.json({
       summary,
+      state: buildStatePayload({ isSuperAdmin: true }),
+    });
+  });
+
+  app.get('/api/public/lgpd-banner', (_req: Request, res: Response) => {
+    res.json({
+      config: getLgpdBannerConfig(),
+    });
+  });
+
+  app.put('/api/admin/lgpd-banner', requireSuperAdmin, (req: Request, res: Response) => {
+    const result = updateLgpdBannerConfig(req.body);
+    if (!result.valid) {
+      res.status(400).json({ error: result.error });
+      return;
+    }
+    res.json({
+      config: result.config,
+      state: buildStatePayload({ isSuperAdmin: true }),
+    });
+  });
+
+  app.post('/api/admin/lgpd-banner/reset', requireSuperAdmin, (_req: Request, res: Response) => {
+    const config = resetLgpdBannerConfig();
+    res.json({
+      config,
       state: buildStatePayload({ isSuperAdmin: true }),
     });
   });

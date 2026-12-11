@@ -59,6 +59,7 @@ import {
 } from './CompanyIntelligenceFields';
 import type { TenantKnowledgeInput } from '../../shared/tenantKnowledge';
 import type { SiteAnalyticsSummary } from '../../shared/siteAnalytics';
+import type { LgpdBannerConfig } from '../../shared/lgpdBanner';
 import type {
   FleetDiagnosticsReport,
   SuperAdminAiConfig,
@@ -90,6 +91,7 @@ interface AdminLicensesViewProps {
   superAdminAi: SuperAdminAiConfig | null;
   superAdminDiagnostics: FleetDiagnosticsReport | null;
   siteAnalyticsSummary: SiteAnalyticsSummary | null;
+  lgpdBannerConfig: LgpdBannerConfig;
   supabaseConfig: SupabasePublicConfig;
   onProvisionTenant: (payload: {
     companyName: string;
@@ -201,6 +203,8 @@ interface AdminLicensesViewProps {
   }>;
   onRefreshSiteAnalytics: () => Promise<void>;
   onResetSiteAnalytics: () => Promise<void>;
+  onSaveLgpdBanner: (config: LgpdBannerConfig) => Promise<void>;
+  onResetLgpdBanner: () => Promise<void>;
 }
 
 const STATUS_META: Record<LicenseStatus, { label: string; tone: string }> = {
@@ -257,6 +261,7 @@ export function AdminLicensesView({
   superAdminAi,
   superAdminDiagnostics,
   siteAnalyticsSummary,
+  lgpdBannerConfig,
   supabaseConfig,
   onProvisionTenant,
   onActivateTenant,
@@ -284,6 +289,8 @@ export function AdminLicensesView({
   onAskSuperAdminAi,
   onRefreshSiteAnalytics,
   onResetSiteAnalytics,
+  onSaveLgpdBanner,
+  onResetLgpdBanner,
 }: AdminLicensesViewProps) {
   const [activeTab, setActiveTab] = useState<AdminTabKey>('ai_command');
   const [search, setSearch] = useState('');
@@ -476,8 +483,11 @@ export function AdminLicensesView({
       {activeTab === 'analytics' && (
         <AdminSiteAnalyticsPanel
           summary={siteAnalyticsSummary}
+          lgpdBannerConfig={lgpdBannerConfig}
           onRefresh={onRefreshSiteAnalytics}
           onReset={onResetSiteAnalytics}
+          onSaveLgpdBanner={onSaveLgpdBanner}
+          onResetLgpdBanner={onResetLgpdBanner}
         />
       )}
 

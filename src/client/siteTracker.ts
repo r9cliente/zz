@@ -3,11 +3,13 @@ import type {
   AnalyticsCollectPayload,
   CookieConsentStatus,
 } from '../shared/siteAnalytics';
+import type { LgpdConsentPreferences } from '../shared/lgpdBanner';
 import { auth } from './firebase';
 
 const VISITOR_COOKIE_NAME = 'zsp_vid';
 const VISITS_COOKIE_NAME = 'zsp_visits';
 const CONSENT_COOKIE_NAME = 'zsp_consent';
+const CONSENT_PREFS_COOKIE_NAME = 'zsp_consent_prefs';
 
 const SECTION_LABELS: Record<string, string> = {
   home: 'Hero & Tour do App',
@@ -99,8 +101,48 @@ export function getSavedCookieConsent(): CookieConsentStatus {
   return 'pendente';
 }
 
-export function saveCookieConsent(status: CookieConsentStatus): void {
-  writeCookie(CONSENT_COOKIE_NAME, status, 180);
+export function getSavedConsentPreferences(): LgpdConsentPreferences | null {
+  const raw = readCookie(CONSENT_PREFS_COOKIE_NAME);
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as Partial<LgpdConsentPreferences>;
+    return {
+      essential: true,
+      analytics: Boolean(parsed.analytics),
+      marketing: Boolean(parsed.marketing),
+      personalization: Boolean(parsed.personalization),
+      updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : undefined,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function saveCookieConsent(
+  status: CookieConsentStatus,
+  expirationDays = 180,
+  prefs?: LgpdConsentPreferences,
+): void {
+  const days = Math.max(7, Math.min(365, Math.round(expirationDays || 180)));
+  writeCookie(CONSENT_COOKIE_NAME, status, days);
+  const resolvedPrefs: LgpdConsentPreferences = prefs ?? {
+    essential: true,
+    analytics: status === 'aceito',
+    marketing: status === 'aceito',
+    personalization: status === 'aceito',
+    updatedAt: new Date().toISOString(),
+  };
+  writeCookie(
+    CONSENT_PREFS_COOKIE_NAME,
+    JSON.stringify({
+      essential: true,
+      analytics: resolvedPrefs.analytics,
+      marketing: resolvedPrefs.marketing,
+      personalization: resolvedPrefs.personalization,
+      updatedAt: resolvedPrefs.updatedAt ?? new Date().toISOString(),
+    }),
+    days,
+  );
 }
 
 function slugifyButtonId(text: string): string {
@@ -116,6 +158,9 @@ function slugifyButtonId(text: string): string {
 
 export function useSiteAnalyticsTracker(pagePath: string, enabled = true) {
   const [consent, setConsent] = useState<CookieConsentStatus>(() => getSavedCookieConsent());
+  const [consentPreferences, setConsentPreferences] = useState<LgpdConsentPreferences | null>(() =>
+    getSavedConsentPreferences(),
+  );
 
   useEffect(() => {
     if (!enabled || typeof window === 'undefined') return;
@@ -344,10 +389,22 @@ export function useSiteAnalyticsTracker(pagePath: string, enabled = true) {
     };
   }, [pagePath, enabled]);
 
-  const updateConsent = (next: CookieConsentStatus) => {
-    saveCookieConsent(next);
+  const updateConsent = (
+    next: CookieConsentStatus,
+    prefs?: LgpdConsentPreferences,
+    expirationDays = 180,
+  ) => {
+    const resolvedPrefs: LgpdConsentPreferences = prefs ?? {
+      essential: true,
+      analytics: next === 'aceito',
+      marketing: next === 'aceito',
+      personalization: next === 'aceito',
+      updatedAt: new Date().toISOString(),
+    };
+    saveCookieConsent(next, expirationDays, resolvedPrefs);
     setConsent(next);
+    setConsentPreferences(resolvedPrefs);
   };
 
-  return { consent, updateConsent };
+  return { consent, consentPreferences, updateConsent };
 }

@@ -23,11 +23,16 @@ import {
   type SiteAnalyticsSummary,
   type SiteVisitorRecord,
 } from '../../shared/siteAnalytics';
+import type { LgpdBannerConfig } from '../../shared/lgpdBanner';
+import { AdminLgpdBannerConfigurator } from './AdminLgpdBannerConfigurator';
 
 interface AdminSiteAnalyticsPanelProps {
   summary: SiteAnalyticsSummary | null;
+  lgpdBannerConfig: LgpdBannerConfig;
   onRefresh: () => Promise<void>;
   onReset: () => Promise<void>;
+  onSaveLgpdBanner: (config: LgpdBannerConfig) => Promise<void>;
+  onResetLgpdBanner: () => Promise<void>;
 }
 
 function formatRelativeTime(iso: string): string {
@@ -56,9 +61,13 @@ function formatDateTimeBR(iso: string): string {
 
 export function AdminSiteAnalyticsPanel({
   summary,
+  lgpdBannerConfig,
   onRefresh,
   onReset,
+  onSaveLgpdBanner,
+  onResetLgpdBanner,
 }: AdminSiteAnalyticsPanelProps) {
+  const [subTab, setSubTab] = useState<'metrics' | 'lgpd_banner'>('metrics');
   const [search, setSearch] = useState('');
   const [pageFilter, setPageFilter] = useState<string>('todas');
   const [selectedVisitorId, setSelectedVisitorId] = useState<string | null>(null);
@@ -130,23 +139,68 @@ export function AdminSiteAnalyticsPanel({
     URL.revokeObjectURL(url);
   };
 
+  const subTabNav = (
+    <div className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-100/80 p-1">
+      <button
+        type="button"
+        onClick={() => setSubTab('metrics')}
+        className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition cursor-pointer ${
+          subTab === 'metrics'
+            ? 'bg-white text-slate-900 shadow-xs'
+            : 'text-slate-600 hover:text-slate-900'
+        }`}
+      >
+        <BarChart3 className="w-3.5 h-3.5 text-emerald-700" />
+        <span>Métricas e Visitantes</span>
+      </button>
+      <button
+        type="button"
+        onClick={() => setSubTab('lgpd_banner')}
+        className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition cursor-pointer ${
+          subTab === 'lgpd_banner'
+            ? 'bg-white text-slate-900 shadow-xs'
+            : 'text-slate-600 hover:text-slate-900'
+        }`}
+      >
+        <Cookie className="w-3.5 h-3.5 text-emerald-700" />
+        <span>Banner LGPD no Rodapé</span>
+      </button>
+    </div>
+  );
+
+  if (subTab === 'lgpd_banner') {
+    return (
+      <div className="space-y-5">
+        {subTabNav}
+        <AdminLgpdBannerConfigurator
+          config={lgpdBannerConfig}
+          onSave={onSaveLgpdBanner}
+          onReset={onResetLgpdBanner}
+        />
+      </div>
+    );
+  }
+
   if (!summary) {
     return (
-      <section className="bg-white border border-slate-200 rounded-lg p-8 text-center space-y-3">
-        <BarChart3 className="w-6 h-6 text-slate-400 mx-auto" />
-        <p className="text-sm font-medium text-slate-900">Carregando telemetria do site...</p>
-        <p className="text-xs text-slate-500">
-          Clique em atualizar para sincronizar visitantes, cliques, hardware e cookies.
-        </p>
-        <button
-          type="button"
-          onClick={() => void handleRefresh()}
-          className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg cursor-pointer"
-        >
-          <RefreshCw className="w-3.5 h-3.5" />
-          Carregar métricas
-        </button>
-      </section>
+      <div className="space-y-5">
+        {subTabNav}
+        <section className="bg-white border border-slate-200 rounded-lg p-8 text-center space-y-3">
+          <BarChart3 className="w-6 h-6 text-slate-400 mx-auto" />
+          <p className="text-sm font-medium text-slate-900">Carregando telemetria do site...</p>
+          <p className="text-xs text-slate-500">
+            Clique em atualizar para sincronizar visitantes, cliques, hardware e cookies.
+          </p>
+          <button
+            type="button"
+            onClick={() => void handleRefresh()}
+            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg cursor-pointer"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            Carregar métricas
+          </button>
+        </section>
+      </div>
     );
   }
 
@@ -155,6 +209,18 @@ export function AdminSiteAnalyticsPanel({
 
   return (
     <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        {subTabNav}
+        <button
+          type="button"
+          onClick={() => setSubTab('lgpd_banner')}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 cursor-pointer"
+        >
+          <ShieldCheck className="w-3.5 h-3.5" />
+          <span>Personalizar Banner LGPD ({lgpdBannerConfig.enabled ? 'Ativo' : 'Pausado'})</span>
+        </button>
+      </div>
+
       {/* Header Toolbar */}
       <section className="bg-white border border-slate-200 rounded-lg p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="space-y-1">

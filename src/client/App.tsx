@@ -103,6 +103,8 @@ import {
   fetchAdminSiteAnalyticsApi,
   resetAdminSiteAnalyticsApi,
   generateAiMessageTemplateApi,
+  updateAdminLgpdBannerApi,
+  resetAdminLgpdBannerApi,
   type AppStateResponse,
 } from './api';
 import { formatBRL, type Invoice, type LeadStage } from '../shared/consortium';
@@ -1531,6 +1533,7 @@ export function App() {
                       superAdminAi={state.superAdminAi}
                       superAdminDiagnostics={state.superAdminDiagnostics}
                       siteAnalyticsSummary={state.siteAnalyticsSummary}
+                      lgpdBannerConfig={state.lgpdBannerConfig}
                       supabaseConfig={state.supabaseConfig}
                       onProvisionTenant={async (payload) => {
                         const res = await provisionTenantApi(payload);
@@ -1653,6 +1656,14 @@ export function App() {
                         setState((prev) =>
                           prev ? { ...prev, siteAnalyticsSummary: res.summary } : prev,
                         );
+                      }}
+                      onSaveLgpdBanner={async (config) => {
+                        const res = await updateAdminLgpdBannerApi(config);
+                        setState(res.state);
+                      }}
+                      onResetLgpdBanner={async () => {
+                        const res = await resetAdminLgpdBannerApi();
+                        setState(res.state);
                       }}
                     />
                   )}
