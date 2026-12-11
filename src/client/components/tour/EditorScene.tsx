@@ -204,7 +204,7 @@ const TOPICS: TopicConfig[] = [
     icon: KeyRound,
     hasSubmenu: false,
     items: ['Qual IA responde e a sua chave'],
-    summary: 'oZap AI',
+    summary: 'ZapSaaSPro IA',
   },
 ];
 
@@ -275,7 +275,7 @@ const AgentCard: React.FC<{
       <div className="flex items-center justify-between">
         <span className="text-sm text-slate-600">Provider:</span>
         <span className="inline-flex items-center rounded border border-app-brand-500/30 bg-app-brand-50 px-2 py-1 text-xs font-medium text-app-brand-600">
-          oZap AI
+          ZapSaaSPro IA
         </span>
       </div>
       <div className="flex items-center justify-between gap-3">

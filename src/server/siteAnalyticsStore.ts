@@ -1,0 +1,314 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import {
+  computeSiteAnalyticsSummary,
+  createSeedSiteAnalyticsData,
+  inferLocationFromHeadersAndTimezone,
+  normalizeAnalyticsPath,
+  parseUserAgentMetadata,
+  sanitizeAnalyticsText,
+  sanitizeCookieNames,
+  type AnalyticsCollectPayload,
+  type CookieConsentStatus,
+  type SiteAnalyticsSummary,
+  type SiteVisitorRecord,
+  type SiteVisitSession,
+  type VisitorUserInfo,
+} from '../shared/siteAnalytics.js';
+
+interface PersistedSiteAnalytics {
+  visitors: SiteVisitorRecord[];
+  sessions: SiteVisitSession[];
+}
+
+const DATA_DIR = path.resolve(process.cwd(), 'data');
+const ANALYTICS_FILE = path.join(DATA_DIR, 'site-analytics.json');
+const MAX_VISITORS = 500;
+const MAX_SESSIONS = 1500;
+
+function loadInitialAnalytics(): PersistedSiteAnalytics {
+  try {
+    if (fs.existsSync(ANALYTICS_FILE)) {
+      const raw = fs.readFileSync(ANALYTICS_FILE, 'utf8');
+      const parsed = JSON.parse(raw) as Partial<PersistedSiteAnalytics>;
+      if (Array.isArray(parsed.visitors) && Array.isArray(parsed.sessions)) {
+        return {
+          visitors: parsed.visitors.slice(0, MAX_VISITORS),
+          sessions: parsed.sessions.slice(0, MAX_SESSIONS),
+        };
+      }
+    }
+  } catch {
+    // fall back to seed data
+  }
+  return createSeedSiteAnalyticsData();
+}
+
+const analyticsState: PersistedSiteAnalytics = loadInitialAnalytics();
+
+let saveTimer: ReturnType<typeof setTimeout> | null = null;
+
+function schedulePersistAnalytics(): void {
+  if (saveTimer) return;
+  saveTimer = setTimeout(() => {
+    saveTimer = null;
+    try {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+      fs.writeFileSync(ANALYTICS_FILE, JSON.stringify(analyticsState, null, 2), 'utf8');
+    } catch {
+      // ignore write errors in restricted environments
+    }
+  }, 500);
+}
+
+function clampNumber(value: unknown, min: number, max: number, fallback: number): number {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(min, Math.min(max, n));
+}
+
+function isValidId(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    value.trim().length >= 4 &&
+    value.trim().length <= 80 &&
+    /^[a-zA-Z0-9._-]+$/.test(value.trim())
+  );
+}
+
+export function ingestSiteAnalyticsEvent(input: {
+  payload: AnalyticsCollectPayload;
+  headers: Record<string, string | string[] | undefined>;
+  remoteIp?: string;
+  userAgent?: string;
+  verifiedUser?: VisitorUserInfo;
+}): { ok: boolean; error?: string } {
+  const { payload, headers, remoteIp, userAgent, verifiedUser } = input;
+  if (!isValidId(payload.visitorId) || !isValidId(payload.sessionId)) {
+    return { ok: false, error: 'visitorId e sessionId inválidos.' };
+  }
+
+  const nowIso = new Date().toISOString();
+  const visitorId = payload.visitorId.trim();
+  const sessionId = payload.sessionId.trim();
+  const pagePath = normalizeAnalyticsPath(payload.pagePath);
+  const uaStr = sanitizeAnalyticsText(userAgent ?? '', 300);
+  const uaMeta = parseUserAgentMetadata(uaStr);
+  const location = inferLocationFromHeadersAndTimezone({
+    headers,
+    remoteIp,
+    timezone: payload.timezone,
+    language: payload.language,
+  });
+
+  const validConsents: CookieConsentStatus[] = ['aceito', 'essenciais', 'pendente'];
+  const consentStatus: CookieConsentStatus = validConsents.includes(
+    payload.consentStatus as CookieConsentStatus,
+  )
+    ? (payload.consentStatus as CookieConsentStatus)
+    : 'pendente';
+
+  const safeCookies = sanitizeCookieNames(payload.cookieNames);
+  const durationSec = Math.round(clampNumber(payload.durationSec, 0, 86400, 0));
+  const maxScrollDepthPercent = Math.round(clampNumber(payload.maxScrollDepthPercent, 0, 100, 0));
+
+  // Upsert session
+  let session = analyticsState.sessions.find((s) => s.sessionId === sessionId);
+  const isFreshSession = !session;
+
+  if (!session) {
+    session = {
+      sessionId,
+      visitorId,
+      pagePath,
+      startedAt: nowIso,
+      lastActiveAt: nowIso,
+      durationSec,
+      maxScrollDepthPercent,
+      sections: [],
+      clicks: [],
+    };
+    analyticsState.sessions.unshift(session);
+    if (analyticsState.sessions.length > MAX_SESSIONS) {
+      analyticsState.sessions.length = MAX_SESSIONS;
+    }
+  } else {
+    session.lastActiveAt = nowIso;
+    session.durationSec = Math.max(session.durationSec, durationSec);
+    session.maxScrollDepthPercent = Math.max(
+      session.maxScrollDepthPercent,
+      maxScrollDepthPercent,
+    );
+  }
+
+  // Merge section views (bounded)
+  if (Array.isArray(payload.sections)) {
+    for (const incoming of payload.sections.slice(0, 30)) {
+      if (!incoming || typeof incoming !== 'object') continue;
+      const secId = sanitizeAnalyticsText(incoming.sectionId, 64);
+      if (!secId) continue;
+      const label = sanitizeAnalyticsText(incoming.label, 96) || secId;
+      const dwell = Math.round(clampNumber(incoming.dwellSec, 0, 86400, 0));
+      const views = Math.round(clampNumber(incoming.views ?? 1, 1, 500, 1));
+      const existing = session.sections.find((s) => s.sectionId === secId);
+      if (existing) {
+        existing.dwellSec = Math.max(existing.dwellSec, dwell);
+        existing.views = Math.max(existing.views, views);
+        existing.label = label;
+      } else {
+        session.sections.push({ sectionId: secId, label, dwellSec: dwell, views });
+      }
+    }
+  }
+
+  // Merge button clicks (deduplicated by timestamp + buttonId)
+  let newlyAddedClicks = 0;
+  let latestButtonLabel: string | undefined;
+  if (Array.isArray(payload.clicks)) {
+    for (const clk of payload.clicks.slice(0, 50)) {
+      if (!clk || typeof clk !== 'object') continue;
+      const buttonId = sanitizeAnalyticsText(clk.buttonId, 80);
+      const label = sanitizeAnalyticsText(clk.label, 96);
+      if (!buttonId || !label) continue;
+      const sectionId = sanitizeAnalyticsText(clk.sectionId, 64) || 'geral';
+      const clickedAt = sanitizeAnalyticsText(clk.clickedAt, 40) || nowIso;
+      const dup = session.clicks.some(
+        (existing) => existing.buttonId === buttonId && existing.clickedAt === clickedAt,
+      );
+      if (!dup) {
+        session.clicks.push({
+          buttonId,
+          label,
+          sectionId,
+          pagePath,
+          clickedAt,
+        });
+        newlyAddedClicks += 1;
+        latestButtonLabel = label;
+      }
+    }
+    if (session.clicks.length > 120) {
+      session.clicks = session.clicks.slice(-120);
+    }
+  }
+
+  // Upsert visitor profile
+  let visitor = analyticsState.visitors.find((v) => v.visitorId === visitorId);
+  const referrer = sanitizeAnalyticsText(payload.referrer, 180) || 'Direto';
+  const utmSource = sanitizeAnalyticsText(payload.utmSource, 60) || '';
+  const utmMedium = sanitizeAnalyticsText(payload.utmMedium, 60) || '';
+  const utmCampaign = sanitizeAnalyticsText(payload.utmCampaign, 80) || '';
+
+  const hardware = {
+    cpuCores:
+      payload.cpuCores !== undefined && payload.cpuCores !== null
+        ? Math.round(clampNumber(payload.cpuCores, 1, 256, 4))
+        : null,
+    deviceMemoryGB:
+      payload.deviceMemoryGB !== undefined && payload.deviceMemoryGB !== null
+        ? Number(clampNumber(payload.deviceMemoryGB, 0.25, 512, 4).toFixed(1))
+        : null,
+    screenWidth: Math.round(clampNumber(payload.screenWidth, 0, 10000, 0)),
+    screenHeight: Math.round(clampNumber(payload.screenHeight, 0, 10000, 0)),
+    viewportWidth: Math.round(clampNumber(payload.viewportWidth, 0, 10000, 0)),
+    viewportHeight: Math.round(clampNumber(payload.viewportHeight, 0, 10000, 0)),
+    pixelRatio: Number(clampNumber(payload.pixelRatio, 0.5, 6, 1).toFixed(2)),
+    touchPoints: Math.round(clampNumber(payload.touchPoints, 0, 20, 0)),
+    gpuRenderer: sanitizeAnalyticsText(payload.gpuRenderer, 120) || 'Não informado',
+    connectionType: sanitizeAnalyticsText(payload.connectionType, 24) || 'desconhecida',
+  };
+
+  const cookies = {
+    cookiesEnabled: payload.cookiesEnabled !== false,
+    consentStatus,
+    cookieCount: safeCookies.length,
+    cookieNames: safeCookies,
+    firstPartyVisitorCookie: visitorId,
+    localStorageKeysCount: Math.round(clampNumber(payload.localStorageKeysCount, 0, 500, 0)),
+  };
+
+  if (!visitor) {
+    visitor = {
+      visitorId,
+      firstSeenAt: nowIso,
+      lastSeenAt: nowIso,
+      visitCount: 1,
+      totalDurationSec: durationSec,
+      pagesVisited: [pagePath],
+      lastPagePath: pagePath,
+      referrer,
+      utmSource,
+      utmMedium,
+      utmCampaign,
+      location,
+      user: verifiedUser ?? { authStatus: 'anonimo' },
+      system: {
+        os: uaMeta.os,
+        browser: uaMeta.browser,
+        deviceType: uaMeta.deviceType,
+        platform: sanitizeAnalyticsText(payload.platform, 60) || uaMeta.os,
+        userAgent: uaStr,
+      },
+      hardware,
+      cookies,
+      totalClicks: newlyAddedClicks,
+      ...(latestButtonLabel ? { lastButtonClicked: latestButtonLabel } : {}),
+    };
+    analyticsState.visitors.unshift(visitor);
+    if (analyticsState.visitors.length > MAX_VISITORS) {
+      analyticsState.visitors.length = MAX_VISITORS;
+    }
+  } else {
+    visitor.lastSeenAt = nowIso;
+    if (isFreshSession && payload.isNewVisit) {
+      visitor.visitCount += 1;
+    }
+    if (!visitor.pagesVisited.includes(pagePath)) {
+      visitor.pagesVisited.push(pagePath);
+    }
+    visitor.lastPagePath = pagePath;
+    if (referrer && referrer !== 'Direto' && visitor.referrer === 'Direto') {
+      visitor.referrer = referrer;
+    }
+    if (utmSource) visitor.utmSource = utmSource;
+    if (utmMedium) visitor.utmMedium = utmMedium;
+    if (utmCampaign) visitor.utmCampaign = utmCampaign;
+
+    visitor.location = location;
+    if (verifiedUser && verifiedUser.authStatus !== 'anonimo') {
+      visitor.user = verifiedUser;
+    }
+    visitor.system = {
+      os: uaMeta.os,
+      browser: uaMeta.browser,
+      deviceType: uaMeta.deviceType,
+      platform: sanitizeAnalyticsText(payload.platform, 60) || visitor.system.platform,
+      userAgent: uaStr || visitor.system.userAgent,
+    };
+    visitor.hardware = hardware;
+    visitor.cookies = cookies;
+    visitor.totalClicks += newlyAddedClicks;
+    if (latestButtonLabel) {
+      visitor.lastButtonClicked = latestButtonLabel;
+    }
+
+    // Recompute visitor total duration across all stored sessions
+    visitor.totalDurationSec = analyticsState.sessions
+      .filter((s) => s.visitorId === visitorId)
+      .reduce((acc, s) => acc + Math.max(0, s.durationSec), 0);
+  }
+
+  schedulePersistAnalytics();
+  return { ok: true };
+}
+
+export function getSiteAnalyticsSummary(): SiteAnalyticsSummary {
+  return computeSiteAnalyticsSummary(analyticsState.visitors, analyticsState.sessions);
+}
+
+export function resetSiteAnalyticsData(): SiteAnalyticsSummary {
+  analyticsState.visitors = [];
+  analyticsState.sessions = [];
+  schedulePersistAnalytics();
+  return computeSiteAnalyticsSummary([], []);
+}

@@ -1,37 +1,10 @@
-# Zap-GPT
+# ZapSaaSPro
 
-Este projeto explora a integração do ChatGPT com o WhatsApp, transformando o chatbot em um assistente virtual capaz de realizar tarefas como falar com amigos, responder a perguntas de clientes, e muito mais, com um toque de humanização nas conversas.
+Plataforma multi-tenant de automação de WhatsApp com Inteligência Artificial, CRM Kanban, Follow-up automático, Catálogo Business, Agendamento Google Calendar, Cobrança PIX e Criador de Agentes Inteligentes.
 
-## 📚 Como funciona
-
-A integração começa com o [wpconnect](https://github.com/wppconnect-team/wppconnect), que estabelece a conexão com o WhatsApp. <br/>
-As mensagens recebidas são então processadas pela API do ChatGPT ou Gemini, que gera respostas coerentes e personalizadas.<br/>
-Utilizamos um [assistant](https://platform.openai.com/docs/assistants/overview) da OpenAI, que é um do modelo OpenAI que foi pré-configurado com prompts detalhados. </br>
-No caso do Gemini usamos um prompt pronto para instruções do modelo. </br>
-Esses prompts orientam o assistente sobre como responder de maneira coerente e personalizada, assegurando que as interações não só se mantenham relevantes e engajantes, mas também reflitam uma abordagem humana e natural na conversação.
-
-## 🚀 Como rodar o projeto
-[Vídeo mostrando como rodar](https://youtu.be/Sh94c6yn5aQ)
-
-## 🧪 Informações
-
-Você pode testar o zap-gpt que está ativo neste [WhatsApp](https://wa.me/5551981995600)  </br>
-Confira mais detalhes do projeto no meu [Instagram](https://www.instagram.com/marcusdev_)
-
-## 🎉 Zap GPT Client
-
-O **Zap-GPT-Client** é uma versão aprimorada do Zap-GPT em formato executável com interface, oferecendo mais funcionalidades extras e maior performance. Diferente de seu antecessor, ele não utiliza o wppconnect, corrigindo diversos bugs e problemas.
-
-### Funcionalidades Diferenciais
-- 🗣️ **Entendimento de Áudio e Imagem:** Agora a IA pode entender e responder a mensagens de áudio e imagem.
-- ⏸️ **Controle de Conversas:** É possível parar a IA em conversas específicas.
-- 🎯 **Respostas Personalizadas:** Você pode escolher quem a IA deve ou não responder.
-- 🔒 **Atualizações de Segurança:** Todas as atualizações de segurança mais recentes estão incluídas.
-- ⌨️ **Simulação de Digitação:** Para uma experiência mais humana, a IA simula a digitação.
-- 🖥️ **Interface Intuitiva:** Uma interface amigável permite configurar facilmente todas as funcionalidades.
-- 🔗 **Conexão de Múltiplas Contas:** Conecte e gerencie várias contas de WhatsApp no mesmo cliente, sem custo adicional por número.
-
-Com o **Zap-GPT-Client**, você tem mais controle, segurança e eficiência! 🚀
-
-Adquira agora [clicando aqui!](https://www.ozapgpt.com.br/) </br>
-Tire suas dúvidas via [WhatsApp](https://wa.me/5551981995600)  </br>
+## Principais Recursos
+- **Criação de Agentes em < 2 minutos:** Defina o papel, conecte as fontes da empresa e ative seu assistente conversando com IA.
+- **Atendimento Humanizado 24/7:** Entendimento de texto, áudio e imagem com respostas naturais e divisão automática de mensagens.
+- **CRM & Funil Personalizável:** Pipeline completo de 2 a 10 etapas com acompanhamento de leads em tempo real.
+- **Google Calendar & Mercado Pago / PIX:** Agendamentos automáticos com lembretes no WhatsApp e cobranças instantâneas.
+- **Controle Total e Segurança Multi-Tenant:** Intervenção humana em 1 clique, listas de permissão/bloqueio e isolamento rigoroso por empresa.

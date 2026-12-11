@@ -648,20 +648,20 @@ const TESTIMONIAL_BUBBLES = [
     outcome: '+38% propostas fechadas fora do horário',
   },
   {
-    name: 'Dra. Helena V.',
-    role: 'Sócia de Escritório Jurídico',
+    name: 'Fernanda C.',
+    role: 'Diretora de Imobiliária & Lançamentos',
     time: '16:05',
     quote:
-      'O assistente faz a triagem inicial, coleta os documentos em foto ou PDF e já entrega o resumo pronto para a nossa equipe jurídica antes da reunião.',
-    outcome: 'Triagem jurídica 24h com histórico organizado',
+      'O assistente qualifica o comprador, envia plantas e fotos automaticamente e já agenda a visita no Google Calendar dos nossos corretores com o resumo pronto.',
+    outcome: 'Atendimento 24h com visitas qualificadas',
   },
   {
-    name: 'Dr. Bruno A.',
-    role: 'Diretor de Clínica de Reabilitação Oral',
+    name: 'Bruno A.',
+    role: 'Fundador de E-commerce & Varejo',
     time: '18:40',
     quote:
-      'Sincronizamos com o Google Calendar e ativamos a confirmação automática 24h antes. As faltas caíram drasticamente e a recepção parou de perder mensagens.',
-    outcome: '-64% de faltas na agenda semanal',
+      'Conectamos nosso Catálogo do WhatsApp Business e ativamos o follow-up automático. A IA tira dúvidas de entrega, envia o link PIX e recuperou dezenas de pedidos por semana.',
+    outcome: '+42% pedidos recuperados no WhatsApp',
   },
 ];
 

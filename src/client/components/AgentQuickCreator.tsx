@@ -254,7 +254,7 @@ export const AgentQuickCreator: React.FC<AgentQuickCreatorProps> = ({
       data-testid="agent-quick-creator"
       className="relative rounded-3xl bg-[#0d1117] text-white border border-slate-800 shadow-2xl overflow-hidden"
     >
-      {/* Subtle radial emerald glow matching app.ozaponline.com/create */}
+      {/* Subtle radial emerald glow */}
       <div
         className="pointer-events-none absolute -top-32 left-1/2 -translate-x-1/2 w-[680px] h-[340px] rounded-full opacity-20 blur-3xl"
         style={{
@@ -265,11 +265,14 @@ export const AgentQuickCreator: React.FC<AgentQuickCreatorProps> = ({
       {/* Top Studio Bar */}
       <div className="relative z-10 flex flex-wrap items-center justify-between gap-3 px-6 py-4 border-b border-white/10 bg-[#111722]/90 backdrop-blur-md">
         <div className="flex items-center gap-3">
-          <img
-            src="/logo-ozaponline.png"
-            alt="oZap Online"
-            className="h-7 w-auto object-contain"
-          />
+          <div className="flex items-center gap-2">
+            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#00bc7d] text-white shadow-sm">
+              <Sparkles className="h-4 w-4" />
+            </span>
+            <span className="text-sm font-extrabold tracking-tight text-white">
+              ZapSaaS<span className="text-[#00bc7d]">Pro</span>
+            </span>
+          </div>
           <span className="hidden sm:inline-block text-xs text-white/30">|</span>
           <span className="hidden sm:inline-flex items-center gap-1.5 text-xs font-medium text-white/70">
             <Wand2 className="w-3.5 h-3.5 text-[#00bc7d]" />

@@ -1,4 +1,4 @@
-import { GoogleGenAI } from '@google/genai';
+import { GoogleGenAI, Type } from '@google/genai';
 import type { BotSettings, Lead, TtsVoiceName, TtsVoiceTone } from '../shared/consortium.js';
 import { buildTtsSpeechStyle, formatBRL } from '../shared/consortium.js';
 import { adjustWavSpeed, convertAudioToWav, extensionFromMime } from './media.js';
@@ -216,4 +216,81 @@ export async function synthesizeSpeechWav(
   }
   const rawWav = Buffer.from(base64Audio, 'base64');
   return adjustWavSpeed(rawWav, speed);
+}
+
+export async function generateSuperAdminExecutiveBriefing(contextPrompt: string): Promise<{
+  headline: string;
+  executiveSummary: string;
+  topPriorities: string[];
+}> {
+  const ai = getAiClient();
+  const response = await ai.models.generateContent({
+    model: 'gemini-4-hydrogen',
+    contents: contextPrompt,
+    config: {
+      systemInstruction:
+        'Você é a Diretora de Operações IA (Funcionária de IA Executiva) do Super Admin de um SaaS de WhatsApp IA. Responda em português do Brasil de forma objetiva, confiável e orientada a receita (MRR), retenção (anti-churn), estabilidade e upsell. Retorne estritamente JSON conforme o schema.',
+      responseMimeType: 'application/json',
+      responseSchema: {
+        type: Type.OBJECT,
+        properties: {
+          headline: {
+            type: Type.STRING,
+            description: 'Manchete executiva curta de 1 frase resumindo o estado real da operação.',
+          },
+          executiveSummary: {
+            type: Type.STRING,
+            description: 'Resumo gerencial de 2 a 3 frases com números reais de MRR, risco e oportunidades.',
+          },
+          topPriorities: {
+            type: Type.ARRAY,
+            items: { type: Type.STRING },
+            description: 'Lista de 2 a 4 prioridades concretas em ordem de impacto financeiro/operacional.',
+          },
+        },
+        required: ['headline', 'executiveSummary', 'topPriorities'],
+      },
+    },
+  });
+
+  const raw = (response.text ?? '').trim();
+  if (!raw) {
+    throw new Error('O modelo Gemini retornou um briefing executivo vazio.');
+  }
+  const parsed = JSON.parse(raw) as {
+    headline?: string;
+    executiveSummary?: string;
+    topPriorities?: unknown[];
+  };
+  return {
+    headline: String(parsed.headline || 'Auditoria executiva concluída').slice(0, 220),
+    executiveSummary: String(parsed.executiveSummary || '').slice(0, 900),
+    topPriorities: Array.isArray(parsed.topPriorities)
+      ? parsed.topPriorities.map((p) => String(p)).filter(Boolean).slice(0, 5)
+      : [],
+  };
+}
+
+export async function answerSuperAdminExecutiveQuestion(
+  contextPrompt: string,
+  question: string,
+): Promise<string> {
+  const ai = getAiClient();
+  const response = await ai.models.generateContent({
+    model: 'gemini-4-hydrogen',
+    contents: [
+      `CONTEXTO ATUAL DA OPERAÇÃO SAAS:\n${contextPrompt}`,
+      `\nPERGUNTA DO SUPER ADMIN:\n${question.trim()}`,
+    ].join('\n'),
+    config: {
+      systemInstruction:
+        'Você é o Funcionário de IA Executivo do Super Admin da plataforma ZapSaaSPro. Responda em português do Brasil, de forma direta, confiável e com números exatos do contexto fornecido. Quando sugerir uma ação (renovar, suspender, aprovar comissão ou fazer upgrade), mencione o nome exato do cliente/parceiro e o impacto em R$. Nunca invente dados fora do contexto.',
+    },
+  });
+
+  const text = response.text?.trim();
+  if (!text) {
+    throw new Error('O Funcionário de IA do Super Admin não retornou resposta.');
+  }
+  return text;
 }

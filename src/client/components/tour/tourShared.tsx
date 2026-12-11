@@ -15,6 +15,7 @@ import {
   LifeBuoy,
   Megaphone,
   ChevronLeft,
+  Zap,
 } from 'lucide-react';
 import { parseFaceTraits, FaceTraits } from './AgentFace';
 
@@ -47,7 +48,7 @@ export const DEMO_META = {
   storeName: 'Loja Exemplo',
   agentName: 'Bia da Loja Exemplo',
   agentFaceSpec: 'rosto:estrela.fb923c.ciclope.aberta.coroa.liso.1',
-  domain: 'app.ozaponline.com',
+  domain: 'app.zapsaaspro.com.br',
 };
 
 export const BIA_FACE: FaceTraits = parseFaceTraits(DEMO_META.agentFaceSpec);
@@ -351,12 +352,18 @@ export const AppShell: React.FC<AppShellProps> = ({ activeItem, overlay, childre
     <div className="relative flex h-full w-full flex-col overflow-hidden bg-slate-50 font-app-sans text-slate-900 antialiased select-none">
       <header className="relative z-30 flex h-[60px] shrink-0 items-center justify-between border-b border-slate-200/80 bg-white/95 pr-6">
         <div className="flex items-center">
-          <div className="flex h-[60px] w-[232px] shrink-0 items-center border-r border-slate-200/80 px-4">
-            <img
-              alt="oZap Online"
-              src="/logo-ozaponline.png"
-              className="h-11 w-auto object-contain"
-            />
+          <div className="flex h-[60px] w-[232px] shrink-0 items-center gap-2.5 border-r border-slate-200/80 px-4">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#00bc7d] to-emerald-600 text-white shadow-sm">
+              <Zap className="h-5 w-5 fill-current" />
+            </span>
+            <div className="flex flex-col leading-none">
+              <span className="text-[15px] font-extrabold tracking-tight text-slate-900">
+                ZapSaaS<span className="text-[#00bc7d]">Pro</span>
+              </span>
+              <span className="mt-0.5 text-[10px] font-semibold tracking-wide text-slate-400">
+                WhatsApp IA
+              </span>
+            </div>
           </div>
         </div>
         <div className="flex items-center gap-2">

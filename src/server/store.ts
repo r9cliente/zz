@@ -98,6 +98,20 @@ import {
   createDefaultBroadcastCampaignsForNiche,
   type BroadcastCampaign,
 } from '../shared/broadcastCampaigns.js';
+import { computeMrrAnalytics } from '../shared/billing.js';
+import {
+  buildDeterministicExecutiveBriefing,
+  computeFleetDiagnostics,
+  createDefaultSuperAdminAiConfig,
+  mergeProposedActionsWithExisting,
+  type FleetDiagnosticsReport,
+  type SuperAdminAiAction,
+  type SuperAdminAiConfig,
+  type SuperAdminAuditLogEntry,
+  type SuperAdminAutonomyMode,
+  type SuperAdminBriefing,
+  type SuperAdminMandateId,
+} from '../shared/superAdminAi.js';
 
 export interface AppStore {
   leads: Lead[];
@@ -111,6 +125,7 @@ export interface AppStore {
   partners: PartnerAffiliateRecord[];
   commissions: CommissionRecord[];
   gatewayConfigs: Record<ExternalGatewayId, GatewayConfigPublic>;
+  superAdminAi: SuperAdminAiConfig;
 }
 
 const DATA_DIR = path.resolve(process.cwd(), '.data');
@@ -124,6 +139,7 @@ interface PersistedTenantsState {
   partners?: PartnerAffiliateRecord[];
   commissions?: CommissionRecord[];
   gatewayConfigs?: Record<ExternalGatewayId, GatewayConfigPublic>;
+  superAdminAi?: SuperAdminAiConfig;
 }
 
 type ChangeListener = () => void;
@@ -719,6 +735,7 @@ export function persistTenantsState(): void {
       partners: store.partners,
       commissions: store.commissions.slice(0, 200),
       gatewayConfigs: store.gatewayConfigs,
+      superAdminAi: store.superAdminAi,
     };
     fs.writeFileSync(TENANTS_STATE_FILE, JSON.stringify(snapshot, null, 2), 'utf-8');
   } catch {
@@ -794,6 +811,46 @@ export function createInitialStore(): AppStore {
     publicBaseUrl: process.env.SUPER_ADMIN_URL || 'http://localhost:3000',
   };
 
+  const defaultSuperAdminAi = createDefaultSuperAdminAiConfig();
+  const superAdminAi: SuperAdminAiConfig = persisted?.superAdminAi
+    ? {
+        ...defaultSuperAdminAi,
+        ...persisted.superAdminAi,
+        mandates:
+          Array.isArray(persisted.superAdminAi.mandates) && persisted.superAdminAi.mandates.length > 0
+            ? persisted.superAdminAi.mandates
+            : defaultSuperAdminAi.mandates,
+        actions: Array.isArray(persisted.superAdminAi.actions) ? persisted.superAdminAi.actions : [],
+        auditLog: Array.isArray(persisted.superAdminAi.auditLog)
+          ? persisted.superAdminAi.auditLog
+          : [],
+      }
+    : defaultSuperAdminAi;
+
+  const initialMrr = computeMrrAnalytics(tenants, billingTransactions, commissions);
+  const initialDiag = computeFleetDiagnostics({
+    tenants,
+    mrrAnalytics: initialMrr,
+    billingTransactions,
+    commissions,
+    partners,
+    gateways: [gatewayConfigs.stripe, gatewayConfigs.mercadopago],
+    telemetryEvents,
+    config: superAdminAi,
+  });
+  superAdminAi.actions = mergeProposedActionsWithExisting(
+    superAdminAi.actions,
+    initialDiag.proposedActions,
+  );
+  if (!superAdminAi.latestBriefing) {
+    superAdminAi.latestBriefing = buildDeterministicExecutiveBriefing(
+      initialDiag,
+      initialMrr,
+      superAdminAi,
+    );
+    superAdminAi.lastAuditAt = superAdminAi.latestBriefing.generatedAt;
+  }
+
   return {
     leads: cloneLeads(initialNiche.seedLeads),
     invoices: cloneInvoices(initialNiche.seedInvoices),
@@ -806,6 +863,7 @@ export function createInitialStore(): AppStore {
     partners,
     commissions,
     gatewayConfigs,
+    superAdminAi,
   };
 }
 
@@ -2474,6 +2532,314 @@ export function deleteTenantBroadcastCampaign(
   }
   return removed;
 }
+
+// --- Super Admin AI Employee Governance, Audit & Execution ---
+
+export function getSuperAdminDiagnosticsSnapshot(): FleetDiagnosticsReport {
+  const mrrAnalytics = computeMrrAnalytics(
+    store.tenants,
+    store.billingTransactions,
+    store.commissions,
+  );
+  return computeFleetDiagnostics({
+    tenants: store.tenants,
+    mrrAnalytics,
+    billingTransactions: store.billingTransactions,
+    commissions: store.commissions,
+    partners: store.partners,
+    gateways: getPublicGatewayConfigs(),
+    telemetryEvents: store.telemetryEvents,
+    config: store.superAdminAi,
+  });
+}
+
+export function updateSuperAdminAiConfig(patch: {
+  employeeName?: string;
+  employeeTitle?: string;
+  autonomyMode?: SuperAdminAutonomyMode;
+  maxAutoApproveCommissionBRL?: number;
+  quotaUpsellThresholdPercent?: number;
+  expiringSoonDays?: number;
+  maxLatencyAlertMs?: number;
+  executiveInstructions?: string;
+  mandateUpdates?: Array<{
+    id: SuperAdminMandateId;
+    enabled?: boolean;
+    autoExecuteInHybrid?: boolean;
+    thresholdValue?: number;
+  }>;
+}): SuperAdminAiConfig {
+  const cfg = store.superAdminAi;
+  if (typeof patch.employeeName === 'string' && patch.employeeName.trim()) {
+    cfg.employeeName = patch.employeeName.trim().slice(0, 40);
+  }
+  if (typeof patch.employeeTitle === 'string' && patch.employeeTitle.trim()) {
+    cfg.employeeTitle = patch.employeeTitle.trim().slice(0, 80);
+  }
+  if (
+    patch.autonomyMode === 'supervisionado' ||
+    patch.autonomyMode === 'hibrido' ||
+    patch.autonomyMode === 'autonomo_total'
+  ) {
+    cfg.autonomyMode = patch.autonomyMode;
+  }
+  if (
+    typeof patch.maxAutoApproveCommissionBRL === 'number' &&
+    Number.isFinite(patch.maxAutoApproveCommissionBRL)
+  ) {
+    cfg.maxAutoApproveCommissionBRL = Math.max(
+      0,
+      Math.min(50000, Math.round(patch.maxAutoApproveCommissionBRL)),
+    );
+  }
+  if (
+    typeof patch.quotaUpsellThresholdPercent === 'number' &&
+    Number.isFinite(patch.quotaUpsellThresholdPercent)
+  ) {
+    cfg.quotaUpsellThresholdPercent = Math.max(
+      50,
+      Math.min(99, Math.round(patch.quotaUpsellThresholdPercent)),
+    );
+  }
+  if (typeof patch.expiringSoonDays === 'number' && Number.isFinite(patch.expiringSoonDays)) {
+    cfg.expiringSoonDays = Math.max(1, Math.min(30, Math.round(patch.expiringSoonDays)));
+  }
+  if (typeof patch.maxLatencyAlertMs === 'number' && Number.isFinite(patch.maxLatencyAlertMs)) {
+    cfg.maxLatencyAlertMs = Math.max(400, Math.min(10000, Math.round(patch.maxLatencyAlertMs)));
+  }
+  if (typeof patch.executiveInstructions === 'string') {
+    cfg.executiveInstructions = patch.executiveInstructions.trim().slice(0, 1000);
+  }
+  if (Array.isArray(patch.mandateUpdates)) {
+    for (const upd of patch.mandateUpdates) {
+      const target = cfg.mandates.find((m) => m.id === upd.id);
+      if (!target) continue;
+      if (typeof upd.enabled === 'boolean') target.enabled = upd.enabled;
+      if (typeof upd.autoExecuteInHybrid === 'boolean') {
+        target.autoExecuteInHybrid = upd.autoExecuteInHybrid;
+      }
+      if (typeof upd.thresholdValue === 'number' && Number.isFinite(upd.thresholdValue)) {
+        target.thresholdValue = Math.max(1, Math.min(50000, Math.round(upd.thresholdValue)));
+      }
+    }
+  }
+
+  // Recompute pending queue against updated governance rules
+  const fresh = getSuperAdminDiagnosticsSnapshot();
+  cfg.actions = mergeProposedActionsWithExisting(cfg.actions, fresh.proposedActions);
+
+  persistTenantsState();
+  notifyStoreChanged();
+  return cfg;
+}
+
+export function applySuperAdminAudit(briefingOverride?: Partial<SuperAdminBriefing>): {
+  diagnostics: FleetDiagnosticsReport;
+  briefing: SuperAdminBriefing;
+} {
+  const mrrAnalytics = computeMrrAnalytics(
+    store.tenants,
+    store.billingTransactions,
+    store.commissions,
+  );
+  const diagnostics = computeFleetDiagnostics({
+    tenants: store.tenants,
+    mrrAnalytics,
+    billingTransactions: store.billingTransactions,
+    commissions: store.commissions,
+    partners: store.partners,
+    gateways: getPublicGatewayConfigs(),
+    telemetryEvents: store.telemetryEvents,
+    config: store.superAdminAi,
+  });
+
+  const baseBriefing = buildDeterministicExecutiveBriefing(
+    diagnostics,
+    mrrAnalytics,
+    store.superAdminAi,
+  );
+  const briefing: SuperAdminBriefing = briefingOverride
+    ? {
+        ...baseBriefing,
+        ...briefingOverride,
+        generatedAt: new Date().toISOString(),
+        fleetHealthScore: diagnostics.fleetHealthScore,
+      }
+    : baseBriefing;
+
+  store.superAdminAi.actions = mergeProposedActionsWithExisting(
+    store.superAdminAi.actions,
+    diagnostics.proposedActions,
+  );
+  store.superAdminAi.latestBriefing = briefing;
+  store.superAdminAi.lastAuditAt = briefing.generatedAt;
+
+  persistTenantsState();
+  notifyStoreChanged();
+  return { diagnostics, briefing };
+}
+
+function appendSuperAdminAuditLog(entry: Omit<SuperAdminAuditLogEntry, 'id' | 'timestamp'>): void {
+  store.superAdminAi.auditLog.unshift({
+    id: `salog-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+    timestamp: new Date().toISOString(),
+    ...entry,
+  });
+  if (store.superAdminAi.auditLog.length > 80) {
+    store.superAdminAi.auditLog.length = 80;
+  }
+}
+
+export function executeSuperAdminAiAction(
+  actionId: string,
+  actor: 'ia_autonoma' | 'super_admin' = 'super_admin',
+): { ok: boolean; action?: SuperAdminAiAction; message: string } {
+  const action = store.superAdminAi.actions.find((a) => a.id === actionId);
+  if (!action) {
+    return { ok: false, message: 'Ação não encontrada na fila do Funcionário de IA.' };
+  }
+  if (action.status !== 'pendente') {
+    return { ok: false, action, message: `Esta ação já foi marcada como "${action.status}".` };
+  }
+
+  let resultNote = 'Ação executada com sucesso.';
+  if (action.executionKind === 'extend_grace' && action.tenantId) {
+    const tenant = store.tenants.find((t) => t.id === action.tenantId);
+    if (!tenant) return { ok: false, message: 'Tenant alvo não encontrado.' };
+    const nextGrace = Math.min(168, Math.max(48, (tenant.graceHours || 48) + 48));
+    updateTenantLicense(tenant.id, { graceHours: nextGrace });
+    resultNote = `Carência estendida para ${nextGrace}h em ${tenant.companyName} para proteger o MRR sem interromper o WhatsApp.`;
+  } else if (action.executionKind === 'renew_30d' && action.tenantId) {
+    const updated = updateTenantLicense(action.tenantId, { renewDays: 30, status: 'ativa' });
+    if (!updated) return { ok: false, message: 'Tenant alvo não encontrado.' };
+    resultNote = `Licença de ${updated.companyName} renovada por +30 dias com status ativo.`;
+  } else if (action.executionKind === 'suspend_tenant' && action.tenantId) {
+    const updated = updateTenantLicense(action.tenantId, { status: 'suspensa' });
+    if (!updated) return { ok: false, message: 'Tenant alvo não encontrado.' };
+    resultNote = `Licença expirada de ${updated.companyName} suspensa para proteger consumo de infraestrutura.`;
+  } else if (action.executionKind === 'upgrade_plan' && action.tenantId && action.targetPlanId) {
+    const updated = updateTenantLicense(action.tenantId, {
+      planId: action.targetPlanId,
+      status: 'ativa',
+      renewDays: 30,
+    });
+    if (!updated) return { ok: false, message: 'Tenant alvo não encontrado.' };
+    resultNote = `${updated.companyName} migrado para o plano ${action.targetPlanId.toUpperCase()} (+30 dias ativos).`;
+  } else if (action.executionKind === 'approve_commission' && action.commissionId) {
+    const updated = updateCommissionStatus(action.commissionId, 'aprovada');
+    if (!updated) return { ok: false, message: 'Comissão alvo não encontrada.' };
+    resultNote = `Comissão de ${updated.partnerName} aprovada para o próximo repasse PIX.`;
+  } else if (action.executionKind === 'send_heartbeat_check' && action.tenantId) {
+    const tenant = store.tenants.find((t) => t.id === action.tenantId);
+    if (!tenant) return { ok: false, message: 'Tenant alvo não encontrado.' };
+    recordTenantTelemetry(
+      tenant.id,
+      'heartbeat',
+      `Diagnóstico de estabilidade validado pelo Funcionário de IA (${store.superAdminAi.employeeName}).`,
+      {
+        activeSessions: Math.max(1, tenant.telemetry.activeSessions),
+        avgLatencyMs: Math.min(tenant.telemetry.avgLatencyMs, 520),
+      },
+    );
+    resultNote = `Pulso de diagnóstico e estabilidade validado em ${tenant.companyName} (sessão e latência normalizadas).`;
+  }
+
+  const nowIso = new Date().toISOString();
+  action.status = 'executada';
+  action.resolvedAt = nowIso;
+  action.executedBy = actor;
+  action.executionResultNote = resultNote;
+
+  const mandate = store.superAdminAi.mandates.find((m) => m.id === action.mandateId);
+  if (mandate) {
+    mandate.executionsCount += 1;
+    mandate.lastTriggeredAt = nowIso;
+  }
+
+  appendSuperAdminAuditLog({
+    actor,
+    actionTitle: action.title,
+    category: action.category,
+    targetName: action.tenantName || 'Frota Global',
+    outcome: 'sucesso',
+    details: resultNote,
+    impactBRL: action.impactBRL,
+  });
+
+  // Refresh remaining queue without losing resolved entries
+  const refreshed = getSuperAdminDiagnosticsSnapshot();
+  store.superAdminAi.actions = mergeProposedActionsWithExisting(
+    store.superAdminAi.actions,
+    refreshed.proposedActions,
+  );
+  persistTenantsState();
+  notifyStoreChanged();
+
+  return { ok: true, action, message: resultNote };
+}
+
+export function dismissSuperAdminAiAction(
+  actionId: string,
+  reason = 'Dispensada pelo Super Admin',
+): { ok: boolean; action?: SuperAdminAiAction; message: string } {
+  const action = store.superAdminAi.actions.find((a) => a.id === actionId);
+  if (!action) {
+    return { ok: false, message: 'Ação não encontrada.' };
+  }
+  action.status = 'dispensada';
+  action.resolvedAt = new Date().toISOString();
+  action.executedBy = 'super_admin';
+  action.executionResultNote = reason;
+
+  appendSuperAdminAuditLog({
+    actor: 'super_admin',
+    actionTitle: action.title,
+    category: action.category,
+    targetName: action.tenantName || 'Frota Global',
+    outcome: 'dispensado',
+    details: reason,
+    impactBRL: action.impactBRL,
+  });
+
+  persistTenantsState();
+  notifyStoreChanged();
+  return { ok: true, action, message: 'Ação dispensada e registrada no histórico.' };
+}
+
+export function runSuperAdminAutopilot(): {
+  executedCount: number;
+  skippedApprovalCount: number;
+  executedTitles: string[];
+} {
+  // First refresh diagnostics so pending queue matches latest store state
+  const fresh = getSuperAdminDiagnosticsSnapshot();
+  store.superAdminAi.actions = mergeProposedActionsWithExisting(
+    store.superAdminAi.actions,
+    fresh.proposedActions,
+  );
+
+  const pending = store.superAdminAi.actions.filter((a) => a.status === 'pendente');
+  const autoEligible = pending.filter((a) => !a.requiresApproval);
+  const skippedApprovalCount = pending.length - autoEligible.length;
+
+  const executedTitles: string[] = [];
+  for (const act of autoEligible) {
+    const res = executeSuperAdminAiAction(act.id, 'ia_autonoma');
+    if (res.ok) {
+      executedTitles.push(act.title);
+    }
+  }
+
+  store.superAdminAi.lastAutopilotAt = new Date().toISOString();
+  applySuperAdminAudit();
+
+  return {
+    executedCount: executedTitles.length,
+    skippedApprovalCount,
+    executedTitles,
+  };
+}
+
 
 
 

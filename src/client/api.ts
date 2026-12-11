@@ -75,6 +75,15 @@ import type {
   BroadcastCampaign,
   BroadcastCampaignStatus,
 } from '../shared/broadcastCampaigns';
+import type {
+  FleetDiagnosticsReport,
+  SuperAdminAiAction,
+  SuperAdminAiConfig,
+  SuperAdminAutonomyMode,
+  SuperAdminBriefing,
+  SuperAdminMandateId,
+} from '../shared/superAdminAi';
+import type { SiteAnalyticsSummary } from '../shared/siteAnalytics';
 
 export interface NicheCatalogItem extends Omit<NichePreset, 'seedLeads' | 'seedInvoices'> {
   seedLeadCount: number;
@@ -100,6 +109,9 @@ export interface AppStateResponse {
   gateways: GatewayConfigPublic[];
   partners: PartnerAffiliateRecord[];
   commissions: CommissionRecord[];
+  superAdminAi: SuperAdminAiConfig | null;
+  superAdminDiagnostics: FleetDiagnosticsReport | null;
+  siteAnalyticsSummary: SiteAnalyticsSummary | null;
   supabaseConfig: SupabasePublicConfig;
   isWhatsAppBusinessActive: boolean;
   businessAccountSource: 'live_baileys' | 'configured_session' | 'none';
@@ -1177,6 +1189,118 @@ export async function deleteBroadcastCampaignApi(
   campaignId: string,
 ): Promise<{ deleted: boolean; state: AppStateResponse }> {
   const res = await authFetch(`/api/platform/campaigns/${encodeURIComponent(campaignId)}`, {
+    method: 'DELETE',
+  });
+  return parseJson(res);
+}
+
+export async function updateSuperAdminAiConfigApi(patch: {
+  employeeName?: string;
+  employeeTitle?: string;
+  autonomyMode?: SuperAdminAutonomyMode;
+  maxAutoApproveCommissionBRL?: number;
+  quotaUpsellThresholdPercent?: number;
+  expiringSoonDays?: number;
+  maxLatencyAlertMs?: number;
+  executiveInstructions?: string;
+  mandateUpdates?: Array<{
+    id: SuperAdminMandateId;
+    enabled?: boolean;
+    autoExecuteInHybrid?: boolean;
+    thresholdValue?: number;
+  }>;
+}): Promise<{ superAdminAi: SuperAdminAiConfig; state: AppStateResponse }> {
+  const res = await authFetch('/api/admin/ai-employee/config', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(patch),
+  });
+  return parseJson(res);
+}
+
+export async function runSuperAdminAuditApi(): Promise<{
+  diagnostics: FleetDiagnosticsReport;
+  briefing: SuperAdminBriefing;
+  geminiUsed: boolean;
+  geminiNote: string | null;
+  state: AppStateResponse;
+}> {
+  const res = await authFetch('/api/admin/ai-employee/audit', {
+    method: 'POST',
+  });
+  return parseJson(res);
+}
+
+export async function executeSuperAdminActionApi(actionId: string): Promise<{
+  ok: boolean;
+  action?: SuperAdminAiAction;
+  message: string;
+  state: AppStateResponse;
+}> {
+  const res = await authFetch(
+    `/api/admin/ai-employee/actions/${encodeURIComponent(actionId)}/execute`,
+    { method: 'POST' },
+  );
+  return parseJson(res);
+}
+
+export async function dismissSuperAdminActionApi(
+  actionId: string,
+  reason?: string,
+): Promise<{
+  ok: boolean;
+  action?: SuperAdminAiAction;
+  message: string;
+  state: AppStateResponse;
+}> {
+  const res = await authFetch(
+    `/api/admin/ai-employee/actions/${encodeURIComponent(actionId)}/dismiss`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(reason ? { reason } : {}),
+    },
+  );
+  return parseJson(res);
+}
+
+export async function runSuperAdminAutopilotApi(): Promise<{
+  executedCount: number;
+  skippedApprovalCount: number;
+  executedTitles: string[];
+  state: AppStateResponse;
+}> {
+  const res = await authFetch('/api/admin/ai-employee/run-autopilot', {
+    method: 'POST',
+  });
+  return parseJson(res);
+}
+
+export async function askSuperAdminAiApi(question: string): Promise<{
+  answer: string;
+  answeredAt: string;
+  employeeName: string;
+}> {
+  const res = await authFetch('/api/admin/ai-employee/ask', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ question }),
+  });
+  return parseJson(res);
+}
+
+export async function fetchAdminSiteAnalyticsApi(): Promise<{
+  summary: SiteAnalyticsSummary;
+}> {
+  const res = await authFetch('/api/admin/analytics');
+  return parseJson(res);
+}
+
+export async function resetAdminSiteAnalyticsApi(): Promise<{
+  summary: SiteAnalyticsSummary;
+  state: AppStateResponse;
+}> {
+  const res = await authFetch('/api/admin/analytics', {
     method: 'DELETE',
   });
   return parseJson(res);

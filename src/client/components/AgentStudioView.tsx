@@ -571,7 +571,7 @@ export function AgentStudioView({
         />
       )}
 
-      {/* MODE 2: Meus Agentes (Visual Cards Grid matching Agentes de IA in ozapgpt.com.br) */}
+      {/* MODE 2: Meus Agentes (Visual Cards Grid) */}
       {studioMode === 'agent_cards' && (
         <section
           data-testid="agent-cards-grid-section"
@@ -652,7 +652,7 @@ export function AgentStudioView({
                   <div className="flex flex-wrap items-center gap-1.5 mb-4">
                     <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 text-[10px] font-semibold">
                       <span className="w-1.5 h-1.5 rounded-full bg-[#00bc7d]" />
-                      oZap AI
+                      ZapSaaSPro IA
                     </span>
                     <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[10px] font-medium">
                       WhatsApp 24/7

@@ -1,8 +1,10 @@
 import { useMemo, useState, type FormEvent } from 'react';
 import {
   Activity,
+  BarChart3,
   Check,
   Copy,
+  Cpu,
   CreditCard,
   Download,
   ExternalLink,
@@ -48,14 +50,31 @@ import { AdminMrrPanel } from './AdminMrrPanel';
 import { AdminGatewaysPanel } from './AdminGatewaysPanel';
 import { AdminCommissionsPanel } from './AdminCommissionsPanel';
 import { AdminInstallerSupabasePanel } from './AdminInstallerSupabasePanel';
+import { AdminAiCommandCenter } from './AdminAiCommandCenter';
+import { AdminSiteAnalyticsPanel } from './AdminSiteAnalyticsPanel';
 import {
   CompanyIntelligenceFields,
   createEmptyCompanyIntelligenceDraft,
   draftToCompanyProfileInput,
 } from './CompanyIntelligenceFields';
 import type { TenantKnowledgeInput } from '../../shared/tenantKnowledge';
+import type { SiteAnalyticsSummary } from '../../shared/siteAnalytics';
+import type {
+  FleetDiagnosticsReport,
+  SuperAdminAiConfig,
+  SuperAdminAutonomyMode,
+  SuperAdminBriefing,
+  SuperAdminMandateId,
+} from '../../shared/superAdminAi';
 
-type AdminTabKey = 'tenants' | 'mrr' | 'gateways' | 'comissoes' | 'instalador';
+type AdminTabKey =
+  | 'ai_command'
+  | 'analytics'
+  | 'tenants'
+  | 'mrr'
+  | 'gateways'
+  | 'comissoes'
+  | 'instalador';
 
 interface AdminLicensesViewProps {
   tenants: TenantRecord[];
@@ -68,6 +87,9 @@ interface AdminLicensesViewProps {
   gateways: GatewayConfigPublic[];
   partners: PartnerAffiliateRecord[];
   commissions: CommissionRecord[];
+  superAdminAi: SuperAdminAiConfig | null;
+  superAdminDiagnostics: FleetDiagnosticsReport | null;
+  siteAnalyticsSummary: SiteAnalyticsSummary | null;
   supabaseConfig: SupabasePublicConfig;
   onProvisionTenant: (payload: {
     companyName: string;
@@ -144,6 +166,41 @@ interface AdminLicensesViewProps {
     options?: { superAdminUrl?: string; supabaseUrl?: string; port?: number },
   ) => Promise<void>;
   onFetchSupabaseSql: () => Promise<string>;
+  onUpdateSuperAdminAiConfig: (patch: {
+    employeeName?: string;
+    employeeTitle?: string;
+    autonomyMode?: SuperAdminAutonomyMode;
+    maxAutoApproveCommissionBRL?: number;
+    quotaUpsellThresholdPercent?: number;
+    expiringSoonDays?: number;
+    maxLatencyAlertMs?: number;
+    executiveInstructions?: string;
+    mandateUpdates?: Array<{
+      id: SuperAdminMandateId;
+      enabled?: boolean;
+      autoExecuteInHybrid?: boolean;
+      thresholdValue?: number;
+    }>;
+  }) => Promise<void>;
+  onRunSuperAdminAudit: () => Promise<{
+    briefing: SuperAdminBriefing;
+    geminiUsed: boolean;
+    geminiNote: string | null;
+  }>;
+  onExecuteSuperAdminAction: (actionId: string) => Promise<{ message: string }>;
+  onDismissSuperAdminAction: (actionId: string, reason?: string) => Promise<{ message: string }>;
+  onRunSuperAdminAutopilot: () => Promise<{
+    executedCount: number;
+    skippedApprovalCount: number;
+    executedTitles: string[];
+  }>;
+  onAskSuperAdminAi: (question: string) => Promise<{
+    answer: string;
+    answeredAt: string;
+    employeeName: string;
+  }>;
+  onRefreshSiteAnalytics: () => Promise<void>;
+  onResetSiteAnalytics: () => Promise<void>;
 }
 
 const STATUS_META: Record<LicenseStatus, { label: string; tone: string }> = {
@@ -197,6 +254,9 @@ export function AdminLicensesView({
   gateways,
   partners,
   commissions,
+  superAdminAi,
+  superAdminDiagnostics,
+  siteAnalyticsSummary,
   supabaseConfig,
   onProvisionTenant,
   onActivateTenant,
@@ -216,8 +276,16 @@ export function AdminLicensesView({
   onDownloadInstallerZip,
   onFetchSupabaseSql,
   onScanTenantKnowledge,
+  onUpdateSuperAdminAiConfig,
+  onRunSuperAdminAudit,
+  onExecuteSuperAdminAction,
+  onDismissSuperAdminAction,
+  onRunSuperAdminAutopilot,
+  onAskSuperAdminAi,
+  onRefreshSiteAnalytics,
+  onResetSiteAnalytics,
 }: AdminLicensesViewProps) {
-  const [activeTab, setActiveTab] = useState<AdminTabKey>('tenants');
+  const [activeTab, setActiveTab] = useState<AdminTabKey>('ai_command');
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'todos' | LicenseStatus>('todos');
   const [nicheFilter, setNicheFilter] = useState<string>('todos');
@@ -362,6 +430,8 @@ export function AdminLicensesView({
       <div className="bg-white border border-slate-200 rounded-lg p-1.5 flex flex-wrap items-center gap-1">
         {(
           [
+            { key: 'ai_command', label: 'Central IA (Comando)', icon: Cpu },
+            { key: 'analytics', label: 'Métricas do Site', icon: BarChart3 },
             { key: 'tenants', label: 'Tenants & Licenças', icon: ShieldCheck },
             { key: 'mrr', label: 'Faturamento (MRR)', icon: TrendingUp },
             { key: 'gateways', label: 'Gateways (Stripe & MP)', icon: CreditCard },
@@ -388,6 +458,28 @@ export function AdminLicensesView({
           );
         })}
       </div>
+
+      {activeTab === 'ai_command' && superAdminAi && superAdminDiagnostics && (
+        <AdminAiCommandCenter
+          config={superAdminAi}
+          diagnostics={superAdminDiagnostics}
+          mrrAnalytics={mrrAnalytics}
+          onUpdateConfig={onUpdateSuperAdminAiConfig}
+          onRunAudit={onRunSuperAdminAudit}
+          onExecuteAction={onExecuteSuperAdminAction}
+          onDismissAction={onDismissSuperAdminAction}
+          onRunAutopilot={onRunSuperAdminAutopilot}
+          onAskAi={onAskSuperAdminAi}
+        />
+      )}
+
+      {activeTab === 'analytics' && (
+        <AdminSiteAnalyticsPanel
+          summary={siteAnalyticsSummary}
+          onRefresh={onRefreshSiteAnalytics}
+          onReset={onResetSiteAnalytics}
+        />
+      )}
 
       {activeTab === 'mrr' && mrrAnalytics && (
         <AdminMrrPanel

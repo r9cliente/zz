@@ -92,8 +92,16 @@ import {
   testAgentSandboxApi,
   updateBroadcastCampaignApi,
   updatePlatformConfigApi,
-   updateTenantWebhookApi,
+  updateTenantWebhookApi,
   validateLicenseKeyApi,
+  updateSuperAdminAiConfigApi,
+  runSuperAdminAuditApi,
+  executeSuperAdminActionApi,
+  dismissSuperAdminActionApi,
+  runSuperAdminAutopilotApi,
+  askSuperAdminAiApi,
+  fetchAdminSiteAnalyticsApi,
+  resetAdminSiteAnalyticsApi,
   type AppStateResponse,
 } from './api';
 import { formatBRL, type Invoice, type LeadStage } from '../shared/consortium';
@@ -116,6 +124,7 @@ import { TenantWebhooksView } from './components/TenantWebhooksView';
 import { NichesView } from './components/NichesView';
 import { AdminLicensesView } from './components/AdminLicensesView';
 import { LandingPage } from './components/LandingPage';
+import { NicheSalesPage } from './components/NicheSalesPage';
 import { NewLeadModal } from './components/NewLeadModal';
 import { QrMatrix } from './components/QrMatrix';
 
@@ -137,7 +146,7 @@ type SectionKey =
   | 'configuracoes'
   | 'admin';
 
-type AppSurface = 'landing' | 'workspace';
+type AppSurface = 'landing' | 'niche_advogados' | 'niche_dentistas' | 'workspace';
 
 const REF_STORAGE_KEY = 'zapsaas_partner_ref';
 
@@ -157,7 +166,7 @@ const NAV_ITEMS: Array<{ key: SectionKey; label: string; icon: typeof LayoutDash
   { key: 'chaves', label: 'Chaves de API', icon: KeyRound },
   { key: 'webhooks', label: 'Webhooks CRM/ERP', icon: Webhook },
   { key: 'configuracoes', label: 'WhatsApp e IA', icon: Settings },
-  { key: 'admin', label: 'Licenças & Receita', icon: ShieldCheck },
+  { key: 'admin', label: 'Central Super Admin IA', icon: ShieldCheck },
 ];
 
 function getInitialRoute(): { surface: AppSurface; section: SectionKey } {
@@ -171,6 +180,12 @@ function getInitialRoute(): { surface: AppSurface; section: SectionKey } {
     } catch {
       // ignore storage quota error
     }
+  }
+  if (path === '/advogados' || path.startsWith('/advogados/')) {
+    return { surface: 'niche_advogados', section: 'dashboard_ia' };
+  }
+  if (path === '/dentistas' || path.startsWith('/dentistas/')) {
+    return { surface: 'niche_dentistas', section: 'dashboard_ia' };
   }
   if (path.startsWith('/admin')) {
     return { surface: 'workspace', section: 'admin' };
@@ -354,14 +369,24 @@ export function App() {
       const targetPath =
         nextSurface === 'landing'
           ? '/'
-          : (nextSection ?? section) === 'admin'
-            ? '/admin'
-            : '/app';
+          : nextSurface === 'niche_advogados'
+            ? '/advogados'
+            : nextSurface === 'niche_dentistas'
+              ? '/dentistas'
+              : (nextSection ?? section) === 'admin'
+                ? '/admin'
+                : '/app';
       if (window.location.pathname !== targetPath) {
         window.history.pushState({}, '', targetPath);
       }
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
+  };
+
+  const navigatePublicPath = (path: '/' | '/advogados' | '/dentistas') => {
+    if (path === '/advogados') navigateSurface('niche_advogados');
+    else if (path === '/dentistas') navigateSurface('niche_dentistas');
+    else navigateSurface('landing');
   };
 
   const reloadState = async () => {
@@ -450,7 +475,7 @@ export function App() {
     void reloadState().finally(() => setSyncingAdminState(false));
   }, [authReady, user?.uid, isSuperAdmin]);
 
-  if (surface === 'landing') {
+  if (surface === 'landing' || surface === 'niche_advogados' || surface === 'niche_dentistas') {
     if (!state) {
       return (
         <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
@@ -459,23 +484,49 @@ export function App() {
       );
     }
 
+    const handlePublicProvision = async (payload: {
+      companyName: string;
+      ownerName: string;
+      ownerEmail: string;
+      ownerPhone: string;
+      nicheId: string;
+      planId: 'trial' | 'starter' | 'pro' | 'enterprise';
+      companyProfile?: Parameters<typeof provisionTenantApi>[0]['companyProfile'];
+      runInitialScan?: boolean;
+    }) => {
+      const res = await provisionTenantApi({
+        ...payload,
+        partnerCode: getSavedPartnerRef(),
+        activateImmediately: true,
+      });
+      setState(res.state);
+      setSelectedLeadId(res.state.leads[0]?.id ?? null);
+      setWelcomeTenant(res.tenant);
+      navigateSurface('workspace', 'crm');
+    };
+
+    if (surface === 'niche_advogados' || surface === 'niche_dentistas') {
+      return (
+        <NicheSalesPage
+          profession={surface === 'niche_advogados' ? 'advogados' : 'dentistas'}
+          niches={state.niches}
+          activeTenantName={state.activeTenant?.companyName}
+          onProvisionTenant={handlePublicProvision}
+          onOpenWorkspace={() => navigateSurface('workspace', 'crm')}
+          onOpenSuperAdmin={() => navigateSurface('workspace', 'admin')}
+          onNavigateHome={() => navigatePublicPath('/')}
+        />
+      );
+    }
+
     return (
       <LandingPage
         niches={state.niches}
         activeTenantName={state.activeTenant?.companyName}
-        onProvisionTenant={async (payload) => {
-          const res = await provisionTenantApi({
-            ...payload,
-            partnerCode: getSavedPartnerRef(),
-            activateImmediately: true,
-          });
-          setState(res.state);
-          setSelectedLeadId(res.state.leads[0]?.id ?? null);
-          setWelcomeTenant(res.tenant);
-          navigateSurface('workspace', 'crm');
-        }}
+        onProvisionTenant={handlePublicProvision}
         onOpenWorkspace={() => navigateSurface('workspace', 'crm')}
         onOpenSuperAdmin={() => navigateSurface('workspace', 'admin')}
+        onNavigatePage={navigatePublicPath}
       />
     );
   }
@@ -1381,12 +1432,13 @@ export function App() {
                         </div>
                         <div className="space-y-1">
                           <h2 className="text-base font-semibold text-slate-900">
-                            Acesso Super Admin · ZapSaaSPro
+                            Central Super Admin IA · ZapSaaSPro
                           </h2>
                           <p className="text-xs text-slate-600 leading-relaxed">
-                            O painel de Licenças, Faturamento Recorrente (MRR), Gateways (Stripe e
-                            Mercado Pago), Comissões de Parceiros, Supabase e Instalador Local é
-                            protegido por autenticação Google verificada no servidor.
+                            O centro de comando com Funcionário de IA autônomo, auditoria da frota,
+                            Licenças, Faturamento Recorrente (MRR), Gateways (Stripe e Mercado
+                            Pago), Comissões de Parceiros e Supabase é protegido por autenticação
+                            Google verificada no servidor.
                           </p>
                         </div>
                       </div>
@@ -1473,6 +1525,9 @@ export function App() {
                       gateways={state.gateways}
                       partners={state.partners}
                       commissions={state.commissions}
+                      superAdminAi={state.superAdminAi}
+                      superAdminDiagnostics={state.superAdminDiagnostics}
+                      siteAnalyticsSummary={state.siteAnalyticsSummary}
                       supabaseConfig={state.supabaseConfig}
                       onProvisionTenant={async (payload) => {
                         const res = await provisionTenantApi(payload);
@@ -1551,6 +1606,51 @@ export function App() {
                         await downloadTenantInstallerZip(tenantId, slug, options);
                       }}
                       onFetchSupabaseSql={async () => fetchSupabaseSchemaSql()}
+                      onUpdateSuperAdminAiConfig={async (patch) => {
+                        const res = await updateSuperAdminAiConfigApi(patch);
+                        setState(res.state);
+                      }}
+                      onRunSuperAdminAudit={async () => {
+                        const res = await runSuperAdminAuditApi();
+                        setState(res.state);
+                        return {
+                          briefing: res.briefing,
+                          geminiUsed: res.geminiUsed,
+                          geminiNote: res.geminiNote,
+                        };
+                      }}
+                      onExecuteSuperAdminAction={async (actionId) => {
+                        const res = await executeSuperAdminActionApi(actionId);
+                        setState(res.state);
+                        return { message: res.message };
+                      }}
+                      onDismissSuperAdminAction={async (actionId, reason) => {
+                        const res = await dismissSuperAdminActionApi(actionId, reason);
+                        setState(res.state);
+                        return { message: res.message };
+                      }}
+                      onRunSuperAdminAutopilot={async () => {
+                        const res = await runSuperAdminAutopilotApi();
+                        setState(res.state);
+                        return {
+                          executedCount: res.executedCount,
+                          skippedApprovalCount: res.skippedApprovalCount,
+                          executedTitles: res.executedTitles,
+                        };
+                      }}
+                      onAskSuperAdminAi={async (question) => askSuperAdminAiApi(question)}
+                      onRefreshSiteAnalytics={async () => {
+                        const res = await fetchAdminSiteAnalyticsApi();
+                        setState((prev) =>
+                          prev ? { ...prev, siteAnalyticsSummary: res.summary } : prev,
+                        );
+                      }}
+                      onResetSiteAnalytics={async () => {
+                        const res = await resetAdminSiteAnalyticsApi();
+                        setState((prev) =>
+                          prev ? { ...prev, siteAnalyticsSummary: res.summary } : prev,
+                        );
+                      }}
                     />
                   )}
                 </>

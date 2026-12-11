@@ -1,0 +1,792 @@
+import { useState, type FormEvent } from 'react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  CheckCircle2,
+  ChevronDown,
+  Lock,
+  Scale,
+  ShieldCheck,
+  Smile,
+  Zap,
+} from 'lucide-react';
+import type { NicheCatalogItem } from '../api';
+import { formatBRL } from '../../shared/consortium';
+import { PLAN_LIST, PLAN_SPECS, type PlanId } from '../../shared/tenants';
+import type { TenantKnowledgeInput } from '../../shared/tenantKnowledge';
+import { useSiteAnalyticsTracker } from '../siteTracker';
+import {
+  CompanyIntelligenceFields,
+  createEmptyCompanyIntelligenceDraft,
+  draftToCompanyProfileInput,
+} from './CompanyIntelligenceFields';
+import { LandingHowToConnectExact } from './LandingHowToConnectExact';
+import {
+  LandingDentistsSection,
+  LandingLawyersSection,
+} from './LandingProfessionsSpotlight';
+import { CookieConsentBanner } from './CookieConsentBanner';
+
+export type NicheSalesProfession = 'advogados' | 'dentistas';
+
+interface NicheSalesPageProps {
+  profession: NicheSalesProfession;
+  niches: NicheCatalogItem[];
+  activeTenantName?: string;
+  onProvisionTenant: (payload: {
+    companyName: string;
+    ownerName: string;
+    ownerEmail: string;
+    ownerPhone: string;
+    nicheId: string;
+    planId: PlanId;
+    companyProfile?: TenantKnowledgeInput;
+    runInitialScan?: boolean;
+  }) => Promise<void>;
+  onOpenWorkspace: () => void;
+  onOpenSuperAdmin: () => void;
+  onNavigateHome: () => void;
+}
+
+interface VerticalCopy {
+  pagePath: '/advogados' | '/dentistas';
+  heroSectionId: 'advogados-hero' | 'dentistas-hero';
+  nicheId: 'advocacia' | 'clinica';
+  badgeLabel: string;
+  heroTitleStart: string;
+  heroHighlight: string;
+  heroTitleEnd: string;
+  heroSubtitle: string;
+  heroPrimaryCta: string;
+  heroPrimaryTrackId: string;
+  heroSecondaryNote: string;
+  signupEyebrow: string;
+  signupTitle: string;
+  signupSubtitle: string;
+  companyPlaceholder: string;
+  ownerPlaceholder: string;
+  emailPlaceholder: string;
+  submitLabel: string;
+  pricingTitle: string;
+  pricingSubtitle: string;
+  faqs: Array<{ question: string; answer: string }>;
+  footerTagline: string;
+}
+
+const VERTICAL_COPY: Record<NicheSalesProfession, VerticalCopy> = {
+  advogados: {
+    pagePath: '/advogados',
+    heroSectionId: 'advogados-hero',
+    nicheId: 'advocacia',
+    badgeLabel: 'ZapSaaSPro Jurídico · Conformidade OAB (Provimento 205/2021)',
+    heroTitleStart: 'Atendimento jurídico no',
+    heroHighlight: 'WhatsApp',
+    heroTitleEnd: 'enquanto você advoga',
+    heroSubtitle:
+      'Triagem inicial ética, transcrição automática de áudios longos, coleta organizada de documentos (CNIS, CTPS, TRCT e contratos) e agendamento de consultas sem interromper suas audiências ou petições.',
+    heroPrimaryCta: 'Criar assistente jurídico grátis',
+    heroPrimaryTrackId: 'cta-advogados-criar-conta',
+    heroSecondaryNote:
+      '14 dias grátis · Sobriedade OAB garantida · 3 agentes jurídicos pré-configurados',
+    signupEyebrow: 'Exclusivo para Escritórios de Advocacia',
+    signupTitle: 'Ative o WhatsApp IA do seu escritório em menos de 2 minutos',
+    signupSubtitle:
+      'Seu ambiente já nasce configurado com triagem trabalhista, previdenciária, cível e família, modelos éticos de protocolo e agenda integrada.',
+    companyPlaceholder: 'Ex: Silva & Mendonça Advocacia',
+    ownerPlaceholder: 'Ex: Dra. Carolina Mendes',
+    emailPlaceholder: 'contato@seuescritorio.adv.br',
+    submitLabel: 'Criar ambiente jurídico agora',
+    pricingTitle: 'Planos para Escritórios de Advocacia',
+    pricingSubtitle:
+      'Comece grátis por 14 dias e escale conforme o volume de atendimentos e sócios do seu escritório.',
+    faqs: [
+      {
+        question: 'O atendimento respeita o Provimento 205/2021 da OAB?',
+        answer:
+          'Sim. Os roteiros são sóbrios, informativos e sem mercantilização ou promessas de resultado. A IA apenas realiza triagem inicial, recebe documentos e agenda a consulta com o advogado responsável.',
+      },
+      {
+        question: 'A IA consegue ouvir áudios longos de clientes e resumir o caso?',
+        answer:
+          'Sim. Áudios PTT de vários minutos são transcritos e sintetizados no CRM em pontos objetivos (fatos, datas, documentos enviados e área do Direito) antes da sua consulta.',
+      },
+      {
+        question: 'Posso assumir a conversa pessoalmente quando o caso exigir?',
+        answer:
+          'A qualquer instante. Com um clique você alterna do Modo IA para o Modo Manual e conversa diretamente com o cliente no mesmo número de WhatsApp do escritório.',
+      },
+      {
+        question: 'Os dados e documentos dos clientes ficam isolados?',
+        answer:
+          'Totalmente. Cada escritório opera em um ambiente multi-tenant isolado, com histórico, agenda e credenciais independentes.',
+      },
+    ],
+    footerTagline: 'Automação ética de WhatsApp com IA para Escritórios de Advocacia',
+  },
+  dentistas: {
+    pagePath: '/dentistas',
+    heroSectionId: 'dentistas-hero',
+    nicheId: 'clinica',
+    badgeLabel: 'ZapSaaSPro Odontologia · Ética CRO e Recepção Humanizada',
+    heroTitleStart: 'Preencha sua agenda no',
+    heroHighlight: 'WhatsApp',
+    heroTitleEnd: 'enquanto você atende na cadeira',
+    heroSubtitle:
+      'Responda pacientes do Instagram e Google em segundos, valorize sua avaliação presencial, receba radiografias panorâmicas e confirme consultas automaticamente para reduzir faltas e horários vagos.',
+    heroPrimaryCta: 'Ativar ambiente para minha clínica',
+    heroPrimaryTrackId: 'cta-dentistas-ativar',
+    heroSecondaryNote:
+      '14 dias grátis · Comunicação ética CRO · 3 agentes odontológicos prontos',
+    signupEyebrow: 'Exclusivo para Clínicas e Consultórios Odontológicos',
+    signupTitle: 'Ative a secretária de IA do seu consultório em menos de 2 minutos',
+    signupSubtitle:
+      'Seu ambiente já nasce configurado com acolhimento para implantes, ortodontia, estética e profilaxia, confirmação anti-falta e retorno semestral.',
+    companyPlaceholder: 'Ex: Clínica Odonto Vita',
+    ownerPlaceholder: 'Ex: Dra. Juliana Rocha',
+    emailPlaceholder: 'contato@suaclinicaodonto.com.br',
+    submitLabel: 'Criar ambiente odontológico agora',
+    pricingTitle: 'Planos para Clínicas e Consultórios Odontológicos',
+    pricingSubtitle:
+      'Comece grátis por 14 dias e escale conforme o número de cadeiras, especialistas e recepções.',
+    faqs: [
+      {
+        question: 'A IA passa preço de tratamento pelo WhatsApp ou respeita as regras do CRO?',
+        answer:
+          'Ela segue as diretrizes éticas do CRO: acolhe o paciente com empatia, explica a importância do diagnóstico clínico personalizado e direciona para o agendamento da avaliação presencial.',
+      },
+      {
+        question: 'Como ela reduz as faltas e buracos na agenda do consultório?',
+        answer:
+          'A plataforma integra com o Google Calendar e dispara lembretes automáticos 24h e 2h antes da consulta. Se o paciente precisar remarcar, a IA oferece o próximo horário livre na hora.',
+      },
+      {
+        question: 'Ela consegue chamar pacientes antigos para retorno de limpeza (profilaxia)?',
+        answer:
+          'Sim. Você pode programar campanhas de retorno semestral e acompanhamentos pós-procedimento para manter sua cadeira sempre ocupada.',
+      },
+      {
+        question: 'Minha recepcionista pode continuar usando o mesmo WhatsApp?',
+        answer:
+          'Sim! A recepção pode assumir qualquer conversa com 1 clique no Modo Manual enquanto a IA cuida dos primeiros contatos, horários fora do expediente e confirmações.',
+      },
+    ],
+    footerTagline: 'Automação humanizada de WhatsApp com IA para Clínicas Odontológicas',
+  },
+};
+
+export function NicheSalesPage({
+  profession,
+  niches,
+  activeTenantName,
+  onProvisionTenant,
+  onOpenWorkspace,
+  onOpenSuperAdmin,
+  onNavigateHome,
+}: NicheSalesPageProps) {
+  const copy = VERTICAL_COPY[profession];
+  const { consent, updateConsent } = useSiteAnalyticsTracker(copy.pagePath, true);
+  const Icon = profession === 'advogados' ? Scale : Smile;
+  const matchedNiche = niches.find((n) => n.id === copy.nicheId) ?? niches[0] ?? null;
+
+  const [planId, setPlanId] = useState<PlanId>('trial');
+  const [billingCycle, setBillingCycle] = useState<'annual' | 'monthly'>('annual');
+  const [companyName, setCompanyName] = useState('');
+  const [ownerName, setOwnerName] = useState('');
+  const [ownerEmail, setOwnerEmail] = useState('');
+  const [ownerPhone, setOwnerPhone] = useState('');
+  const [companyDraft, setCompanyDraft] = useState(() => createEmptyCompanyIntelligenceDraft());
+  const [submitting, setSubmitting] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [openFaqIdx, setOpenFaqIdx] = useState<number | null>(0);
+
+  const scrollToSection = (sectionId: string, presetPlan?: PlanId) => {
+    if (presetPlan) setPlanId(presetPlan);
+    const el = document.getElementById(sectionId);
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  };
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    setFormError(null);
+
+    if (companyName.trim().length < 2) {
+      setFormError('Informe o nome da sua empresa para criar o ambiente.');
+      return;
+    }
+    if (ownerName.trim().length < 2) {
+      setFormError('Informe o nome do responsável.');
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(ownerEmail.trim())) {
+      setFormError('Informe um e-mail válido.');
+      return;
+    }
+    if (ownerPhone.replace(/\D/g, '').length < 10) {
+      setFormError('Informe um WhatsApp com DDD válido (ex: 11 99999-8888).');
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      await onProvisionTenant({
+        companyName: companyName.trim(),
+        ownerName: ownerName.trim(),
+        ownerEmail: ownerEmail.trim(),
+        ownerPhone: ownerPhone.trim(),
+        nicheId: copy.nicheId,
+        planId,
+        companyProfile: draftToCompanyProfileInput(companyDraft),
+        runInitialScan: companyDraft.runInitialScan,
+      });
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Não foi possível criar o ambiente.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="antialiased min-h-screen bg-white text-slate-900">
+      {/* Clean 3-Zone Top Bar */}
+      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200/80">
+        <div className="max-w-6xl mx-auto h-16 px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-6">
+          <a
+            href="/"
+            onClick={(e) => {
+              e.preventDefault();
+              onNavigateHome();
+            }}
+            className="text-xl font-extrabold tracking-tight whitespace-nowrap shrink-0"
+          >
+            <span className="text-emerald-600">Zap</span>
+            <span className="text-slate-900">SaaSPro</span>
+          </a>
+
+          <nav
+            aria-label="Navegação da página exclusiva"
+            className="hidden md:flex items-center gap-7 text-sm font-medium text-slate-600"
+          >
+            <a
+              href="/"
+              onClick={(e) => {
+                e.preventDefault();
+                onNavigateHome();
+              }}
+              className="inline-flex items-center gap-1.5 hover:text-emerald-700 transition-colors whitespace-nowrap shrink-0"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              Site Geral
+            </a>
+            <a
+              href={`#${profession}`}
+              className="hover:text-emerald-700 transition-colors whitespace-nowrap shrink-0"
+            >
+              Solução
+            </a>
+            <a
+              href="#how-to-connect"
+              className="hover:text-emerald-700 transition-colors whitespace-nowrap shrink-0"
+            >
+              Como Usar
+            </a>
+            <a
+              href="#niche-pricing"
+              className="hover:text-emerald-700 transition-colors whitespace-nowrap shrink-0"
+            >
+              Planos
+            </a>
+            <a
+              href="#faq"
+              className="hover:text-emerald-700 transition-colors whitespace-nowrap shrink-0"
+            >
+              FAQ
+            </a>
+          </nav>
+
+          <div className="flex items-center shrink-0">
+            <button
+              type="button"
+              data-track-id={`header-cta-${profession}`}
+              onClick={() => scrollToSection('niche-signup', 'trial')}
+              className="px-5 py-2.5 text-xs sm:text-sm font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl shadow-xs transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              Começar Grátis
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main>
+        {/* 1. Dedicated Vertical Hero */}
+        <section
+          id={copy.heroSectionId}
+          className="scroll-mt-16 bg-white pt-12 pb-14 lg:pt-16 lg:pb-20 border-b border-slate-200/80"
+        >
+          <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 text-center space-y-6">
+            <p className="inline-flex items-center gap-2 text-xs sm:text-sm font-semibold text-emerald-700">
+              <Icon className="w-4 h-4 shrink-0" />
+              <span>{copy.badgeLabel}</span>
+            </p>
+
+            <h1 className="text-[clamp(2.1rem,4.3vw,3.5rem)] font-extrabold tracking-tight text-slate-950 leading-[1.14] [text-wrap:balance]">
+              {copy.heroTitleStart}{' '}
+              <span className="inline-flex items-center gap-2 px-4 py-0.5 rounded-2xl bg-emerald-100/90 text-slate-950 align-baseline">
+                <span
+                  aria-hidden="true"
+                  className="w-3 h-3 rounded-full bg-emerald-500 ring-4 ring-emerald-500/25 animate-pulse"
+                />
+                <span>{copy.heroHighlight}</span>
+              </span>{' '}
+              {copy.heroTitleEnd}
+            </h1>
+
+            <p className="text-base sm:text-lg text-slate-600 leading-relaxed max-w-2xl mx-auto">
+              {copy.heroSubtitle}
+            </p>
+
+            <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+              <button
+                type="button"
+                data-track-id={copy.heroPrimaryTrackId}
+                onClick={() => scrollToSection('niche-signup', 'trial')}
+                className="inline-flex items-center gap-2 px-6 py-3.5 text-sm font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl shadow-sm transition-colors whitespace-nowrap cursor-pointer"
+              >
+                {copy.heroPrimaryCta}
+                <ArrowRight className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                data-track-id={`hero-open-workspace-${profession}`}
+                onClick={onOpenWorkspace}
+                title={activeTenantName ? `Abrir painel de ${activeTenantName}` : 'Abrir Painel'}
+                className="px-6 py-3.5 text-sm font-semibold text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 rounded-xl transition-colors whitespace-nowrap cursor-pointer"
+              >
+                Abrir Painel
+              </button>
+            </div>
+
+            <p className="text-xs sm:text-sm text-slate-500">{copy.heroSecondaryNote}</p>
+          </div>
+        </section>
+
+        {/* 2. Deep Exclusive Vertical Section (100% isolated to this profession) */}
+        {profession === 'advogados' ? (
+          <LandingLawyersSection
+            onSelectProfessionNiche={(_nicheId, sampleCompany) => {
+              if (!companyName.trim()) setCompanyName(sampleCompany);
+              scrollToSection('niche-signup', 'trial');
+            }}
+          />
+        ) : (
+          <LandingDentistsSection
+            onSelectProfessionNiche={(_nicheId, sampleCompany) => {
+              if (!companyName.trim()) setCompanyName(sampleCompany);
+              scrollToSection('niche-signup', 'trial');
+            }}
+          />
+        )}
+
+        {/* 3. Exact 5-Step Connection Experience */}
+        <LandingHowToConnectExact
+          onStartNow={() => scrollToSection('niche-signup', 'trial')}
+          onGoToPricing={() => scrollToSection('niche-pricing')}
+        />
+
+        {/* 4. Dedicated Vertical Provisioning Form */}
+        <section
+          id="niche-signup"
+          className="scroll-mt-16 bg-slate-50/70 border-y border-slate-200/80 py-16 lg:py-24"
+        >
+          <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
+            <div className="text-center space-y-2.5">
+              <p className="text-xs font-semibold text-emerald-700">{copy.signupEyebrow}</p>
+              <h2 className="text-3xl sm:text-4xl font-bold tracking-tight text-slate-950 [text-wrap:balance]">
+                {copy.signupTitle}
+              </h2>
+              <p className="text-base text-slate-600 leading-relaxed">{copy.signupSubtitle}</p>
+            </div>
+
+            <div className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 shadow-xs space-y-5">
+              {matchedNiche && (
+                <div className="pb-4 border-b border-slate-200 flex items-center justify-between gap-4">
+                  <div>
+                    <p className="text-xs font-medium text-emerald-700">Ambiente pré-configurado</p>
+                    <p className="text-base font-bold text-slate-900">{matchedNiche.name}</p>
+                  </div>
+                  <span className="text-xs text-slate-500 font-mono">14 dias grátis</span>
+                </div>
+              )}
+
+              <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4" noValidate>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="space-y-1">
+                    <label
+                      htmlFor="niche-signup-company"
+                      className="block text-xs font-medium text-slate-700"
+                    >
+                      {profession === 'advogados' ? 'Nome do escritório' : 'Nome da clínica'}
+                    </label>
+                    <input
+                      id="niche-signup-company"
+                      type="text"
+                      required
+                      value={companyName}
+                      onChange={(e) => setCompanyName(e.target.value)}
+                      placeholder={copy.companyPlaceholder}
+                      className="w-full px-3 py-2.5 text-sm bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label
+                      htmlFor="niche-signup-owner"
+                      className="block text-xs font-medium text-slate-700"
+                    >
+                      Responsável
+                    </label>
+                    <input
+                      id="niche-signup-owner"
+                      type="text"
+                      required
+                      value={ownerName}
+                      onChange={(e) => setOwnerName(e.target.value)}
+                      placeholder={copy.ownerPlaceholder}
+                      className="w-full px-3 py-2.5 text-sm bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="space-y-1">
+                    <label
+                      htmlFor="niche-signup-email"
+                      className="block text-xs font-medium text-slate-700"
+                    >
+                      E-mail profissional
+                    </label>
+                    <input
+                      id="niche-signup-email"
+                      type="email"
+                      required
+                      value={ownerEmail}
+                      onChange={(e) => setOwnerEmail(e.target.value)}
+                      placeholder={copy.emailPlaceholder}
+                      className="w-full px-3 py-2.5 text-sm bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label
+                      htmlFor="niche-signup-phone"
+                      className="block text-xs font-medium text-slate-700"
+                    >
+                      WhatsApp comercial
+                    </label>
+                    <input
+                      id="niche-signup-phone"
+                      type="tel"
+                      required
+                      value={ownerPhone}
+                      onChange={(e) => setOwnerPhone(e.target.value)}
+                      placeholder="(11) 99999-8888"
+                      className="w-full px-3 py-2.5 text-sm bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-1">
+                  <label
+                    htmlFor="niche-signup-plan"
+                    className="block text-xs font-medium text-slate-700"
+                  >
+                    Licença inicial
+                  </label>
+                  <select
+                    id="niche-signup-plan"
+                    value={planId}
+                    onChange={(e) => setPlanId(e.target.value as PlanId)}
+                    className="w-full px-3 py-2.5 text-sm bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  >
+                    <option value="trial">Trial 14 dias — R$ 0 (300 msgs, 1 WhatsApp)</option>
+                    <option value="starter">Starter — R$ 197/mês (2.500 msgs, 1 WhatsApp)</option>
+                    <option value="pro">Pro — R$ 497/mês (15.000 msgs, 5 WhatsApps)</option>
+                    <option value="enterprise">
+                      Enterprise — R$ 1.290/mês (80.000 msgs, 20 WhatsApps)
+                    </option>
+                  </select>
+                </div>
+
+                <CompanyIntelligenceFields
+                  idPrefix={`niche-${profession}`}
+                  value={companyDraft}
+                  onChange={setCompanyDraft}
+                  compact
+                />
+
+                {formError && (
+                  <p
+                    role="alert"
+                    className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2"
+                  >
+                    {formError}
+                  </p>
+                )}
+
+                <button
+                  type="submit"
+                  data-track-id={`submit-signup-${profession}`}
+                  disabled={submitting}
+                  className="w-full inline-flex items-center justify-center gap-2 px-5 py-3.5 text-sm font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl disabled:opacity-60 transition-colors cursor-pointer"
+                >
+                  {submitting ? 'Provisionando seu ambiente...' : copy.submitLabel}
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+
+                <p className="text-xs text-slate-500 text-center">
+                  Licença imediata ({PLAN_SPECS[planId].maxSessions} sessão(ões) ·{' '}
+                  {PLAN_SPECS[planId].monthlyMessagesLimit.toLocaleString('pt-BR')} msgs/mês).
+                </p>
+              </form>
+            </div>
+          </div>
+        </section>
+
+        {/* 5. Vertical Pricing */}
+        <section id="niche-pricing" className="scroll-mt-16 bg-white py-16 lg:py-24">
+          <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
+            <div className="text-center max-w-2xl mx-auto space-y-4">
+              <h2 className="text-3xl sm:text-4xl font-bold tracking-tight text-slate-950">
+                {copy.pricingTitle}
+              </h2>
+              <p className="text-base text-slate-600">{copy.pricingSubtitle}</p>
+
+              <div className="pt-2 flex justify-center">
+                <div
+                  role="tablist"
+                  aria-label="Ciclo de cobrança"
+                  className="inline-flex items-center gap-1 p-1 bg-slate-100 border border-slate-200 rounded-xl"
+                >
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={billingCycle === 'annual'}
+                    onClick={() => setBillingCycle('annual')}
+                    className={`px-4 py-1.5 text-xs font-semibold rounded-lg transition-all cursor-pointer ${
+                      billingCycle === 'annual'
+                        ? 'bg-emerald-600 text-white shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Anual (20% de desconto)
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={billingCycle === 'monthly'}
+                    onClick={() => setBillingCycle('monthly')}
+                    className={`px-4 py-1.5 text-xs font-semibold rounded-lg transition-all cursor-pointer ${
+                      billingCycle === 'monthly'
+                        ? 'bg-emerald-600 text-white shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Mensal
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+              {PLAN_LIST.map((plan) => {
+                const effectivePrice =
+                  billingCycle === 'annual'
+                    ? Math.round(plan.monthlyPriceBRL * 0.8)
+                    : plan.monthlyPriceBRL;
+
+                return (
+                  <article
+                    key={plan.id}
+                    className={`bg-white rounded-2xl p-6 sm:p-7 flex flex-col justify-between gap-6 border transition-all ${
+                      plan.recommended
+                        ? 'border-emerald-600 ring-1 ring-emerald-600 shadow-lg shadow-emerald-900/5'
+                        : 'border-slate-200'
+                    }`}
+                  >
+                    <div className="space-y-4">
+                      <div className="flex items-center justify-between gap-2">
+                        <h3 className="text-lg font-bold text-slate-900">{plan.name}</h3>
+                        {plan.recommended && (
+                          <span className="text-xs font-semibold text-emerald-700">
+                            Mais escolhido
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-sm text-slate-600">{plan.audience}</p>
+                      <div className="pt-2 border-t border-slate-100">
+                        {billingCycle === 'annual' && (
+                          <p className="text-xs text-slate-400 line-through font-mono">
+                            {formatBRL(plan.monthlyPriceBRL)}/mês
+                          </p>
+                        )}
+                        <span className="text-3xl sm:text-4xl font-extrabold text-slate-900 font-mono tabular-nums">
+                          {formatBRL(effectivePrice)}
+                        </span>
+                        <span className="text-xs text-slate-500"> / mês</span>
+                      </div>
+
+                      <ul className="space-y-2.5 pt-2 text-sm text-slate-700">
+                        {plan.highlights.map((item) => (
+                          <li key={item} className="flex items-start gap-2">
+                            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                            <span>{item}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+
+                    <button
+                      type="button"
+                      data-track-id={`niche-pricing-${profession}-${plan.id}`}
+                      onClick={() => scrollToSection('niche-signup', plan.id)}
+                      className={`w-full py-3 px-4 text-sm font-semibold rounded-xl transition-colors whitespace-nowrap cursor-pointer ${
+                        plan.recommended
+                          ? 'bg-emerald-600 text-white hover:bg-emerald-700'
+                          : 'bg-slate-900 text-white hover:bg-slate-800'
+                      }`}
+                    >
+                      Começar com {plan.name}
+                    </button>
+                  </article>
+                );
+              })}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 pt-8 border-t border-slate-200">
+              <div className="flex items-start gap-3">
+                <Lock className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">Pagamento Seguro</h3>
+                  <p className="text-xs text-slate-600 mt-0.5">
+                    Checkout protegido com Stripe, MercadoPago e PIX instantâneo.
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-start gap-3">
+                <Zap className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">Acesso Imediato</h3>
+                  <p className="text-xs text-slate-600 mt-0.5">
+                    Seu ambiente e licença são ativados automaticamente na hora.
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-start gap-3">
+                <ShieldCheck className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">Satisfação Garantida</h3>
+                  <p className="text-xs text-slate-600 mt-0.5">
+                    Teste 14 dias sem compromisso e cancele quando quiser.
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* 6. Tailored Vertical FAQ */}
+        <section
+          id="faq"
+          className="scroll-mt-16 bg-slate-50/70 border-t border-slate-200/80 py-16 lg:py-20"
+        >
+          <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
+            <div className="text-center space-y-2">
+              <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-950">
+                Perguntas frequentes
+              </h2>
+              <p className="text-sm sm:text-base text-slate-600">
+                Dúvidas mais comuns antes de ativar o ZapSaaSPro.
+              </p>
+            </div>
+
+            <div className="divide-y divide-slate-200 border border-slate-200 rounded-2xl bg-white overflow-hidden">
+              {copy.faqs.map((item, idx) => {
+                const isOpen = openFaqIdx === idx;
+                return (
+                  <div key={item.question}>
+                    <button
+                      type="button"
+                      onClick={() => setOpenFaqIdx(isOpen ? null : idx)}
+                      aria-expanded={isOpen}
+                      className="w-full px-6 py-4 text-left flex items-center justify-between gap-4 hover:bg-slate-50 transition-colors cursor-pointer"
+                    >
+                      <span className="text-sm font-semibold text-slate-900">{item.question}</span>
+                      <ChevronDown
+                        className={`w-4 h-4 text-slate-500 shrink-0 transition-transform ${
+                          isOpen ? 'rotate-180' : ''
+                        }`}
+                      />
+                    </button>
+                    {isOpen && (
+                      <div className="px-6 pb-5 text-sm text-slate-600 leading-relaxed">
+                        {item.answer}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </section>
+      </main>
+
+      {/* Clean Footer linking back to general site (never to the other profession) */}
+      <footer className="bg-white border-t border-slate-200">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-10 flex flex-col md:flex-row items-center justify-between gap-6 text-xs text-slate-500">
+          <div className="flex flex-wrap items-center justify-center md:justify-start gap-3">
+            <span className="text-base font-extrabold tracking-tight">
+              <span className="text-emerald-600">Zap</span>
+              <span className="text-slate-900">SaaSPro</span>
+            </span>
+            <span aria-hidden="true">·</span>
+            <span>{copy.footerTagline}</span>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-center gap-6 font-medium">
+            <a
+              href="/"
+              onClick={(e) => {
+                e.preventDefault();
+                onNavigateHome();
+              }}
+              className="hover:text-slate-900 transition-colors"
+            >
+              Página Geral (Todos os Negócios)
+            </a>
+            <a href={`#${profession}`} className="hover:text-slate-900 transition-colors">
+              Solução
+            </a>
+            <a href="#niche-pricing" className="hover:text-slate-900 transition-colors">
+              Planos
+            </a>
+            <button
+              type="button"
+              onClick={onOpenWorkspace}
+              className="text-emerald-700 hover:text-emerald-800 transition-colors cursor-pointer"
+            >
+              Painel do Tenant
+            </button>
+            <button
+              type="button"
+              onClick={onOpenSuperAdmin}
+              className="hover:text-slate-900 transition-colors cursor-pointer"
+            >
+              Super Admin
+            </button>
+          </div>
+        </div>
+      </footer>
+
+      <CookieConsentBanner consent={consent} onDecide={updateConsent} />
+    </div>
+  );
+}

@@ -6,8 +6,10 @@ import {
   Lock,
   MessageCircle,
   Play,
+  Scale,
   Send,
   ShieldCheck,
+  Smile,
   X,
   Zap,
 } from 'lucide-react';
@@ -15,12 +17,14 @@ import type { NicheCatalogItem } from '../api';
 import { formatBRL } from '../../shared/consortium';
 import { PLAN_LIST, PLAN_SPECS, type PlanId } from '../../shared/tenants';
 import type { TenantKnowledgeInput } from '../../shared/tenantKnowledge';
+import { useSiteAnalyticsTracker } from '../siteTracker';
 import {
   CompanyIntelligenceFields,
   createEmptyCompanyIntelligenceDraft,
   draftToCompanyProfileInput,
 } from './CompanyIntelligenceFields';
 import { LandingHeroPreview } from './LandingHeroPreview';
+import { LandingHowToConnectExact } from './LandingHowToConnectExact';
 import {
   LandingCalendarVideoSection,
   LandingMainDemoVideos,
@@ -29,14 +33,10 @@ import {
 import {
   LandingControlAndFollowUpSection,
   LandingFaqSection,
-  LandingHowToConnectSection,
   LandingTestimonialsSection,
   LandingWhiteLabelStrip,
 } from './LandingSections';
-import {
-  LandingDentistsSection,
-  LandingLawyersSection,
-} from './LandingProfessionsSpotlight';
+import { CookieConsentBanner } from './CookieConsentBanner';
 
 interface LandingPageProps {
   niches: NicheCatalogItem[];
@@ -53,6 +53,7 @@ interface LandingPageProps {
   }) => Promise<void>;
   onOpenWorkspace: () => void;
   onOpenSuperAdmin: () => void;
+  onNavigatePage: (path: '/' | '/advogados' | '/dentistas') => void;
 }
 
 const HERO_HIGHLIGHTS = [
@@ -112,7 +113,9 @@ export function LandingPage({
   onProvisionTenant,
   onOpenWorkspace,
   onOpenSuperAdmin,
+  onNavigatePage,
 }: LandingPageProps) {
+  const { consent, updateConsent } = useSiteAnalyticsTracker('/', true);
   const [sectorFilter, setSectorFilter] = useState<string>('todos');
   const [selectedNicheId, setSelectedNicheId] = useState<string>(niches[0]?.id ?? 'consorcio');
   const [planId, setPlanId] = useState<PlanId>('trial');
@@ -226,7 +229,7 @@ export function LandingPage({
   return (
     <div className="antialiased">
     <div className="min-h-screen bg-white text-slate-900">
-      {/* Strict 3-Zone Top Bar matching ozapgpt.com.br (zero Marcus) */}
+      {/* Strict 3-Zone Top Bar */}
       <header className="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200/80">
         <div className="max-w-6xl mx-auto h-16 px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-8">
           <a
@@ -242,28 +245,22 @@ export function LandingPage({
             className="hidden md:flex items-center gap-7 text-sm font-medium text-slate-600"
           >
             <a
-              href="#video-section"
-              className="hover:text-emerald-700 transition-colors whitespace-nowrap shrink-0"
-            >
-              Vídeos
-            </a>
-            <a
               href="#how-to-connect"
               className="hover:text-emerald-700 transition-colors whitespace-nowrap shrink-0"
             >
               Como Usar
             </a>
             <a
-              href="#advogados"
+              href="#video-section"
               className="hover:text-emerald-700 transition-colors whitespace-nowrap shrink-0"
             >
-              Advogados
+              Vídeos
             </a>
             <a
-              href="#dentistas"
+              href="#iniciar-tenant"
               className="hover:text-emerald-700 transition-colors whitespace-nowrap shrink-0"
             >
-              Dentistas
+              Segmentos
             </a>
             <a
               href="#pricing"
@@ -271,11 +268,18 @@ export function LandingPage({
             >
               Preços
             </a>
+            <a
+              href="#faq"
+              className="hover:text-emerald-700 transition-colors whitespace-nowrap shrink-0"
+            >
+              FAQ
+            </a>
           </nav>
 
           <div className="flex items-center shrink-0">
             <button
               type="button"
+              data-track-id="cta-header-comecar-agora"
               onClick={() => scrollToSection('iniciar-tenant')}
               className="px-5 py-2.5 text-xs sm:text-sm font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl shadow-xs transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
@@ -311,6 +315,7 @@ export function LandingPage({
               <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
                 <button
                   type="button"
+                  data-track-id="cta-hero-testar-gratis"
                   onClick={() => scrollToSection('iniciar-tenant', 'trial')}
                   className="inline-flex items-center gap-2 px-6 py-3 text-sm font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl shadow-sm transition-colors whitespace-nowrap cursor-pointer"
                 >
@@ -318,6 +323,7 @@ export function LandingPage({
                 </button>
                 <button
                   type="button"
+                  data-track-id="cta-hero-abrir-painel"
                   onClick={onOpenWorkspace}
                   title={activeTenantName ? `Abrir painel de ${activeTenantName}` : 'Abrir Painel'}
                   className="px-6 py-3 text-sm font-semibold text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 rounded-xl transition-colors whitespace-nowrap cursor-pointer"
@@ -326,6 +332,7 @@ export function LandingPage({
                 </button>
                 <button
                   type="button"
+                  data-track-id="cta-hero-ver-videos"
                   onClick={() => scrollToSection('video-section')}
                   className="inline-flex items-center gap-2 px-6 py-3 text-sm font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200/80 rounded-xl transition-colors whitespace-nowrap cursor-pointer"
                 >
@@ -368,11 +375,14 @@ export function LandingPage({
           </div>
         </section>
 
-        {/* 2. Flagship Real Videos Showcase right after Hero (online-demo.mp4 + example-twin.mp4) */}
-        <LandingMainDemoVideos onStartNow={() => scrollToSection('iniciar-tenant')} />
+        {/* 2. Exact How-To-Connect Section matching ozapgpt.com.br main > section[2] */}
+        <LandingHowToConnectExact
+          onStartNow={() => scrollToSection('iniciar-tenant', 'trial')}
+          onGoToPricing={() => scrollToSection('pricing')}
+        />
 
-        {/* 3. Synchronized 5-Step Setup + QR Code / Business Comparison */}
-        <LandingHowToConnectSection onStartNow={() => scrollToSection('iniciar-tenant')} />
+        {/* 3. Flagship Real Videos Showcase (online-demo.mp4 + example-twin.mp4) */}
+        <LandingMainDemoVideos onStartNow={() => scrollToSection('iniciar-tenant')} />
 
         {/* 4. Claude & MCP Dark Split Video Card (mcp-loop.webm / mp4) */}
         <LandingMcpVideoSection
@@ -383,32 +393,8 @@ export function LandingPage({
         {/* 5. Google Calendar Vertical Portrait Video Section (calendar.mp4) */}
         <LandingCalendarVideoSection onStartNow={() => scrollToSection('iniciar-tenant')} />
 
-        {/* 6. Dedicated Section Exclusively for Lawyers (#advogados) */}
-        <LandingLawyersSection
-          onSelectProfessionNiche={(nicheId, sampleCompany) => {
-            setSectorFilter('todos');
-            setSelectedNicheId(nicheId);
-            if (!companyName.trim()) {
-              setCompanyName(sampleCompany);
-            }
-            scrollToSection('iniciar-tenant', 'trial');
-          }}
-        />
-
-        {/* 7. Modo IA e Modo Manual + 4 Clean Capabilities */}
+        {/* 6. Modo IA e Modo Manual + 4 Clean Capabilities */}
         <LandingControlAndFollowUpSection onStartNow={() => scrollToSection('iniciar-tenant')} />
-
-        {/* 8. Dedicated Section Exclusively for Dentists (#dentistas) */}
-        <LandingDentistsSection
-          onSelectProfessionNiche={(nicheId, sampleCompany) => {
-            setSectorFilter('todos');
-            setSelectedNicheId(nicheId);
-            if (!companyName.trim()) {
-              setCompanyName(sampleCompany);
-            }
-            scrollToSection('iniciar-tenant', 'trial');
-          }}
-        />
 
         {/* 9. Interactive 10-Niche Selector & Tenant Provisioner */}
         <section
@@ -639,6 +625,41 @@ export function LandingPage({
                 </form>
               </div>
             </div>
+
+            {/* Subtle optional links to dedicated standalone vertical sales pages */}
+            <div className="pt-4 border-t border-slate-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <p className="text-xs sm:text-sm text-slate-600">
+                O ZapSaaSPro funciona para <strong className="text-slate-900">todos os negócios</strong>. Precisa de uma apresentação exclusiva para área regulada?
+              </p>
+              <div className="flex flex-wrap items-center gap-3 shrink-0">
+                <a
+                  href="/advogados"
+                  data-track-id="link-niche-advogados"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    onNavigatePage('/advogados');
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-800 bg-slate-100 hover:bg-emerald-50 hover:text-emerald-800 border border-slate-200 rounded-lg transition-colors whitespace-nowrap"
+                >
+                  <Scale className="w-3.5 h-3.5 text-emerald-700" />
+                  Página para Advogados
+                  <ArrowRight className="w-3 h-3" />
+                </a>
+                <a
+                  href="/dentistas"
+                  data-track-id="link-niche-dentistas"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    onNavigatePage('/dentistas');
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-800 bg-slate-100 hover:bg-emerald-50 hover:text-emerald-800 border border-slate-200 rounded-lg transition-colors whitespace-nowrap"
+                >
+                  <Smile className="w-3.5 h-3.5 text-emerald-700" />
+                  Página para Dentistas
+                  <ArrowRight className="w-3 h-3" />
+                </a>
+              </div>
+            </div>
           </div>
         </section>
 
@@ -803,7 +824,7 @@ export function LandingPage({
         <LandingFaqSection />
       </main>
 
-      {/* Quiet Footer (Zero Marcus / external personal links) */}
+      {/* Quiet Footer */}
       <footer className="bg-white border-t border-slate-200">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-10 flex flex-col md:flex-row items-center justify-between gap-6 text-xs text-slate-500">
           <div className="flex flex-wrap items-center justify-center md:justify-start gap-3">
@@ -819,14 +840,33 @@ export function LandingPage({
             <a href="#home" className="hover:text-slate-900 transition-colors">
               Início
             </a>
+            <a href="#how-to-connect" className="hover:text-slate-900 transition-colors">
+              Como Usar
+            </a>
             <a href="#video-section" className="hover:text-slate-900 transition-colors">
               Vídeos
             </a>
-            <a href="#advogados" className="hover:text-slate-900 transition-colors">
-              Advogados
+            <a
+              href="/advogados"
+              data-track-id="footer-link-advogados"
+              onClick={(e) => {
+                e.preventDefault();
+                onNavigatePage('/advogados');
+              }}
+              className="hover:text-slate-900 transition-colors"
+            >
+              Para Advogados
             </a>
-            <a href="#dentistas" className="hover:text-slate-900 transition-colors">
-              Dentistas
+            <a
+              href="/dentistas"
+              data-track-id="footer-link-dentistas"
+              onClick={(e) => {
+                e.preventDefault();
+                onNavigatePage('/dentistas');
+              }}
+              className="hover:text-slate-900 transition-colors"
+            >
+              Para Dentistas
             </a>
             <a href="#pricing" className="hover:text-slate-900 transition-colors">
               Preços
@@ -941,6 +981,7 @@ export function LandingPage({
           <span>{chatOpen ? 'Fechar chat de teste' : 'Teste o chat agora!'}</span>
         </button>
       </div>
+      <CookieConsentBanner consent={consent} onDecide={updateConsent} />
     </div>
     </div>
   );

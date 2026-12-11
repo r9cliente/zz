@@ -118,7 +118,29 @@ import {
   upsertTenantBroadcastCampaign,
   deleteTenantBroadcastCampaign,
   webhookVaultKey,
+  getSuperAdminDiagnosticsSnapshot,
+  updateSuperAdminAiConfig,
+  applySuperAdminAudit,
+  executeSuperAdminAiAction,
+  dismissSuperAdminAiAction,
+  runSuperAdminAutopilot,
 } from './server/store.js';
+import {
+  answerSuperAdminExecutiveQuestion,
+  generateSuperAdminExecutiveBriefing,
+  hasGeminiKey,
+} from './server/gemini.js';
+import {
+  buildSuperAdminExecutiveContext,
+  type SuperAdminAutonomyMode,
+  type SuperAdminMandateId,
+} from './shared/superAdminAi.js';
+import {
+  getSiteAnalyticsSummary,
+  ingestSiteAnalyticsEvent,
+  resetSiteAnalyticsData,
+} from './server/siteAnalyticsStore.js';
+import type { AnalyticsCollectPayload } from './shared/siteAnalytics.js';
 import {
   filterLeadsForCampaign,
   isCampaignDueForDispatch,
@@ -325,6 +347,9 @@ function buildStatePayload(options?: { isSuperAdmin?: boolean }) {
     gateways: isSuperAdmin ? getPublicGatewayConfigs() : [],
     partners: isSuperAdmin ? store.partners : [],
     commissions: isSuperAdmin ? store.commissions : [],
+    superAdminAi: isSuperAdmin ? store.superAdminAi : null,
+    superAdminDiagnostics: isSuperAdmin ? getSuperAdminDiagnosticsSnapshot() : null,
+    siteAnalyticsSummary: isSuperAdmin ? getSiteAnalyticsSummary() : null,
     supabaseConfig: sanitizeSupabaseConfigForCaller(getSupabasePublicConfig(), isSuperAdmin),
     isWhatsAppBusinessActive: bizStatus.isBusinessAccount,
     businessAccountSource: bizStatus.source,
@@ -2378,6 +2403,329 @@ export async function createApp() {
         supabaseConfig: getSupabasePublicConfig(),
       });
     }
+  });
+
+  // =========================================================================
+  // SUPER ADMIN AI COMMAND CENTER (Estritamente protegido por requireSuperAdmin)
+  // =========================================================================
+  const VALID_AUTONOMY_MODES: SuperAdminAutonomyMode[] = [
+    'supervisionado',
+    'hibrido',
+    'autonomo_total',
+  ];
+  const VALID_MANDATE_IDS: SuperAdminMandateId[] = [
+    'auto_grace_vip',
+    'auto_approve_commissions',
+    'upsell_quota_detector',
+    'health_heartbeat_watchdog',
+    'trial_conversion_coach',
+    'compliance_suspend_expired',
+  ];
+
+  app.put('/api/admin/ai-employee/config', requireSuperAdmin, (req: Request, res: Response) => {
+    const body = req.body as Record<string, unknown>;
+    const patch: Parameters<typeof updateSuperAdminAiConfig>[0] = {};
+
+    if (body.employeeName !== undefined) {
+      if (
+        typeof body.employeeName !== 'string' ||
+        !body.employeeName.trim() ||
+        body.employeeName.trim().length > 40
+      ) {
+        res.status(400).json({ error: 'Nome do funcionário de IA inválido (1 a 40 caracteres).' });
+        return;
+      }
+      patch.employeeName = body.employeeName.trim();
+    }
+    if (body.employeeTitle !== undefined) {
+      if (
+        typeof body.employeeTitle !== 'string' ||
+        !body.employeeTitle.trim() ||
+        body.employeeTitle.trim().length > 80
+      ) {
+        res.status(400).json({ error: 'Cargo do funcionário de IA inválido (1 a 80 caracteres).' });
+        return;
+      }
+      patch.employeeTitle = body.employeeTitle.trim();
+    }
+    if (body.autonomyMode !== undefined) {
+      if (!VALID_AUTONOMY_MODES.includes(body.autonomyMode as SuperAdminAutonomyMode)) {
+        res.status(400).json({ error: 'Modo de autonomia inválido.' });
+        return;
+      }
+      patch.autonomyMode = body.autonomyMode as SuperAdminAutonomyMode;
+    }
+    if (body.executiveInstructions !== undefined) {
+      if (typeof body.executiveInstructions !== 'string' || body.executiveInstructions.length > 1000) {
+        res.status(400).json({ error: 'Diretrizes executivas inválidas (máximo de 1000 caracteres).' });
+        return;
+      }
+      patch.executiveInstructions = body.executiveInstructions;
+    }
+    if (body.maxAutoApproveCommissionBRL !== undefined) {
+      const cap = Number(body.maxAutoApproveCommissionBRL);
+      if (!Number.isFinite(cap) || cap < 0 || cap > 50000) {
+        res.status(400).json({ error: 'Teto financeiro de comissão inválido (0 a 50.000).' });
+        return;
+      }
+      patch.maxAutoApproveCommissionBRL = cap;
+    }
+    if (body.quotaUpsellThresholdPercent !== undefined) {
+      const pct = Number(body.quotaUpsellThresholdPercent);
+      if (!Number.isFinite(pct) || pct < 50 || pct > 99) {
+        res.status(400).json({ error: 'Limiar de cota para upsell inválido (50% a 99%).' });
+        return;
+      }
+      patch.quotaUpsellThresholdPercent = pct;
+    }
+    if (body.expiringSoonDays !== undefined) {
+      const days = Number(body.expiringSoonDays);
+      if (!Number.isFinite(days) || days < 1 || days > 30) {
+        res.status(400).json({ error: 'Antecedência de vencimento inválida (1 a 30 dias).' });
+        return;
+      }
+      patch.expiringSoonDays = days;
+    }
+    if (body.maxLatencyAlertMs !== undefined) {
+      const ms = Number(body.maxLatencyAlertMs);
+      if (!Number.isFinite(ms) || ms < 400 || ms > 10000) {
+        res.status(400).json({ error: 'Limiar de latência inválido (400 a 10.000 ms).' });
+        return;
+      }
+      patch.maxLatencyAlertMs = ms;
+    }
+
+    const rawMandates = body.mandateUpdates ?? body.mandates;
+    if (rawMandates !== undefined) {
+      if (!Array.isArray(rawMandates)) {
+        res.status(400).json({ error: 'Lista de missões delegadas inválida.' });
+        return;
+      }
+      const sanitizedMandates: NonNullable<typeof patch.mandateUpdates> = [];
+      for (const item of rawMandates) {
+        if (!item || typeof item !== 'object') continue;
+        const m = item as Record<string, unknown>;
+        if (!VALID_MANDATE_IDS.includes(m.id as SuperAdminMandateId)) continue;
+        const threshold =
+          m.thresholdValue !== undefined && Number.isFinite(Number(m.thresholdValue))
+            ? Number(m.thresholdValue)
+            : undefined;
+        sanitizedMandates.push({
+          id: m.id as SuperAdminMandateId,
+          enabled: typeof m.enabled === 'boolean' ? m.enabled : undefined,
+          autoExecuteInHybrid:
+            typeof m.autoExecuteInHybrid === 'boolean' ? m.autoExecuteInHybrid : undefined,
+          thresholdValue: threshold,
+        });
+      }
+      patch.mandateUpdates = sanitizedMandates;
+    }
+
+    const updated = updateSuperAdminAiConfig(patch);
+    res.json({
+      superAdminAi: updated,
+      state: buildStatePayload({ isSuperAdmin: true }),
+    });
+  });
+
+  app.post('/api/admin/ai-employee/audit', requireSuperAdmin, async (_req: Request, res: Response) => {
+    const preDiagnostics = getSuperAdminDiagnosticsSnapshot();
+    const mrrAnalytics = computeMrrAnalytics(
+      store.tenants,
+      store.billingTransactions,
+      store.commissions,
+    );
+    const activeGateways = getPublicGatewayConfigs()
+      .filter((g) => g.enabled)
+      .map((g) => g.id);
+
+    let geminiUsed = false;
+    let geminiNote: string | null = null;
+    let briefingOverride: Parameters<typeof applySuperAdminAudit>[0] = undefined;
+
+    if (hasGeminiKey()) {
+      try {
+        const contextPrompt = buildSuperAdminExecutiveContext({
+          config: store.superAdminAi,
+          report: preDiagnostics,
+          mrrAnalytics,
+          partnersCount: store.partners.length,
+          activeGateways,
+        });
+        const aiBriefing = await generateSuperAdminExecutiveBriefing(contextPrompt);
+        briefingOverride = {
+          source: 'gemini',
+          headline: aiBriefing.headline,
+          executiveSummary: aiBriefing.executiveSummary,
+          topPriorities: aiBriefing.topPriorities,
+        };
+        geminiUsed = true;
+      } catch (err) {
+        geminiNote =
+          err instanceof Error
+            ? `Gemini indisponível (${err.message}); auditoria estruturada aplicada.`
+            : 'Gemini indisponível no momento; auditoria estruturada aplicada.';
+      }
+    } else {
+      geminiNote =
+        'Configure GEMINI_API_KEY no ambiente do servidor para briefings generativos; análise estruturada em tempo real aplicada.';
+    }
+
+    const auditResult = applySuperAdminAudit(briefingOverride);
+    res.json({
+      diagnostics: auditResult.diagnostics,
+      briefing: auditResult.briefing,
+      geminiUsed,
+      geminiNote,
+      state: buildStatePayload({ isSuperAdmin: true }),
+    });
+  });
+
+  app.post('/api/admin/ai-employee/actions/:actionId/execute', requireSuperAdmin, (req: Request, res: Response) => {
+    const actionId =
+      (Array.isArray(req.params.actionId) ? req.params.actionId[0] : req.params.actionId) ?? '';
+    if (!actionId.trim()) {
+      res.status(400).json({ error: 'Identificador da ação obrigatório.' });
+      return;
+    }
+    const result = executeSuperAdminAiAction(actionId.trim(), 'super_admin');
+    if (!result.ok) {
+      res.status(404).json({ error: result.message });
+      return;
+    }
+    res.json({
+      ok: true,
+      action: result.action,
+      message: result.message,
+      state: buildStatePayload({ isSuperAdmin: true }),
+    });
+  });
+
+  app.post('/api/admin/ai-employee/actions/:actionId/dismiss', requireSuperAdmin, (req: Request, res: Response) => {
+    const actionId =
+      (Array.isArray(req.params.actionId) ? req.params.actionId[0] : req.params.actionId) ?? '';
+    const body = req.body as Record<string, unknown>;
+    const reason =
+      typeof body.reason === 'string' && body.reason.trim()
+        ? body.reason.trim().slice(0, 200)
+        : undefined;
+    if (!actionId.trim()) {
+      res.status(400).json({ error: 'Identificador da ação obrigatório.' });
+      return;
+    }
+    const result = dismissSuperAdminAiAction(actionId.trim(), reason);
+    if (!result.ok) {
+      res.status(404).json({ error: result.message });
+      return;
+    }
+    res.json({
+      ok: true,
+      action: result.action,
+      message: result.message,
+      state: buildStatePayload({ isSuperAdmin: true }),
+    });
+  });
+
+  app.post('/api/admin/ai-employee/run-autopilot', requireSuperAdmin, (_req: Request, res: Response) => {
+    const result = runSuperAdminAutopilot();
+    res.json({
+      ...result,
+      state: buildStatePayload({ isSuperAdmin: true }),
+    });
+  });
+
+  app.post('/api/admin/ai-employee/ask', requireSuperAdmin, async (req: Request, res: Response) => {
+    const body = req.body as Record<string, unknown>;
+    const question = typeof body.question === 'string' ? body.question.trim() : '';
+    if (!question || question.length > 600) {
+      res.status(400).json({ error: 'Digite uma pergunta executiva (1 a 600 caracteres).' });
+      return;
+    }
+    if (!hasGeminiKey()) {
+      res.status(400).json({
+        error:
+          'GEMINI_API_KEY não configurada no servidor. Configure a chave para conversar em linguagem natural com o Diretor de Operações IA.',
+      });
+      return;
+    }
+    try {
+      const diagnostics = getSuperAdminDiagnosticsSnapshot();
+      const mrrAnalytics = computeMrrAnalytics(
+        store.tenants,
+        store.billingTransactions,
+        store.commissions,
+      );
+      const activeGateways = getPublicGatewayConfigs()
+        .filter((g) => g.enabled)
+        .map((g) => g.id);
+      const contextPrompt = buildSuperAdminExecutiveContext({
+        config: store.superAdminAi,
+        report: diagnostics,
+        mrrAnalytics,
+        partnersCount: store.partners.length,
+        activeGateways,
+      });
+      const answer = await answerSuperAdminExecutiveQuestion(contextPrompt, question);
+      res.json({
+        answer,
+        answeredAt: new Date().toISOString(),
+        employeeName: store.superAdminAi.employeeName,
+      });
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Erro ao consultar o modelo Gemini para o Copiloto Executivo.';
+      res.status(502).json({ error: msg });
+    }
+  });
+
+  // =========================================================================
+  // SITE ANALYTICS & VISITOR INTELLIGENCE
+  // Coleta pública validada; leitura e reset estritamente Super Admin
+  // =========================================================================
+  app.post('/api/analytics/collect', (req: Request, res: Response) => {
+    const body = req.body as AnalyticsCollectPayload | null;
+    if (!body || typeof body !== 'object') {
+      res.status(400).json({ error: 'Payload de telemetria inválido.' });
+      return;
+    }
+    const verifiedUser = req.authUser
+      ? {
+          authStatus: req.authUser.isSuperAdmin
+            ? ('super_admin' as const)
+            : ('logado' as const),
+          email: req.authUser.email,
+          displayName: req.authUser.name,
+        }
+      : { authStatus: 'anonimo' as const };
+
+    const result = ingestSiteAnalyticsEvent({
+      payload: body,
+      headers: req.headers,
+      remoteIp: req.ip || req.socket?.remoteAddress,
+      userAgent: typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : '',
+      verifiedUser,
+    });
+    if (!result.ok) {
+      res.status(400).json({ error: result.error ?? 'Evento inválido.' });
+      return;
+    }
+    res.json({ ok: true });
+  });
+
+  app.get('/api/admin/analytics', requireSuperAdmin, (_req: Request, res: Response) => {
+    res.json({
+      summary: getSiteAnalyticsSummary(),
+    });
+  });
+
+  app.delete('/api/admin/analytics', requireSuperAdmin, (_req: Request, res: Response) => {
+    const summary = resetSiteAnalyticsData();
+    res.json({
+      summary,
+      state: buildStatePayload({ isSuperAdmin: true }),
+    });
   });
 
   app.post('/api/tenants/:id/ai-keys', (req: Request, res: Response) => {
