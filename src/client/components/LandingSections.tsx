@@ -1,13 +1,15 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   ArrowRight,
-  Building2,
   Check,
+  CheckCheck,
   CheckCircle2,
   ChevronDown,
   Globe,
   Layers,
   Mic,
+  Pause,
+  Play,
   QrCode,
   ShieldCheck,
   ShoppingBag,
@@ -26,169 +28,444 @@ const SETUP_STEPS = [
     step: 1,
     title: 'Crie sua conta grátis',
     shortDesc: 'Escolha seu segmento e gere seu ambiente em menos de 1 minuto, sem instalar nada.',
-    previewTitle: 'Ambiente criado com funil e prompts do seu setor',
-    previewBullets: [
-      '10 segmentos empresariais prontos com funil, catálogo e prompts dedicados',
-      '14 dias de teste liberados imediatamente na nuvem ou no instalador local',
-    ],
+    url: 'app.zapsaaspro.com.br/criar-conta',
   },
   {
     step: 2,
     title: 'Informe site e redes da empresa',
     shortDesc: 'A IA lê seu site, redes sociais e catálogo para falar no tom exato da sua equipe.',
-    previewTitle: 'Inteligência empresarial calibrada automaticamente',
-    previewBullets: [
-      'Absorve serviços, diferenciais, políticas e matérias da sua empresa',
-      'Prioriza automaticamente os itens mais procurados do Catálogo Business',
-    ],
+    url: 'app.zapsaaspro.com.br/agentes/inteligencia',
   },
   {
     step: 3,
     title: 'Clique em "Conectar WhatsApp"',
     shortDesc: 'Conecte por QR Code Multi-Device ou pelo número comercial da sua empresa.',
-    previewTitle: 'Conexão contínua 24h sem deixar navegador aberto',
-    previewBullets: [
-      'Motor estável com reconexão automática e suporte a múltiplos números',
-      'Sincronização instantânea de texto, áudio PTT, fotos e documentos',
-    ],
+    url: 'app.zapsaaspro.com.br/conexoes',
   },
   {
     step: 4,
     title: 'Leia o QR Code no celular',
     shortDesc: 'Abra Aparelhos Conectados no WhatsApp do celular e escaneie em 10 segundos.',
-    previewTitle: 'Pareamento seguro preservando todo o seu histórico',
-    previewBullets: [
-      'Compatível com WhatsApp tradicional e WhatsApp Business',
-      'Você decide quais contatos ou grupos recebem atendimento da IA',
-    ],
+    url: 'app.zapsaaspro.com.br/conexoes/qr-code',
   },
   {
     step: 5,
-    title: 'Tudo conectado e atendendo!',
-    shortDesc: 'Seu assistente responde leads, agenda consultas, envia propostas PNG e cobra no PIX.',
-    previewTitle: 'Operação rodando 24h com controle total da sua equipe',
-    previewBullets: [
-      'Move leads no CRM Kanban e confirma pagamentos PIX via webhook instantâneo',
-      'Pausa a IA com um clique quando um humano quiser assumir a conversa',
-    ],
+    title: 'Tudo Conectado!',
+    shortDesc: 'Seu assistente responde leads, agenda horários, envia propostas PNG e cobra no PIX.',
+    url: 'app.zapsaaspro.com.br/equipe-ia',
   },
 ];
 
+const STEP_DURATION_MS = 4800;
+
 export function LandingHowToConnectSection({ onStartNow }: SectionActionProps) {
   const [activeStep, setActiveStep] = useState(1);
+  const [isPaused, setIsPaused] = useState(false);
+  const [progress, setProgress] = useState(0);
+
+  useEffect(() => {
+    if (isPaused) return;
+    const tickMs = 80;
+    const inc = (tickMs / STEP_DURATION_MS) * 100;
+
+    const timer = window.setInterval(() => {
+      setProgress((prev) => {
+        if (prev + inc >= 100) {
+          setActiveStep((curr) => (curr % SETUP_STEPS.length) + 1);
+          return 0;
+        }
+        return prev + inc;
+      });
+    }, tickMs);
+
+    return () => window.clearInterval(timer);
+  }, [isPaused]);
+
+  const handleSelectStep = (stepNumber: number) => {
+    setActiveStep(stepNumber);
+    setProgress(0);
+  };
+
   const current = SETUP_STEPS.find((s) => s.step === activeStep) ?? SETUP_STEPS[0];
 
   return (
     <section
       id="how-to-connect"
+      onMouseEnter={() => setIsPaused(true)}
+      onMouseLeave={() => setIsPaused(false)}
       className="scroll-mt-16 bg-slate-50/70 border-y border-slate-200/80 py-16 lg:py-24"
     >
       <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 space-y-14">
-        <div className="max-w-2xl space-y-3">
-          <h2 className="text-3xl sm:text-4xl font-bold tracking-tight text-slate-950 [text-wrap:balance]">
-            Configure em 5 passos simples!
-          </h2>
-          <p className="text-base text-slate-600 leading-relaxed">
-            Sem fluxogramas complicados nem código. Em poucos minutos seu WhatsApp já responde
-            clientes com inteligência artificial.
-          </p>
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+          <div className="max-w-2xl space-y-3">
+            <h2 className="text-3xl sm:text-4xl font-bold tracking-tight text-slate-950 [text-wrap:balance]">
+              Configure em 5 passos simples!
+            </h2>
+            <p className="text-base text-slate-600 leading-relaxed">
+              Sem fluxogramas complicados nem código. Em poucos minutos seu WhatsApp já responde
+              clientes com inteligência artificial.
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setIsPaused((p) => !p)}
+            aria-label={isPaused ? 'Retomar avanço automático dos passos' : 'Pausar avanço automático'}
+            className="self-start sm:self-auto inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-slate-600 bg-white border border-slate-200 hover:bg-slate-100 transition-colors cursor-pointer"
+          >
+            {isPaused ? (
+              <>
+                <Play className="w-3.5 h-3.5 text-emerald-600 fill-emerald-600" />
+                <span>Passos pausados</span>
+              </>
+            ) : (
+              <>
+                <Pause className="w-3.5 h-3.5 text-emerald-600" />
+                <span>Sincronia ativa</span>
+              </>
+            )}
+          </button>
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-          {/* Interactive 5-Step List */}
-          <div className="lg:col-span-6 space-y-2.5">
-            {SETUP_STEPS.map((item) => {
+        {/* Synchronized 5-Step Grid matching ozapgpt.com.br (lg:grid-cols-[0.88fr_1.12fr]) */}
+        <div className="grid grid-cols-1 lg:grid-cols-[0.88fr_1.12fr] gap-8 lg:gap-10 items-start">
+          {/* Left Column: Connected Timeline with Animated Vertical Connector Lines */}
+          <div className="space-y-0">
+            {SETUP_STEPS.map((item, idx) => {
               const isSelected = item.step === activeStep;
+              const isCompleted = item.step < activeStep;
+              const isLast = idx === SETUP_STEPS.length - 1;
+
               return (
-                <button
-                  key={item.step}
-                  type="button"
-                  onClick={() => setActiveStep(item.step)}
-                  aria-pressed={isSelected}
-                  className={`w-full text-left p-4 rounded-xl border transition-colors flex items-start gap-3.5 cursor-pointer ${
-                    isSelected
-                      ? 'bg-white border-emerald-600 ring-1 ring-emerald-600/20 shadow-xs'
-                      : 'bg-white/60 border-slate-200/80 hover:bg-white hover:border-slate-300'
-                  }`}
-                >
-                  <span
-                    className={`w-7 h-7 rounded-full text-xs font-bold flex items-center justify-center shrink-0 font-mono mt-0.5 ${
-                      isSelected
-                        ? 'bg-emerald-600 text-white'
-                        : 'bg-emerald-50 text-emerald-700'
-                    }`}
-                  >
-                    {item.step}
-                  </span>
-                  <div className="space-y-0.5">
-                    <h3 className="text-sm sm:text-base font-semibold text-slate-900">
-                      {item.title}
-                    </h3>
-                    <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
-                      {item.shortDesc}
-                    </p>
+                <div key={item.step} className="flex items-stretch gap-3.5">
+                  {/* Number Badge + Vertical Progress Connector */}
+                  <div className="flex flex-col items-center shrink-0 pt-3">
+                    <button
+                      type="button"
+                      onClick={() => handleSelectStep(item.step)}
+                      aria-label={`Ir para passo ${item.step}: ${item.title}`}
+                      className={`w-9 h-9 rounded-full text-xs font-bold flex items-center justify-center font-mono transition-all duration-300 cursor-pointer ${
+                        isSelected
+                          ? 'bg-emerald-600 text-white ring-4 ring-emerald-500/20 scale-105 shadow-sm'
+                          : isCompleted
+                            ? 'bg-emerald-600 text-white'
+                            : 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200'
+                      }`}
+                    >
+                      {isCompleted ? <Check className="w-4 h-4" /> : item.step}
+                    </button>
+                    {!isLast && (
+                      <div className="w-0.5 flex-1 bg-slate-200 my-1.5 overflow-hidden rounded-full min-h-[24px]">
+                        <div
+                          className="w-full h-full bg-emerald-600 origin-top transition-transform duration-300 ease-linear"
+                          style={{
+                            transform: `scaleY(${
+                              isCompleted ? 1 : isSelected ? Math.min(1, progress / 100) : 0
+                            })`,
+                          }}
+                        />
+                      </div>
+                    )}
                   </div>
-                </button>
+
+                  {/* Step Content Card */}
+                  <div className="flex-1 pb-3">
+                    <button
+                      type="button"
+                      onClick={() => handleSelectStep(item.step)}
+                      aria-pressed={isSelected}
+                      className={`relative overflow-hidden w-full text-left p-4 rounded-xl border transition-all duration-300 cursor-pointer ${
+                        isSelected
+                          ? 'bg-white border-emerald-600/70 ring-1 ring-emerald-500/20 shadow-md opacity-100'
+                          : 'bg-white/65 border-slate-200/80 opacity-65 hover:opacity-95 hover:bg-white'
+                      }`}
+                    >
+                      <h3 className="text-sm sm:text-base font-bold text-slate-900">
+                        {item.title}
+                      </h3>
+                      <p className="mt-1 text-xs sm:text-sm text-slate-600 leading-relaxed">
+                        {item.shortDesc}
+                      </p>
+
+                      {isSelected && (
+                        <span
+                          aria-hidden="true"
+                          className="absolute bottom-0 left-0 right-0 h-[2.5px] bg-slate-100"
+                        >
+                          <span
+                            className="block h-full bg-emerald-500 origin-left transition-transform duration-100 ease-linear"
+                            style={{ transform: `scaleX(${Math.min(1, progress / 100)})` }}
+                          />
+                        </span>
+                      )}
+                    </button>
+                  </div>
+                </div>
               );
             })}
           </div>
 
-          {/* Clean macOS-Style Contextual Step Preview */}
-          <div className="lg:col-span-6 lg:sticky lg:top-24 bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-sm">
-            <div className="h-9 px-4 bg-slate-50/90 border-b border-slate-200/80 flex items-center justify-between">
+          {/* Right Column: Sticky macOS Window with 5 Rich Visual Screens (#zp-connect-shot) */}
+          <div
+            id="zp-connect-shot"
+            className="lg:sticky lg:top-24 bg-white border border-slate-200/90 rounded-2xl overflow-hidden shadow-xl shadow-slate-900/5"
+          >
+            {/* macOS Window Chrome */}
+            <div className="h-10 px-4 bg-slate-50/90 border-b border-slate-200/80 flex items-center justify-between gap-3">
               <div className="flex items-center gap-1.5" aria-hidden="true">
                 <span className="w-2.5 h-2.5 rounded-full bg-[#ff5f56]" />
                 <span className="w-2.5 h-2.5 rounded-full bg-[#ffbd2e]" />
                 <span className="w-2.5 h-2.5 rounded-full bg-[#27c93f]" />
               </div>
+              <div className="px-3 py-0.5 rounded bg-white border border-slate-200 text-[11px] font-mono text-slate-500 truncate">
+                {current.url}
+              </div>
               <div className="flex items-center gap-1" aria-hidden="true">
                 {SETUP_STEPS.map((s) => (
                   <span
                     key={s.step}
-                    className={`h-1 rounded-full transition-all ${
-                      s.step === activeStep ? 'w-5 bg-emerald-600' : 'w-2.5 bg-slate-200'
+                    className={`h-1.5 rounded-full transition-all duration-300 ${
+                      s.step === activeStep ? 'w-5 bg-emerald-600' : 'w-2 bg-slate-200'
                     }`}
                   />
                 ))}
               </div>
             </div>
 
-            <div className="p-6 sm:p-8 space-y-6">
-              <div className="flex items-center gap-3">
-                <span className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
-                  {activeStep === 1 && <Building2 className="w-5 h-5" />}
-                  {activeStep === 2 && <Globe className="w-5 h-5" />}
-                  {activeStep === 3 && <Smartphone className="w-5 h-5" />}
-                  {activeStep === 4 && <QrCode className="w-5 h-5" />}
-                  {activeStep === 5 && <Zap className="w-5 h-5" />}
-                </span>
-                <div>
-                  <p className="text-xs font-semibold text-emerald-700 font-mono">
-                    Passo {current.step} de 5
-                  </p>
-                  <h3 className="text-base sm:text-lg font-bold text-slate-900">{current.title}</h3>
+            {/* Dynamic Visual Screen per Step */}
+            <div className="p-6 sm:p-7 min-h-[340px] flex flex-col justify-between gap-6 bg-gradient-to-b from-white to-slate-50/50">
+              {activeStep === 1 && (
+                <div className="space-y-5 transition-all duration-500">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <span className="text-[11px] font-mono font-semibold text-emerald-700">
+                        PASSO 1 DE 5 · CONTA GRÁTIS
+                      </span>
+                      <h3 className="text-lg font-bold text-slate-900 mt-0.5">
+                        Crie sua conta em menos de 1 minuto
+                      </h3>
+                    </div>
+                    <span className="px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-800">
+                      14 dias grátis
+                    </span>
+                  </div>
+
+                  <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-3 shadow-2xs">
+                    <div className="flex items-center justify-between text-xs pb-2.5 border-b border-slate-100">
+                      <span className="font-semibold text-slate-700">Segmento pré-configurado</span>
+                      <span className="font-mono text-emerald-700 font-semibold">
+                        10 nichos prontos
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs">
+                      {[
+                        'Advocacia & Jurídico',
+                        'Odontologia & Saúde',
+                        'Consórcios & Veículos',
+                        'Imobiliárias',
+                        'Estética & Beleza',
+                        'Energia Solar',
+                      ].map((nicheName, i) => (
+                        <div
+                          key={nicheName}
+                          className={`px-2.5 py-2 rounded-lg border text-[11px] font-medium flex items-center gap-1.5 ${
+                            i === 0
+                              ? 'bg-emerald-50 border-emerald-400 text-emerald-900 font-semibold'
+                              : 'bg-slate-50 border-slate-200 text-slate-600'
+                          }`}
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                          <span className="truncate">{nicheName}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
                 </div>
-              </div>
+              )}
 
-              <div className="space-y-3 pt-2 border-t border-slate-100">
-                <p className="text-sm font-semibold text-slate-900">{current.previewTitle}</p>
-                <ul className="space-y-2.5 text-sm text-slate-600">
-                  {current.previewBullets.map((bullet) => (
-                    <li key={bullet} className="flex items-start gap-2.5">
-                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                      <span>{bullet}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
+              {activeStep === 2 && (
+                <div className="space-y-5 transition-all duration-500">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <span className="text-[11px] font-mono font-semibold text-emerald-700">
+                        PASSO 2 DE 5 · VARREDURA WEB IA
+                      </span>
+                      <h3 className="text-lg font-bold text-slate-900 mt-0.5">
+                        O agente absorve o site e as redes da empresa
+                      </h3>
+                    </div>
+                    <span className="px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-800">
+                      Scanner ativo
+                    </span>
+                  </div>
 
-              <div className="pt-2">
+                  <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-3 shadow-2xs">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                      <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200">
+                        <p className="text-[10px] font-medium text-slate-500">Site oficial</p>
+                        <p className="font-mono font-semibold text-slate-900 truncate">
+                          https://suaempresa.com.br
+                        </p>
+                      </div>
+                      <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200">
+                        <p className="text-[10px] font-medium text-slate-500">Instagram & Redes</p>
+                        <p className="font-mono font-semibold text-slate-900 truncate">
+                          @suaempresa.oficial
+                        </p>
+                      </div>
+                    </div>
+                    <div className="p-3 rounded-lg bg-emerald-50/70 border border-emerald-200/80 space-y-1 text-xs">
+                      <p className="font-semibold text-emerald-950 flex items-center gap-1.5">
+                        <Sparkles className="w-3.5 h-3.5 text-emerald-600" />
+                        Memória operacional calibrada automaticamente
+                      </p>
+                      <p className="text-emerald-900/80 text-[11px]">
+                        Serviços, horários, diferenciais, matérias do blog e ranking do Catálogo
+                        Business sincronizados no prompt do agente.
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {activeStep === 3 && (
+                <div className="space-y-5 transition-all duration-500">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <span className="text-[11px] font-mono font-semibold text-emerald-700">
+                        PASSO 3 DE 5 · CONEXÃO MULTI-DEVICE
+                      </span>
+                      <h3 className="text-lg font-bold text-slate-900 mt-0.5">
+                        Clique em &quot;Conectar WhatsApp&quot; no painel
+                      </h3>
+                    </div>
+                    <span className="px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-800">
+                      1 clique
+                    </span>
+                  </div>
+
+                  <div className="rounded-xl border border-slate-200 bg-white p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-2xs">
+                    <div className="flex items-center gap-3">
+                      <span className="w-11 h-11 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+                        <Smartphone className="w-5 h-5" />
+                      </span>
+                      <div>
+                        <p className="text-sm font-bold text-slate-900">WhatsApp Comercial #01</p>
+                        <p className="text-xs text-slate-500">
+                          Pronto para pareamento QR Code ou código de 8 dígitos
+                        </p>
+                      </div>
+                    </div>
+                    <span className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-semibold shadow-xs">
+                      <QrCode className="w-3.5 h-3.5" />
+                      Conectar WhatsApp
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2.5 text-xs text-slate-600">
+                    <div className="p-2.5 rounded-lg bg-white border border-slate-200 flex items-center gap-2">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                      <span>Não precisa deixar o celular ligado</span>
+                    </div>
+                    <div className="p-2.5 rounded-lg bg-white border border-slate-200 flex items-center gap-2">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                      <span>Suporta múltiplos números</span>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {activeStep === 4 && (
+                <div className="space-y-5 transition-all duration-500">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <span className="text-[11px] font-mono font-semibold text-emerald-700">
+                        PASSO 4 DE 5 · LEITURA DO QR CODE
+                      </span>
+                      <h3 className="text-lg font-bold text-slate-900 mt-0.5">
+                        Escaneie em Aparelhos Conectados no celular
+                      </h3>
+                    </div>
+                    <span className="px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-800">
+                      10 segundos
+                    </span>
+                  </div>
+
+                  <div className="rounded-xl border border-slate-200 bg-white p-4 grid grid-cols-1 sm:grid-cols-12 gap-4 items-center shadow-2xs">
+                    <div className="sm:col-span-5 flex justify-center">
+                      <div className="p-3 rounded-xl border-2 border-emerald-500/60 bg-slate-50 relative">
+                        <QrCode className="w-24 h-24 text-slate-900" />
+                        <span className="absolute inset-x-2 top-1/2 h-0.5 bg-emerald-500 shadow-sm animate-pulse" />
+                      </div>
+                    </div>
+                    <div className="sm:col-span-7 space-y-2 text-xs text-slate-700">
+                      <p className="font-bold text-slate-900">No seu WhatsApp:</p>
+                      <p>1. Toque em Mais opções ou Configurações</p>
+                      <p>2. Selecione Aparelhos Conectados</p>
+                      <p>3. Toque em Conectar um aparelho e aponte a câmera</p>
+                      <p className="text-emerald-700 font-semibold pt-1">
+                        ✓ Histórico e conversas permanecem intactos
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {activeStep === 5 && (
+                <div className="space-y-5 transition-all duration-500">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <span className="text-[11px] font-mono font-semibold text-emerald-700">
+                        PASSO 5 DE 5 · OPERAÇÃO 24H NO AR
+                      </span>
+                      <h3 className="text-lg font-bold text-slate-900 mt-0.5">
+                        Tudo conectado! Sua equipe de IA já está atendendo
+                      </h3>
+                    </div>
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-100 text-xs font-semibold text-emerald-900">
+                      <span className="w-2 h-2 rounded-full bg-emerald-600 animate-ping" />
+                      Online
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-3.5 space-y-1">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold text-slate-900">
+                          Agente Principal IA
+                        </span>
+                        <span className="text-[10px] font-semibold text-emerald-700">Ativo 24h</span>
+                      </div>
+                      <p className="text-[11px] text-slate-600">
+                        Respondendo texto, áudio PTT, enviando cards PNG e agendando no Calendar.
+                      </p>
+                    </div>
+                    <div className="rounded-xl border border-slate-200 bg-white p-3.5 space-y-1">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold text-slate-900">
+                          Follow-up & Cobrança PIX
+                        </span>
+                        <span className="text-[10px] font-semibold text-emerald-700">Automático</span>
+                      </div>
+                      <p className="text-[11px] text-slate-600">
+                        Move leads no CRM Kanban e confirma pagamentos via webhook instantâneo.
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              <div className="pt-4 border-t border-slate-200/80 flex flex-wrap items-center justify-between gap-3">
+                <p className="text-xs text-slate-500">
+                  Passo <strong className="text-slate-800">{current.step}</strong> de 5 · Clique em
+                  qualquer etapa ao lado para inspecionar
+                </p>
                 <button
                   type="button"
                   onClick={onStartNow}
                   className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl transition-colors whitespace-nowrap cursor-pointer"
                 >
-                  Começar passo 1
+                  Começar Agora
                   <ArrowRight className="w-4 h-4" />
                 </button>
               </div>
@@ -361,6 +638,85 @@ export function LandingControlAndFollowUpSection({ onStartNow }: SectionActionPr
   );
 }
 
+const TESTIMONIAL_BUBBLES = [
+  {
+    name: 'Ricardo M.',
+    role: 'Corretora de Consórcios & Veículos',
+    time: '14:22',
+    quote:
+      'Em 10 minutos a IA leu nosso site, aprendeu as tabelas de consórcio e passou a enviar os cards PNG de simulação sozinha à noite. Fechamos 4 cotas no primeiro fim de semana.',
+    outcome: '+38% propostas fechadas fora do horário',
+  },
+  {
+    name: 'Dra. Helena V.',
+    role: 'Sócia de Escritório Jurídico',
+    time: '16:05',
+    quote:
+      'O assistente faz a triagem inicial, coleta os documentos em foto ou PDF e já entrega o resumo pronto para a nossa equipe jurídica antes da reunião.',
+    outcome: 'Triagem jurídica 24h com histórico organizado',
+  },
+  {
+    name: 'Dr. Bruno A.',
+    role: 'Diretor de Clínica de Reabilitação Oral',
+    time: '18:40',
+    quote:
+      'Sincronizamos com o Google Calendar e ativamos a confirmação automática 24h antes. As faltas caíram drasticamente e a recepção parou de perder mensagens.',
+    outcome: '-64% de faltas na agenda semanal',
+  },
+];
+
+/**
+ * WhatsApp-Bubble Customer Testimonials matching ozapgpt.com.br (#testimonials)
+ */
+export function LandingTestimonialsSection() {
+  return (
+    <section
+      id="testimonials"
+      className="scroll-mt-16 bg-slate-50/70 border-y border-slate-200/80 py-16 lg:py-20"
+    >
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
+        <div className="text-center max-w-2xl mx-auto space-y-2.5">
+          <h2 className="text-3xl sm:text-4xl font-bold tracking-tight text-slate-950">
+            O que nossos usuários dizem
+          </h2>
+          <p className="text-base text-slate-600">
+            Empresas reais automatizando atendimento, agendamento e vendas no WhatsApp.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+          {TESTIMONIAL_BUBBLES.map((item) => (
+            <article
+              key={item.name}
+              className="bg-white rounded-2xl rounded-tl-xs border border-slate-200/90 p-5 shadow-xs flex flex-col justify-between gap-4"
+            >
+              <div className="space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-bold text-slate-900">{item.name}</h3>
+                    <p className="text-xs text-slate-500">{item.role}</p>
+                  </div>
+                  <span className="inline-flex items-center gap-1 text-[11px] font-mono text-slate-400">
+                    {item.time}
+                    <CheckCheck className="w-3.5 h-3.5 text-emerald-600" />
+                  </span>
+                </div>
+
+                <p className="text-sm text-slate-700 leading-relaxed">&ldquo;{item.quote}&rdquo;</p>
+              </div>
+
+              <div className="pt-3 border-t border-slate-100 flex items-center gap-1.5 text-xs font-semibold text-emerald-700">
+                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                <span>{item.outcome}</span>
+              </div>
+            </article>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+
 interface WhiteLabelBannerProps {
   onOpenSuperAdmin: () => void;
 }
@@ -428,7 +784,10 @@ export function LandingFaqSection() {
   const [openIndex, setOpenIndex] = useState<number | null>(0);
 
   return (
-    <section id="faq" className="scroll-mt-16 bg-slate-50/70 border-t border-slate-200/80 py-16 lg:py-24">
+    <section
+      id="faq"
+      className="scroll-mt-16 bg-slate-50/70 border-t border-slate-200/80 py-16 lg:py-24"
+    >
       <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
         <div className="text-center space-y-2.5">
           <h2 className="text-3xl sm:text-4xl font-bold tracking-tight text-slate-950">
@@ -460,9 +819,7 @@ export function LandingFaqSection() {
                   />
                 </button>
                 {isOpen && (
-                  <div className="px-5 pb-4 text-sm text-slate-600 leading-relaxed">
-                    {item.a}
-                  </div>
+                  <div className="px-5 pb-4 text-sm text-slate-600 leading-relaxed">{item.a}</div>
                 )}
               </div>
             );

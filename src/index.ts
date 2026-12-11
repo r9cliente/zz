@@ -115,8 +115,19 @@ import {
   updateTenantPlatformConfig,
   addOrUpdateTrainingQa,
   upsertTenantCalendarEvent,
+  upsertTenantBroadcastCampaign,
+  deleteTenantBroadcastCampaign,
   webhookVaultKey,
 } from './server/store.js';
+import {
+  filterLeadsForCampaign,
+  isCampaignDueForDispatch,
+  renderCampaignMessageForLead,
+  validateBroadcastCampaignInput,
+  type BroadcastCampaign,
+  type BroadcastCampaignStatus,
+  type BroadcastRecipientLog,
+} from './shared/broadcastCampaigns.js';
 import {
   canCallerAccessTenant,
   resolveHeartbeatTarget,
@@ -3264,6 +3275,233 @@ export async function createApp() {
       state: buildStatePayload({ isSuperAdmin: req.authUser?.isSuperAdmin }),
     });
   });
+
+  async function executeBroadcastCampaignDispatch(
+    tenantId: string,
+    campaign: BroadcastCampaign,
+  ): Promise<BroadcastCampaign> {
+    const activeNiche = getActiveNiche();
+    const activeTenant = getActiveTenant();
+    const targetLeads = filterLeadsForCampaign(store.leads, {
+      targetStages: campaign.targetStages,
+      targetCategories: campaign.targetCategories,
+      onlyActiveAiLeads: campaign.onlyActiveAiLeads,
+    });
+
+    const recipientLogs: BroadcastRecipientLog[] = [];
+    let sentCount = 0;
+    let deliveredCount = 0;
+    const nowIso = new Date().toISOString();
+    const timeShort = getTimeStampShort();
+    const whatsappOnline = whatsappManager.hasConnectedSession();
+
+    for (const lead of targetLeads) {
+      const renderedMessage = renderCampaignMessageForLead(campaign.messageTemplate, lead, {
+        companyName: activeTenant.companyName,
+        niche: activeNiche,
+      });
+
+      let delivered = false;
+      if (whatsappOnline) {
+        const targetJid = lead.jid || phoneToWhatsAppJid(lead.phone);
+        delivered = await whatsappManager.sendText(targetJid, renderedMessage).catch(() => false);
+      }
+
+      lead.messages.push({
+        id: `msg-camp-${Date.now()}-${Math.floor(Math.random() * 10000)}`,
+        sender: 'corretor',
+        text: renderedMessage,
+        timestamp: timeShort,
+        mediaType: 'text',
+        authorName: `Campanha: ${campaign.name}`,
+        whatsappDelivered: delivered,
+      });
+      lead.lastInteraction = `Hoje, ${timeShort}`;
+
+      sentCount += 1;
+      if (delivered) {
+        deliveredCount += 1;
+      }
+
+      recipientLogs.push({
+        leadId: lead.id,
+        leadName: lead.name,
+        leadPhone: lead.phone,
+        stage: lead.stage,
+        renderedMessage,
+        status: 'sent',
+        whatsappDelivered: delivered,
+        sentAt: nowIso,
+      });
+    }
+
+    if (sentCount > 0) {
+      recordTenantTelemetry(
+        tenantId,
+        'message_text',
+        `Campanha "${campaign.name}" transmitida para ${sentCount} lead(s) do funil`,
+        { messagesText: sentCount },
+      );
+    }
+
+    const completed: BroadcastCampaign = {
+      ...campaign,
+      status: 'concluida',
+      dispatchedAt: nowIso,
+      totalTargeted: targetLeads.length,
+      sentCount,
+      deliveredCount,
+      recipientLogs,
+    };
+
+    return upsertTenantBroadcastCampaign(tenantId, completed);
+  }
+
+  app.post('/api/platform/campaigns', async (req: Request, res: Response) => {
+    const body = req.body as Record<string, unknown>;
+    const check = validateBroadcastCampaignInput(body);
+    if (!check.valid) {
+      res.status(400).json({ error: check.error });
+      return;
+    }
+
+    const { normalized } = check;
+    const matchedLeads = filterLeadsForCampaign(store.leads, {
+      targetStages: normalized.targetStages,
+      targetCategories: normalized.targetCategories,
+      onlyActiveAiLeads: normalized.onlyActiveAiLeads,
+    });
+
+    const created: BroadcastCampaign = {
+      id: `camp-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      name: normalized.name,
+      targetStages: normalized.targetStages,
+      targetCategories: normalized.targetCategories,
+      onlyActiveAiLeads: normalized.onlyActiveAiLeads,
+      sessionId: normalized.sessionId,
+      messageTemplate: normalized.messageTemplate,
+      scheduledDateIso: normalized.scheduledDateIso,
+      scheduledTimeSlot: normalized.scheduledTimeSlot,
+      scheduledAtIso: normalized.scheduledAtIso,
+      timezone: normalized.timezone,
+      throttleDelaySec: normalized.throttleDelaySec,
+      status: 'agendada',
+      createdAt: new Date().toISOString(),
+      totalTargeted: matchedLeads.length,
+      sentCount: 0,
+      deliveredCount: 0,
+      recipientLogs: [],
+    };
+
+    let finalCampaign = upsertTenantBroadcastCampaign(store.activeTenantId, created);
+    if (Boolean(body.dispatchNow)) {
+      finalCampaign = await executeBroadcastCampaignDispatch(store.activeTenantId, finalCampaign);
+    }
+
+    res.status(201).json({
+      campaign: finalCampaign,
+      state: buildStatePayload({ isSuperAdmin: req.authUser?.isSuperAdmin }),
+    });
+  });
+
+  app.patch('/api/platform/campaigns/:id', (req: Request, res: Response) => {
+    const cfg = getTenantPlatformConfig(store.activeTenantId);
+    const list = cfg.broadcastCampaigns ?? [];
+    const existing = list.find((c) => c.id === req.params.id);
+    if (!existing) {
+      res.status(404).json({ error: 'Campanha de transmissão não encontrada.' });
+      return;
+    }
+
+    const body = req.body as Record<string, unknown>;
+    const mergedInput = {
+      name: body.name ?? existing.name,
+      targetStages: body.targetStages ?? existing.targetStages,
+      targetCategories: body.targetCategories ?? existing.targetCategories,
+      onlyActiveAiLeads: body.onlyActiveAiLeads ?? existing.onlyActiveAiLeads,
+      sessionId: body.sessionId ?? existing.sessionId,
+      messageTemplate: body.messageTemplate ?? existing.messageTemplate,
+      scheduledDateIso: body.scheduledDateIso ?? existing.scheduledDateIso,
+      scheduledTimeSlot: body.scheduledTimeSlot ?? existing.scheduledTimeSlot,
+      timezone: body.timezone ?? existing.timezone,
+      throttleDelaySec: body.throttleDelaySec ?? existing.throttleDelaySec,
+    };
+
+    const check = validateBroadcastCampaignInput(mergedInput);
+    if (!check.valid) {
+      res.status(400).json({ error: check.error });
+      return;
+    }
+
+    const allowedStatuses: BroadcastCampaignStatus[] = [
+      'agendada',
+      'enviando',
+      'concluida',
+      'pausada',
+      'cancelada',
+    ];
+    const nextStatus =
+      typeof body.status === 'string' &&
+      (allowedStatuses as string[]).includes(body.status)
+        ? (body.status as BroadcastCampaignStatus)
+        : existing.status;
+
+    const matchedLeads = filterLeadsForCampaign(store.leads, {
+      targetStages: check.normalized.targetStages,
+      targetCategories: check.normalized.targetCategories,
+      onlyActiveAiLeads: check.normalized.onlyActiveAiLeads,
+    });
+
+    const updated = upsertTenantBroadcastCampaign(store.activeTenantId, {
+      ...existing,
+      ...check.normalized,
+      status: nextStatus,
+      totalTargeted: matchedLeads.length,
+    });
+
+    res.json({
+      campaign: updated,
+      state: buildStatePayload({ isSuperAdmin: req.authUser?.isSuperAdmin }),
+    });
+  });
+
+  app.post('/api/platform/campaigns/:id/dispatch', async (req: Request, res: Response) => {
+    const cfg = getTenantPlatformConfig(store.activeTenantId);
+    const list = cfg.broadcastCampaigns ?? [];
+    const existing = list.find((c) => c.id === req.params.id);
+    if (!existing) {
+      res.status(404).json({ error: 'Campanha de transmissão não encontrada.' });
+      return;
+    }
+
+    const dispatched = await executeBroadcastCampaignDispatch(store.activeTenantId, existing);
+    res.json({
+      campaign: dispatched,
+      state: buildStatePayload({ isSuperAdmin: req.authUser?.isSuperAdmin }),
+    });
+  });
+
+  app.delete('/api/platform/campaigns/:id', (req: Request, res: Response) => {
+    const deleted = deleteTenantBroadcastCampaign(store.activeTenantId, String(req.params.id));
+    if (!deleted) {
+      res.status(404).json({ error: 'Campanha de transmissão não encontrada.' });
+      return;
+    }
+    res.json({
+      deleted: true,
+      state: buildStatePayload({ isSuperAdmin: req.authUser?.isSuperAdmin }),
+    });
+  });
+
+  // Background check every 30s for scheduled campaigns that reached their scheduled date & time
+  const campaignTimer = setInterval(() => {
+    const cfg = getTenantPlatformConfig(store.activeTenantId);
+    const due = (cfg.broadcastCampaigns ?? []).filter((c) => isCampaignDueForDispatch(c));
+    for (const camp of due) {
+      void executeBroadcastCampaignDispatch(store.activeTenantId, camp);
+    }
+  }, 30_000);
+  campaignTimer.unref();
 
   app.post('/api/platform/mcp/rotate-token', (req: Request, res: Response) => {
     const result = rotateTenantMcpToken(store.activeTenantId);

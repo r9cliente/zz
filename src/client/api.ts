@@ -71,6 +71,10 @@ import type {
   FollowUpHistoryItem,
   TenantPlatformConfig,
 } from '../shared/agentPlatform';
+import type {
+  BroadcastCampaign,
+  BroadcastCampaignStatus,
+} from '../shared/broadcastCampaigns';
 
 export interface NicheCatalogItem extends Omit<NichePreset, 'seedLeads' | 'seedInvoices'> {
   seedLeadCount: number;
@@ -1113,4 +1117,69 @@ export async function rotateMcpTokenApi(): Promise<{
   });
   return parseJson(res);
 }
+
+export async function createBroadcastCampaignApi(payload: {
+  name: string;
+  targetStages: LeadStage[];
+  targetCategories?: string[];
+  onlyActiveAiLeads?: boolean;
+  sessionId: string;
+  messageTemplate: string;
+  scheduledDateIso: string;
+  scheduledTimeSlot: string;
+  timezone?: string;
+  throttleDelaySec?: number;
+  dispatchNow?: boolean;
+}): Promise<{ campaign: BroadcastCampaign; state: AppStateResponse }> {
+  const res = await authFetch('/api/platform/campaigns', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson(res);
+}
+
+export async function updateBroadcastCampaignApi(
+  campaignId: string,
+  patch: Partial<{
+    name: string;
+    targetStages: LeadStage[];
+    targetCategories: string[];
+    onlyActiveAiLeads: boolean;
+    sessionId: string;
+    messageTemplate: string;
+    scheduledDateIso: string;
+    scheduledTimeSlot: string;
+    timezone: string;
+    throttleDelaySec: number;
+    status: BroadcastCampaignStatus;
+  }>,
+): Promise<{ campaign: BroadcastCampaign; state: AppStateResponse }> {
+  const res = await authFetch(`/api/platform/campaigns/${encodeURIComponent(campaignId)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(patch),
+  });
+  return parseJson(res);
+}
+
+export async function dispatchBroadcastCampaignApi(
+  campaignId: string,
+): Promise<{ campaign: BroadcastCampaign; state: AppStateResponse }> {
+  const res = await authFetch(
+    `/api/platform/campaigns/${encodeURIComponent(campaignId)}/dispatch`,
+    { method: 'POST' },
+  );
+  return parseJson(res);
+}
+
+export async function deleteBroadcastCampaignApi(
+  campaignId: string,
+): Promise<{ deleted: boolean; state: AppStateResponse }> {
+  const res = await authFetch(`/api/platform/campaigns/${encodeURIComponent(campaignId)}`, {
+    method: 'DELETE',
+  });
+  return parseJson(res);
+}
+
 

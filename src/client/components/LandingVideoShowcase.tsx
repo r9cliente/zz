@@ -1,147 +1,288 @@
-import { useRef, useState } from 'react';
-import { ArrowRight, Check, Pause, Play } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import {
+  ArrowRight,
+  Calendar,
+  Check,
+  Maximize2,
+  Pause,
+  Play,
+  Terminal,
+} from 'lucide-react';
 
-interface SeamlessVideoProps {
+interface SeamlessLoopVideoProps {
   mp4Src: string;
   webmSrc?: string;
-  poster: string;
-  title: string;
-  aspectClass: string;
-  objectFitClass?: string;
+  poster?: string;
+  ariaLabel: string;
+  aspectClassName?: string;
+  videoClassName?: string;
+  darkLoader?: boolean;
 }
 
 function SeamlessLoopVideo({
   mp4Src,
   webmSrc,
   poster,
-  title,
-  aspectClass,
-  objectFitClass = 'object-cover',
-}: SeamlessVideoProps) {
+  ariaLabel,
+  aspectClassName = 'aspect-video',
+  videoClassName = 'w-full h-full object-cover',
+  darkLoader = false,
+}: SeamlessLoopVideoProps) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
-  const [hasError, setHasError] = useState(false);
-  const [isPaused, setIsPaused] = useState(false);
+  const [isPlaying, setIsPlaying] = useState(true);
+  const [isLoaded, setIsLoaded] = useState(false);
+  const [progressPct, setProgressPct] = useState(0);
 
-  const togglePlayback = () => {
-    const el = videoRef.current;
-    if (!el) return;
-    if (el.paused) {
-      void el.play();
-      setIsPaused(false);
+  useEffect(() => {
+    const el = containerRef.current;
+    const vid = videoRef.current;
+    if (!el || !vid) return;
+
+    if (typeof IntersectionObserver === 'undefined') return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        if (!entry || !videoRef.current) return;
+        if (entry.isIntersecting) {
+          videoRef.current
+            .play()
+            .then(() => setIsPlaying(true))
+            .catch(() => {
+              // Autoplay fallback
+            });
+        } else {
+          videoRef.current.pause();
+          setIsPlaying(false);
+        }
+      },
+      { threshold: 0.25 },
+    );
+
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  const togglePlay = () => {
+    const vid = videoRef.current;
+    if (!vid) return;
+    if (vid.paused) {
+      void vid.play();
+      setIsPlaying(true);
     } else {
-      el.pause();
-      setIsPaused(true);
+      vid.pause();
+      setIsPlaying(false);
     }
   };
 
-  if (hasError) {
-    return (
-      <div
-        className={`w-full ${aspectClass} bg-slate-950 text-white flex flex-col items-center justify-center p-6 text-center gap-2`}
-      >
-        <Play className="w-8 h-8 text-emerald-400" />
-        <p className="text-sm font-semibold">{title}</p>
-        <p className="text-xs text-slate-400">
-          Prévia em vídeo indisponível nesta rede.
-        </p>
-      </div>
-    );
-  }
+  const openFullscreen = () => {
+    const vid = videoRef.current;
+    if (!vid) return;
+    if (vid.requestFullscreen) {
+      void vid.requestFullscreen();
+    }
+  };
+
+  const handleTimeUpdate = () => {
+    const vid = videoRef.current;
+    if (!vid || !vid.duration) return;
+    setProgressPct(Math.min(100, (vid.currentTime / vid.duration) * 100));
+  };
 
   return (
-    <div className="relative group w-full h-full bg-slate-950">
+    <div
+      ref={containerRef}
+      className={`relative group overflow-hidden select-none ${
+        darkLoader ? 'bg-slate-900' : 'bg-slate-100'
+      } ${aspectClassName}`}
+    >
+      {/* Smooth Loading Shimmer Overlay before video data is ready */}
+      {!isLoaded && (
+        <div
+          aria-hidden="true"
+          className={`absolute inset-0 z-10 flex items-center justify-center transition-opacity duration-500 ${
+            darkLoader ? 'bg-slate-900/60' : 'bg-slate-100/75'
+          }`}
+        >
+          <span className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-slate-950/75 text-white text-[11px] font-medium backdrop-blur-xs">
+            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
+            Sincronizando vídeo...
+          </span>
+        </div>
+      )}
+
       <video
         ref={videoRef}
-        className={`w-full ${aspectClass} ${objectFitClass} bg-slate-950 block`}
-        poster={poster}
         autoPlay
-        muted
         loop
+        muted
         playsInline
         preload="metadata"
-        aria-label={title}
-        onError={() => setHasError(true)}
+        poster={poster}
+        aria-label={ariaLabel}
+        onClick={togglePlay}
+        onLoadedData={() => setIsLoaded(true)}
+        onCanPlay={() => setIsLoaded(true)}
+        onTimeUpdate={handleTimeUpdate}
+        onPlay={() => setIsPlaying(true)}
+        onPause={() => setIsPlaying(false)}
+        className={`${videoClassName} cursor-pointer transition-opacity duration-500 ${
+          isLoaded ? 'opacity-100' : 'opacity-90'
+        }`}
       >
         {webmSrc && <source src={webmSrc} type="video/webm" />}
         <source src={mp4Src} type="video/mp4" />
       </video>
 
-      <button
-        type="button"
-        onClick={togglePlayback}
-        aria-label={isPaused ? `Reproduzir vídeo: ${title}` : `Pausar vídeo: ${title}`}
-        className="absolute bottom-3 right-3 w-8 h-8 rounded-full bg-slate-950/70 text-white border border-white/20 flex items-center justify-center opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity cursor-pointer"
+      {/* Bottom Synchronized Playback Progress Line */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute bottom-0 inset-x-0 h-[3px] bg-slate-950/15 overflow-hidden"
       >
-        {isPaused ? <Play className="w-3.5 h-3.5 ml-0.5" /> : <Pause className="w-3.5 h-3.5" />}
-      </button>
+        <div
+          className="h-full bg-emerald-500 transition-[width] duration-150 ease-linear"
+          style={{ width: `${progressPct}%` }}
+        />
+      </div>
+
+      {/* Subtle Floating Play/Pause + Fullscreen Controls */}
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 p-2.5 flex items-center justify-between opacity-0 group-hover:opacity-100 transition-opacity bg-gradient-to-t from-slate-950/45 to-transparent">
+        <button
+          type="button"
+          onClick={togglePlay}
+          aria-label={isPlaying ? 'Pausar vídeo' : 'Reproduzir vídeo'}
+          className="pointer-events-auto inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-slate-950/75 text-white text-[11px] font-medium hover:bg-slate-950 cursor-pointer"
+        >
+          {isPlaying ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
+          {isPlaying ? 'Pausar' : 'Reproduzir'}
+        </button>
+
+        <button
+          type="button"
+          onClick={openFullscreen}
+          aria-label="Tela cheia"
+          className="pointer-events-auto p-1.5 rounded-md bg-slate-950/75 text-white hover:bg-slate-950 cursor-pointer"
+        >
+          <Maximize2 className="w-3 h-3" />
+        </button>
+      </div>
     </div>
   );
 }
 
-interface MainDemoShowcaseProps {
+interface MainDemoProps {
   onStartNow: () => void;
-  onOpenWorkspace?: () => void;
 }
 
-export function LandingMainDemoVideos({ onStartNow }: MainDemoShowcaseProps) {
+/**
+ * Section 1 (#video-section):
+ * Matches ozapgpt.com.br's flagship 2-video section right below the Hero:
+ * - Left (~74% width): macOS window frame playing online-demo.mp4 ("Criação do Agente no Painel")
+ * - Right (~26% width): Authentic hardware-button dark smartphone bezel playing example-twin.mp4 ("Atendimento em Tempo Real")
+ */
+export function LandingMainDemoVideos({ onStartNow }: MainDemoProps) {
   return (
     <section
       id="video-section"
-      className="scroll-mt-16 bg-white py-16 lg:py-24"
+      className="scroll-mt-16 bg-gradient-to-b from-slate-50/70 via-white to-white py-16 lg:py-24"
     >
       <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
-        <div className="max-w-2xl mx-auto text-center space-y-3">
-          <h2 className="text-3xl sm:text-4xl font-bold tracking-tight text-slate-950 [text-wrap:balance]">
-            Veja o assistente funcionando na prática
+        <div className="text-center max-w-2xl mx-auto space-y-3">
+          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200/80 text-xs font-semibold text-emerald-800">
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+            Demonstração real em vídeo
+          </span>
+          <h2 className="text-3xl sm:text-4xl font-bold tracking-tight text-slate-950">
+            Veja em Ação
           </h2>
           <p className="text-base text-slate-600 leading-relaxed">
-            Crie seu agente em minutos no painel e acompanhe as respostas humanizadas em tempo real
-            no WhatsApp do cliente.
+            Assista como você configura seu assistente em segundos no painel e como ele conversa
+            naturalmente com os clientes no WhatsApp.
           </p>
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-end">
-          {/* Desktop Browser Frame (matches ozapgpt.com.br 812x552 ratio) */}
-          <div className="lg:col-span-8 space-y-3">
-            <div className="rounded-2xl overflow-hidden border border-slate-200/90 shadow-xl shadow-slate-900/8 bg-white">
-              <div className="h-9 px-4 bg-white border-b border-slate-200/80 flex items-center justify-between">
+        {/* Exact Asymmetric Proportion from ozapgpt.com.br: lg:grid-cols-[2.89fr_1fr] */}
+        <div className="grid grid-cols-1 lg:grid-cols-[2.89fr_1fr] gap-8 lg:gap-10 items-start">
+          {/* Desktop Panel Video (16:9 macOS Frame) */}
+          <div className="space-y-3">
+            <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xl shadow-slate-900/5 overflow-hidden">
+              <div className="h-9 px-4 bg-slate-50/90 border-b border-slate-200/80 flex items-center justify-between">
                 <div className="flex items-center gap-1.5" aria-hidden="true">
                   <span className="w-2.5 h-2.5 rounded-full bg-[#ff5f56]" />
                   <span className="w-2.5 h-2.5 rounded-full bg-[#ffbd2e]" />
                   <span className="w-2.5 h-2.5 rounded-full bg-[#27c93f]" />
                 </div>
                 <span className="text-[11px] font-mono text-slate-400">
-                  app.zapsaaspro.com.br/agentes
+                  app.zapsaaspro.com.br · Criação do Agente
                 </span>
                 <span className="w-8" aria-hidden="true" />
               </div>
+
               <SeamlessLoopVideo
                 mp4Src="https://www.ozapgpt.com.br/online-demo.mp4"
                 poster="https://www.ozapgpt.com.br/online-demo-poster.jpg"
-                title="Criação do Agente no Painel"
-                aspectClass="aspect-[812/552]"
+                ariaLabel="Demonstração da criação de agente IA no painel"
+                aspectClassName="aspect-video"
+                videoClassName="w-full h-full object-cover"
               />
             </div>
-            <p className="text-sm font-semibold text-emerald-700 text-center">
-              Criação do Agente no Painel
-            </p>
+            <div className="text-center space-y-1.5">
+              <p className="text-sm font-semibold text-slate-800">Criação do Agente no Painel</p>
+              <p className="text-xs text-slate-500">
+                Defina o papel, conecte as fontes da empresa e ative em menos de 2 minutos
+              </p>
+              <div className="pt-1">
+                <a
+                  href="/agente"
+                  data-testid="landing-open-agent-creator-link"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-xs font-semibold transition"
+                >
+                  <span>Abrir Criador de Agente no Painel (&lt; 2 min)</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </a>
+              </div>
+            </div>
           </div>
 
-          {/* Smartphone Bezel Frame (matches ozapgpt.com.br 262x566 ratio) */}
-          <div className="lg:col-span-4 space-y-3 flex flex-col items-center">
-            <div className="w-full max-w-[272px] rounded-[2.4rem] p-2.5 bg-slate-950 ring-1 ring-slate-800 shadow-2xl shadow-slate-900/15">
-              <div className="rounded-[1.9rem] overflow-hidden bg-slate-950">
+          {/* Smartphone WhatsApp Video (9:16 Realistic Hardware Phone Frame matching ozapgpt.com.br) */}
+          <div className="space-y-3 max-w-[270px] sm:max-w-[285px] lg:max-w-none mx-auto w-full">
+            <div className="relative rounded-[42px] p-[9px] bg-gradient-to-b from-slate-800 via-slate-900 to-slate-950 shadow-[0_24px_50px_-14px_rgba(15,23,42,0.38),0_0_0_1px_rgba(255,255,255,0.08)_inset]">
+              {/* Side hardware buttons matching ozapgpt.com.br */}
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute -left-[2.5px] top-20 h-6 w-[2.5px] rounded-l bg-slate-700"
+              />
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute -left-[2.5px] top-30 h-10 w-[2.5px] rounded-l bg-slate-700"
+              />
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute -left-[2.5px] top-43 h-10 w-[2.5px] rounded-l bg-slate-700"
+              />
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute -right-[2.5px] top-32 h-14 w-[2.5px] rounded-r bg-slate-700"
+              />
+
+              <div className="relative overflow-hidden rounded-[33px] bg-slate-950 ring-1 ring-white/10">
                 <SeamlessLoopVideo
                   mp4Src="https://www.ozapgpt.com.br/images/example-twin.mp4"
                   poster="https://www.ozapgpt.com.br/motion/example-twin-poster.jpg"
-                  title="Atendimento em Tempo Real no WhatsApp"
-                  aspectClass="aspect-[262/566]"
+                  ariaLabel="Demonstração do atendimento automático no WhatsApp em tempo real"
+                  aspectClassName="aspect-[9/16]"
+                  videoClassName="w-full h-full object-cover"
+                  darkLoader
                 />
               </div>
             </div>
-            <p className="text-sm font-semibold text-emerald-700 text-center">
-              Atendimento em Tempo Real
-            </p>
+            <div className="text-center space-y-0.5">
+              <p className="text-sm font-semibold text-slate-800">Atendimento em Tempo Real</p>
+              <p className="text-xs text-slate-500">
+                Respostas humanizadas no WhatsApp 24 horas por dia
+              </p>
+            </div>
           </div>
         </div>
 
@@ -160,55 +301,103 @@ export function LandingMainDemoVideos({ onStartNow }: MainDemoShowcaseProps) {
   );
 }
 
-export function LandingMcpVideoSection({
-  onStartNow,
-  onOpenWorkspace,
-}: MainDemoShowcaseProps) {
-  return (
-    <section id="mcp" className="scroll-mt-16 bg-white py-10 lg:py-16">
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="bg-[#0d1526] text-white rounded-3xl overflow-hidden shadow-2xl shadow-slate-950/15 border border-slate-800/80 grid grid-cols-1 lg:grid-cols-12 items-stretch">
-          {/* Full-bleed dark loop video on left, matching ozapgpt.com.br */}
-          <div className="lg:col-span-7 bg-slate-950">
-            <SeamlessLoopVideo
-              webmSrc="https://www.ozapgpt.com.br/mcp-loop.webm"
-              mp4Src="https://www.ozapgpt.com.br/mcp-loop.mp4"
-              poster="https://www.ozapgpt.com.br/mcp-loop-poster.jpg"
-              title="Integração de WhatsApp com Claude e MCP"
-              aspectClass="aspect-[653/408] lg:h-full"
-            />
-          </div>
+interface McpVideoSectionProps {
+  onStartNow: () => void;
+  onOpenWorkspace: () => void;
+}
 
-          <div className="lg:col-span-5 p-8 sm:p-10 lg:p-12 flex flex-col justify-center space-y-5">
-            <p className="text-xs font-semibold tracking-wide text-emerald-400">
-              MCP · Claude & Cursor
-            </p>
-            <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-white leading-tight [text-wrap:balance]">
-              Use o seu WhatsApp de dentro do Claude
-            </h2>
-            <p className="text-sm sm:text-base text-slate-300 leading-relaxed">
-              Conecte o ZapSaaSPro ao Claude ou ao Cursor por MCP e peça em linguagem natural: quem
-              pediu orçamento hoje, quem ficou sem resposta ou pause a IA para assumir — tudo com a
-              sua autorização.
-            </p>
-            <div className="flex flex-col items-start gap-2.5 pt-1 text-sm font-semibold">
-              <button
-                type="button"
-                onClick={onStartNow}
-                className="inline-flex items-center gap-1.5 text-emerald-400 hover:text-emerald-300 transition-colors cursor-pointer"
-              >
-                Ativar MCP no meu tenant
-                <ArrowRight className="w-4 h-4" />
-              </button>
-              {onOpenWorkspace && (
+const MCP_SAMPLE_PROMPTS = [
+  'Responda todos os clientes não lidos com base no catálogo da empresa',
+  'Quem pediu orçamento hoje e ainda está com PIX pendente?',
+  'Envie confirmação das reuniões e consultas agendadas para amanhã',
+];
+
+/**
+ * Section 2 (#mcp):
+ * Matches ozapgpt.com.br's dark rounded-3xl split panel showcasing mcp-loop.webm / mcp-loop.mp4
+ */
+export function LandingMcpVideoSection({ onStartNow, onOpenWorkspace }: McpVideoSectionProps) {
+  const [selectedPromptIdx, setSelectedPromptIdx] = useState(0);
+
+  return (
+    <section id="mcp" className="scroll-mt-16 bg-white py-12 lg:py-16">
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div className="bg-[#0d1526] text-white rounded-3xl p-6 sm:p-10 lg:p-14 shadow-xl">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
+            {/* Left Copy */}
+            <div className="lg:col-span-5 space-y-5">
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/15 border border-emerald-400/30 text-xs font-semibold text-emerald-300">
+                <Terminal className="w-3.5 h-3.5" />
+                NOVO · Integração MCP
+              </span>
+
+              <h2 className="text-2xl sm:text-3xl lg:text-4xl font-bold tracking-tight text-white leading-tight [text-wrap:balance]">
+                Use o seu WhatsApp de dentro do{' '}
+                <span className="text-emerald-400">Claude</span>
+              </h2>
+
+              <p className="text-sm sm:text-base text-slate-300 leading-relaxed">
+                Conecte sua operação via MCP (Model Context Protocol). Peça em linguagem natural
+                para o Claude listar conversas não lidas, responder clientes, agendar horários ou
+                disparar follow-ups.
+              </p>
+
+              {/* Interactive Prompt Examples */}
+              <div className="space-y-2 pt-1">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                  Exemplos de comandos diretos:
+                </p>
+                <div className="space-y-1.5">
+                  {MCP_SAMPLE_PROMPTS.map((promptText, idx) => (
+                    <button
+                      key={promptText}
+                      type="button"
+                      onClick={() => setSelectedPromptIdx(idx)}
+                      className={`w-full text-left px-3 py-2 rounded-xl text-xs transition-colors flex items-center gap-2 cursor-pointer ${
+                        selectedPromptIdx === idx
+                          ? 'bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 font-medium'
+                          : 'bg-white/5 border border-white/10 text-slate-300 hover:bg-white/10'
+                      }`}
+                    >
+                      <span className="text-emerald-400 font-mono">&gt;</span>
+                      <span className="truncate">&quot;{promptText}&quot;</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3 pt-1">
+                <button
+                  type="button"
+                  onClick={onStartNow}
+                  className="inline-flex items-center gap-2 px-5 py-3 text-sm font-semibold text-slate-950 bg-emerald-400 hover:bg-emerald-300 rounded-xl transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  Testar Agora
+                  <ArrowRight className="w-4 h-4" />
+                </button>
                 <button
                   type="button"
                   onClick={onOpenWorkspace}
-                  className="text-slate-300 hover:text-white transition-colors cursor-pointer"
+                  className="px-5 py-3 text-sm font-semibold text-white bg-white/10 hover:bg-white/15 border border-white/15 rounded-xl transition-colors whitespace-nowrap cursor-pointer"
                 >
-                  Ver tela de integrações no painel
+                  Abrir Copiloto no Painel
                 </button>
-              )}
+              </div>
+            </div>
+
+            {/* Right MCP Loop Video */}
+            <div className="lg:col-span-7">
+              <div className="rounded-2xl overflow-hidden border border-white/15 bg-slate-950 shadow-2xl">
+                <SeamlessLoopVideo
+                  webmSrc="https://www.ozapgpt.com.br/mcp-loop.webm"
+                  mp4Src="https://www.ozapgpt.com.br/mcp-loop.mp4"
+                  poster="https://www.ozapgpt.com.br/mcp-loop-poster.jpg"
+                  ariaLabel="Vídeo demonstrando integração do WhatsApp dentro do Claude via MCP"
+                  aspectClassName="aspect-video"
+                  videoClassName="w-full h-full object-cover"
+                  darkLoader
+                />
+              </div>
             </div>
           </div>
         </div>
@@ -217,110 +406,108 @@ export function LandingMcpVideoSection({
   );
 }
 
-export function LandingCalendarVideoSection({ onStartNow }: MainDemoShowcaseProps) {
+interface CalendarVideoSectionProps {
+  onStartNow: () => void;
+}
+
+/**
+ * Section 3 (#google-calendar-demo):
+ * Matches ozapgpt.com.br's 2-column Google Calendar showcase with sticky vertical phone video (calendar.mp4)
+ */
+export function LandingCalendarVideoSection({ onStartNow }: CalendarVideoSectionProps) {
   return (
     <section
-      id="calendar"
-      className="scroll-mt-16 bg-white py-16 lg:py-24"
+      id="google-calendar-demo"
+      className="scroll-mt-16 bg-gradient-to-b from-white via-emerald-50/25 to-white py-16 lg:py-24"
     >
       <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
-        <div className="max-w-2xl space-y-3">
+        <div className="text-center max-w-3xl mx-auto space-y-3">
+          <p className="text-xs font-semibold text-emerald-700 inline-flex items-center gap-1.5">
+            <Calendar className="w-4 h-4" />
+            Integração Nativa com Google Calendar
+          </p>
           <h2 className="text-3xl sm:text-4xl font-bold tracking-tight text-slate-950 [text-wrap:balance]">
-            Integração com Google Calendar
+            Agende Reuniões e Consultas Automaticamente pelo WhatsApp
           </h2>
           <p className="text-base text-slate-600 leading-relaxed">
-            Seu assistente consulta horários livres, agenda consultas ou reuniões direto na agenda e
-            dispara lembrete automático no WhatsApp.
+            Seu assistente consulta sua disponibilidade em tempo real e marca horários na sua
+            agenda enquanto conversa com o cliente.
           </p>
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
-          {/* Left: Clean 1-2-3 flow matching ozapgpt.com.br */}
-          <div className="lg:col-span-7 space-y-7">
-            <h3 className="text-xl font-bold text-slate-900">
-              Como Funciona o Agendamento Inteligente
-            </h3>
-
-            <ol className="space-y-5">
-              {[
-                {
-                  num: '1',
-                  title: 'Cliente solicita agendamento',
-                  desc: 'O cliente conversa naturalmente no WhatsApp e pede para marcar uma consulta ou reunião.',
-                },
-                {
-                  num: '2',
-                  title: 'IA consulta e confirma o horário',
-                  desc: 'O assistente entende data, profissional e disponibilidade em tempo real sem duplicar horários.',
-                },
-                {
-                  num: '3',
-                  title: 'Evento criado no Calendar + lembrete',
-                  desc: 'O compromisso entra automaticamente no seu Google Calendar com lembrete anti-falta no WhatsApp.',
-                },
-              ].map((step) => (
-                <li key={step.num} className="flex items-start gap-4">
-                  <span className="w-8 h-8 rounded-full bg-emerald-50 text-emerald-700 font-mono text-sm font-bold flex items-center justify-center shrink-0 mt-0.5">
-                    {step.num}
-                  </span>
-                  <div className="space-y-0.5">
-                    <h4 className="text-sm sm:text-base font-bold text-slate-900">{step.title}</h4>
-                    <p className="text-sm text-slate-600 leading-relaxed">{step.desc}</p>
-                  </div>
-                </li>
-              ))}
-            </ol>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-slate-100">
-              <div className="flex items-start gap-2.5">
-                <Check className="w-4 h-4 text-emerald-600 shrink-0 mt-1" />
-                <div>
-                  <p className="text-sm font-bold text-slate-900">Agendar Reuniões e Consultas</p>
-                  <p className="text-xs text-slate-600 mt-0.5">
-                    Cria eventos automaticamente com data, hora e link.
-                  </p>
-                </div>
-              </div>
-              <div className="flex items-start gap-2.5">
-                <Check className="w-4 h-4 text-emerald-600 shrink-0 mt-1" />
-                <div>
-                  <p className="text-sm font-bold text-slate-900">Remarcar e Cancelar</p>
-                  <p className="text-xs text-slate-600 mt-0.5">
-                    Atualiza compromissos na agenda por conversa natural.
-                  </p>
-                </div>
-              </div>
-            </div>
-
-            <div className="rounded-2xl bg-emerald-50/85 border border-emerald-200/70 p-5 space-y-1">
-              <p className="text-sm font-bold text-slate-900">Economia de Tempo Garantida</p>
-              <p className="text-xs sm:text-sm text-slate-700 leading-relaxed">
-                Automatize 100% dos agendamentos e confirmações sem depender de troca manual de
-                mensagens o dia inteiro.
-              </p>
-            </div>
-
-            <div>
-              <button
-                type="button"
-                onClick={onStartNow}
-                className="inline-flex items-center gap-2 px-6 py-3 text-sm font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl transition-colors whitespace-nowrap cursor-pointer"
-              >
-                Testar agendamento grátis
-                <ArrowRight className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
-
-          {/* Right: True Vertical Portrait 9:16 Calendar Video (matches ozapgpt.com.br 300x533) */}
+          {/* Left Sticky Portrait Video (calendar.mp4) */}
           <div className="lg:col-span-5 flex justify-center">
-            <div className="w-full max-w-[300px] rounded-[1.75rem] overflow-hidden shadow-2xl shadow-slate-900/15 border border-slate-200 bg-slate-950">
+            <div className="w-full max-w-[295px] rounded-[24px] overflow-hidden border border-slate-200/90 shadow-2xl bg-slate-950">
               <SeamlessLoopVideo
                 mp4Src="https://www.ozapgpt.com.br/images/calendar.mp4"
                 poster="https://www.ozapgpt.com.br/motion/calendar-poster.jpg"
-                title="Integração com Google Calendar no celular em tempo real"
-                aspectClass="aspect-[300/533]"
+                ariaLabel="Demonstração de agendamento automático no Google Calendar pelo WhatsApp"
+                aspectClassName="aspect-[9/16]"
+                videoClassName="w-full h-full object-cover"
+                darkLoader
               />
+            </div>
+          </div>
+
+          {/* Right 1-2-3 Steps & Checklist */}
+          <div className="lg:col-span-7 space-y-8">
+            <div className="space-y-6">
+              <h3 className="text-2xl font-bold text-slate-900">Como Funciona</h3>
+
+              <div className="space-y-5">
+                {[
+                  {
+                    step: '1',
+                    title: 'Conecte sua agenda em 1 clique',
+                    desc: 'Vincule o Google Calendar da sua clínica, escritório ou equipe comercial direto no painel.',
+                  },
+                  {
+                    step: '2',
+                    title: 'O cliente pede um horário no WhatsApp',
+                    desc: 'A IA verifica apenas os horários livres, sugere opções e confirma os dados do cliente na conversa.',
+                  },
+                  {
+                    step: '3',
+                    title: 'Agendamento criado e confirmado',
+                    desc: 'O compromisso entra na sua agenda com lembrete automático para reduzir faltas.',
+                  },
+                ].map((item) => (
+                  <div key={item.step} className="flex items-start gap-4">
+                    <span className="w-8 h-8 rounded-full bg-emerald-600 text-white text-sm font-bold flex items-center justify-center shrink-0 font-mono">
+                      {item.step}
+                    </span>
+                    <div className="space-y-1">
+                      <h4 className="text-base font-bold text-slate-900">{item.title}</h4>
+                      <p className="text-sm text-slate-600 leading-relaxed">{item.desc}</p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="pt-6 border-t border-slate-200 space-y-3">
+              {[
+                'Consulta disponibilidade real antes de oferecer horários',
+                'Agenda, reagenda e cancela compromissos automaticamente',
+                'Envia lembretes de confirmação no WhatsApp do cliente',
+              ].map((benefit) => (
+                <div key={benefit} className="flex items-center gap-2.5 text-sm text-slate-700">
+                  <Check className="w-4 h-4 text-emerald-600 shrink-0" />
+                  <span>{benefit}</span>
+                </div>
+              ))}
+            </div>
+
+            <div className="pt-2">
+              <button
+                type="button"
+                onClick={onStartNow}
+                className="inline-flex items-center gap-2 px-6 py-3.5 text-sm font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl shadow-sm transition-colors whitespace-nowrap cursor-pointer"
+              >
+                Experimentar Agendamento Inteligente
+                <ArrowRight className="w-4 h-4" />
+              </button>
             </div>
           </div>
         </div>

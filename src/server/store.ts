@@ -94,6 +94,10 @@ import {
   type TenantPlatformConfig,
   type TrainingQaItem,
 } from '../shared/agentPlatform.js';
+import {
+  createDefaultBroadcastCampaignsForNiche,
+  type BroadcastCampaign,
+} from '../shared/broadcastCampaigns.js';
 
 export interface AppStore {
   leads: Lead[];
@@ -2298,6 +2302,14 @@ export function getTenantPlatformConfig(tenantId: string): TenantPlatformConfig 
     const niche = getNichePreset(tenant.nicheId);
     tenant.platformConfig = createDefaultPlatformConfig(niche, tenant.companyName);
   }
+  if (!Array.isArray(tenant.platformConfig.broadcastCampaigns)) {
+    const niche = getNichePreset(tenant.nicheId);
+    tenant.platformConfig.broadcastCampaigns = createDefaultBroadcastCampaignsForNiche(
+      niche,
+      tenant.companyName,
+      tenant.id === store.activeTenantId ? store.leads : niche.seedLeads,
+    );
+  }
   const existingSecret = getTenantKeySecret(mcpTokenVaultKey(tenant.id));
   if (!existingSecret) {
     const freshToken = `mcp_live_${crypto.randomBytes(18).toString('hex')}`;
@@ -2361,6 +2373,9 @@ export function updateTenantPlatformConfig(
     ...(patch.customMessageTemplates
       ? { customMessageTemplates: patch.customMessageTemplates.slice(0, 60) }
       : {}),
+    ...(patch.broadcastCampaigns
+      ? { broadcastCampaigns: patch.broadcastCampaigns.slice(0, 100) }
+      : {}),
   };
 
   tenant.platformConfig = next;
@@ -2422,6 +2437,44 @@ export function upsertTenantCalendarEvent(
   notifyStoreChanged();
   return event;
 }
+
+export function upsertTenantBroadcastCampaign(
+  tenantId: string,
+  campaign: BroadcastCampaign,
+): BroadcastCampaign {
+  const cfg = getTenantPlatformConfig(tenantId);
+  if (!Array.isArray(cfg.broadcastCampaigns)) {
+    cfg.broadcastCampaigns = [];
+  }
+  const idx = cfg.broadcastCampaigns.findIndex((c) => c.id === campaign.id);
+  if (idx >= 0) {
+    cfg.broadcastCampaigns[idx] = campaign;
+  } else {
+    cfg.broadcastCampaigns.unshift(campaign);
+  }
+  persistTenantsState();
+  notifyStoreChanged();
+  return campaign;
+}
+
+export function deleteTenantBroadcastCampaign(
+  tenantId: string,
+  campaignId: string,
+): boolean {
+  const cfg = getTenantPlatformConfig(tenantId);
+  if (!Array.isArray(cfg.broadcastCampaigns)) {
+    return false;
+  }
+  const before = cfg.broadcastCampaigns.length;
+  cfg.broadcastCampaigns = cfg.broadcastCampaigns.filter((c) => c.id !== campaignId);
+  const removed = cfg.broadcastCampaigns.length < before;
+  if (removed) {
+    persistTenantsState();
+    notifyStoreChanged();
+  }
+  return removed;
+}
+
 
 
 

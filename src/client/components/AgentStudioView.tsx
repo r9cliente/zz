@@ -34,9 +34,17 @@ import {
   type HumanPauseDuration,
   type TenantPlatformConfig,
 } from '../../shared/agentPlatform';
+import type { SynthesizeAgentResult } from '../../shared/agentCreator';
+import { AgentQuickCreator } from './AgentQuickCreator';
+import { AgentFace } from './tour/AgentFace';
 
 interface AgentStudioViewProps {
   companyName: string;
+  nicheId?: string;
+  websiteUrl?: string;
+  instagramHandle?: string;
+  whatsappConnected?: boolean;
+  whatsappQrDataUrl?: string | null;
   systemPrompt: string;
   platformConfig: TenantPlatformConfig;
   onSavePlatformConfig: (
@@ -46,6 +54,7 @@ interface AgentStudioViewProps {
   onAutoGenerateTeam: () => Promise<void>;
 }
 
+type StudioMode = 'quick_creator' | 'agent_cards' | 'advanced_editor';
 type StudioTab = 'prompt_models' | 'team' | 'funnel' | 'handoff' | 'filters_groups';
 
 interface SandboxMessage {
@@ -134,12 +143,18 @@ function ReactiveMascot({ mood }: { mood: 'happy' | 'thinking' | 'speaking' | 'a
 
 export function AgentStudioView({
   companyName,
+  nicheId,
+  websiteUrl,
+  instagramHandle,
+  whatsappConnected,
+  whatsappQrDataUrl,
   systemPrompt,
   platformConfig,
   onSavePlatformConfig,
   onTestAgent,
   onAutoGenerateTeam,
 }: AgentStudioViewProps) {
+  const [studioMode, setStudioMode] = useState<StudioMode>('quick_creator');
   const [activeTab, setActiveTab] = useState<StudioTab>('prompt_models');
   const [draftPrompt, setDraftPrompt] = useState(systemPrompt);
   const [draftConfig, setDraftConfig] = useState<TenantPlatformConfig>(platformConfig);
@@ -241,6 +256,31 @@ export function AgentStudioView({
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleActivateQuickAgent = async (result: SynthesizeAgentResult) => {
+    const updatedConfig: TenantPlatformConfig = {
+      ...draftConfig,
+      ...result.platformConfigPatch,
+      agentTeam: result.platformConfigPatch.agentTeam || draftConfig.agentTeam,
+      aiRuntime: result.platformConfigPatch.aiRuntime || draftConfig.aiRuntime,
+      calendar: result.platformConfigPatch.calendar || draftConfig.calendar,
+    };
+    setDraftPrompt(result.systemPrompt);
+    setDraftConfig(updatedConfig);
+    setDirty(false);
+
+    await onSavePlatformConfig({
+      systemPrompt: result.systemPrompt,
+      aiRuntime: updatedConfig.aiRuntime,
+      agentTeam: updatedConfig.agentTeam,
+      calendar: updatedConfig.calendar,
+    });
+
+    setFeedback({
+      type: 'ok',
+      text: `Agente "${result.newAgentMember.name}" criado, conectado às fontes da empresa e ativado em menos de 2 minutos!`,
+    });
   };
 
   const handleSendSandbox = async (presetText?: string) => {
@@ -413,17 +453,65 @@ export function AgentStudioView({
 
   return (
     <div className="space-y-6">
-      {/* Header + Save Action */}
-      <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-4">
+      {/* Header + Studio Mode Switcher + Save Action */}
+      <header className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-slate-200 pb-4">
         <div>
-          <h1 className="text-xl font-semibold text-slate-900">
-            Editor de Agente, Equipe & Funil
+          <div className="inline-flex items-center gap-2 px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-semibold mb-1.5">
+            <Sparkles className="w-3 h-3 text-emerald-600" />
+            Criação do Agente no Painel • Em menos de 2 minutos
+          </div>
+          <h1 className="text-xl font-bold text-slate-900">
+            Criador & Estúdio de Agentes Inteligentes
           </h1>
-          <p className="mt-1 text-sm text-slate-600">
-            Configure o agente por assunto, monte equipes multi-agente no mesmo número e teste ao vivo antes de salvar.
+          <p className="mt-0.5 text-sm text-slate-600">
+            Defina o papel, conecte as fontes da empresa e ative em menos de 2 minutos — ou personalize a equipe e o funil.
           </p>
         </div>
-        <div className="flex items-center gap-3">
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          {/* 3-Mode Switcher */}
+          <div className="inline-flex rounded-xl bg-slate-100 p-1 border border-slate-200">
+            <button
+              type="button"
+              data-testid="studio-mode-quick-creator"
+              onClick={() => setStudioMode('quick_creator')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                studioMode === 'quick_creator'
+                  ? 'bg-[#00bc7d] text-white shadow-sm'
+                  : 'text-slate-700 hover:text-slate-900'
+              }`}
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>Criar Agente (&lt; 2 min)</span>
+            </button>
+            <button
+              type="button"
+              data-testid="studio-mode-agent-cards"
+              onClick={() => setStudioMode('agent_cards')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                studioMode === 'agent_cards'
+                  ? 'bg-slate-900 text-white shadow-sm'
+                  : 'text-slate-700 hover:text-slate-900'
+              }`}
+            >
+              <Bot className="w-3.5 h-3.5" />
+              <span>Meus Agentes ({draftConfig.agentTeam.length})</span>
+            </button>
+            <button
+              type="button"
+              data-testid="studio-mode-advanced-editor"
+              onClick={() => setStudioMode('advanced_editor')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                studioMode === 'advanced_editor'
+                  ? 'bg-slate-900 text-white shadow-sm'
+                  : 'text-slate-700 hover:text-slate-900'
+              }`}
+            >
+              <Layers className="w-3.5 h-3.5" />
+              <span>Editor Completo &amp; Funil</span>
+            </button>
+          </div>
+
           {dirty && (
             <span className="text-xs font-medium text-amber-700">
               Alterações não salvas
@@ -459,7 +547,154 @@ export function AgentStudioView({
         </div>
       )}
 
-      {/* Subject Tabs */}
+      {/* MODE 1: Conversational Agent Creator (< 2 min) from online-demo.mp4 */}
+      {studioMode === 'quick_creator' && (
+        <AgentQuickCreator
+          companyName={companyName}
+          nicheId={nicheId}
+          initialWebsiteUrl={websiteUrl}
+          initialInstagram={instagramHandle}
+          whatsappConnected={whatsappConnected}
+          whatsappQrDataUrl={whatsappQrDataUrl}
+          platformConfig={draftConfig}
+          onActivateAgent={async (result) => {
+            await handleActivateQuickAgent(result);
+          }}
+          onOpenLiveTest={(msg) => {
+            if (msg) {
+              void handleSendSandbox(msg);
+            }
+            const sandboxEl = document.getElementById('live-agent-sandbox');
+            sandboxEl?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }}
+          onSwitchToCardsView={() => setStudioMode('agent_cards')}
+        />
+      )}
+
+      {/* MODE 2: Meus Agentes (Visual Cards Grid matching Agentes de IA in ozapgpt.com.br) */}
+      {studioMode === 'agent_cards' && (
+        <section
+          data-testid="agent-cards-grid-section"
+          className="rounded-3xl bg-white border border-slate-200 p-6 shadow-sm space-y-5"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-lg font-bold text-slate-900">Agentes de IA</h2>
+              <p className="text-xs text-slate-500">
+                Gerencie seus agentes ativos, edite o prompt ou crie um novo agente conversando com IA.
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setStudioMode('advanced_editor');
+                  setActiveTab('team');
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 transition cursor-pointer"
+              >
+                <Users className="w-3.5 h-3.5" />
+                <span>Roteamento da Equipe</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setStudioMode('quick_creator')}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#00bc7d] hover:bg-[#00a870] text-xs font-bold text-white shadow-sm transition cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>+ Agente (&lt; 2 min)</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {draftConfig.agentTeam.map((agent, index) => (
+              <div
+                key={agent.id}
+                data-testid={`agent-card-${index}`}
+                className={`rounded-2xl border p-4 flex flex-col justify-between transition shadow-sm ${
+                  agent.isEntryAgent
+                    ? 'border-[#00bc7d] bg-emerald-50/20'
+                    : 'border-slate-200 bg-white'
+                }`}
+              >
+                <div>
+                  <div className="flex items-center justify-between gap-2 mb-3">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <AgentFace size={40} status={agent.enabled ? 'respondendo' : 'semnumero'} />
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <h3 className="text-sm font-bold text-slate-900 truncate">
+                            {agent.name}
+                          </h3>
+                          <span
+                            className={`w-2 h-2 rounded-full shrink-0 ${
+                              agent.enabled ? 'bg-[#00bc7d]' : 'bg-slate-300'
+                            }`}
+                          />
+                        </div>
+                        <p className="text-[11px] font-medium text-slate-500 truncate">
+                          {agent.role}
+                        </p>
+                      </div>
+                    </div>
+                    {agent.isEntryAgent && (
+                      <span className="shrink-0 text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#00bc7d]/15 text-emerald-800 border border-[#00bc7d]/30">
+                        Principal
+                      </span>
+                    )}
+                  </div>
+
+                  <p className="text-xs text-slate-600 line-clamp-2 mb-3">
+                    {agent.objective}
+                  </p>
+
+                  <div className="flex flex-wrap items-center gap-1.5 mb-4">
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 text-[10px] font-semibold">
+                      <span className="w-1.5 h-1.5 rounded-full bg-[#00bc7d]" />
+                      oZap AI
+                    </span>
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[10px] font-medium">
+                      WhatsApp 24/7
+                    </span>
+                    {draftConfig.calendar?.connected && (
+                      <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 text-[10px] font-medium">
+                        Google Calendar
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setStudioMode('advanced_editor');
+                      setActiveTab(agent.isEntryAgent ? 'prompt_models' : 'team');
+                    }}
+                    className="flex-1 py-1.5 px-3 rounded-lg bg-[#00bc7d]/15 hover:bg-[#00bc7d]/25 text-emerald-900 font-semibold text-xs transition cursor-pointer"
+                  >
+                    Editar Agente
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void handleSendSandbox(`Olá, gostaria de falar com ${agent.name}`);
+                      const sandboxEl = document.getElementById('live-agent-sandbox');
+                      sandboxEl?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    }}
+                    className="py-1.5 px-3 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-700 font-semibold text-xs transition cursor-pointer"
+                  >
+                    Testar
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Subject Tabs for Advanced Editor & Live Sandbox */}
       <nav aria-label="Assuntos do editor de agente" className="flex flex-wrap gap-2 border-b border-slate-200 pb-3">
         {tabs.map((tab) => {
           const Icon = tab.icon;
@@ -468,7 +703,9 @@ export function AgentStudioView({
             <button
               key={tab.id}
               type="button"
-              onClick={() => setActiveTab(tab.id)}
+              onClick={() => {
+                setActiveTab(tab.id);
+              }}
               className={`inline-flex items-center gap-2 px-3.5 py-2 text-xs font-medium rounded-lg border transition-colors cursor-pointer ${
                 active
                   ? 'bg-slate-900 text-white border-slate-900'
@@ -483,7 +720,7 @@ export function AgentStudioView({
       </nav>
 
       {/* Main Split: Left Configuration + Right Live Sandbox */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+      <div id="live-agent-sandbox" className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
         <div className="xl:col-span-7 space-y-6">
           {activeTab === 'prompt_models' && (
             <section className="bg-white border border-slate-200 rounded-lg p-5 space-y-5">

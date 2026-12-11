@@ -2,6 +2,10 @@ import { normalizeWhatsAppDigits, type Lead } from './consortium.js';
 import type { NichePreset } from './niches.js';
 import { validatePublicCrawlUrl } from './tenantKnowledge.js';
 import type { WhatsAppMessageTemplate } from './messageTemplates.js';
+import {
+  createDefaultBroadcastCampaignsForNiche,
+  type BroadcastCampaign,
+} from './broadcastCampaigns.js';
 
 export type HumanPauseDuration = '1h' | '6h' | '12h' | '24h' | '48h' | '72h' | 'permanent';
 
@@ -217,6 +221,7 @@ export interface TenantPlatformConfig {
   mcp: ClaudeMcpConfig;
   followUp: FollowUpConfig;
   customMessageTemplates?: WhatsAppMessageTemplate[];
+  broadcastCampaigns?: BroadcastCampaign[];
 }
 
 export const FUNNEL_COLOR_PALETTE = [
@@ -508,6 +513,7 @@ export function createDefaultPlatformConfig(
         'Retome conversas paradas de forma cordial, citando a última dúvida ou proposta enviada e oferecendo um próximo passo simples.',
       history: [],
     },
+    broadcastCampaigns: createDefaultBroadcastCampaignsForNiche(niche, companyName),
   };
 }
 

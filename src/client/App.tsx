@@ -14,6 +14,7 @@ import {
   Lock,
   LogIn,
   LogOut,
+  Megaphone,
   Menu,
   MessageSquare,
   Plug,
@@ -80,14 +81,18 @@ import {
   updateTenantLicenseApi,
   addTrainingQaApi,
   autoGenerateAgentTeamApi,
+  createBroadcastCampaignApi,
   createCalendarEventApi,
   decideTrainingQaApi,
+  deleteBroadcastCampaignApi,
+  dispatchBroadcastCampaignApi,
   rotateMcpTokenApi,
   sendCalendarReminderApi,
   sendFollowUpDraftApi,
   testAgentSandboxApi,
+  updateBroadcastCampaignApi,
   updatePlatformConfigApi,
-  updateTenantWebhookApi,
+   updateTenantWebhookApi,
   validateLicenseKeyApi,
   type AppStateResponse,
 } from './api';
@@ -96,6 +101,7 @@ import { PLAN_SPECS, type TenantRecord } from '../shared/tenants';
 import { useFirebaseAuth } from './components/FirebaseAuthProvider';
 import { DashboardIaView } from './components/DashboardIaView';
 import { FollowUpView } from './components/FollowUpView';
+import { BroadcastCampaignsView } from './components/BroadcastCampaignsView';
 import { AgentStudioView } from './components/AgentStudioView';
 import { IntegrationsHubView } from './components/IntegrationsHubView';
 import { MessageTemplatesGalleryView } from './components/MessageTemplatesGalleryView';
@@ -118,6 +124,7 @@ type SectionKey =
   | 'crm'
   | 'conversas'
   | 'followup'
+  | 'campanhas'
   | 'modelos'
   | 'editor_agente'
   | 'integracoes'
@@ -139,6 +146,7 @@ const NAV_ITEMS: Array<{ key: SectionKey; label: string; icon: typeof LayoutDash
   { key: 'crm', label: 'Painel CRM', icon: LayoutDashboard },
   { key: 'conversas', label: 'Conversas IA', icon: MessageSquare },
   { key: 'followup', label: 'Follow-up', icon: Repeat },
+  { key: 'campanhas', label: 'Campanhas & Transmissão', icon: Megaphone },
   { key: 'modelos', label: 'Modelos WhatsApp', icon: FileCheck2 },
   { key: 'editor_agente', label: 'Editor & Equipe', icon: Bot },
   { key: 'integracoes', label: 'Integrações & MCP', icon: Plug },
@@ -172,6 +180,9 @@ function getInitialRoute(): { surface: AppSurface; section: SectionKey } {
   }
   if (path.startsWith('/followup')) {
     return { surface: 'workspace', section: 'followup' };
+  }
+  if (path.startsWith('/campanhas')) {
+    return { surface: 'workspace', section: 'campanhas' };
   }
   if (path.startsWith('/modelos')) {
     return { surface: 'workspace', section: 'modelos' };
@@ -514,8 +525,10 @@ export function App() {
                           ? '/dashboard'
                           : item.key === 'followup'
                             ? '/followup'
-                            : item.key === 'modelos'
-                              ? '/modelos'
+                            : item.key === 'campanhas'
+                              ? '/campanhas'
+                              : item.key === 'modelos'
+                                ? '/modelos'
                               : item.key === 'editor_agente'
                               ? '/agente'
                               : item.key === 'integracoes'
@@ -877,6 +890,41 @@ export function App() {
                 />
               )}
 
+              {section === 'campanhas' && (
+                <BroadcastCampaignsView
+                  activeNiche={state.activeNiche}
+                  companyName={state.activeTenant.companyName}
+                  leads={state.leads}
+                  sessions={state.sessions}
+                  whatsappConnected={state.whatsappConnected}
+                  campaigns={state.platformConfig.broadcastCampaigns ?? []}
+                  defaultTimezone={state.platformConfig.aiRuntime.timezone || 'America/Sao_Paulo'}
+                  onCreateCampaign={async (payload) => {
+                    const res = await createBroadcastCampaignApi(payload);
+                    setState(res.state);
+                    return res.campaign;
+                  }}
+                  onUpdateCampaign={async (campaignId, patch) => {
+                    const res = await updateBroadcastCampaignApi(campaignId, patch);
+                    setState(res.state);
+                    return res.campaign;
+                  }}
+                  onDispatchCampaign={async (campaignId) => {
+                    const res = await dispatchBroadcastCampaignApi(campaignId);
+                    setState(res.state);
+                    return res.campaign;
+                  }}
+                  onDeleteCampaign={async (campaignId) => {
+                    const res = await deleteBroadcastCampaignApi(campaignId);
+                    setState(res.state);
+                  }}
+                  onOpenLeadConversation={(leadId) => {
+                    setSelectedLeadId(leadId);
+                    setSection('conversas');
+                  }}
+                />
+              )}
+
               {section === 'modelos' && (
                 <MessageTemplatesGalleryView
                   companyName={state.activeTenant.companyName}
@@ -916,6 +964,11 @@ export function App() {
               {section === 'editor_agente' && (
                 <AgentStudioView
                   companyName={state.activeTenant.companyName}
+                  nicheId={state.activeTenant.nicheId}
+                  websiteUrl={state.activeTenant.knowledgeBase?.profile.websiteUrl || ''}
+                  instagramHandle={state.activeTenant.knowledgeBase?.profile.socialLinks?.instagram || ''}
+                  whatsappConnected={state.whatsappConnected}
+                  whatsappQrDataUrl={state.sessions[0]?.qrDataUrl || null}
                   systemPrompt={state.settings.systemPrompt}
                   platformConfig={state.platformConfig}
                   onSavePlatformConfig={async (patch) => {

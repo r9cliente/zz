@@ -1,0 +1,481 @@
+import React, { useId, useRef, useState, useEffect, useCallback } from 'react';
+
+export interface FaceTraits {
+  shape: string;
+  color: string;
+  eyes: string;
+  mouth: string;
+  accessory: string;
+  pattern: string;
+  blush: boolean;
+}
+
+const VALID_SHAPES = ['circulo', 'quadrado', 'gota', 'capsula', 'estrela'];
+const VALID_COLORS = ['34d399', 'fb923c', 'a78bfa', '38bdf8', 'fb7185', 'facc15', '2dd4bf', 'a3e635'];
+const VALID_EYES = ['redondos', 'grandes', 'felizes', 'piscando', 'ciclope', 'oculos'];
+const VALID_MOUTHS = ['sorriso', 'aberta', 'gatinho', 'reta', 'uau'];
+const VALID_ACCESSORIES = ['nenhum', 'antena', 'topete', 'laço', 'boné', 'fone', 'coroa', 'óculos'];
+const VALID_PATTERNS = ['liso', 'listras', 'bolinhas'];
+
+const COLOR_MAP: Record<string, { base: string; hi: string; rim: string; cheek: string }> = {
+  '34d399': { base: '#34d399', hi: '#7be2bd', rim: '#248a6b', cheek: '#f472b6' },
+  'fb923c': { base: '#fb923c', hi: '#fcb880', rim: '#a06131', cheek: '#fb7185' },
+  'a78bfa': { base: '#a78bfa', hi: '#c6b4fc', rim: '#6c5da5', cheek: '#f472b6' },
+  '38bdf8': { base: '#38bdf8', hi: '#7ed4fa', rim: '#287a9e', cheek: '#f472b6' },
+  'fb7185': { base: '#fb7185', hi: '#fca3b0', rim: '#a04b5a', cheek: '#fda4af' },
+  'facc15': { base: '#facc15', hi: '#fcde67', rim: '#9f8317', cheek: '#fb7185' },
+  '2dd4bf': { base: '#2dd4bf', hi: '#77e3d5', rim: '#22877c', cheek: '#f472b6' },
+  'a3e635': { base: '#a3e635', hi: '#c3ef7c', rim: '#69922b', cheek: '#fb7185' },
+};
+
+export function parseFaceTraits(spec: string): FaceTraits {
+  const clean = spec.startsWith('rosto:') ? spec.slice(6) : spec;
+  const [shape, color, eyes, mouth, accessory, pattern, blush] = clean.split('.');
+  return {
+    shape: VALID_SHAPES.includes(shape) ? shape : 'circulo',
+    color: VALID_COLORS.includes(color) ? color : '34d399',
+    eyes: VALID_EYES.includes(eyes) ? eyes : 'redondos',
+    mouth: VALID_MOUTHS.includes(mouth) ? mouth : 'sorriso',
+    accessory: VALID_ACCESSORIES.includes(accessory) ? accessory : 'nenhum',
+    pattern: VALID_PATTERNS.includes(pattern) ? pattern : 'liso',
+    blush: blush === '1',
+  };
+}
+
+function hashPhase(traits: FaceTraits): string {
+  const str = `${traits.shape}.${traits.color}.${traits.eyes}.${traits.mouth}.${traits.accessory}.${traits.pattern}.${traits.blush ? '1' : '0'}`;
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return `-${((h >>> 0) % 3400) / 1000}s`;
+}
+
+function renderBodyShape(shape: string, fill: string) {
+  switch (shape) {
+    case 'circulo':
+      return <circle cx={60} cy={62} r={38} fill={fill} />;
+    case 'quadrado':
+      return <rect x={22} y={24} width={76} height={76} rx={24} fill={fill} />;
+    case 'gota':
+      return <path d="M60 20 C84 22 98 46 96 70 C94 90 78 100 60 100 C42 100 26 90 24 70 C22 46 36 22 60 20 Z" fill={fill} />;
+    case 'capsula':
+      return <rect x={18} y={30} width={84} height={66} rx={33} fill={fill} />;
+    case 'estrela':
+      return <path d="M60 20 C72 20 82 26 90 36 C98 46 100 60 96 74 C92 88 78 100 60 100 C42 100 28 88 24 74 C20 60 22 46 30 36 C38 26 48 20 60 20 Z" fill={fill} />;
+    default:
+      return <circle cx={60} cy={62} r={38} fill={fill} />;
+  }
+}
+
+function renderPattern(pattern: string, clipId: string) {
+  if (pattern === 'listras') {
+    return (
+      <g clipPath={`url(#${clipId})`} opacity={0.14}>
+        <rect x={10} y={76} width={100} height={8} fill="#0f172a" />
+        <rect x={10} y={90} width={100} height={8} fill="#0f172a" />
+      </g>
+    );
+  }
+  if (pattern === 'bolinhas') {
+    return (
+      <g clipPath={`url(#${clipId})`} opacity={0.15} fill="#0f172a">
+        <circle cx={32} cy={38} r={4} />
+        <circle cx={88} cy={42} r={3.5} />
+        <circle cx={28} cy={82} r={3.5} />
+        <circle cx={90} cy={80} r={4.5} />
+        <circle cx={60} cy={92} r={3} />
+      </g>
+    );
+  }
+  return null;
+}
+
+function renderEyes(eyes: string) {
+  switch (eyes) {
+    case 'redondos':
+      return (
+        <g className="agent-face_lid__rQwwp">
+          <ellipse cx={45} cy={59} rx={6.5} ry={7.5} fill="#fff" />
+          <ellipse cx={75} cy={59} rx={6.5} ry={7.5} fill="#fff" />
+          <g className="agent-face_pupils__2Wxtr">
+            <circle cx={46} cy={60} r={4} fill="#0f172a" />
+            <circle cx={76} cy={60} r={4} fill="#0f172a" />
+            <circle cx={44.5} cy={58} r={1.6} fill="#fff" />
+            <circle cx={74.5} cy={58} r={1.6} fill="#fff" />
+          </g>
+        </g>
+      );
+    case 'grandes':
+      return (
+        <g className="agent-face_lid__rQwwp">
+          <circle cx={44} cy={59} r={9} fill="#fff" />
+          <circle cx={76} cy={59} r={9} fill="#fff" />
+          <g className="agent-face_pupils__2Wxtr">
+            <circle cx={45} cy={60} r={5.5} fill="#0f172a" />
+            <circle cx={77} cy={60} r={5.5} fill="#0f172a" />
+            <circle cx={43} cy={57.5} r={2.2} fill="#fff" />
+            <circle cx={75} cy={57.5} r={2.2} fill="#fff" />
+            <circle cx={47} cy={62.5} r={1} fill="#fff" />
+            <circle cx={79} cy={62.5} r={1} fill="#fff" />
+          </g>
+        </g>
+      );
+    case 'felizes':
+      return (
+        <g className="agent-face_lid__rQwwp" fill="none" stroke="#0f172a" strokeWidth={3.6} strokeLinecap="round">
+          <path d="M38 61 Q45 52 52 61" />
+          <path d="M68 61 Q75 52 82 61" />
+        </g>
+      );
+    case 'piscando':
+      return (
+        <g className="agent-face_lid__rQwwp">
+          <ellipse cx={45} cy={59} rx={6.5} ry={7.5} fill="#fff" />
+          <g className="agent-face_pupils__2Wxtr">
+            <circle cx={46} cy={60} r={4} fill="#0f172a" />
+            <circle cx={44.5} cy={58} r={1.6} fill="#fff" />
+          </g>
+          <path d="M68 60 Q75 53 82 60" fill="none" stroke="#0f172a" strokeWidth={3.5} strokeLinecap="round" />
+        </g>
+      );
+    case 'ciclope':
+      return (
+        <g className="agent-face_lid__rQwwp">
+          <circle cx={60} cy={57} r={12} fill="#fff" />
+          <g className="agent-face_pupils__2Wxtr">
+            <circle cx={61} cy={58} r={7} fill="#0f172a" />
+            <circle cx={58.5} cy={55} r={2.6} fill="#fff" />
+            <circle cx={63.5} cy={61} r={1.2} fill="#fff" />
+          </g>
+        </g>
+      );
+    case 'oculos':
+      return (
+        <g className="agent-face_shades__NYDWK">
+          <rect x={31} y={51} width={25} height={16} rx={5} fill="#0f172a" />
+          <rect x={64} y={51} width={25} height={16} rx={5} fill="#0f172a" />
+          <line x1={56} y1={57} x2={64} y2={57} stroke="#0f172a" strokeWidth={3} />
+          <line x1={35} y1={55} x2={41} y2={63} stroke="#fff" strokeWidth={2} strokeLinecap="round" opacity={0.55} />
+          <line x1={68} y1={55} x2={74} y2={63} stroke="#fff" strokeWidth={2} strokeLinecap="round" opacity={0.55} />
+        </g>
+      );
+    default:
+      return null;
+  }
+}
+
+function renderMouth(mouth: string) {
+  switch (mouth) {
+    case 'sorriso':
+      return <path d="M51 75 Q60 83 69 75" fill="none" stroke="#0f172a" strokeWidth={3.2} strokeLinecap="round" />;
+    case 'aberta':
+      return (
+        <g>
+          <path d="M49 73 Q60 73 71 73 Q70 86 60 86 Q50 86 49 73 Z" fill="#0f172a" />
+          <ellipse cx={60} cy={82} rx={6} ry={3.2} fill="#fb7185" />
+        </g>
+      );
+    case 'gatinho':
+      return <path d="M50 76 Q55 81 60 76 Q65 81 70 76" fill="none" stroke="#0f172a" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" />;
+    case 'reta':
+      return <line x1={52} y1={77} x2={68} y2={77} stroke="#0f172a" strokeWidth={3.2} strokeLinecap="round" />;
+    case 'uau':
+      return <ellipse cx={60} cy={78} rx={4.5} ry={5.5} fill="#0f172a" />;
+    default:
+      return null;
+  }
+}
+
+function renderAccessory(accessory: string, palette: { base: string; hi: string }) {
+  switch (accessory) {
+    case 'nenhum':
+      return null;
+    case 'antena':
+      return (
+        <g>
+          <line x1={60} y1={24} x2={60} y2={11} stroke="#0f172a" strokeWidth={3} strokeLinecap="round" />
+          <circle cx={60} cy={9} r={5} fill="#facc15" />
+          <circle cx={58.5} cy={7.5} r={1.8} fill="#fff" opacity={0.8} />
+        </g>
+      );
+    case 'topete':
+      return (
+        <path
+          d="M54 25 C50 14 62 10 66 19 C70 12 78 18 71 26 Z"
+          fill={palette.base}
+          stroke={palette.hi}
+          strokeWidth={1.5}
+        />
+      );
+    case 'laço':
+      return (
+        <g transform="translate(76 26) rotate(16)">
+          <path d="M0 0 L-11 -6 L-11 6 Z" fill="#f43f5e" />
+          <path d="M0 0 L11 -6 L11 6 Z" fill="#f43f5e" />
+          <circle cx={0} cy={0} r={3.2} fill="#be123c" />
+        </g>
+      );
+    case 'boné':
+      return (
+        <g>
+          <path d="M26 36 C28 20 44 14 60 14 C76 14 90 22 92 36 Z" fill="#1e293b" />
+          <path d="M24 35 Q60 30 98 35 Q104 36 102 39 Q62 36 24 38 Z" fill="#0f172a" />
+          <circle cx={60} cy={14} r={2.5} fill="#64748b" />
+        </g>
+      );
+    case 'fone':
+      return (
+        <g>
+          <path d="M22 58 A38 38 0 0 1 98 58" fill="none" stroke="#1e293b" strokeWidth={5} strokeLinecap="round" />
+          <rect x={15} y={50} width={10} height={20} rx={5} fill="#1e293b" />
+          <rect x={95} y={50} width={10} height={20} rx={5} fill="#1e293b" />
+        </g>
+      );
+    case 'coroa':
+      return (
+        <g>
+          <path
+            d="M42 26 L45 12 L54 20 L60 10 L66 20 L75 12 L78 26 Z"
+            fill="#facc15"
+            stroke="#ca8a04"
+            strokeWidth={1.5}
+            strokeLinejoin="round"
+          />
+          <circle cx={60} cy={18} r={1.8} fill="#ef4444" />
+        </g>
+      );
+    case 'óculos':
+      return (
+        <g fill="none" stroke="#0f172a" strokeWidth={2.6}>
+          <circle cx={45} cy={59} r={10} />
+          <circle cx={75} cy={59} r={10} />
+          <line x1={55} y1={59} x2={65} y2={59} />
+        </g>
+      );
+    default:
+      return null;
+  }
+}
+
+export interface AgentFaceProps {
+  traits?: FaceTraits;
+  size?: number;
+  status?: 'respondendo' | 'digitando' | 'assumiu' | 'semnumero' | 'semchave';
+  interactive?: boolean;
+  className?: string;
+}
+
+const DEFAULT_FACE_TRAITS: FaceTraits = parseFaceTraits(
+  'rosto:circulo.34d399.grandes.sorriso.antena.liso.1'
+);
+
+export const AgentFace: React.FC<AgentFaceProps> = ({
+  traits = DEFAULT_FACE_TRAITS,
+  size = 44,
+  status = 'respondendo',
+  interactive = true,
+  className,
+}) => {
+  const rawId = useId().replace(/:/g, '');
+  const gradId = `fg-${rawId}`;
+  const clipId = `fc-${rawId}`;
+  const palette = COLOR_MAP[traits.color] || COLOR_MAP['34d399'];
+  const phase = hashPhase(traits);
+
+  const svgRef = useRef<SVGSVGElement | null>(null);
+  const faceRef = useRef<SVGGElement | null>(null);
+  const [booping, setBooping] = useState(false);
+  const [tracking, setTracking] = useState(false);
+  const boopTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (boopTimerRef.current) clearTimeout(boopTimerRef.current);
+    };
+  }, []);
+
+  const canTrack = interactive && status !== 'semnumero' && status !== 'digitando';
+
+  const handlePointerMove = useCallback(
+    (e: React.PointerEvent<SVGSVGElement>) => {
+      if (!canTrack || !svgRef.current || !faceRef.current) return;
+      const rect = svgRef.current.getBoundingClientRect();
+      if (rect.width === 0 || rect.height === 0) return;
+      const dx = Math.max(-1, Math.min(1, (e.clientX - (rect.left + rect.width / 2)) / (rect.width / 2)));
+      const dy = Math.max(-1, Math.min(1, (e.clientY - (rect.top + rect.height / 2)) / (rect.height / 2)));
+      setTracking(true);
+      svgRef.current
+        .querySelectorAll<SVGGElement>('.agent-face_pupils__2Wxtr')
+        .forEach((el) => {
+          el.style.transform = `translate(${(3.2 * dx).toFixed(2)}px, ${(2.4 * dy).toFixed(2)}px)`;
+        });
+      faceRef.current.style.transform = `translate(${(1.2 * dx).toFixed(2)}px, ${(0.9 * dy).toFixed(2)}px)`;
+    },
+    [canTrack]
+  );
+
+  const handlePointerLeave = useCallback(() => {
+    if (!svgRef.current || !faceRef.current) return;
+    setTracking(false);
+    svgRef.current
+      .querySelectorAll<SVGGElement>('.agent-face_pupils__2Wxtr')
+      .forEach((el) => {
+        el.style.transform = '';
+      });
+    faceRef.current.style.transform = '';
+  }, []);
+
+  const handleClick = useCallback(() => {
+    if (!interactive) return;
+    setBooping(false);
+    requestAnimationFrame(() => {
+      setBooping(true);
+      if (boopTimerRef.current) clearTimeout(boopTimerRef.current);
+      boopTimerRef.current = setTimeout(() => setBooping(false), 560);
+    });
+  }, [interactive]);
+
+  const svgClasses = [
+    'agent-face_face__VtBD_',
+    interactive ? 'agent-face_interactive__ApieM' : '',
+    booping ? 'agent-face_boop__6Oxyf' : '',
+    tracking ? 'agent-face_tracking__9b6u0' : '',
+    className || '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+
+  const isCyclops = traits.eyes === 'ciclope';
+
+  return (
+    <svg
+      ref={svgRef}
+      data-testid="agent-face"
+      viewBox="0 0 120 120"
+      width={size}
+      height={size}
+      className={svgClasses}
+      data-state={status}
+      style={{ '--face-phase': phase } as React.CSSProperties}
+      aria-hidden="true"
+      onPointerMove={interactive ? handlePointerMove : undefined}
+      onPointerLeave={interactive ? handlePointerLeave : undefined}
+      onClick={interactive ? handleClick : undefined}
+    >
+      <defs>
+        <radialGradient id={gradId} cx="36%" cy="28%" r="72%">
+          <stop offset="0%" stopColor={palette.hi} />
+          <stop offset="58%" stopColor={palette.base} />
+          <stop offset="100%" stopColor={palette.rim} />
+        </radialGradient>
+        <clipPath id={clipId}>{renderBodyShape(traits.shape, '#000')}</clipPath>
+      </defs>
+      <ellipse className="agent-face_ground__dVjCi" cx={60} cy={108} rx={26} ry={4} fill="#0f172a" opacity={0.18} />
+      <g className="agent-face_boopg__rifIj">
+        <g className="agent-face_float__JbbDt">
+          <g className="agent-face_bodyg__6ztoI">
+            {renderBodyShape(traits.shape, `url(#${gradId})`)}
+            {renderPattern(traits.pattern, clipId)}
+            <ellipse
+              cx={46}
+              cy={36}
+              rx={14}
+              ry={6}
+              transform="rotate(-18 46 36)"
+              fill="#fff"
+              opacity={0.28}
+              clipPath={`url(#${clipId})`}
+            />
+          </g>
+          {traits.blush && (
+            <g opacity={0.45} fill={palette.cheek}>
+              <ellipse cx={33} cy={69} rx={6} ry={3.2} />
+              <ellipse cx={87} cy={69} rx={6} ry={3.2} />
+            </g>
+          )}
+          <g ref={faceRef} style={{ transition: 'transform 0.14s ease-out' }}>
+            {renderEyes(traits.eyes)}
+            <g
+              className="agent-face_closed__74Zzw"
+              fill="none"
+              stroke="#0f172a"
+              strokeWidth={3.2}
+              strokeLinecap="round"
+            >
+              {isCyclops ? (
+                <path d="M50 58 Q60 65 70 58" />
+              ) : (
+                <>
+                  <path d="M38 60 Q45 66 52 60" />
+                  <path d="M68 60 Q75 66 82 60" />
+                </>
+              )}
+            </g>
+            <g
+              className="agent-face_happy__sCDOg"
+              fill="none"
+              stroke="#0f172a"
+              strokeWidth={3.6}
+              strokeLinecap="round"
+            >
+              {isCyclops ? (
+                <path d="M50 60 Q60 50 70 60" />
+              ) : (
+                <>
+                  <path d="M38 61 Q45 52 52 61" />
+                  <path d="M68 61 Q75 52 82 61" />
+                </>
+              )}
+            </g>
+            <g
+              className="agent-face_brow__fOFGg"
+              fill="none"
+              stroke="#0f172a"
+              strokeWidth={3}
+              strokeLinecap="round"
+            >
+              <line x1={37} y1={49} x2={51} y2={46} />
+              <line x1={83} y1={49} x2={69} y2={46} />
+            </g>
+            <g className="agent-face_mouth__8__Vi">{renderMouth(traits.mouth)}</g>
+            <g className="agent-face_mouthWow__i8MgC">
+              <ellipse cx={60} cy={78} rx={5} ry={6} fill="#0f172a" />
+            </g>
+          </g>
+          {renderAccessory(traits.accessory, palette)}
+          <path
+            className="agent-face_sweat__hALgq"
+            d="M92 42 C96 48 96 53 92 55 C88 53 88 48 92 42 Z"
+            fill="#38bdf8"
+          />
+          <g className="agent-face_typing__iSAb2">
+            <rect x={76} y={14} width={34} height={20} rx={10} fill="#fff" stroke="#0f172a" strokeWidth={2.5} />
+            <circle cx={85} cy={24} r={2.3} fill="#0f172a" />
+            <circle cx={93} cy={24} r={2.3} fill="#0f172a" />
+            <circle cx={101} cy={24} r={2.3} fill="#0f172a" />
+          </g>
+          <g className="agent-face_badge__q_Duj">
+            <circle cx={94} cy={24} r={11} fill="#f59e0b" stroke="#fff" strokeWidth={2.5} />
+            <rect x={92.3} y={17} width={3.4} height={8.5} rx={1.7} fill="#fff" />
+            <circle cx={94} cy={29.2} r={1.9} fill="#fff" />
+          </g>
+        </g>
+      </g>
+      <g
+        className="agent-face_zz__UUNuq"
+        fill="#64748b"
+        fontFamily="ui-rounded, system-ui, sans-serif"
+        fontWeight={800}
+      >
+        <text x={88} y={32} fontSize={14}>
+          z
+        </text>
+        <text x={96} y={22} fontSize={18}>
+          Z
+        </text>
+      </g>
+    </svg>
+  );
+};

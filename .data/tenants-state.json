@@ -223,7 +223,7 @@
       "pixWebhookConfig": {
         "enabled": true,
         "provider": "efi",
-        "maskedSecret": "pixwh_21••••••••03ff",
+        "maskedSecret": "pixwh_ef••••••••90fa",
         "secretConfigured": true,
         "autoMarkInvoicePaid": true,
         "autoMoveLeadToClosed": true,
@@ -455,7 +455,7 @@
         ],
         "mcp": {
           "enabled": true,
-          "tokenMasked": "mcp_live••••1d4f",
+          "tokenMasked": "mcp_live••••dd8a",
           "allowedTools": [
             "list_conversations",
             "read_messages",
@@ -626,7 +626,7 @@
         "lastScanSummary": "Varredura concluída: 3 página(s) varrida(s) · 1 perfil(is) indexado(s). Inteligência operacional atualizada."
       },
       "telemetry": {
-        "messagesText": 0,
+        "messagesText": 2,
         "audiosProcessed": 0,
         "imagesProcessed": 0,
         "leadsTotal": 2,
@@ -634,7 +634,7 @@
         "aiRepliesCount": 0,
         "avgLatencyMs": 420,
         "uptimePercent": 100,
-        "lastHeartbeatAt": "2026-12-10T11:09:59.263Z",
+        "lastHeartbeatAt": "2026-12-10T23:34:47.172Z",
         "agentVersion": "2.5.0"
       },
       "aiKeys": [],
@@ -727,7 +727,7 @@
       "pixWebhookConfig": {
         "enabled": true,
         "provider": "efi",
-        "maskedSecret": "pixwh_ef••••••••343b",
+        "maskedSecret": "pixwh_76••••••••6fe0",
         "secretConfigured": true,
         "autoMarkInvoicePaid": true,
         "autoMoveLeadToClosed": true,
@@ -735,7 +735,402 @@
         "strictAmountCheck": true,
         "updatedAt": "2026-12-10T11:09:58.874Z"
       },
-      "pixWebhookLogs": []
+      "pixWebhookLogs": [],
+      "platformConfig": {
+        "trainingItems": [
+          {
+            "id": "qa-1",
+            "question": "Vocês enviam simulação personalizada de Consórcios & Crédito direto no WhatsApp?",
+            "suggestedAnswer": "Sim! Na Solar Horizonte Engenharia, preparamos sua simulação em card visual e já enviamos as melhores condições pelo WhatsApp em minutos.",
+            "category": "Atendimento",
+            "confidence": 92,
+            "status": "pending",
+            "sourceLeadName": "Lead Recente",
+            "createdAt": "2026-12-10T23:34:21.976Z"
+          },
+          {
+            "id": "qa-2",
+            "question": "Posso pagar a entrada ou contratação via PIX com confirmação na hora?",
+            "suggestedAnswer": "Sim, aceitamos PIX com confirmação instantânea por webhook e emissão imediata do comprovante.",
+            "category": "Pagamentos",
+            "confidence": 95,
+            "status": "pending",
+            "sourceLeadName": "Lead Recente",
+            "createdAt": "2026-12-10T23:34:21.976Z"
+          },
+          {
+            "id": "qa-3",
+            "question": "Vocês atendem fora do horário comercial ou por áudio?",
+            "suggestedAnswer": "Nosso assistente responde 24 horas por texto e áudio, e agenda retorno prioritário com especialista quando necessário.",
+            "category": "Horários",
+            "confidence": 89,
+            "status": "approved",
+            "createdAt": "2026-12-10T23:34:21.976Z"
+          }
+        ],
+        "agentTeam": [
+          {
+            "id": "agent_1796954922836",
+            "name": "Atendente da Pizzaria & Delivery",
+            "role": "Recepção de Pedidos, Cardápio e Entrega",
+            "objective": "Crie um agente para minha pizzaria que ofereça nossos tamanhos de pizza P 30, M 50 e G 70, colete o endereço da pessoa, cobre com mercado pago e marque na minha agenda para eu sabe",
+            "prompt": "Você é Atendente da Pizzaria & Delivery, responsável por Recepção de Pedidos, Cardápio e Entrega na empresa Solar Horizonte Engenharia.\n\nOBJETIVO E PAPEL DO AGENTE:\nCrie um agente para minha pizzaria que ofereça nossos tamanhos de pizza P 30, M 50 e G 70, colete o endereço da pessoa, cobre com mercado pago e marque na minha agenda para eu saber que o pedido foi completo.\n\nFERRAMENTAS E INTEGRAÇÕES ATIVAS:\n- Catálogo de Produtos: utilizar Shopify (Integração com catálogo Shopify em tempo real).\n- Coleta de Endereço: utilizar WhatsApp Localização (Coleta automática do pino de localização do WhatsApp).\n- Cobrança e Pagamento: utilizar Mercado Pago (Pagamentos PIX instantâneos e confirmação em tempo real).\n- Agenda e Compromissos: utilizar Google Calendar (Agendamentos automáticos e lembretes inteligentes no WhatsApp).\n\nFONTES DA EMPRESA E CONEXÕES:\n- Site oficial conectado: https://pizzariaimperial.com.br\n- Instagram conectado: @pizzariaimperial\n- Pagamentos: Mercado Pago & PIX Instantâneo habilitados para cobrança e confirmação automática.\n- Agenda: Google Calendar sincronizado para agendamentos e lembretes automáticos no WhatsApp.\n\nDIRETRIZES DE ATENDIMENTO NO WHATSAPP:\n- Responda de forma natural, humana, clara e objetiva, como em uma conversa real de WhatsApp.\n- Sempre conduza o cliente para o próximo passo (envio de catálogo, confirmação de endereço, agendamento ou pagamento PIX).\n- Se o cliente solicitar atendimento humano urgente, acione a transferência mantendo o resumo da conversa.",
+            "handoffTriggers": [
+              "atendente",
+              "humano",
+              "gerente",
+              "urgente"
+            ],
+            "isEntryAgent": true,
+            "enabled": true
+          },
+          {
+            "id": "agent-triagem",
+            "name": "Bia · Triagem & Boas-vindas",
+            "role": "Recepção e Qualificação",
+            "objective": "Receber novos contatos da Solar Horizonte Engenharia, identificar perfil e direcionar para o especialista ideal.",
+            "prompt": "Você é a recepcionista consultiva da Solar Horizonte Engenharia (Consórcios & Crédito). Cumprimente pelo nome, entenda a necessidade principal e transfira para Vendas quando houver interesse em valores ou para Agendamento quando o cliente pedir reunião.",
+            "handoffTriggers": [
+              "preço",
+              "valor",
+              "simulação",
+              "orçamento",
+              "catálogo",
+              "pix",
+              "comprar"
+            ],
+            "handoffTargetId": "agent-vendas",
+            "isEntryAgent": false,
+            "enabled": true
+          },
+          {
+            "id": "agent-vendas",
+            "name": "Lucas · Especialista Comercial",
+            "role": "Propostas, Catálogo e Fechamento",
+            "objective": "Apresentar itens ranqueados do catálogo, simular condições e enviar PIX.",
+            "prompt": "Você é especialista comercial da Solar Horizonte Engenharia. Apresente valores claros, destaque os itens mais vendidos do catálogo e conduza para fechamento ou reunião.",
+            "handoffTriggers": [
+              "agendar",
+              "reunião",
+              "horário",
+              "visita",
+              "calendar",
+              "call"
+            ],
+            "handoffTargetId": "agent-agenda",
+            "isEntryAgent": false,
+            "enabled": true
+          },
+          {
+            "id": "agent-agenda",
+            "name": "Clara · Agenda & Pós-venda",
+            "role": "Google Calendar e Suporte",
+            "objective": "Verificar horários livres, confirmar reuniões e enviar lembretes no WhatsApp.",
+            "prompt": "Você cuida da agenda e pós-venda da Solar Horizonte Engenharia. Confirme data, horário e envie lembrete com o link da chamada no WhatsApp.",
+            "handoffTriggers": [
+              "falar com humano",
+              "gerente",
+              "reclamação",
+              "cancelar"
+            ],
+            "isEntryAgent": false,
+            "enabled": true
+          }
+        ],
+        "customFunnel": [
+          {
+            "id": "novo",
+            "name": "Novo",
+            "color": "#64748b",
+            "aiHint": "Mover quando o contato iniciar a conversa ou pedir primeiras informações.",
+            "order": 0
+          },
+          {
+            "id": "qualificado",
+            "name": "Qualificado",
+            "color": "#0284c7",
+            "aiHint": "Mover quando o lead informar necessidade, orçamento ou categoria de interesse.",
+            "order": 1
+          },
+          {
+            "id": "simulacao",
+            "name": "Simulação",
+            "color": "#d97706",
+            "aiHint": "Mover após enviar simulação, orçamento ou item ranqueado do catálogo.",
+            "order": 2
+          },
+          {
+            "id": "proposta",
+            "name": "Proposta",
+            "color": "#7c3aed",
+            "aiHint": "Mover quando o lead pedir fechamento, card PNG, agendamento ou link PIX.",
+            "order": 3
+          },
+          {
+            "id": "fechado",
+            "name": "Fechado",
+            "color": "#059669",
+            "aiHint": "Mover após confirmação de pagamento PIX ou aprovação final do cliente.",
+            "order": 4
+          }
+        ],
+        "handoff": {
+          "pauseOnHumanRequest": true,
+          "pauseDuration": "24h",
+          "includeConversationSummary": true,
+          "alertWhatsAppNumber": "",
+          "alertOnCriticalErrors": true,
+          "customRules": "Transferir para atendimento humano quando o lead solicitar negociação de desconto acima da tabela, reclamar de cobrança ou pedir ligação imediata.",
+          "disableOnManualOutbound": false
+        },
+        "numberFilters": {
+          "mode": "all",
+          "onlyRespondList": [],
+          "neverRespondList": []
+        },
+        "groups": {
+          "respondOnMention": false,
+          "mentionKeywords": [
+            "@bot",
+            "@ia",
+            "solar"
+          ],
+          "bypassOnlyRespondForMentions": true,
+          "scheduledPosts": [
+            {
+              "id": "gpost-1",
+              "groupName": "Grupo VIP Clientes",
+              "groupJid": "120363000000000000@g.us",
+              "message": "Bom dia! Condições atualizadas da Solar Horizonte Engenharia disponíveis hoje. Responda @bot para simular agora.",
+              "cronExpression": "0 9 * * 1-5",
+              "enabled": false
+            }
+          ]
+        },
+        "aiRuntime": {
+          "selectedModel": "gemini-4-hydrogen",
+          "gptVerbosity": "medium",
+          "gptReasoning": "minimal",
+          "geminiThinkingLevel": "medium",
+          "geminiMediaResolution": "medium",
+          "enableWebSearch": true,
+          "enableFileSearch": true,
+          "cancelOnNewMessage": true,
+          "singleMessageMode": false,
+          "markMessagesAsRead": true,
+          "includeContactName": true,
+          "audioAsTool": true,
+          "separateLinksFromAudio": true,
+          "responseDelaySec": 2,
+          "timezone": "America/Sao_Paulo"
+        },
+        "calendar": {
+          "connected": true,
+          "calendarEmail": "agenda@solarhorizonteengenharia.com.br",
+          "customEventTitle": "Reunião Comercial — Solar Horizonte Engenharia",
+          "confirmationMessage": "Agendamento confirmado! Enviaremos um lembrete automático aqui no WhatsApp antes da reunião com o link da chamada.",
+          "requireCustomerEmail": false,
+          "whatsappReminderEnabled": true,
+          "reminderMinutesBefore": 30,
+          "workingHoursStart": "09:00",
+          "workingHoursEnd": "18:00",
+          "slotDurationMinutes": 30,
+          "events": [
+            {
+              "id": "cal-evt-1",
+              "customerName": "Mariana Costa",
+              "customerPhone": "+55 11 98765-4321",
+              "customerEmail": "mariana@exemplo.com.br",
+              "title": "Apresentação de Proposta — Solar Horizonte Engenharia",
+              "dateIso": "2026-12-10",
+              "timeSlot": "14:30",
+              "meetingLink": "https://meet.google.com/zap-demo-01",
+              "status": "agendada"
+            },
+            {
+              "id": "cal-evt-2",
+              "customerName": "Carlos Henrique",
+              "customerPhone": "+55 11 97123-8899",
+              "title": "Alinhamento Comercial — Solar Horizonte Engenharia",
+              "dateIso": "2026-12-10",
+              "timeSlot": "16:00",
+              "meetingLink": "https://meet.google.com/zap-demo-02",
+              "status": "lembrete_enviado",
+              "reminderSentAt": "2026-12-10T23:34:21.976Z"
+            }
+          ]
+        },
+        "externalTools": [
+          {
+            "id": "tool-1",
+            "name": "Consultar Disponibilidade / Tabela",
+            "description": "Consulta disponibilidade e preço atualizado no ERP externo da empresa.",
+            "method": "GET",
+            "url": "https://api.exemplo-erp.com.br/v1/catalogo/disponibilidade",
+            "enabled": false
+          }
+        ],
+        "mcp": {
+          "enabled": true,
+          "tokenMasked": "mcp_live••••c5eb",
+          "allowedTools": [
+            "list_conversations",
+            "read_messages",
+            "send_reply",
+            "toggle_ai_pause",
+            "update_agent_prompt"
+          ],
+          "callsCount": 0
+        },
+        "followUp": {
+          "enabled": true,
+          "stalledThresholdHours": 6,
+          "maxAttempts": 3,
+          "quietHoursStart": "21:00",
+          "quietHoursEnd": "08:00",
+          "strategyPrompt": "Retome conversas paradas de forma cordial, citando a última dúvida ou proposta enviada e oferecendo um próximo passo simples.",
+          "history": []
+        },
+        "broadcastCampaigns": [
+          {
+            "id": "camp-1796945684947-723",
+            "name": "Campanha VIP de Fechamento Semanal",
+            "targetStages": [
+              "simulacao",
+              "proposta",
+              "novo"
+            ],
+            "targetCategories": [],
+            "onlyActiveAiLeads": false,
+            "sessionId": "sess-principal",
+            "messageTemplate": "Oi *{{primeiro_nome}}*! Passando para avisar que sua condição de *{{categoria}}* no valor de *{{valor}}* (prazo de {{prazo}} meses) na *{{empresa}}* continua reservada.\n\nConseguimos liberar uma condição especial para fechamento nesta semana. Quer que eu atualize sua proposta agora?",
+            "scheduledDateIso": "2026-12-11",
+            "scheduledTimeSlot": "10:00",
+            "scheduledAtIso": "2026-12-11T10:00:00",
+            "timezone": "America/Sao_Paulo",
+            "throttleDelaySec": 5,
+            "status": "concluida",
+            "createdAt": "2026-12-10T23:34:44.948Z",
+            "totalTargeted": 2,
+            "sentCount": 2,
+            "deliveredCount": 0,
+            "recipientLogs": [
+              {
+                "leadId": "con-101",
+                "leadName": "Mariana Alencar",
+                "leadPhone": "+55 11 99812-4410",
+                "stage": "simulacao",
+                "renderedMessage": "Oi *Mariana*! Passando para avisar que sua condição de *Imóvel* no valor de *R$ 450.000,00* (prazo de 200 meses) na *Solar Horizonte Engenharia* continua reservada.\n\nConseguimos liberar uma condição especial para fechamento nesta semana. Quer que eu atualize sua proposta agora?",
+                "status": "sent",
+                "whatsappDelivered": false,
+                "sentAt": "2026-12-10T23:34:47.172Z"
+              },
+              {
+                "leadId": "con-102",
+                "leadName": "Rafael Mendes",
+                "leadPhone": "+55 51 98199-5600",
+                "stage": "proposta",
+                "renderedMessage": "Oi *Rafael*! Passando para avisar que sua condição de *Automóvel* no valor de *R$ 140.000,00* (prazo de 84 meses) na *Solar Horizonte Engenharia* continua reservada.\n\nConseguimos liberar uma condição especial para fechamento nesta semana. Quer que eu atualize sua proposta agora?",
+                "status": "sent",
+                "whatsappDelivered": false,
+                "sentAt": "2026-12-10T23:34:47.172Z"
+              }
+            ],
+            "dispatchedAt": "2026-12-10T23:34:47.172Z"
+          },
+          {
+            "id": "camp-sched-1-consorcio",
+            "name": "Retomada de Simulação & Proposta",
+            "targetStages": [
+              "simulacao",
+              "proposta"
+            ],
+            "targetCategories": [],
+            "onlyActiveAiLeads": false,
+            "sessionId": "sess-1",
+            "messageTemplate": "Oi *{{primeiro_nome}}*! Passando para avisar que sua condição de *{{categoria}}* no valor de *{{valor}}* (prazo de {{prazo}} meses) na *{{empresa}}* continua reservada.\n\nConseguimos liberar uma condição especial para fechamento nesta semana. Quer que eu atualize sua proposta agora?",
+            "scheduledDateIso": "2026-12-11",
+            "scheduledTimeSlot": "10:00",
+            "scheduledAtIso": "2026-12-11T10:00:00",
+            "timezone": "America/Sao_Paulo",
+            "throttleDelaySec": 5,
+            "status": "agendada",
+            "createdAt": "2026-12-10T23:34:21.976Z",
+            "totalTargeted": 2,
+            "sentCount": 0,
+            "deliveredCount": 0,
+            "recipientLogs": []
+          },
+          {
+            "id": "camp-sched-2-consorcio",
+            "name": "Aquecimento — Novo e Qualificado",
+            "targetStages": [
+              "novo",
+              "qualificado"
+            ],
+            "targetCategories": [],
+            "onlyActiveAiLeads": true,
+            "sessionId": "sess-1",
+            "messageTemplate": "Olá *{{primeiro_nome}}*, tudo bem? Aqui é da equipe *{{empresa}}*.\n\nVi que você demonstrou interesse em *{{categoria}}* ({{valor}}). Separamos horários prioritários hoje para tirar suas dúvidas e montar seu planejamento personalizado.\n\nPrefere que eu te envie um resumo por aqui agora?",
+            "scheduledDateIso": "2026-12-12",
+            "scheduledTimeSlot": "14:30",
+            "scheduledAtIso": "2026-12-12T14:30:00",
+            "timezone": "America/Sao_Paulo",
+            "throttleDelaySec": 8,
+            "status": "agendada",
+            "createdAt": "2026-12-10T23:34:21.976Z",
+            "totalTargeted": 0,
+            "sentCount": 0,
+            "deliveredCount": 0,
+            "recipientLogs": []
+          },
+          {
+            "id": "camp-done-1-consorcio",
+            "name": "Plantão de Condições Especiais (Consórcios & Crédito)",
+            "targetStages": [
+              "simulacao",
+              "proposta"
+            ],
+            "targetCategories": [],
+            "onlyActiveAiLeads": false,
+            "sessionId": "sess-1",
+            "messageTemplate": "Oi *{{primeiro_nome}}*! Passando para avisar que sua condição de *{{categoria}}* no valor de *{{valor}}* (prazo de {{prazo}} meses) na *{{empresa}}* continua reservada.\n\nConseguimos liberar uma condição especial para fechamento nesta semana. Quer que eu atualize sua proposta agora?",
+            "scheduledDateIso": "2026-12-09",
+            "scheduledTimeSlot": "15:00",
+            "scheduledAtIso": "2026-12-09T15:00:00",
+            "timezone": "America/Sao_Paulo",
+            "throttleDelaySec": 5,
+            "status": "concluida",
+            "createdAt": "2026-12-09T23:34:21.976Z",
+            "dispatchedAt": "2026-12-09T23:34:21.976Z",
+            "totalTargeted": 2,
+            "sentCount": 2,
+            "deliveredCount": 2,
+            "recipientLogs": [
+              {
+                "leadId": "con-101",
+                "leadName": "Mariana Alencar",
+                "leadPhone": "+55 11 99812-4410",
+                "stage": "simulacao",
+                "renderedMessage": "Oi *Mariana*! Passando para avisar que sua condição de *Imóvel* no valor de *R$ 450.000,00* (prazo de 200 meses) na *Solar Horizonte Engenharia* continua reservada.\n\nConseguimos liberar uma condição especial para fechamento nesta semana. Quer que eu atualize sua proposta agora?",
+                "status": "sent",
+                "whatsappDelivered": true,
+                "sentAt": "2026-12-09T23:34:21.976Z"
+              },
+              {
+                "leadId": "con-102",
+                "leadName": "Rafael Mendes",
+                "leadPhone": "+55 51 98199-5600",
+                "stage": "proposta",
+                "renderedMessage": "Oi *Rafael*! Passando para avisar que sua condição de *Automóvel* no valor de *R$ 140.000,00* (prazo de 84 meses) na *Solar Horizonte Engenharia* continua reservada.\n\nConseguimos liberar uma condição especial para fechamento nesta semana. Quer que eu atualize sua proposta agora?",
+                "status": "sent",
+                "whatsappDelivered": true,
+                "sentAt": "2026-12-09T23:34:21.976Z"
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "id": "tenant-prime-consorcio",
@@ -1069,8 +1464,16 @@
       }
     }
   ],
-  "activeTenantId": "tenant-clinica-sorriso-prime-7811",
+  "activeTenantId": "tenant-solar-horizonte-engenharia-8869",
   "telemetryEvents": [
+    {
+      "id": "evt-1796945687172-33",
+      "tenantId": "tenant-solar-horizonte-engenharia-8869",
+      "companyName": "Solar Horizonte Engenharia",
+      "type": "message_in",
+      "summary": "Campanha \"Campanha VIP de Fechamento Semanal\" transmitida para 2 lead(s) do funil",
+      "timestamp": "2026-12-10T23:34:47.172Z"
+    },
     {
       "id": "evt-1796940922988-731",
       "tenantId": "tenant-clinica-sorriso-prime-7811",
