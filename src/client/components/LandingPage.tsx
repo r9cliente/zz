@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   ArrowRight,
   Check,
@@ -13,10 +13,15 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import type { NicheCatalogItem } from '../api';
+import { fetchPublicSiteStudioApi, type NicheCatalogItem } from '../api';
 import { formatBRL } from '../../shared/consortium';
 import { PLAN_LIST, PLAN_SPECS, type PlanId } from '../../shared/tenants';
 import type { TenantKnowledgeInput } from '../../shared/tenantKnowledge';
+import {
+  DEFAULT_SITE_CONTENT,
+  type SiteAccentPreset,
+  type SiteContentSpec,
+} from '../../shared/superAdminStudio';
 import { useSiteAnalyticsTracker } from '../siteTracker';
 import {
   CompanyIntelligenceFields,
@@ -107,6 +112,56 @@ const QUICK_TEST_PROMPTS = [
   },
 ];
 
+const ACCENT_STYLES: Record<
+  SiteAccentPreset,
+  {
+    brandText: string;
+    primaryBtn: string;
+    badgeWrap: string;
+    badgeDot: string;
+    secondaryTintBtn: string;
+    bannerBg: string;
+    bannerBtn: string;
+  }
+> = {
+  emerald: {
+    brandText: 'text-emerald-600',
+    primaryBtn: 'bg-emerald-600 hover:bg-emerald-700',
+    badgeWrap: 'bg-emerald-100/90 text-slate-950',
+    badgeDot: 'bg-emerald-500 ring-emerald-500/25',
+    secondaryTintBtn: 'text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border-emerald-200/80',
+    bannerBg: 'bg-emerald-900 text-emerald-50',
+    bannerBtn: 'bg-emerald-500 hover:bg-emerald-400 text-slate-950',
+  },
+  blue: {
+    brandText: 'text-blue-600',
+    primaryBtn: 'bg-blue-600 hover:bg-blue-700',
+    badgeWrap: 'bg-blue-100/90 text-slate-950',
+    badgeDot: 'bg-blue-500 ring-blue-500/25',
+    secondaryTintBtn: 'text-blue-800 bg-blue-50 hover:bg-blue-100 border-blue-200/80',
+    bannerBg: 'bg-blue-950 text-blue-50',
+    bannerBtn: 'bg-blue-400 hover:bg-blue-300 text-slate-950',
+  },
+  violet: {
+    brandText: 'text-violet-600',
+    primaryBtn: 'bg-violet-600 hover:bg-violet-700',
+    badgeWrap: 'bg-violet-100/90 text-slate-950',
+    badgeDot: 'bg-violet-500 ring-violet-500/25',
+    secondaryTintBtn: 'text-violet-800 bg-violet-50 hover:bg-violet-100 border-violet-200/80',
+    bannerBg: 'bg-violet-950 text-violet-50',
+    bannerBtn: 'bg-violet-400 hover:bg-violet-300 text-slate-950',
+  },
+  slate: {
+    brandText: 'text-slate-700',
+    primaryBtn: 'bg-slate-900 hover:bg-slate-800',
+    badgeWrap: 'bg-slate-200/90 text-slate-950',
+    badgeDot: 'bg-slate-700 ring-slate-700/25',
+    secondaryTintBtn: 'text-slate-800 bg-slate-100 hover:bg-slate-200 border-slate-300',
+    bannerBg: 'bg-slate-900 text-slate-50',
+    bannerBtn: 'bg-white hover:bg-slate-100 text-slate-950',
+  },
+};
+
 export function LandingPage({
   niches,
   activeTenantName,
@@ -116,8 +171,28 @@ export function LandingPage({
   onNavigatePage,
 }: LandingPageProps) {
   const { consent, updateConsent } = useSiteAnalyticsTracker('/', true);
+  const [siteContent, setSiteContent] = useState<SiteContentSpec>(DEFAULT_SITE_CONTENT);
   const [sectorFilter, setSectorFilter] = useState<string>('todos');
   const [selectedNicheId, setSelectedNicheId] = useState<string>(niches[0]?.id ?? 'consorcio');
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchPublicSiteStudioApi()
+      .then((res) => {
+        if (!cancelled && res?.content) {
+          setSiteContent(res.content);
+        }
+      })
+      .catch(() => {
+        // Fallback silently to DEFAULT_SITE_CONTENT
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const accent = ACCENT_STYLES[siteContent.accentPreset] ?? ACCENT_STYLES.emerald;
+  const vis = siteContent.sectionVisibility;
   const [planId, setPlanId] = useState<PlanId>('trial');
   const [billingCycle, setBillingCycle] = useState<'annual' | 'monthly'>('annual');
   const [companyName, setCompanyName] = useState('');
@@ -229,6 +304,22 @@ export function LandingPage({
   return (
     <div className="antialiased">
     <div className="min-h-screen bg-white text-slate-900">
+      {/* Optional Studio Announcement Bar */}
+      {siteContent.announcementBannerEnabled && (
+        <div className={`${accent.bannerBg} px-4 py-2 text-xs`}>
+          <div className="max-w-6xl mx-auto flex flex-wrap items-center justify-center gap-3 text-center">
+            <span className="font-medium">{siteContent.announcementText}</span>
+            <button
+              type="button"
+              onClick={() => scrollToSection('iniciar-tenant', 'trial')}
+              className={`px-3 py-1 rounded-md text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${accent.bannerBtn}`}
+            >
+              {siteContent.announcementCtaLabel}
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Strict 3-Zone Top Bar */}
       <header className="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200/80">
         <div className="max-w-6xl mx-auto h-16 px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-8">
@@ -236,44 +327,54 @@ export function LandingPage({
             href="#home"
             className="text-xl font-extrabold tracking-tight whitespace-nowrap shrink-0"
           >
-            <span className="text-emerald-600">Zap</span>
-            <span className="text-slate-900">SaaSPro</span>
+            <span className={accent.brandText}>{siteContent.brandHighlight}</span>
+            <span className="text-slate-900">{siteContent.brandRest}</span>
           </a>
 
           <nav
             aria-label="Navegação principal"
             className="hidden md:flex items-center gap-7 text-sm font-medium text-slate-600"
           >
-            <a
-              href="#how-to-connect"
-              className="hover:text-emerald-700 transition-colors whitespace-nowrap shrink-0"
-            >
-              Como Usar
-            </a>
-            <a
-              href="#video-section"
-              className="hover:text-emerald-700 transition-colors whitespace-nowrap shrink-0"
-            >
-              Vídeos
-            </a>
-            <a
-              href="#iniciar-tenant"
-              className="hover:text-emerald-700 transition-colors whitespace-nowrap shrink-0"
-            >
-              Segmentos
-            </a>
-            <a
-              href="#pricing"
-              className="hover:text-emerald-700 transition-colors whitespace-nowrap shrink-0"
-            >
-              Preços
-            </a>
-            <a
-              href="#faq"
-              className="hover:text-emerald-700 transition-colors whitespace-nowrap shrink-0"
-            >
-              FAQ
-            </a>
+            {vis.howToConnect && (
+              <a
+                href="#how-to-connect"
+                className="hover:text-emerald-700 transition-colors whitespace-nowrap shrink-0"
+              >
+                Como Usar
+              </a>
+            )}
+            {vis.videos && (
+              <a
+                href="#video-section"
+                className="hover:text-emerald-700 transition-colors whitespace-nowrap shrink-0"
+              >
+                Vídeos
+              </a>
+            )}
+            {vis.segments && (
+              <a
+                href="#iniciar-tenant"
+                className="hover:text-emerald-700 transition-colors whitespace-nowrap shrink-0"
+              >
+                Segmentos
+              </a>
+            )}
+            {vis.pricing && (
+              <a
+                href="#pricing"
+                className="hover:text-emerald-700 transition-colors whitespace-nowrap shrink-0"
+              >
+                Preços
+              </a>
+            )}
+            {vis.faq && (
+              <a
+                href="#faq"
+                className="hover:text-emerald-700 transition-colors whitespace-nowrap shrink-0"
+              >
+                FAQ
+              </a>
+            )}
           </nav>
 
           <div className="flex items-center shrink-0">
@@ -281,9 +382,9 @@ export function LandingPage({
               type="button"
               data-track-id="cta-header-comecar-agora"
               onClick={() => scrollToSection('iniciar-tenant')}
-              className="px-5 py-2.5 text-xs sm:text-sm font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl shadow-xs transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className={`px-5 py-2.5 text-xs sm:text-sm font-semibold text-white rounded-xl shadow-xs transition-colors whitespace-nowrap shrink-0 cursor-pointer ${accent.primaryBtn}`}
             >
-              Começar Agora
+              {siteContent.headerCtaLabel}
             </button>
           </div>
         </div>
@@ -295,21 +396,22 @@ export function LandingPage({
           <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
             <div className="max-w-5xl mx-auto text-center space-y-5">
               <h1 className="text-[clamp(2.1rem,4.3vw,3.55rem)] font-extrabold tracking-tight text-slate-950 leading-[1.15]">
-                Tenha um assistente de
+                {siteContent.heroTitlePrefix}
                 <br className="hidden md:block" />{' '}
-                <span className="inline-flex items-center gap-2.5 px-4 py-0.5 rounded-2xl bg-emerald-100/90 text-slate-950 align-baseline">
+                <span
+                  className={`inline-flex items-center gap-2.5 px-4 py-0.5 rounded-2xl align-baseline ${accent.badgeWrap}`}
+                >
                   <span
                     aria-hidden="true"
-                    className="w-3 h-3 rounded-full bg-emerald-500 ring-4 ring-emerald-500/25 animate-pulse"
+                    className={`w-3 h-3 rounded-full ring-4 animate-pulse ${accent.badgeDot}`}
                   />
-                  <span>WhatsApp</span>
+                  <span>{siteContent.heroBadgeText}</span>
                 </span>{' '}
-                rodando em minutos!
+                {siteContent.heroTitleSuffix}
               </h1>
 
               <p className="text-base sm:text-lg text-slate-600 leading-relaxed max-w-2xl mx-auto">
-                Um app que conecta uma Inteligência Artificial ao seu WhatsApp e automatiza o
-                atendimento — sem fluxos complicados nem ferramentas difíceis.
+                {siteContent.heroSubtitle}
               </p>
 
               <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
@@ -317,9 +419,9 @@ export function LandingPage({
                   type="button"
                   data-track-id="cta-hero-testar-gratis"
                   onClick={() => scrollToSection('iniciar-tenant', 'trial')}
-                  className="inline-flex items-center gap-2 px-6 py-3 text-sm font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl shadow-sm transition-colors whitespace-nowrap cursor-pointer"
+                  className={`inline-flex items-center gap-2 px-6 py-3 text-sm font-semibold text-white rounded-xl shadow-sm transition-colors whitespace-nowrap cursor-pointer ${accent.primaryBtn}`}
                 >
-                  Testar grátis
+                  {siteContent.primaryCtaLabel}
                 </button>
                 <button
                   type="button"
@@ -328,32 +430,35 @@ export function LandingPage({
                   title={activeTenantName ? `Abrir painel de ${activeTenantName}` : 'Abrir Painel'}
                   className="px-6 py-3 text-sm font-semibold text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 rounded-xl transition-colors whitespace-nowrap cursor-pointer"
                 >
-                  Abrir Painel
+                  {siteContent.secondaryCtaLabel}
                 </button>
-                <button
-                  type="button"
-                  data-track-id="cta-hero-ver-videos"
-                  onClick={() => scrollToSection('video-section')}
-                  className="inline-flex items-center gap-2 px-6 py-3 text-sm font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200/80 rounded-xl transition-colors whitespace-nowrap cursor-pointer"
-                >
-                  <Play className="w-4 h-4 fill-emerald-700 text-emerald-700" />
-                  Ver Vídeos
-                </button>
+                {vis.videos && (
+                  <button
+                    type="button"
+                    data-track-id="cta-hero-ver-videos"
+                    onClick={() => scrollToSection('video-section')}
+                    className={`inline-flex items-center gap-2 px-6 py-3 text-sm font-semibold border rounded-xl transition-colors whitespace-nowrap cursor-pointer ${accent.secondaryTintBtn}`}
+                  >
+                    <Play className="w-4 h-4 fill-current" />
+                    {siteContent.videoCtaLabel}
+                  </button>
+                )}
               </div>
 
               <div className="space-y-1.5 pt-1">
-                <p>
-                  <button
-                    type="button"
-                    onClick={() => scrollToSection('how-to-connect')}
-                    className="text-sm font-semibold text-emerald-700 hover:text-emerald-800 hover:underline cursor-pointer"
-                  >
-                    Como Funciona?
-                  </button>
-                </p>
+                {vis.howToConnect && (
+                  <p>
+                    <button
+                      type="button"
+                      onClick={() => scrollToSection('how-to-connect')}
+                      className="text-sm font-semibold text-emerald-700 hover:text-emerald-800 hover:underline cursor-pointer"
+                    >
+                      Como Funciona?
+                    </button>
+                  </p>
+                )}
                 <p className="text-xs sm:text-sm text-slate-500">
-                  Conexão QR Code ou WhatsApp Business · 10 nichos prontos · CRM Kanban e PIX
-                  integrados
+                  {siteContent.trustStripText}
                 </p>
               </div>
             </div>
@@ -376,27 +481,32 @@ export function LandingPage({
         </section>
 
         {/* 2. Exact How-To-Connect Section matching ozapgpt.com.br main > section[2] */}
-        <LandingHowToConnectExact
-          onStartNow={() => scrollToSection('iniciar-tenant', 'trial')}
-          onGoToPricing={() => scrollToSection('pricing')}
-        />
+        {vis.howToConnect && (
+          <LandingHowToConnectExact
+            onStartNow={() => scrollToSection('iniciar-tenant', 'trial')}
+            onGoToPricing={() => scrollToSection('pricing')}
+          />
+        )}
 
-        {/* 3. Flagship Real Videos Showcase (online-demo.mp4 + example-twin.mp4) */}
-        <LandingMainDemoVideos onStartNow={() => scrollToSection('iniciar-tenant')} />
-
-        {/* 4. Claude & MCP Dark Split Video Card (mcp-loop.webm / mp4) */}
-        <LandingMcpVideoSection
-          onStartNow={() => scrollToSection('iniciar-tenant')}
-          onOpenWorkspace={onOpenWorkspace}
-        />
-
-        {/* 5. Google Calendar Vertical Portrait Video Section (calendar.mp4) */}
-        <LandingCalendarVideoSection onStartNow={() => scrollToSection('iniciar-tenant')} />
+        {/* 3-5. Flagship Real Videos Showcase */}
+        {vis.videos && (
+          <>
+            <LandingMainDemoVideos onStartNow={() => scrollToSection('iniciar-tenant')} />
+            <LandingMcpVideoSection
+              onStartNow={() => scrollToSection('iniciar-tenant')}
+              onOpenWorkspace={onOpenWorkspace}
+            />
+            <LandingCalendarVideoSection onStartNow={() => scrollToSection('iniciar-tenant')} />
+          </>
+        )}
 
         {/* 6. Modo IA e Modo Manual + 4 Clean Capabilities */}
-        <LandingControlAndFollowUpSection onStartNow={() => scrollToSection('iniciar-tenant')} />
+        {vis.controlFollowUp && (
+          <LandingControlAndFollowUpSection onStartNow={() => scrollToSection('iniciar-tenant')} />
+        )}
 
         {/* 9. Interactive 10-Niche Selector & Tenant Provisioner */}
+        {vis.segments && (
         <section
           id="iniciar-tenant"
           className="scroll-mt-16 bg-white border-b border-slate-200/80 py-16 lg:py-24"
@@ -662,11 +772,13 @@ export function LandingPage({
             </div>
           </div>
         </section>
+        )}
 
         {/* 10. WhatsApp-Bubble Customer Testimonials (#testimonials) */}
-        <LandingTestimonialsSection />
+        {vis.testimonials && <LandingTestimonialsSection />}
 
         {/* 11. Planos e Preços with Annual/Monthly Toggle */}
+        {vis.pricing && (
         <section id="pricing" className="scroll-mt-16 bg-white py-16 lg:py-24">
           <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
             <div className="text-center max-w-2xl mx-auto space-y-4">
@@ -816,12 +928,13 @@ export function LandingPage({
             </div>
           </div>
         </section>
+        )}
 
         {/* 12. Compact White Label / Super Admin Callout */}
-        <LandingWhiteLabelStrip onOpenSuperAdmin={onOpenSuperAdmin} />
+        {vis.whiteLabel && <LandingWhiteLabelStrip onOpenSuperAdmin={onOpenSuperAdmin} />}
 
         {/* 13. Perguntas Frequentes (FAQ) */}
-        <LandingFaqSection />
+        {vis.faq && <LandingFaqSection />}
       </main>
 
       {/* Quiet Footer */}
@@ -829,11 +942,11 @@ export function LandingPage({
         <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-10 flex flex-col md:flex-row items-center justify-between gap-6 text-xs text-slate-500">
           <div className="flex flex-wrap items-center justify-center md:justify-start gap-3">
             <span className="text-base font-extrabold tracking-tight">
-              <span className="text-emerald-600">Zap</span>
-              <span className="text-slate-900">SaaSPro</span>
+              <span className={accent.brandText}>{siteContent.brandHighlight}</span>
+              <span className="text-slate-900">{siteContent.brandRest}</span>
             </span>
             <span aria-hidden="true">·</span>
-            <span>WhatsApp IA, CRM Kanban, Catálogo Business e PIX</span>
+            <span>{siteContent.customFooterNote}</span>
           </div>
 
           <div className="flex flex-wrap items-center justify-center gap-6 font-medium">

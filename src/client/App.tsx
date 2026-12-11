@@ -105,6 +105,22 @@ import {
   generateAiMessageTemplateApi,
   updateAdminLgpdBannerApi,
   resetAdminLgpdBannerApi,
+  saveStudioSiteVersionApi,
+  activateStudioSiteVersionApi,
+  deleteStudioSiteVersionApi,
+  updateStudioGitHubConfigApi,
+  syncStudioGitHubCommitsApi,
+  deployStudioGitHubCommitApi,
+  createStudioVpsBlueprintApi,
+  deleteStudioVpsBlueprintApi,
+  simulateStudioVpsHeartbeatApi,
+  downloadStudioVpsScriptApi,
+  createAffiliateMasterLicenseApi,
+  updateAffiliateMasterLicenseApi,
+  deleteAffiliateMasterLicenseApi,
+  issueAffiliateSubLicenseApi,
+  updateAffiliateSubLicenseApi,
+  deleteAffiliateSubLicenseApi,
   type AppStateResponse,
 } from './api';
 import { formatBRL, type Invoice, type LeadStage } from '../shared/consortium';
@@ -1535,6 +1551,8 @@ export function App() {
                       siteAnalyticsSummary={state.siteAnalyticsSummary}
                       lgpdBannerConfig={state.lgpdBannerConfig}
                       supabaseConfig={state.supabaseConfig}
+                      superAdminStudio={state.superAdminStudio}
+                      studioOverview={state.studioOverview}
                       onProvisionTenant={async (payload) => {
                         const res = await provisionTenantApi(payload);
                         setState(res.state);
@@ -1663,6 +1681,70 @@ export function App() {
                       }}
                       onResetLgpdBanner={async () => {
                         const res = await resetAdminLgpdBannerApi();
+                        setState(res.state);
+                      }}
+                      onSaveSiteVersion={async (payload) => {
+                        const res = await saveStudioSiteVersionApi(payload);
+                        setState(res.state);
+                      }}
+                      onActivateSiteVersion={async (versionId) => {
+                        const res = await activateStudioSiteVersionApi(versionId);
+                        setState(res.state);
+                      }}
+                      onDeleteSiteVersion={async (versionId) => {
+                        const res = await deleteStudioSiteVersionApi(versionId);
+                        setState(res.state);
+                      }}
+                      onUpdateGitHubConfig={async (payload) => {
+                        const res = await updateStudioGitHubConfigApi(payload);
+                        setState(res.state);
+                      }}
+                      onSyncGitHubCommits={async () => {
+                        const res = await syncStudioGitHubCommitsApi();
+                        setState(res.state);
+                        return { count: res.commits.length };
+                      }}
+                      onDeployGitHubCommit={async (payload) => {
+                        const res = await deployStudioGitHubCommitApi(payload);
+                        setState(res.state);
+                      }}
+                      onCreateVpsBlueprint={async (payload) => {
+                        const res = await createStudioVpsBlueprintApi(payload);
+                        setState(res.state);
+                      }}
+                      onDeleteVpsBlueprint={async (id) => {
+                        const res = await deleteStudioVpsBlueprintApi(id);
+                        setState(res.state);
+                      }}
+                      onSimulateVpsHeartbeat={async (id) => {
+                        const res = await simulateStudioVpsHeartbeatApi(id);
+                        setState(res.state);
+                      }}
+                      onDownloadVpsScript={async (id, slug) => {
+                        await downloadStudioVpsScriptApi(id, slug);
+                      }}
+                      onCreateMasterLicense={async (payload) => {
+                        const res = await createAffiliateMasterLicenseApi(payload);
+                        setState(res.state);
+                      }}
+                      onUpdateMasterLicense={async (masterId, patch) => {
+                        const res = await updateAffiliateMasterLicenseApi(masterId, patch);
+                        setState(res.state);
+                      }}
+                      onDeleteMasterLicense={async (masterId) => {
+                        const res = await deleteAffiliateMasterLicenseApi(masterId);
+                        setState(res.state);
+                      }}
+                      onIssueSubLicense={async (masterId, payload) => {
+                        const res = await issueAffiliateSubLicenseApi(masterId, payload);
+                        setState(res.state);
+                      }}
+                      onUpdateSubLicense={async (subId, patch) => {
+                        const res = await updateAffiliateSubLicenseApi(subId, patch);
+                        setState(res.state);
+                      }}
+                      onDeleteSubLicense={async (subId) => {
+                        const res = await deleteAffiliateSubLicenseApi(subId);
                         setState(res.state);
                       }}
                     />

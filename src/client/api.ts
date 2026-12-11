@@ -90,6 +90,21 @@ import type {
 } from '../shared/superAdminAi';
 import type { SiteAnalyticsSummary } from '../shared/siteAnalytics';
 import type { LgpdBannerConfig } from '../shared/lgpdBanner';
+import type {
+  AffiliateLicenseStatus,
+  AffiliateMasterLicense,
+  AffiliateSubLicense,
+  DeployEnvironment,
+  DeploymentRecord,
+  GitHubCommitSummary,
+  SiteContentSpec,
+  SiteVersionRecord,
+  StudioTelemetryOverview,
+  SuperAdminStudioState,
+  VpsBlueprintRecord,
+  VpsProviderId,
+  VpsSetupRole,
+} from '../shared/superAdminStudio';
 
 export interface NicheCatalogItem extends Omit<NichePreset, 'seedLeads' | 'seedInvoices'> {
   seedLeadCount: number;
@@ -119,6 +134,8 @@ export interface AppStateResponse {
   superAdminDiagnostics: FleetDiagnosticsReport | null;
   siteAnalyticsSummary: SiteAnalyticsSummary | null;
   lgpdBannerConfig: LgpdBannerConfig;
+  superAdminStudio: SuperAdminStudioState | null;
+  studioOverview: StudioTelemetryOverview | null;
   supabaseConfig: SupabasePublicConfig;
   isWhatsAppBusinessActive: boolean;
   businessAccountSource: 'live_baileys' | 'configured_session' | 'none';
@@ -1351,6 +1368,311 @@ export async function resetAdminLgpdBannerApi(): Promise<{
 }> {
   const res = await authFetch('/api/admin/lgpd-banner/reset', {
     method: 'POST',
+  });
+  return parseJson(res);
+}
+
+export async function fetchPublicSiteStudioApi(): Promise<{
+  versionId: string;
+  versionTag: string;
+  versionName: string;
+  publishedAt: string;
+  content: SiteContentSpec;
+}> {
+  const res = await fetch('/api/public/site-studio');
+  return parseJson(res);
+}
+
+export async function saveStudioSiteVersionApi(payload: {
+  id?: string;
+  versionTag: string;
+  name: string;
+  notes?: string;
+  commitSha?: string;
+  content: SiteContentSpec;
+  publishNow?: boolean;
+}): Promise<{
+  version: SiteVersionRecord;
+  studio: SuperAdminStudioState;
+  overview: StudioTelemetryOverview;
+  state: AppStateResponse;
+}> {
+  const res = await authFetch('/api/admin/studio/versions', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson(res);
+}
+
+export async function activateStudioSiteVersionApi(versionId: string): Promise<{
+  version: SiteVersionRecord;
+  studio: SuperAdminStudioState;
+  overview: StudioTelemetryOverview;
+  state: AppStateResponse;
+}> {
+  const res = await authFetch(
+    `/api/admin/studio/versions/${encodeURIComponent(versionId)}/activate`,
+    { method: 'POST' },
+  );
+  return parseJson(res);
+}
+
+export async function deleteStudioSiteVersionApi(versionId: string): Promise<{
+  deleted: boolean;
+  studio: SuperAdminStudioState;
+  overview: StudioTelemetryOverview;
+  state: AppStateResponse;
+}> {
+  const res = await authFetch(`/api/admin/studio/versions/${encodeURIComponent(versionId)}`, {
+    method: 'DELETE',
+  });
+  return parseJson(res);
+}
+
+export async function updateStudioGitHubConfigApi(payload: {
+  repoOwner?: string;
+  repoName?: string;
+  defaultBranch?: string;
+  deployTargetUrl?: string;
+  deployWebhookUrl?: string;
+  autoTelemetryPing?: boolean;
+  githubToken?: string;
+  clearGithubToken?: boolean;
+}): Promise<{
+  studio: SuperAdminStudioState;
+  overview: StudioTelemetryOverview;
+  state: AppStateResponse;
+}> {
+  const res = await authFetch('/api/admin/studio/github', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson(res);
+}
+
+export async function syncStudioGitHubCommitsApi(): Promise<{
+  commits: GitHubCommitSummary[];
+  syncedAt: string;
+  studio: SuperAdminStudioState;
+  overview: StudioTelemetryOverview;
+  state: AppStateResponse;
+}> {
+  const res = await authFetch('/api/admin/studio/github/sync-commits', {
+    method: 'POST',
+  });
+  return parseJson(res);
+}
+
+export async function deployStudioGitHubCommitApi(payload: {
+  commitSha: string;
+  commitMessage?: string;
+  branch?: string;
+  environment: DeployEnvironment;
+  siteVersionId?: string;
+}): Promise<{
+  deployment: DeploymentRecord;
+  studio: SuperAdminStudioState;
+  overview: StudioTelemetryOverview;
+  state: AppStateResponse;
+}> {
+  const res = await authFetch('/api/admin/studio/github/deploy', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson(res);
+}
+
+export async function createStudioVpsBlueprintApi(payload: {
+  name: string;
+  role: VpsSetupRole;
+  provider: VpsProviderId;
+  osImage: 'ubuntu-24.04' | 'debian-12';
+  domain?: string;
+  appPort?: number;
+  enableSsl?: boolean;
+  enableFirewall?: boolean;
+  telemetryIntervalSec?: number;
+  targetTenantId?: string;
+  targetPartnerId?: string;
+  licenseKey?: string;
+  pinnedBranch?: string;
+  pinnedCommitSha?: string;
+}): Promise<{
+  blueprint: VpsBlueprintRecord;
+  studio: SuperAdminStudioState;
+  overview: StudioTelemetryOverview;
+  state: AppStateResponse;
+}> {
+  const res = await authFetch('/api/admin/studio/vps-blueprints', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson(res);
+}
+
+export async function deleteStudioVpsBlueprintApi(id: string): Promise<{
+  deleted: boolean;
+  studio: SuperAdminStudioState;
+  overview: StudioTelemetryOverview;
+  state: AppStateResponse;
+}> {
+  const res = await authFetch(`/api/admin/studio/vps-blueprints/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+  return parseJson(res);
+}
+
+export async function simulateStudioVpsHeartbeatApi(id: string): Promise<{
+  blueprint: VpsBlueprintRecord;
+  studio: SuperAdminStudioState;
+  overview: StudioTelemetryOverview;
+  state: AppStateResponse;
+}> {
+  const res = await authFetch(
+    `/api/admin/studio/vps-blueprints/${encodeURIComponent(id)}/simulate-heartbeat`,
+    { method: 'POST' },
+  );
+  return parseJson(res);
+}
+
+export async function downloadStudioVpsScriptApi(id: string, slug: string): Promise<void> {
+  const res = await authFetch(`/api/admin/studio/vps-blueprints/${encodeURIComponent(id)}/script`);
+  if (!res.ok) {
+    throw new Error('Não foi possível baixar o script da VPS.');
+  }
+  const text = await res.text();
+  const blob = new Blob([text], { type: 'text/x-shellscript;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `setup-vps-${slug}.sh`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+export async function createAffiliateMasterLicenseApi(payload: {
+  partnerId?: string;
+  partnerName: string;
+  partnerCode: string;
+  maxSubLicenses: number;
+  allowedPlans?: PlanId[];
+  vpsAllowed?: boolean;
+  whiteLabelBrand?: string;
+  validityDays?: number;
+}): Promise<{
+  master: AffiliateMasterLicense;
+  studio: SuperAdminStudioState;
+  overview: StudioTelemetryOverview;
+  state: AppStateResponse;
+}> {
+  const res = await authFetch('/api/admin/studio/affiliate-licenses', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson(res);
+}
+
+export async function updateAffiliateMasterLicenseApi(
+  masterId: string,
+  patch: {
+    status?: AffiliateLicenseStatus;
+    maxSubLicenses?: number;
+    vpsAllowed?: boolean;
+    renewDays?: number;
+    cascadeStatusToSubLicenses?: boolean;
+  },
+): Promise<{
+  master: AffiliateMasterLicense;
+  studio: SuperAdminStudioState;
+  overview: StudioTelemetryOverview;
+  state: AppStateResponse;
+}> {
+  const res = await authFetch(
+    `/api/admin/studio/affiliate-licenses/${encodeURIComponent(masterId)}`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(patch),
+    },
+  );
+  return parseJson(res);
+}
+
+export async function deleteAffiliateMasterLicenseApi(masterId: string): Promise<{
+  deleted: boolean;
+  studio: SuperAdminStudioState;
+  overview: StudioTelemetryOverview;
+  state: AppStateResponse;
+}> {
+  const res = await authFetch(
+    `/api/admin/studio/affiliate-licenses/${encodeURIComponent(masterId)}`,
+    { method: 'DELETE' },
+  );
+  return parseJson(res);
+}
+
+export async function issueAffiliateSubLicenseApi(
+  masterId: string,
+  payload: {
+    clientCompanyName: string;
+    clientEmail: string;
+    planId: PlanId;
+    assignedDomain?: string;
+    vpsBlueprintId?: string;
+    validityDays?: number;
+  },
+): Promise<{
+  subLicense: AffiliateSubLicense;
+  studio: SuperAdminStudioState;
+  overview: StudioTelemetryOverview;
+  state: AppStateResponse;
+}> {
+  const res = await authFetch(
+    `/api/admin/studio/affiliate-licenses/${encodeURIComponent(masterId)}/sub-licenses`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    },
+  );
+  return parseJson(res);
+}
+
+export async function updateAffiliateSubLicenseApi(
+  subId: string,
+  patch: {
+    status?: AffiliateLicenseStatus;
+    planId?: PlanId;
+    renewDays?: number;
+    assignedDomain?: string;
+  },
+): Promise<{
+  subLicense: AffiliateSubLicense;
+  studio: SuperAdminStudioState;
+  overview: StudioTelemetryOverview;
+  state: AppStateResponse;
+}> {
+  const res = await authFetch(`/api/admin/studio/sub-licenses/${encodeURIComponent(subId)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(patch),
+  });
+  return parseJson(res);
+}
+
+export async function deleteAffiliateSubLicenseApi(subId: string): Promise<{
+  deleted: boolean;
+  studio: SuperAdminStudioState;
+  overview: StudioTelemetryOverview;
+  state: AppStateResponse;
+}> {
+  const res = await authFetch(`/api/admin/studio/sub-licenses/${encodeURIComponent(subId)}`, {
+    method: 'DELETE',
   });
   return parseJson(res);
 }

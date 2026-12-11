@@ -8,7 +8,7 @@
     "dev": "tsx src/index.ts",
     "serve": "tsx src/index.ts",
     "lint": "tsc --noEmit",
-    "test": "tsx --test src/shared/consortium.test.ts src/shared/tenants.test.ts src/shared/aiProviders.test.ts src/shared/webhooks.test.ts src/shared/billing.test.ts src/shared/tenantInstaller.test.ts src/shared/catalog.test.ts src/shared/pixWebhook.test.ts src/shared/crm.test.ts src/shared/inbox.test.ts src/shared/tenantKnowledge.test.ts src/shared/agentPlatform.test.ts src/shared/professionPlaybooks.test.ts src/shared/messageTemplates.test.ts src/shared/tenantSecurity.test.ts src/shared/broadcastCampaigns.test.ts src/shared/agentCreator.test.ts src/shared/superAdminAi.test.ts src/shared/siteAnalytics.test.ts src/shared/lgpdBanner.test.ts firestore.rules.test.ts",
+    "test": "tsx --test src/shared/consortium.test.ts src/shared/tenants.test.ts src/shared/aiProviders.test.ts src/shared/webhooks.test.ts src/shared/billing.test.ts src/shared/tenantInstaller.test.ts src/shared/catalog.test.ts src/shared/pixWebhook.test.ts src/shared/crm.test.ts src/shared/inbox.test.ts src/shared/tenantKnowledge.test.ts src/shared/agentPlatform.test.ts src/shared/professionPlaybooks.test.ts src/shared/messageTemplates.test.ts src/shared/tenantSecurity.test.ts src/shared/broadcastCampaigns.test.ts src/shared/agentCreator.test.ts src/shared/superAdminAi.test.ts src/shared/siteAnalytics.test.ts src/shared/lgpdBanner.test.ts src/shared/superAdminStudio.test.ts firestore.rules.test.ts",
     "build": "vite build && tsup src/index.ts --format esm --platform node --out-dir dist",
     "start": "NODE_ENV=production node dist/index.js"
   },

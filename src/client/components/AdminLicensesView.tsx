@@ -14,6 +14,7 @@ import {
   Plus,
   Radar,
   RefreshCw,
+  Rocket,
   Search,
   ShieldAlert,
   ShieldCheck,
@@ -52,6 +53,7 @@ import { AdminCommissionsPanel } from './AdminCommissionsPanel';
 import { AdminInstallerSupabasePanel } from './AdminInstallerSupabasePanel';
 import { AdminAiCommandCenter } from './AdminAiCommandCenter';
 import { AdminSiteAnalyticsPanel } from './AdminSiteAnalyticsPanel';
+import { AdminStudioSuite } from './AdminStudioSuite';
 import {
   CompanyIntelligenceFields,
   createEmptyCompanyIntelligenceDraft,
@@ -60,6 +62,15 @@ import {
 import type { TenantKnowledgeInput } from '../../shared/tenantKnowledge';
 import type { SiteAnalyticsSummary } from '../../shared/siteAnalytics';
 import type { LgpdBannerConfig } from '../../shared/lgpdBanner';
+import type {
+  AffiliateLicenseStatus,
+  DeployEnvironment,
+  SiteContentSpec,
+  StudioTelemetryOverview,
+  SuperAdminStudioState,
+  VpsProviderId,
+  VpsSetupRole,
+} from '../../shared/superAdminStudio';
 import type {
   FleetDiagnosticsReport,
   SuperAdminAiConfig,
@@ -70,6 +81,7 @@ import type {
 
 type AdminTabKey =
   | 'ai_command'
+  | 'studio'
   | 'analytics'
   | 'tenants'
   | 'mrr'
@@ -93,6 +105,8 @@ interface AdminLicensesViewProps {
   siteAnalyticsSummary: SiteAnalyticsSummary | null;
   lgpdBannerConfig: LgpdBannerConfig;
   supabaseConfig: SupabasePublicConfig;
+  superAdminStudio: SuperAdminStudioState | null;
+  studioOverview: StudioTelemetryOverview | null;
   onProvisionTenant: (payload: {
     companyName: string;
     ownerName: string;
@@ -205,6 +219,96 @@ interface AdminLicensesViewProps {
   onResetSiteAnalytics: () => Promise<void>;
   onSaveLgpdBanner: (config: LgpdBannerConfig) => Promise<void>;
   onResetLgpdBanner: () => Promise<void>;
+  onSaveSiteVersion: (payload: {
+    id?: string;
+    versionTag: string;
+    name: string;
+    notes?: string;
+    commitSha?: string;
+    content: SiteContentSpec;
+    publishNow?: boolean;
+  }) => Promise<void>;
+  onActivateSiteVersion: (versionId: string) => Promise<void>;
+  onDeleteSiteVersion: (versionId: string) => Promise<void>;
+  onUpdateGitHubConfig: (payload: {
+    repoOwner?: string;
+    repoName?: string;
+    defaultBranch?: string;
+    deployTargetUrl?: string;
+    deployWebhookUrl?: string;
+    autoTelemetryPing?: boolean;
+    githubToken?: string;
+    clearGithubToken?: boolean;
+  }) => Promise<void>;
+  onSyncGitHubCommits: () => Promise<{ count: number }>;
+  onDeployGitHubCommit: (payload: {
+    commitSha: string;
+    commitMessage?: string;
+    branch?: string;
+    environment: DeployEnvironment;
+    siteVersionId?: string;
+  }) => Promise<void>;
+  onCreateVpsBlueprint: (payload: {
+    name: string;
+    role: VpsSetupRole;
+    provider: VpsProviderId;
+    osImage: 'ubuntu-24.04' | 'debian-12';
+    domain?: string;
+    appPort?: number;
+    enableSsl?: boolean;
+    enableFirewall?: boolean;
+    telemetryIntervalSec?: number;
+    targetTenantId?: string;
+    targetPartnerId?: string;
+    licenseKey?: string;
+    pinnedBranch?: string;
+    pinnedCommitSha?: string;
+  }) => Promise<void>;
+  onDeleteVpsBlueprint: (id: string) => Promise<void>;
+  onSimulateVpsHeartbeat: (id: string) => Promise<void>;
+  onDownloadVpsScript: (id: string, slug: string) => Promise<void>;
+  onCreateMasterLicense: (payload: {
+    partnerId?: string;
+    partnerName: string;
+    partnerCode: string;
+    maxSubLicenses: number;
+    allowedPlans?: PlanId[];
+    vpsAllowed?: boolean;
+    whiteLabelBrand?: string;
+    validityDays?: number;
+  }) => Promise<void>;
+  onUpdateMasterLicense: (
+    masterId: string,
+    patch: {
+      status?: AffiliateLicenseStatus;
+      maxSubLicenses?: number;
+      vpsAllowed?: boolean;
+      renewDays?: number;
+      cascadeStatusToSubLicenses?: boolean;
+    },
+  ) => Promise<void>;
+  onDeleteMasterLicense: (masterId: string) => Promise<void>;
+  onIssueSubLicense: (
+    masterId: string,
+    payload: {
+      clientCompanyName: string;
+      clientEmail: string;
+      planId: PlanId;
+      assignedDomain?: string;
+      vpsBlueprintId?: string;
+      validityDays?: number;
+    },
+  ) => Promise<void>;
+  onUpdateSubLicense: (
+    subId: string,
+    patch: {
+      status?: AffiliateLicenseStatus;
+      planId?: PlanId;
+      renewDays?: number;
+      assignedDomain?: string;
+    },
+  ) => Promise<void>;
+  onDeleteSubLicense: (subId: string) => Promise<void>;
 }
 
 const STATUS_META: Record<LicenseStatus, { label: string; tone: string }> = {
@@ -263,6 +367,8 @@ export function AdminLicensesView({
   siteAnalyticsSummary,
   lgpdBannerConfig,
   supabaseConfig,
+  superAdminStudio,
+  studioOverview,
   onProvisionTenant,
   onActivateTenant,
   onUpdateLicense,
@@ -291,6 +397,22 @@ export function AdminLicensesView({
   onResetSiteAnalytics,
   onSaveLgpdBanner,
   onResetLgpdBanner,
+  onSaveSiteVersion,
+  onActivateSiteVersion,
+  onDeleteSiteVersion,
+  onUpdateGitHubConfig,
+  onSyncGitHubCommits,
+  onDeployGitHubCommit,
+  onCreateVpsBlueprint,
+  onDeleteVpsBlueprint,
+  onSimulateVpsHeartbeat,
+  onDownloadVpsScript,
+  onCreateMasterLicense,
+  onUpdateMasterLicense,
+  onDeleteMasterLicense,
+  onIssueSubLicense,
+  onUpdateSubLicense,
+  onDeleteSubLicense,
 }: AdminLicensesViewProps) {
   const [activeTab, setActiveTab] = useState<AdminTabKey>('ai_command');
   const [search, setSearch] = useState('');
@@ -438,6 +560,7 @@ export function AdminLicensesView({
         {(
           [
             { key: 'ai_command', label: 'Central IA (Comando)', icon: Cpu },
+            { key: 'studio', label: 'Studio, Deploy & VPS', icon: Rocket },
             { key: 'analytics', label: 'Métricas do Site', icon: BarChart3 },
             { key: 'tenants', label: 'Tenants & Licenças', icon: ShieldCheck },
             { key: 'mrr', label: 'Faturamento (MRR)', icon: TrendingUp },
@@ -477,6 +600,31 @@ export function AdminLicensesView({
           onDismissAction={onDismissSuperAdminAction}
           onRunAutopilot={onRunSuperAdminAutopilot}
           onAskAi={onAskSuperAdminAi}
+        />
+      )}
+
+      {activeTab === 'studio' && superAdminStudio && studioOverview && (
+        <AdminStudioSuite
+          studio={superAdminStudio}
+          overview={studioOverview}
+          tenants={tenants}
+          partners={partners}
+          onSaveSiteVersion={onSaveSiteVersion}
+          onActivateSiteVersion={onActivateSiteVersion}
+          onDeleteSiteVersion={onDeleteSiteVersion}
+          onUpdateGitHubConfig={onUpdateGitHubConfig}
+          onSyncGitHubCommits={onSyncGitHubCommits}
+          onDeployGitHubCommit={onDeployGitHubCommit}
+          onCreateVpsBlueprint={onCreateVpsBlueprint}
+          onDeleteVpsBlueprint={onDeleteVpsBlueprint}
+          onSimulateVpsHeartbeat={onSimulateVpsHeartbeat}
+          onDownloadVpsScript={onDownloadVpsScript}
+          onCreateMasterLicense={onCreateMasterLicense}
+          onUpdateMasterLicense={onUpdateMasterLicense}
+          onDeleteMasterLicense={onDeleteMasterLicense}
+          onIssueSubLicense={onIssueSubLicense}
+          onUpdateSubLicense={onUpdateSubLicense}
+          onDeleteSubLicense={onDeleteSubLicense}
         />
       )}
 

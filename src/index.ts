@@ -153,6 +153,28 @@ import {
   resetSiteAnalyticsData,
   updateLgpdBannerConfig,
 } from './server/siteAnalyticsStore.js';
+import {
+  activateSiteVersion,
+  createAffiliateMasterLicense,
+  createVpsBlueprint,
+  deleteAffiliateMasterLicense,
+  deleteAffiliateSubLicense,
+  deleteSiteVersion,
+  deleteVpsBlueprint,
+  getPublishedSitePayload,
+  getStudioOverview,
+  getStudioState,
+  getVpsBlueprintById,
+  ingestVpsTelemetryHeartbeat,
+  issueAffiliateSubLicense,
+  saveOrCreateSiteVersion,
+  syncGitHubCommitsFromApi,
+  triggerGitHubCommitDeploy,
+  updateAffiliateMasterLicense,
+  updateAffiliateSubLicense,
+  updateGitHubDeployConfig,
+} from './server/studioStore.js';
+import { buildVpsSetupScript } from './shared/superAdminStudio.js';
 import type { AnalyticsCollectPayload } from './shared/siteAnalytics.js';
 import {
   filterLeadsForCampaign,
@@ -365,6 +387,8 @@ function buildStatePayload(options?: { isSuperAdmin?: boolean }) {
     superAdminDiagnostics: isSuperAdmin ? getSuperAdminDiagnosticsSnapshot() : null,
     siteAnalyticsSummary: isSuperAdmin ? getSiteAnalyticsSummary() : null,
     lgpdBannerConfig: getLgpdBannerConfig(),
+    superAdminStudio: isSuperAdmin ? getStudioState() : null,
+    studioOverview: isSuperAdmin ? getStudioOverview() : null,
     supabaseConfig: sanitizeSupabaseConfigForCaller(getSupabasePublicConfig(), isSuperAdmin),
     isWhatsAppBusinessActive: bizStatus.isBusinessAccount,
     businessAccountSource: bizStatus.source,
@@ -2768,6 +2792,382 @@ export async function createApp() {
       state: buildStatePayload({ isSuperAdmin: true }),
     });
   });
+
+  // =========================================================================
+  // SUPER ADMIN STUDIO: SITE VERSIONS, GITHUB DEPLOY, VPS SETUP & SUB-LICENSES
+  // =========================================================================
+  app.get('/api/public/site-studio', (_req: Request, res: Response) => {
+    res.json(getPublishedSitePayload());
+  });
+
+  app.post('/api/studio/vps/telemetry', (req: Request, res: Response) => {
+    const body = req.body as Record<string, unknown>;
+    const blueprintId = typeof body?.blueprintId === 'string' ? body.blueprintId.trim() : '';
+    const headerToken =
+      typeof req.headers['x-vps-node-token'] === 'string'
+        ? req.headers['x-vps-node-token'].trim()
+        : typeof body?.nodeToken === 'string'
+          ? body.nodeToken.trim()
+          : '';
+    if (!blueprintId) {
+      res.status(400).json({ error: 'blueprintId é obrigatório.' });
+      return;
+    }
+    const result = ingestVpsTelemetryHeartbeat({
+      blueprintId,
+      nodeToken: headerToken,
+      cpuPercent: Number(body?.cpuPercent),
+      ramPercent: Number(body?.ramPercent),
+      diskPercent: Number(body?.diskPercent),
+      latencyMs: Number(body?.latencyMs),
+      uptimeHours: Number(body?.uptimeHours),
+      activeWhatsappSessions: Number(body?.activeWhatsappSessions),
+      runningCommitSha:
+        typeof body?.runningCommitSha === 'string' ? body.runningCommitSha : undefined,
+      runningVersionTag:
+        typeof body?.runningVersionTag === 'string' ? body.runningVersionTag : undefined,
+    });
+    if (!result.ok) {
+      res.status(result.statusCode).json({ error: result.error });
+      return;
+    }
+    res.json({ ok: true, status: result.blueprint.telemetry.status });
+  });
+
+  app.get('/api/admin/studio', requireSuperAdmin, (_req: Request, res: Response) => {
+    res.json({
+      studio: getStudioState(),
+      overview: getStudioOverview(),
+    });
+  });
+
+  app.post('/api/admin/studio/versions', requireSuperAdmin, (req: Request, res: Response) => {
+    const body = req.body as Record<string, unknown>;
+    const result = saveOrCreateSiteVersion({
+      id: typeof body?.id === 'string' ? body.id : undefined,
+      versionTag: typeof body?.versionTag === 'string' ? body.versionTag : '',
+      name: typeof body?.name === 'string' ? body.name : '',
+      notes: typeof body?.notes === 'string' ? body.notes : '',
+      commitSha: typeof body?.commitSha === 'string' ? body.commitSha : undefined,
+      content: body?.content,
+      publishNow: Boolean(body?.publishNow),
+    });
+    if (!result.valid) {
+      res.status(400).json({ error: result.error });
+      return;
+    }
+    res.json({
+      version: result.version,
+      studio: getStudioState(),
+      overview: getStudioOverview(),
+      state: buildStatePayload({ isSuperAdmin: true }),
+    });
+  });
+
+  app.post(
+    '/api/admin/studio/versions/:id/activate',
+    requireSuperAdmin,
+    (req: Request, res: Response) => {
+      const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+      const result = activateSiteVersion(id);
+      if (!result.ok) {
+        res.status(404).json({ error: result.error });
+        return;
+      }
+      res.json({
+        version: result.version,
+        studio: getStudioState(),
+        overview: getStudioOverview(),
+        state: buildStatePayload({ isSuperAdmin: true }),
+      });
+    },
+  );
+
+  app.delete('/api/admin/studio/versions/:id', requireSuperAdmin, (req: Request, res: Response) => {
+    const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    const result = deleteSiteVersion(id);
+    if (!result.ok) {
+      res.status(400).json({ error: result.error });
+      return;
+    }
+    res.json({
+      deleted: true,
+      studio: getStudioState(),
+      overview: getStudioOverview(),
+      state: buildStatePayload({ isSuperAdmin: true }),
+    });
+  });
+
+  app.put('/api/admin/studio/github', requireSuperAdmin, (req: Request, res: Response) => {
+    const result = updateGitHubDeployConfig(req.body ?? {});
+    if (!result.valid) {
+      res.status(400).json({ error: result.error });
+      return;
+    }
+    res.json({
+      github: result.config,
+      studio: getStudioState(),
+      overview: getStudioOverview(),
+      state: buildStatePayload({ isSuperAdmin: true }),
+    });
+  });
+
+  app.post(
+    '/api/admin/studio/github/sync-commits',
+    requireSuperAdmin,
+    async (_req: Request, res: Response) => {
+      const result = await syncGitHubCommitsFromApi();
+      if (!result.ok) {
+        res.status(result.statusCode).json({ error: result.error });
+        return;
+      }
+      res.json({
+        commits: result.commits,
+        syncedAt: result.syncedAt,
+        studio: getStudioState(),
+        overview: getStudioOverview(),
+        state: buildStatePayload({ isSuperAdmin: true }),
+      });
+    },
+  );
+
+  app.post(
+    '/api/admin/studio/github/deploy',
+    requireSuperAdmin,
+    async (req: Request, res: Response) => {
+      const actor = req.authUser?.name || req.authUser?.email || 'Super Admin';
+      const result = await triggerGitHubCommitDeploy(req.body, actor);
+      if (!result.ok) {
+        res.status(400).json({ error: result.error });
+        return;
+      }
+      res.json({
+        deployment: result.deployment,
+        studio: getStudioState(),
+        overview: getStudioOverview(),
+        state: buildStatePayload({ isSuperAdmin: true }),
+      });
+    },
+  );
+
+  app.post('/api/admin/studio/vps-blueprints', requireSuperAdmin, (req: Request, res: Response) => {
+    const result = createVpsBlueprint(req.body);
+    if (!result.valid) {
+      res.status(400).json({ error: result.error });
+      return;
+    }
+    res.json({
+      blueprint: result.blueprint,
+      studio: getStudioState(),
+      overview: getStudioOverview(),
+      state: buildStatePayload({ isSuperAdmin: true }),
+    });
+  });
+
+  app.delete(
+    '/api/admin/studio/vps-blueprints/:id',
+    requireSuperAdmin,
+    (req: Request, res: Response) => {
+      const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+      if (!deleteVpsBlueprint(id)) {
+        res.status(404).json({ error: 'Perfil VPS não encontrado.' });
+        return;
+      }
+      res.json({
+        deleted: true,
+        studio: getStudioState(),
+        overview: getStudioOverview(),
+        state: buildStatePayload({ isSuperAdmin: true }),
+      });
+    },
+  );
+
+  app.get(
+    '/api/admin/studio/vps-blueprints/:id/script',
+    requireSuperAdmin,
+    (req: Request, res: Response) => {
+      const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+      const blueprint = getVpsBlueprintById(id);
+      if (!blueprint) {
+        res.status(404).json({ error: 'Perfil VPS não encontrado.' });
+        return;
+      }
+      const studio = getStudioState();
+      const proto = req.headers['x-forwarded-proto'] === 'https' ? 'https' : req.protocol;
+      const host = req.headers['x-forwarded-host'] || req.get('host') || 'localhost:3000';
+      const adminUrl = process.env.SUPER_ADMIN_URL?.trim() || `${proto}://${host}`;
+      const script = buildVpsSetupScript(blueprint, {
+        superAdminUrl: adminUrl,
+        githubRepoOwner: studio.github.repoOwner,
+        githubRepoName: studio.github.repoName,
+      });
+      res.setHeader('Content-Type', 'text/x-shellscript; charset=utf-8');
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename="setup-vps-${blueprint.slug}.sh"`,
+      );
+      res.send(script);
+    },
+  );
+
+  app.post(
+    '/api/admin/studio/vps-blueprints/:id/simulate-heartbeat',
+    requireSuperAdmin,
+    (req: Request, res: Response) => {
+      const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+      const result = ingestVpsTelemetryHeartbeat({
+        blueprintId: id,
+        bypassTokenForAdmin: true,
+        cpuPercent: 14 + Math.floor(Math.random() * 26),
+        ramPercent: 34 + Math.floor(Math.random() * 24),
+        diskPercent: 22 + Math.floor(Math.random() * 18),
+        latencyMs: 28 + Math.floor(Math.random() * 35),
+        activeWhatsappSessions: 1 + Math.floor(Math.random() * 3),
+        runningCommitSha: getStudioState().github.activeCommitSha.slice(0, 7),
+        runningVersionTag: getStudioState().github.activeVersionTag,
+      });
+      if (!result.ok) {
+        res.status(result.statusCode).json({ error: result.error });
+        return;
+      }
+      res.json({
+        blueprint: result.blueprint,
+        studio: getStudioState(),
+        overview: getStudioOverview(),
+        state: buildStatePayload({ isSuperAdmin: true }),
+      });
+    },
+  );
+
+  app.post(
+    '/api/admin/studio/affiliate-licenses',
+    requireSuperAdmin,
+    (req: Request, res: Response) => {
+      const body = req.body as Record<string, unknown>;
+      const result = createAffiliateMasterLicense({
+        partnerId: typeof body?.partnerId === 'string' ? body.partnerId : '',
+        partnerName: typeof body?.partnerName === 'string' ? body.partnerName : '',
+        partnerCode: typeof body?.partnerCode === 'string' ? body.partnerCode : '',
+        maxSubLicenses: Number(body?.maxSubLicenses ?? 10),
+        allowedPlans: Array.isArray(body?.allowedPlans) ? (body.allowedPlans as PlanId[]) : undefined,
+        vpsAllowed: body?.vpsAllowed !== false,
+        whiteLabelBrand: typeof body?.whiteLabelBrand === 'string' ? body.whiteLabelBrand : undefined,
+        validityDays: Number(body?.validityDays ?? 365),
+      });
+      if (!result.valid) {
+        res.status(400).json({ error: result.error });
+        return;
+      }
+      res.json({
+        master: result.master,
+        studio: getStudioState(),
+        overview: getStudioOverview(),
+        state: buildStatePayload({ isSuperAdmin: true }),
+      });
+    },
+  );
+
+  app.patch(
+    '/api/admin/studio/affiliate-licenses/:id',
+    requireSuperAdmin,
+    (req: Request, res: Response) => {
+      const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+      const result = updateAffiliateMasterLicense(id, req.body ?? {});
+      if (!result.ok) {
+        res.status(404).json({ error: result.error });
+        return;
+      }
+      res.json({
+        master: result.master,
+        studio: getStudioState(),
+        overview: getStudioOverview(),
+        state: buildStatePayload({ isSuperAdmin: true }),
+      });
+    },
+  );
+
+  app.delete(
+    '/api/admin/studio/affiliate-licenses/:id',
+    requireSuperAdmin,
+    (req: Request, res: Response) => {
+      const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+      if (!deleteAffiliateMasterLicense(id)) {
+        res.status(404).json({ error: 'Licença master não encontrada.' });
+        return;
+      }
+      res.json({
+        deleted: true,
+        studio: getStudioState(),
+        overview: getStudioOverview(),
+        state: buildStatePayload({ isSuperAdmin: true }),
+      });
+    },
+  );
+
+  app.post(
+    '/api/admin/studio/affiliate-licenses/:id/sub-licenses',
+    requireSuperAdmin,
+    (req: Request, res: Response) => {
+      const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+      const body = req.body as Record<string, unknown>;
+      const result = issueAffiliateSubLicense(id, {
+        clientCompanyName:
+          typeof body?.clientCompanyName === 'string' ? body.clientCompanyName : '',
+        clientEmail: typeof body?.clientEmail === 'string' ? body.clientEmail : '',
+        planId: (typeof body?.planId === 'string' ? body.planId : 'pro') as PlanId,
+        assignedDomain: typeof body?.assignedDomain === 'string' ? body.assignedDomain : '',
+        vpsBlueprintId: typeof body?.vpsBlueprintId === 'string' ? body.vpsBlueprintId : undefined,
+        validityDays: Number(body?.validityDays ?? 30),
+      });
+      if (!result.valid) {
+        res.status(400).json({ error: result.error });
+        return;
+      }
+      res.json({
+        subLicense: result.subLicense,
+        studio: getStudioState(),
+        overview: getStudioOverview(),
+        state: buildStatePayload({ isSuperAdmin: true }),
+      });
+    },
+  );
+
+  app.patch(
+    '/api/admin/studio/sub-licenses/:subId',
+    requireSuperAdmin,
+    (req: Request, res: Response) => {
+      const subId = Array.isArray(req.params.subId) ? req.params.subId[0] : req.params.subId;
+      const result = updateAffiliateSubLicense(subId, req.body ?? {});
+      if (!result.ok) {
+        res.status(400).json({ error: result.error });
+        return;
+      }
+      res.json({
+        subLicense: result.subLicense,
+        studio: getStudioState(),
+        overview: getStudioOverview(),
+        state: buildStatePayload({ isSuperAdmin: true }),
+      });
+    },
+  );
+
+  app.delete(
+    '/api/admin/studio/sub-licenses/:subId',
+    requireSuperAdmin,
+    (req: Request, res: Response) => {
+      const subId = Array.isArray(req.params.subId) ? req.params.subId[0] : req.params.subId;
+      if (!deleteAffiliateSubLicense(subId)) {
+        res.status(404).json({ error: 'Sub-licença não encontrada.' });
+        return;
+      }
+      res.json({
+        deleted: true,
+        studio: getStudioState(),
+        overview: getStudioOverview(),
+        state: buildStatePayload({ isSuperAdmin: true }),
+      });
+    },
+  );
 
   app.post('/api/tenants/:id/ai-keys', (req: Request, res: Response) => {
     const tenantId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
