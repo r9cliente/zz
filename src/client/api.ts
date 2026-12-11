@@ -12,6 +12,11 @@ import type {
 } from '../shared/consortium';
 import type { NichePreset } from '../shared/niches';
 import type {
+  TemplateCategory,
+  TemplateTone,
+  WhatsAppMessageTemplate,
+} from '../shared/messageTemplates';
+import type {
   FleetTelemetrySummary,
   LicenseStatus,
   LicenseValidationResult,
@@ -1302,6 +1307,22 @@ export async function resetAdminSiteAnalyticsApi(): Promise<{
 }> {
   const res = await authFetch('/api/admin/analytics', {
     method: 'DELETE',
+  });
+  return parseJson(res);
+}
+
+export async function generateAiMessageTemplateApi(payload: {
+  brief: string;
+  tone: TemplateTone;
+  category?: TemplateCategory;
+}): Promise<{
+  template: WhatsAppMessageTemplate;
+  modelUsed: string;
+}> {
+  const res = await authFetch('/api/templates/ai-generate', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
   });
   return parseJson(res);
 }

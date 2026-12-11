@@ -18,11 +18,16 @@ import {
 } from './shared/consortium.js';
 import { NICHE_PRESETS } from './shared/niches.js';
 import {
+  TEMPLATE_CATEGORY_LABELS,
+  TEMPLATE_TONE_LABELS,
   validateCustomTemplateInput,
+  type TemplateCategory,
+  type TemplateTone,
   type WhatsAppMessageTemplate,
 } from './shared/messageTemplates.js';
 import {
   AI_PROVIDER_SPECS,
+  sortKeysForFailover,
   validateCustomProviderUrl,
   validateNewAiKeyInput,
   type AiKeyRole,
@@ -44,7 +49,11 @@ import {
   testTenantAiKey,
   transcribeWithTenantOrEnv,
 } from './server/aiRouter.js';
-import { deleteTenantKeySecret, hasPersistentVaultSecret } from './server/keyVault.js';
+import {
+  deleteTenantKeySecret,
+  getTenantKeySecret,
+  hasPersistentVaultSecret,
+} from './server/keyVault.js';
 import {
   ensureMediaDir,
   extensionFromMime,
@@ -128,6 +137,7 @@ import {
 import {
   answerSuperAdminExecutiveQuestion,
   generateSuperAdminExecutiveBriefing,
+  generateWhatsAppTemplateWithAi,
   hasGeminiKey,
 } from './server/gemini.js';
 import {
@@ -168,6 +178,7 @@ import {
   type TenantPlatformConfig,
 } from './shared/agentPlatform.js';
 import {
+  buildTenantIntelligencePromptBlock,
   collectCrawlTargetsFromProfile,
   synthesizeTenantOperationalDossier,
   validateTenantCompanyProfile,
@@ -3376,14 +3387,21 @@ export async function createApp() {
     if (body.followUp) patch.followUp = body.followUp;
 
     if (Array.isArray(body.customMessageTemplates)) {
+      const activeTenant = getActiveTenant();
       const validatedTemplates: WhatsAppMessageTemplate[] = [];
       for (const item of body.customMessageTemplates.slice(0, 60)) {
         const check = validateCustomTemplateInput({
           title: typeof item?.title === 'string' ? item.title : '',
-          audience: item?.audience,
+          nicheId: item?.nicheId ?? activeTenant.nicheId,
+          audience: item?.audience ?? activeTenant.nicheId,
           category: item?.category,
           body: typeof item?.body === 'string' ? item.body : '',
           timingHint: typeof item?.timingHint === 'string' ? item.timingHint : undefined,
+          recommendedUse:
+            typeof item?.recommendedUse === 'string' ? item.recommendedUse : undefined,
+          ethicsNote: typeof item?.ethicsNote === 'string' ? item.ethicsNote : undefined,
+          variables: Array.isArray(item?.variables) ? item.variables : undefined,
+          aiGenerated: Boolean(item?.aiGenerated),
         });
         if (!check.valid) {
           res.status(400).json({ error: check.error });
@@ -3404,6 +3422,7 @@ export async function createApp() {
               ? item.recommendedUse.trim().slice(0, 200)
               : check.template.recommendedUse,
           isCustom: true,
+          aiGenerated: Boolean(item?.aiGenerated),
         });
       }
       patch.customMessageTemplates = validatedTemplates;
@@ -3418,6 +3437,73 @@ export async function createApp() {
       platformConfig: updated,
       state: buildStatePayload({ isSuperAdmin: req.authUser?.isSuperAdmin }),
     });
+  });
+
+  app.post('/api/templates/ai-generate', async (req: Request, res: Response) => {
+    const body = req.body as {
+      brief?: string;
+      tone?: string;
+      category?: string;
+    };
+    const brief = typeof body.brief === 'string' ? body.brief.trim() : '';
+    if (brief.length < 5 || brief.length > 600) {
+      res.status(400).json({
+        error: 'Descreva a ideia do modelo com pelo menos 5 caracteres (máx. 600).',
+      });
+      return;
+    }
+
+    const tone: TemplateTone =
+      typeof body.tone === 'string' && body.tone in TEMPLATE_TONE_LABELS
+        ? (body.tone as TemplateTone)
+        : 'consultivo';
+
+    const preferredCategory: TemplateCategory | undefined =
+      typeof body.category === 'string' && body.category in TEMPLATE_CATEGORY_LABELS
+        ? (body.category as TemplateCategory)
+        : undefined;
+
+    const activeTenant = getActiveTenant();
+    const activeNiche = getActiveNiche();
+    const knowledge = getTenantKnowledgeBase(store.activeTenantId);
+    const companyDossier = buildTenantIntelligencePromptBlock(activeTenant.companyName, knowledge);
+
+    let tenantGeminiKey: string | undefined;
+    const tenantKeys = sortKeysForFailover(getTenantAiKeys(store.activeTenantId), 'chat_visao');
+    for (const keyMeta of tenantKeys) {
+      if (keyMeta.providerId !== 'gemini') continue;
+      const secret = getTenantKeySecret(keyMeta.id);
+      if (secret) {
+        tenantGeminiKey = secret;
+        break;
+      }
+    }
+
+    try {
+      const result = await generateWhatsAppTemplateWithAi({
+        brief,
+        tone,
+        preferredCategory,
+        companyName: activeTenant.companyName,
+        nicheId: activeNiche.id,
+        nicheName: activeNiche.name,
+        nicheSector: activeNiche.sector,
+        nicheTagline: activeNiche.tagline,
+        companyDossier: companyDossier || undefined,
+        tenantApiKey: tenantGeminiKey,
+      });
+      res.json(result);
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : 'Erro ao gerar modelo de WhatsApp com IA.';
+      const status =
+        message.includes('Nenhuma chave do Google Gemini') || message.includes('inválido')
+          ? 400
+          : message.includes('429') || message.toLowerCase().includes('quota')
+            ? 429
+            : 502;
+      res.status(status).json({ error: message });
+    }
   });
 
   app.post('/api/platform/training', (req: Request, res: Response) => {

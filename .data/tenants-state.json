@@ -485,7 +485,7 @@
       "ownerName": "Marcos Lima",
       "ownerEmail": "marcos@solarhorizonte.com.br",
       "ownerPhone": "(41) 99888-7766",
-      "nicheId": "consorcio",
+      "nicheId": "energia_solar",
       "planId": "trial",
       "licenseKey": "ZAP-EW7F-KRFC-6X6P",
       "licenseStatus": "trial",
@@ -626,7 +626,7 @@
         "lastScanSummary": "Varredura concluída: 3 página(s) varrida(s) · 1 perfil(is) indexado(s). Inteligência operacional atualizada."
       },
       "telemetry": {
-        "messagesText": 2,
+        "messagesText": 4,
         "audiosProcessed": 0,
         "imagesProcessed": 0,
         "leadsTotal": 2,
@@ -634,86 +634,86 @@
         "aiRepliesCount": 0,
         "avgLatencyMs": 420,
         "uptimePercent": 100,
-        "lastHeartbeatAt": "2026-12-10T23:34:47.172Z",
+        "lastHeartbeatAt": "2026-12-11T22:50:31.096Z",
         "agentVersion": "2.5.0"
       },
       "aiKeys": [],
       "catalogItems": [
         {
-          "id": "cat-consorcio-1",
-          "externalProductId": "wab_consorcio_101",
-          "retailerId": "CONS-IMV-350",
-          "name": "Carta Imóvel R$ 350 mil · Meia Parcela",
-          "description": "Prazo de 180 meses com meia parcela até contemplação e uso liberado de FGTS no lance.",
-          "category": "Imóvel",
-          "priceBRL": 350000,
+          "id": "cat-energia_solar-1",
+          "externalProductId": "wab_energia_solar_101",
+          "retailerId": "SOL-RES-6K",
+          "name": "Kit Solar Residencial 6,4 kWp (Economia até R$ 750/mês)",
+          "description": "Inversor híbrido, 12 módulos N-Type 550W, homologação e garantia de 25 anos.",
+          "category": "Residencial",
+          "priceBRL": 24900,
           "currency": "BRL",
           "availability": "in_stock",
           "isHidden": false,
           "source": "whatsapp_business_sync",
-          "manualPriority": 92,
-          "offersCount": 68,
-          "clicksCount": 44,
-          "salesCount": 19,
-          "revenueBRL": 6650000,
-          "syncedAt": "2026-12-10T11:09:58.873Z"
+          "manualPriority": 94,
+          "offersCount": 62,
+          "clicksCount": 48,
+          "salesCount": 17,
+          "revenueBRL": 423300,
+          "syncedAt": "2026-12-11T23:02:29.484Z"
         },
         {
-          "id": "cat-consorcio-2",
-          "externalProductId": "wab_consorcio_102",
-          "retailerId": "CONS-AUTO-120",
-          "name": "Carta Automóvel R$ 120 mil · Sem Juros",
-          "description": "84 meses para carro zero ou seminovo até 5 anos, lance embutido de até 25%.",
-          "category": "Automóvel",
-          "priceBRL": 120000,
+          "id": "cat-energia_solar-2",
+          "externalProductId": "wab_energia_solar_102",
+          "retailerId": "SOL-COM-15K",
+          "name": "Usina Solar Comercial 15 kWp · Payback 32 Meses",
+          "description": "Projeto completo turnkey com financiamento de 120 dias de carência.",
+          "category": "Comercial",
+          "priceBRL": 54800,
           "currency": "BRL",
           "availability": "in_stock",
           "isHidden": false,
           "source": "whatsapp_business_sync",
-          "manualPriority": 84,
-          "offersCount": 54,
-          "clicksCount": 38,
-          "salesCount": 15,
-          "revenueBRL": 1800000,
-          "syncedAt": "2026-12-10T11:09:58.873Z"
+          "manualPriority": 87,
+          "offersCount": 34,
+          "clicksCount": 24,
+          "salesCount": 8,
+          "revenueBRL": 438400,
+          "syncedAt": "2026-12-11T23:02:29.484Z"
         },
         {
-          "id": "cat-consorcio-3",
-          "externalProductId": "wab_consorcio_103",
-          "retailerId": "CONS-PES-500",
-          "name": "Carta Pesados & Frota R$ 500 mil",
-          "description": "Ideal para caminhões, máquinas agrícolas e renovação de frota corporativa.",
-          "category": "Pesados",
-          "priceBRL": 500000,
+          "id": "cat-energia_solar-3",
+          "externalProductId": "wab_energia_solar_103",
+          "retailerId": "SOL-RUR-30K",
+          "name": "Sistema Agro / Rural 30 kWp Trifásico",
+          "description": "Dimensionado para irrigação, ordenha e resfriadores com monitoramento via app.",
+          "category": "Rural",
+          "priceBRL": 108000,
           "currency": "BRL",
           "availability": "in_stock",
           "isHidden": false,
           "source": "whatsapp_business_sync",
-          "manualPriority": 74,
-          "offersCount": 28,
-          "clicksCount": 19,
-          "salesCount": 6,
-          "revenueBRL": 3000000,
-          "syncedAt": "2026-12-10T11:09:58.873Z"
+          "manualPriority": 76,
+          "offersCount": 18,
+          "clicksCount": 12,
+          "salesCount": 4,
+          "revenueBRL": 432000,
+          "syncedAt": "2026-12-11T23:02:29.484Z"
         },
         {
-          "id": "cat-consorcio-4",
-          "externalProductId": "wab_consorcio_104",
-          "retailerId": "CONS-SRV-60",
-          "name": "Carta Serviços & Reformas R$ 60 mil",
-          "description": "48 meses para reformas, cirurgias, energia solar ou intercâmbio com taxa reduzida.",
-          "category": "Serviços",
-          "priceBRL": 60000,
+          "id": "cat-energia_solar-4",
+          "externalProductId": "wab_energia_solar_104",
+          "retailerId": "SOL-WALL-7K",
+          "name": "Carregador Veicular Wallbox 7,4 kW Instalado",
+          "description": "Integração direta com energia solar excedente e controle por aplicativo.",
+          "category": "Mobilidade",
+          "priceBRL": 5900,
           "currency": "BRL",
           "availability": "in_stock",
           "isHidden": false,
           "source": "whatsapp_business_sync",
-          "manualPriority": 65,
-          "offersCount": 31,
-          "clicksCount": 17,
+          "manualPriority": 68,
+          "offersCount": 29,
+          "clicksCount": 21,
           "salesCount": 7,
-          "revenueBRL": 420000,
-          "syncedAt": "2026-12-10T11:09:58.873Z"
+          "revenueBRL": 41300,
+          "syncedAt": "2026-12-11T23:02:29.484Z"
         }
       ],
       "catalogConfig": {
@@ -727,7 +727,7 @@
       "pixWebhookConfig": {
         "enabled": true,
         "provider": "efi",
-        "maskedSecret": "pixwh_76••••••••6fe0",
+        "maskedSecret": "pixwh_f0••••••••08b1",
         "secretConfigured": true,
         "autoMarkInvoicePaid": true,
         "autoMoveLeadToClosed": true,
@@ -740,13 +740,13 @@
         "trainingItems": [
           {
             "id": "qa-1",
-            "question": "Vocês enviam simulação personalizada de Consórcios & Crédito direto no WhatsApp?",
+            "question": "Vocês enviam simulação personalizada de Energia Solar & Engenharia direto no WhatsApp?",
             "suggestedAnswer": "Sim! Na Solar Horizonte Engenharia, preparamos sua simulação em card visual e já enviamos as melhores condições pelo WhatsApp em minutos.",
             "category": "Atendimento",
             "confidence": 92,
             "status": "pending",
             "sourceLeadName": "Lead Recente",
-            "createdAt": "2026-12-10T23:34:21.976Z"
+            "createdAt": "2026-12-11T23:02:29.485Z"
           },
           {
             "id": "qa-2",
@@ -756,7 +756,7 @@
             "confidence": 95,
             "status": "pending",
             "sourceLeadName": "Lead Recente",
-            "createdAt": "2026-12-10T23:34:21.976Z"
+            "createdAt": "2026-12-11T23:02:29.485Z"
           },
           {
             "id": "qa-3",
@@ -765,31 +765,16 @@
             "category": "Horários",
             "confidence": 89,
             "status": "approved",
-            "createdAt": "2026-12-10T23:34:21.976Z"
+            "createdAt": "2026-12-11T23:02:29.485Z"
           }
         ],
         "agentTeam": [
-          {
-            "id": "agent_1796954922836",
-            "name": "Atendente da Pizzaria & Delivery",
-            "role": "Recepção de Pedidos, Cardápio e Entrega",
-            "objective": "Crie um agente para minha pizzaria que ofereça nossos tamanhos de pizza P 30, M 50 e G 70, colete o endereço da pessoa, cobre com mercado pago e marque na minha agenda para eu sabe",
-            "prompt": "Você é Atendente da Pizzaria & Delivery, responsável por Recepção de Pedidos, Cardápio e Entrega na empresa Solar Horizonte Engenharia.\n\nOBJETIVO E PAPEL DO AGENTE:\nCrie um agente para minha pizzaria que ofereça nossos tamanhos de pizza P 30, M 50 e G 70, colete o endereço da pessoa, cobre com mercado pago e marque na minha agenda para eu saber que o pedido foi completo.\n\nFERRAMENTAS E INTEGRAÇÕES ATIVAS:\n- Catálogo de Produtos: utilizar Shopify (Integração com catálogo Shopify em tempo real).\n- Coleta de Endereço: utilizar WhatsApp Localização (Coleta automática do pino de localização do WhatsApp).\n- Cobrança e Pagamento: utilizar Mercado Pago (Pagamentos PIX instantâneos e confirmação em tempo real).\n- Agenda e Compromissos: utilizar Google Calendar (Agendamentos automáticos e lembretes inteligentes no WhatsApp).\n\nFONTES DA EMPRESA E CONEXÕES:\n- Site oficial conectado: https://pizzariaimperial.com.br\n- Instagram conectado: @pizzariaimperial\n- Pagamentos: Mercado Pago & PIX Instantâneo habilitados para cobrança e confirmação automática.\n- Agenda: Google Calendar sincronizado para agendamentos e lembretes automáticos no WhatsApp.\n\nDIRETRIZES DE ATENDIMENTO NO WHATSAPP:\n- Responda de forma natural, humana, clara e objetiva, como em uma conversa real de WhatsApp.\n- Sempre conduza o cliente para o próximo passo (envio de catálogo, confirmação de endereço, agendamento ou pagamento PIX).\n- Se o cliente solicitar atendimento humano urgente, acione a transferência mantendo o resumo da conversa.",
-            "handoffTriggers": [
-              "atendente",
-              "humano",
-              "gerente",
-              "urgente"
-            ],
-            "isEntryAgent": true,
-            "enabled": true
-          },
           {
             "id": "agent-triagem",
             "name": "Bia · Triagem & Boas-vindas",
             "role": "Recepção e Qualificação",
             "objective": "Receber novos contatos da Solar Horizonte Engenharia, identificar perfil e direcionar para o especialista ideal.",
-            "prompt": "Você é a recepcionista consultiva da Solar Horizonte Engenharia (Consórcios & Crédito). Cumprimente pelo nome, entenda a necessidade principal e transfira para Vendas quando houver interesse em valores ou para Agendamento quando o cliente pedir reunião.",
+            "prompt": "Você é a recepcionista consultiva da Solar Horizonte Engenharia (Energia Solar & Engenharia). Cumprimente pelo nome, entenda a necessidade principal e transfira para Vendas quando houver interesse em valores ou para Agendamento quando o cliente pedir reunião.",
             "handoffTriggers": [
               "preço",
               "valor",
@@ -800,7 +785,7 @@
               "comprar"
             ],
             "handoffTargetId": "agent-vendas",
-            "isEntryAgent": false,
+            "isEntryAgent": true,
             "enabled": true
           },
           {
@@ -840,35 +825,35 @@
         "customFunnel": [
           {
             "id": "novo",
-            "name": "Novo",
+            "name": "Novo Lead",
             "color": "#64748b",
             "aiHint": "Mover quando o contato iniciar a conversa ou pedir primeiras informações.",
             "order": 0
           },
           {
             "id": "qualificado",
-            "name": "Qualificado",
+            "name": "Conta Recebida",
             "color": "#0284c7",
             "aiHint": "Mover quando o lead informar necessidade, orçamento ou categoria de interesse.",
             "order": 1
           },
           {
             "id": "simulacao",
-            "name": "Simulação",
+            "name": "Dimensionado",
             "color": "#d97706",
             "aiHint": "Mover após enviar simulação, orçamento ou item ranqueado do catálogo.",
             "order": 2
           },
           {
             "id": "proposta",
-            "name": "Proposta",
+            "name": "Proposta Enviada",
             "color": "#7c3aed",
             "aiHint": "Mover quando o lead pedir fechamento, card PNG, agendamento ou link PIX.",
             "order": 3
           },
           {
             "id": "fechado",
-            "name": "Fechado",
+            "name": "Projeto Fechado",
             "color": "#059669",
             "aiHint": "Mover após confirmação de pagamento PIX ou aprovação final do cliente.",
             "order": 4
@@ -942,7 +927,7 @@
               "customerPhone": "+55 11 98765-4321",
               "customerEmail": "mariana@exemplo.com.br",
               "title": "Apresentação de Proposta — Solar Horizonte Engenharia",
-              "dateIso": "2026-12-10",
+              "dateIso": "2026-12-11",
               "timeSlot": "14:30",
               "meetingLink": "https://meet.google.com/zap-demo-01",
               "status": "agendada"
@@ -952,11 +937,11 @@
               "customerName": "Carlos Henrique",
               "customerPhone": "+55 11 97123-8899",
               "title": "Alinhamento Comercial — Solar Horizonte Engenharia",
-              "dateIso": "2026-12-10",
+              "dateIso": "2026-12-11",
               "timeSlot": "16:00",
               "meetingLink": "https://meet.google.com/zap-demo-02",
               "status": "lembrete_enviado",
-              "reminderSentAt": "2026-12-10T23:34:21.976Z"
+              "reminderSentAt": "2026-12-11T23:02:29.485Z"
             }
           ]
         },
@@ -972,7 +957,7 @@
         ],
         "mcp": {
           "enabled": true,
-          "tokenMasked": "mcp_live••••c5eb",
+          "tokenMasked": "mcp_live_••••7f9a",
           "allowedTools": [
             "list_conversations",
             "read_messages",
@@ -993,54 +978,8 @@
         },
         "broadcastCampaigns": [
           {
-            "id": "camp-1796945684947-723",
-            "name": "Campanha VIP de Fechamento Semanal",
-            "targetStages": [
-              "simulacao",
-              "proposta",
-              "novo"
-            ],
-            "targetCategories": [],
-            "onlyActiveAiLeads": false,
-            "sessionId": "sess-principal",
-            "messageTemplate": "Oi *{{primeiro_nome}}*! Passando para avisar que sua condição de *{{categoria}}* no valor de *{{valor}}* (prazo de {{prazo}} meses) na *{{empresa}}* continua reservada.\n\nConseguimos liberar uma condição especial para fechamento nesta semana. Quer que eu atualize sua proposta agora?",
-            "scheduledDateIso": "2026-12-11",
-            "scheduledTimeSlot": "10:00",
-            "scheduledAtIso": "2026-12-11T10:00:00",
-            "timezone": "America/Sao_Paulo",
-            "throttleDelaySec": 5,
-            "status": "concluida",
-            "createdAt": "2026-12-10T23:34:44.948Z",
-            "totalTargeted": 2,
-            "sentCount": 2,
-            "deliveredCount": 0,
-            "recipientLogs": [
-              {
-                "leadId": "con-101",
-                "leadName": "Mariana Alencar",
-                "leadPhone": "+55 11 99812-4410",
-                "stage": "simulacao",
-                "renderedMessage": "Oi *Mariana*! Passando para avisar que sua condição de *Imóvel* no valor de *R$ 450.000,00* (prazo de 200 meses) na *Solar Horizonte Engenharia* continua reservada.\n\nConseguimos liberar uma condição especial para fechamento nesta semana. Quer que eu atualize sua proposta agora?",
-                "status": "sent",
-                "whatsappDelivered": false,
-                "sentAt": "2026-12-10T23:34:47.172Z"
-              },
-              {
-                "leadId": "con-102",
-                "leadName": "Rafael Mendes",
-                "leadPhone": "+55 51 98199-5600",
-                "stage": "proposta",
-                "renderedMessage": "Oi *Rafael*! Passando para avisar que sua condição de *Automóvel* no valor de *R$ 140.000,00* (prazo de 84 meses) na *Solar Horizonte Engenharia* continua reservada.\n\nConseguimos liberar uma condição especial para fechamento nesta semana. Quer que eu atualize sua proposta agora?",
-                "status": "sent",
-                "whatsappDelivered": false,
-                "sentAt": "2026-12-10T23:34:47.172Z"
-              }
-            ],
-            "dispatchedAt": "2026-12-10T23:34:47.172Z"
-          },
-          {
-            "id": "camp-sched-1-consorcio",
-            "name": "Retomada de Simulação & Proposta",
+            "id": "camp-sched-1-energia_solar",
+            "name": "Retomada de Dimensionado & Proposta Enviada",
             "targetStages": [
               "simulacao",
               "proposta"
@@ -1049,21 +988,21 @@
             "onlyActiveAiLeads": false,
             "sessionId": "sess-1",
             "messageTemplate": "Oi *{{primeiro_nome}}*! Passando para avisar que sua condição de *{{categoria}}* no valor de *{{valor}}* (prazo de {{prazo}} meses) na *{{empresa}}* continua reservada.\n\nConseguimos liberar uma condição especial para fechamento nesta semana. Quer que eu atualize sua proposta agora?",
-            "scheduledDateIso": "2026-12-11",
+            "scheduledDateIso": "2026-12-12",
             "scheduledTimeSlot": "10:00",
-            "scheduledAtIso": "2026-12-11T10:00:00",
+            "scheduledAtIso": "2026-12-12T10:00:00",
             "timezone": "America/Sao_Paulo",
             "throttleDelaySec": 5,
             "status": "agendada",
-            "createdAt": "2026-12-10T23:34:21.976Z",
-            "totalTargeted": 2,
+            "createdAt": "2026-12-11T23:02:29.486Z",
+            "totalTargeted": 0,
             "sentCount": 0,
             "deliveredCount": 0,
             "recipientLogs": []
           },
           {
-            "id": "camp-sched-2-consorcio",
-            "name": "Aquecimento — Novo e Qualificado",
+            "id": "camp-sched-2-energia_solar",
+            "name": "Aquecimento — Novo Lead e Conta Recebida",
             "targetStages": [
               "novo",
               "qualificado"
@@ -1072,21 +1011,21 @@
             "onlyActiveAiLeads": true,
             "sessionId": "sess-1",
             "messageTemplate": "Olá *{{primeiro_nome}}*, tudo bem? Aqui é da equipe *{{empresa}}*.\n\nVi que você demonstrou interesse em *{{categoria}}* ({{valor}}). Separamos horários prioritários hoje para tirar suas dúvidas e montar seu planejamento personalizado.\n\nPrefere que eu te envie um resumo por aqui agora?",
-            "scheduledDateIso": "2026-12-12",
+            "scheduledDateIso": "2026-12-13",
             "scheduledTimeSlot": "14:30",
-            "scheduledAtIso": "2026-12-12T14:30:00",
+            "scheduledAtIso": "2026-12-13T14:30:00",
             "timezone": "America/Sao_Paulo",
             "throttleDelaySec": 8,
             "status": "agendada",
-            "createdAt": "2026-12-10T23:34:21.976Z",
-            "totalTargeted": 0,
+            "createdAt": "2026-12-11T23:02:29.486Z",
+            "totalTargeted": 1,
             "sentCount": 0,
             "deliveredCount": 0,
             "recipientLogs": []
           },
           {
-            "id": "camp-done-1-consorcio",
-            "name": "Plantão de Condições Especiais (Consórcios & Crédito)",
+            "id": "camp-done-1-energia_solar",
+            "name": "Plantão de Condições Especiais (Energia Solar & Engenharia)",
             "targetStages": [
               "simulacao",
               "proposta"
@@ -1095,39 +1034,18 @@
             "onlyActiveAiLeads": false,
             "sessionId": "sess-1",
             "messageTemplate": "Oi *{{primeiro_nome}}*! Passando para avisar que sua condição de *{{categoria}}* no valor de *{{valor}}* (prazo de {{prazo}} meses) na *{{empresa}}* continua reservada.\n\nConseguimos liberar uma condição especial para fechamento nesta semana. Quer que eu atualize sua proposta agora?",
-            "scheduledDateIso": "2026-12-09",
+            "scheduledDateIso": "2026-12-10",
             "scheduledTimeSlot": "15:00",
-            "scheduledAtIso": "2026-12-09T15:00:00",
+            "scheduledAtIso": "2026-12-10T15:00:00",
             "timezone": "America/Sao_Paulo",
             "throttleDelaySec": 5,
             "status": "concluida",
-            "createdAt": "2026-12-09T23:34:21.976Z",
-            "dispatchedAt": "2026-12-09T23:34:21.976Z",
-            "totalTargeted": 2,
-            "sentCount": 2,
-            "deliveredCount": 2,
-            "recipientLogs": [
-              {
-                "leadId": "con-101",
-                "leadName": "Mariana Alencar",
-                "leadPhone": "+55 11 99812-4410",
-                "stage": "simulacao",
-                "renderedMessage": "Oi *Mariana*! Passando para avisar que sua condição de *Imóvel* no valor de *R$ 450.000,00* (prazo de 200 meses) na *Solar Horizonte Engenharia* continua reservada.\n\nConseguimos liberar uma condição especial para fechamento nesta semana. Quer que eu atualize sua proposta agora?",
-                "status": "sent",
-                "whatsappDelivered": true,
-                "sentAt": "2026-12-09T23:34:21.976Z"
-              },
-              {
-                "leadId": "con-102",
-                "leadName": "Rafael Mendes",
-                "leadPhone": "+55 51 98199-5600",
-                "stage": "proposta",
-                "renderedMessage": "Oi *Rafael*! Passando para avisar que sua condição de *Automóvel* no valor de *R$ 140.000,00* (prazo de 84 meses) na *Solar Horizonte Engenharia* continua reservada.\n\nConseguimos liberar uma condição especial para fechamento nesta semana. Quer que eu atualize sua proposta agora?",
-                "status": "sent",
-                "whatsappDelivered": true,
-                "sentAt": "2026-12-09T23:34:21.976Z"
-              }
-            ]
+            "createdAt": "2026-12-10T23:02:29.486Z",
+            "dispatchedAt": "2026-12-10T23:02:29.486Z",
+            "totalTargeted": 0,
+            "sentCount": 0,
+            "deliveredCount": 0,
+            "recipientLogs": []
           }
         ]
       }
@@ -1466,6 +1384,14 @@
   ],
   "activeTenantId": "tenant-solar-horizonte-engenharia-8869",
   "telemetryEvents": [
+    {
+      "id": "evt-1797029431096-745",
+      "tenantId": "tenant-solar-horizonte-engenharia-8869",
+      "companyName": "Solar Horizonte Engenharia",
+      "type": "message_text",
+      "summary": "Campanha \"Retomada de Simulação & Proposta\" transmitida para 2 lead(s) do funil",
+      "timestamp": "2026-12-11T22:50:31.096Z"
+    },
     {
       "id": "evt-1796945687172-33",
       "tenantId": "tenant-solar-horizonte-engenharia-8869",
@@ -2009,5 +1935,336 @@
         "enterprise": ""
       }
     }
+  },
+  "superAdminAi": {
+    "employeeName": "Vega",
+    "employeeTitle": "Diretora de Operações IA (Super Admin)",
+    "autonomyMode": "hibrido",
+    "maxAutoApproveCommissionBRL": 500,
+    "quotaUpsellThresholdPercent": 75,
+    "expiringSoonDays": 5,
+    "maxLatencyAlertMs": 1200,
+    "executiveInstructions": "Priorize proteção de MRR, estabilidade das sessões WhatsApp e oportunidades de upgrade sem interromper clientes pagantes em dia.",
+    "mandates": [
+      {
+        "id": "auto_grace_vip",
+        "title": "Proteção Anti-Churn (Carência Inteligente)",
+        "description": "Detecta assinaturas pagas vencendo em poucos dias ou em carência, estendendo proteção de 48h e sinalizando renovação preventiva.",
+        "category": "churn_prevention",
+        "enabled": true,
+        "autoExecuteInHybrid": true,
+        "thresholdLabel": "Dias antes do vencimento",
+        "thresholdValue": 5,
+        "executionsCount": 0
+      },
+      {
+        "id": "auto_approve_commissions",
+        "title": "Aprovação Automática de Comissões",
+        "description": "Aprova automaticamente comissões pendentes de parceiros ativos dentro do teto de confiança configurado.",
+        "category": "commission",
+        "enabled": true,
+        "autoExecuteInHybrid": true,
+        "thresholdLabel": "Teto automático (R$)",
+        "thresholdValue": 500,
+        "executionsCount": 0
+      },
+      {
+        "id": "upsell_quota_detector",
+        "title": "Radar de Upsell por Saturação de Cota",
+        "description": "Identifica tenants Starter e Pro acima da cota mensal de mensagens IA prontos para upgrade de plano.",
+        "category": "upsell",
+        "enabled": true,
+        "autoExecuteInHybrid": false,
+        "thresholdLabel": "Uso mínimo da cota (%)",
+        "thresholdValue": 75,
+        "executionsCount": 0
+      },
+      {
+        "id": "health_heartbeat_watchdog",
+        "title": "Guardião de Estabilidade, Sessões & Latência",
+        "description": "Monitora sessões WhatsApp desconectadas, heartbeats atrasados e picos de latência IA para intervenção imediata.",
+        "category": "stability",
+        "enabled": true,
+        "autoExecuteInHybrid": true,
+        "thresholdLabel": "Latência máxima (ms)",
+        "thresholdValue": 1200,
+        "executionsCount": 0
+      },
+      {
+        "id": "trial_conversion_coach",
+        "title": "Conversão de Trials Engajados",
+        "description": "Sinaliza empresas em Trial com alto volume de atendimento próximas do fim para conversão em plano Starter/Pro.",
+        "category": "upsell",
+        "enabled": true,
+        "autoExecuteInHybrid": false,
+        "thresholdLabel": "Mín. mensagens no trial",
+        "thresholdValue": 20,
+        "executionsCount": 0
+      },
+      {
+        "id": "compliance_suspend_expired",
+        "title": "Bloqueio de Inadimplência Expirada",
+        "description": "Suspende licenças expiradas fora do período de carência para proteger margem de infraestrutura e APIs.",
+        "category": "compliance",
+        "enabled": true,
+        "autoExecuteInHybrid": false,
+        "thresholdLabel": "Dias após expiração",
+        "thresholdValue": 2,
+        "executionsCount": 0
+      }
+    ],
+    "actions": [
+      {
+        "id": "act_grace_tenant_solar_sul_carencia",
+        "fingerprint": "grace:tenant-solar-sul:carencia",
+        "category": "churn_prevention",
+        "severity": "critico",
+        "title": "Proteger MRR de Solar Sul Engenharia (R$ 197,00/mês)",
+        "rationale": "Solar Sul Engenharia entrou em carência. Estender carência inteligente de 48h evita interrupção abrupta do atendimento enquanto o pagamento compensa.",
+        "suggestedNextStep": "Estender carência segura (+48h) e registrar alerta preventivo.",
+        "impactBRL": 197,
+        "confidencePercent": 94,
+        "tenantId": "tenant-solar-sul",
+        "tenantName": "Solar Sul Engenharia",
+        "mandateId": "auto_grace_vip",
+        "executionKind": "extend_grace",
+        "requiresApproval": false,
+        "status": "pendente",
+        "createdAt": "2026-12-11T23:02:21.732Z"
+      },
+      {
+        "id": "act_watchdog_tenant_clinica_sorriso_prime_7811_off",
+        "fingerprint": "watchdog:tenant-clinica-sorriso-prime-7811:off",
+        "category": "stability",
+        "severity": "critico",
+        "title": "Diagnóstico de estabilidade — Advocacia & Escritórios Jurídicos",
+        "rationale": "Advocacia & Escritórios Jurídicos está com licença ativa mas 0 sessões WhatsApp online. Executar verificação imediata de heartbeat e reconexão.",
+        "suggestedNextStep": "Executar pulso de diagnóstico & telemetria no agente.",
+        "impactBRL": 0,
+        "confidencePercent": 93,
+        "tenantId": "tenant-clinica-sorriso-prime-7811",
+        "tenantName": "Advocacia & Escritórios Jurídicos",
+        "mandateId": "health_heartbeat_watchdog",
+        "executionKind": "send_heartbeat_check",
+        "requiresApproval": false,
+        "status": "pendente",
+        "createdAt": "2026-12-11T23:02:21.732Z"
+      },
+      {
+        "id": "act_watchdog_tenant_solar_horizonte_engenharia_8869_off",
+        "fingerprint": "watchdog:tenant-solar-horizonte-engenharia-8869:off",
+        "category": "stability",
+        "severity": "critico",
+        "title": "Diagnóstico de estabilidade — Solar Horizonte Engenharia",
+        "rationale": "Solar Horizonte Engenharia está com licença ativa mas 0 sessões WhatsApp online. Executar verificação imediata de heartbeat e reconexão.",
+        "suggestedNextStep": "Executar pulso de diagnóstico & telemetria no agente.",
+        "impactBRL": 0,
+        "confidencePercent": 93,
+        "tenantId": "tenant-solar-horizonte-engenharia-8869",
+        "tenantName": "Solar Horizonte Engenharia",
+        "mandateId": "health_heartbeat_watchdog",
+        "executionKind": "send_heartbeat_check",
+        "requiresApproval": false,
+        "status": "pendente",
+        "createdAt": "2026-12-11T23:02:21.732Z"
+      },
+      {
+        "id": "act_watchdog_tenant_horizonte_imoveis_hb",
+        "fingerprint": "watchdog:tenant-horizonte-imoveis:hb",
+        "category": "stability",
+        "severity": "atencao",
+        "title": "Diagnóstico de estabilidade — Horizonte Imóveis SP",
+        "rationale": "Horizonte Imóveis SP não envia heartbeat há mais de 24h.",
+        "suggestedNextStep": "Executar pulso de diagnóstico & telemetria no agente.",
+        "impactBRL": 1290,
+        "confidencePercent": 93,
+        "tenantId": "tenant-horizonte-imoveis",
+        "tenantName": "Horizonte Imóveis SP",
+        "mandateId": "health_heartbeat_watchdog",
+        "executionKind": "send_heartbeat_check",
+        "requiresApproval": false,
+        "status": "pendente",
+        "createdAt": "2026-12-11T23:02:21.732Z"
+      },
+      {
+        "id": "act_watchdog_tenant_prime_consorcio_hb",
+        "fingerprint": "watchdog:tenant-prime-consorcio:hb",
+        "category": "stability",
+        "severity": "atencao",
+        "title": "Diagnóstico de estabilidade — E-commerce & Varejo",
+        "rationale": "E-commerce & Varejo não envia heartbeat há mais de 24h.",
+        "suggestedNextStep": "Executar pulso de diagnóstico & telemetria no agente.",
+        "impactBRL": 497,
+        "confidencePercent": 93,
+        "tenantId": "tenant-prime-consorcio",
+        "tenantName": "E-commerce & Varejo",
+        "mandateId": "health_heartbeat_watchdog",
+        "executionKind": "send_heartbeat_check",
+        "requiresApproval": false,
+        "status": "pendente",
+        "createdAt": "2026-12-11T23:02:21.732Z"
+      },
+      {
+        "id": "act_watchdog_tenant_odonto_prime_hb",
+        "fingerprint": "watchdog:tenant-odonto-prime:hb",
+        "category": "stability",
+        "severity": "atencao",
+        "title": "Diagnóstico de estabilidade — OdontoPrime Clínicas",
+        "rationale": "OdontoPrime Clínicas não envia heartbeat há mais de 24h.",
+        "suggestedNextStep": "Executar pulso de diagnóstico & telemetria no agente.",
+        "impactBRL": 497,
+        "confidencePercent": 93,
+        "tenantId": "tenant-odonto-prime",
+        "tenantName": "OdontoPrime Clínicas",
+        "mandateId": "health_heartbeat_watchdog",
+        "executionKind": "send_heartbeat_check",
+        "requiresApproval": false,
+        "status": "pendente",
+        "createdAt": "2026-12-11T23:02:21.732Z"
+      },
+      {
+        "id": "act_watchdog_tenant_solar_sul_hb",
+        "fingerprint": "watchdog:tenant-solar-sul:hb",
+        "category": "stability",
+        "severity": "atencao",
+        "title": "Diagnóstico de estabilidade — Solar Sul Engenharia",
+        "rationale": "Solar Sul Engenharia não envia heartbeat há mais de 24h.",
+        "suggestedNextStep": "Executar pulso de diagnóstico & telemetria no agente.",
+        "impactBRL": 197,
+        "confidencePercent": 93,
+        "tenantId": "tenant-solar-sul",
+        "tenantName": "Solar Sul Engenharia",
+        "mandateId": "health_heartbeat_watchdog",
+        "executionKind": "send_heartbeat_check",
+        "requiresApproval": false,
+        "status": "pendente",
+        "createdAt": "2026-12-11T23:02:21.732Z"
+      },
+      {
+        "id": "act_watchdog_tenant_autoveloce_hb",
+        "fingerprint": "watchdog:tenant-autoveloce:hb",
+        "category": "stability",
+        "severity": "atencao",
+        "title": "Diagnóstico de estabilidade — AutoVeloce Multimarcas",
+        "rationale": "AutoVeloce Multimarcas não envia heartbeat há mais de 24h.",
+        "suggestedNextStep": "Executar pulso de diagnóstico & telemetria no agente.",
+        "impactBRL": 0,
+        "confidencePercent": 93,
+        "tenantId": "tenant-autoveloce",
+        "tenantName": "AutoVeloce Multimarcas",
+        "mandateId": "health_heartbeat_watchdog",
+        "executionKind": "send_heartbeat_check",
+        "requiresApproval": false,
+        "status": "pendente",
+        "createdAt": "2026-12-11T23:02:21.732Z"
+      },
+      {
+        "id": "act_trial_convert_tenant_autoveloce",
+        "fingerprint": "trial_convert:tenant-autoveloce",
+        "category": "upsell",
+        "severity": "oportunidade",
+        "title": "Converter Trial quente — AutoVeloce Multimarcas",
+        "rationale": "AutoVeloce Multimarcas já processou 185 mensagens e 27 leads no trial (9d restantes). Alta propensão para ativar o plano Pro.",
+        "suggestedNextStep": "Ativar assinatura Pro (R$ 497,00/mês) com 30 dias.",
+        "impactBRL": 497,
+        "confidencePercent": 88,
+        "tenantId": "tenant-autoveloce",
+        "tenantName": "AutoVeloce Multimarcas",
+        "targetPlanId": "pro",
+        "mandateId": "trial_conversion_coach",
+        "executionKind": "upgrade_plan",
+        "requiresApproval": true,
+        "status": "pendente",
+        "createdAt": "2026-12-11T23:02:21.732Z"
+      },
+      {
+        "id": "act_upsell_tenant_solar_sul_pro",
+        "fingerprint": "upsell:tenant-solar-sul:pro",
+        "category": "upsell",
+        "severity": "oportunidade",
+        "title": "Upgrade sugerido: Solar Sul Engenharia → Pro",
+        "rationale": "Solar Sul Engenharia já utilizou 76% da cota mensal no plano Starter. Migrar para Pro adiciona R$ 300,00/mês no MRR.",
+        "suggestedNextStep": "Promover plano para Pro (+R$ 300,00/mês).",
+        "impactBRL": 300,
+        "confidencePercent": 91,
+        "tenantId": "tenant-solar-sul",
+        "tenantName": "Solar Sul Engenharia",
+        "targetPlanId": "pro",
+        "mandateId": "upsell_quota_detector",
+        "executionKind": "upgrade_plan",
+        "requiresApproval": true,
+        "status": "pendente",
+        "createdAt": "2026-12-11T23:02:21.732Z"
+      },
+      {
+        "id": "act_commission_comm_tx_2026_12_01",
+        "fingerprint": "commission:comm-tx-2026-12-01",
+        "category": "commission",
+        "severity": "oportunidade",
+        "title": "Aprovar comissão de Agência Escala Digital (R$ 258,00)",
+        "rationale": "Comissão referente à venda de Horizonte Imóveis SP está dentro do teto de confiança (R$ 500,00) para parceiro ativo.",
+        "suggestedNextStep": "Aprovar comissão para liberação no próximo repasse PIX.",
+        "impactBRL": 258,
+        "confidencePercent": 98,
+        "tenantName": "Horizonte Imóveis SP",
+        "commissionId": "comm-tx-2026-12-01",
+        "mandateId": "auto_approve_commissions",
+        "executionKind": "approve_commission",
+        "requiresApproval": false,
+        "status": "pendente",
+        "createdAt": "2026-12-11T23:02:21.732Z"
+      },
+      {
+        "id": "act_commission_comm_tx_2026_12_02",
+        "fingerprint": "commission:comm-tx-2026-12-02",
+        "category": "commission",
+        "severity": "oportunidade",
+        "title": "Aprovar comissão de Agência Escala Digital (R$ 99,40)",
+        "rationale": "Comissão referente à venda de Prime Crédito & Consórcios está dentro do teto de confiança (R$ 500,00) para parceiro ativo.",
+        "suggestedNextStep": "Aprovar comissão para liberação no próximo repasse PIX.",
+        "impactBRL": 99.4,
+        "confidencePercent": 98,
+        "tenantName": "Prime Crédito & Consórcios",
+        "commissionId": "comm-tx-2026-12-02",
+        "mandateId": "auto_approve_commissions",
+        "executionKind": "approve_commission",
+        "requiresApproval": false,
+        "status": "pendente",
+        "createdAt": "2026-12-11T23:02:21.732Z"
+      },
+      {
+        "id": "act_commission_comm_tx_2026_12_03",
+        "fingerprint": "commission:comm-tx-2026-12-03",
+        "category": "commission",
+        "severity": "oportunidade",
+        "title": "Aprovar comissão de Rafael Mendes · Consultoria IA (R$ 74,55)",
+        "rationale": "Comissão referente à venda de OdontoPrime Clínicas está dentro do teto de confiança (R$ 500,00) para parceiro ativo.",
+        "suggestedNextStep": "Aprovar comissão para liberação no próximo repasse PIX.",
+        "impactBRL": 74.55,
+        "confidencePercent": 98,
+        "tenantName": "OdontoPrime Clínicas",
+        "commissionId": "comm-tx-2026-12-03",
+        "mandateId": "auto_approve_commissions",
+        "executionKind": "approve_commission",
+        "requiresApproval": false,
+        "status": "pendente",
+        "createdAt": "2026-12-11T23:02:21.732Z"
+      }
+    ],
+    "auditLog": [],
+    "latestBriefing": {
+      "generatedAt": "2026-12-11T22:50:00.894Z",
+      "source": "analise_estruturada",
+      "headline": "3 alerta(s) crítico(s) detectado(s) — R$ 394,00 de MRR sob proteção ativa",
+      "executiveSummary": "MRR atual consolidado em R$ 2.481,00 (4 pagantes ativos). Identifiquei R$ 394,00 em risco de churn/vencimento e preparei ações imediatas de contenção. Mapeadas oportunidades de upgrade/conversão de até +R$ 797,00/mês. No modo \"hibrido\", 11 ação(ões) podem ser executadas automaticamente pelo seu Funcionário de IA e 2 aguardam sua aprovação em 1 clique.",
+      "topPriorities": [
+        "Proteger MRR de Solar Sul Engenharia (R$ 197,00/mês) — Estender carência segura (+48h) e registrar alerta preventivo.",
+        "Diagnóstico de estabilidade — Advocacia & Escritórios Jurídicos — Executar pulso de diagnóstico & telemetria no agente.",
+        "Diagnóstico de estabilidade — Solar Horizonte Engenharia — Executar pulso de diagnóstico & telemetria no agente."
+      ],
+      "trustScorePercent": 97,
+      "fleetHealthScore": 74
+    },
+    "lastAuditAt": "2026-12-11T22:50:00.894Z"
   }
 }

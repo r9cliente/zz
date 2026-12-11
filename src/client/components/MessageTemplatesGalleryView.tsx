@@ -1,54 +1,64 @@
-import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
-  AlertTriangle,
+  AlertCircle,
   Check,
+  CheckCheck,
   Clock,
   Copy,
+  FileText,
+  Layers,
+  Loader2,
   MessageSquare,
-  Pencil,
-  Plus,
-  Scale,
+  PenLine,
+  RefreshCw,
   Search,
   Send,
-  ShieldCheck,
-  Smile,
+  Sparkles,
   Trash2,
+  User,
+  Wand2,
   X,
 } from 'lucide-react';
 import type { Lead } from '../../shared/consortium';
+import type { NichePreset } from '../../shared/niches';
 import {
-  TEMPLATE_AUDIENCE_LABELS,
+  NICHE_AI_PROMPT_SUGGESTIONS,
   TEMPLATE_CATEGORY_LABELS,
-  WHATSAPP_TEMPLATE_GALLERY,
+  TEMPLATE_TONE_LABELS,
   buildDefaultVariableValues,
   extractTemplateVariables,
   filterTemplateGallery,
+  getCategoriesForNiche,
+  getTemplatesForTenant,
   renderWhatsAppTemplate,
   validateCustomTemplateInput,
-  type TemplateAudience,
   type TemplateCategory,
+  type TemplateTone,
   type WhatsAppMessageTemplate,
 } from '../../shared/messageTemplates';
 
 interface MessageTemplatesGalleryViewProps {
+  activeNiche: Pick<NichePreset, 'id' | 'name' | 'sector' | 'tagline'>;
   companyName: string;
   leads: Lead[];
   whatsappConnected: boolean;
   customTemplates: WhatsAppMessageTemplate[];
   onSaveCustomTemplates: (templates: WhatsAppMessageTemplate[]) => Promise<void>;
+  onGenerateAiTemplate: (payload: {
+    brief: string;
+    tone: TemplateTone;
+    category?: TemplateCategory;
+  }) => Promise<{ template: WhatsAppMessageTemplate; modelUsed: string }>;
   onSendToLead: (leadId: string, text: string) => Promise<void>;
-  onOpenLeadConversation: (leadId: string) => void;
+  onOpenLeadConversation?: (leadId: string) => void;
 }
 
-/**
- * Safely renders WhatsApp *bold* formatting and line breaks as React nodes (never raw HTML).
- */
-function renderFormattedWhatsAppText(text: string): ReactNode[] {
+function renderWhatsAppFormattedText(text: string): ReactNode[] {
   const lines = text.split('\n');
   return lines.map((line, lineIdx) => {
     const parts = line.split(/(\*[^*\n]+\*)/g);
     return (
-      <span key={lineIdx} className="block min-h-[1.15em]">
+      <span key={lineIdx} className="block min-h-[1.1em]">
         {parts.map((part, partIdx) => {
           if (part.startsWith('*') && part.endsWith('*') && part.length > 2) {
             return (
@@ -64,695 +74,924 @@ function renderFormattedWhatsAppText(text: string): ReactNode[] {
   });
 }
 
+const TONE_OPTIONS: Array<{ id: TemplateTone; label: string }> = [
+  { id: 'consultivo', label: 'Consultivo' },
+  { id: 'direto', label: 'Objetivo' },
+  { id: 'acolhedor', label: 'Acolhedor' },
+  { id: 'formal', label: 'Formal' },
+];
+
 export function MessageTemplatesGalleryView({
+  activeNiche,
   companyName,
   leads,
   whatsappConnected,
   customTemplates,
   onSaveCustomTemplates,
+  onGenerateAiTemplate,
   onSendToLead,
   onOpenLeadConversation,
 }: MessageTemplatesGalleryViewProps) {
-  const allTemplates = useMemo(
-    () => [...customTemplates, ...WHATSAPP_TEMPLATE_GALLERY],
-    [customTemplates],
-  );
-
-  const [audienceFilter, setAudienceFilter] = useState<TemplateAudience>('advogados');
-  const [categoryFilter, setCategoryFilter] = useState<'todas' | TemplateCategory>('todas');
+  const [categoryFilter, setCategoryFilter] = useState<TemplateCategory | 'todas'>('todas');
+  const [sourceFilter, setSourceFilter] = useState<'todos' | 'custom'>('todos');
   const [search, setSearch] = useState('');
+  const [selectedTemplateId, setSelectedTemplateId] = useState<string>('');
+  const [selectedLeadId, setSelectedLeadId] = useState<string>(leads[0]?.id ?? '');
+  const [variableValues, setVariableValues] = useState<Record<string, string>>({});
+  const [manualOverride, setManualOverride] = useState<string | null>(null);
 
-  const audienceTemplates = useMemo(
-    () => allTemplates.filter((t) => t.audience === audienceFilter),
-    [allTemplates, audienceFilter],
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [sending, setSending] = useState(false);
+  const [feedback, setFeedback] = useState<{
+    type: 'success' | 'error';
+    text: string;
+    leadId?: string;
+  } | null>(null);
+
+  // AI + Manual Template Creator state
+  const [aiBrief, setAiBrief] = useState('');
+  const [aiTone, setAiTone] = useState<TemplateTone>('consultivo');
+  const [aiPreferredCategory, setAiPreferredCategory] = useState<TemplateCategory | 'auto'>('auto');
+  const [aiGenerating, setAiGenerating] = useState(false);
+  const [creatorError, setCreatorError] = useState<string | null>(null);
+  const [draftMode, setDraftMode] = useState<'closed' | 'ai_review' | 'manual'>('closed');
+  const [draftTitle, setDraftTitle] = useState('');
+  const [draftCategory, setDraftCategory] = useState<TemplateCategory>('boas_vindas');
+  const [draftTiming, setDraftTiming] = useState('');
+  const [draftRecommendedUse, setDraftRecommendedUse] = useState('');
+  const [draftBody, setDraftBody] = useState('');
+  const [draftAiGenerated, setDraftAiGenerated] = useState(false);
+  const [draftVariables, setDraftVariables] = useState<WhatsAppMessageTemplate['variables']>([]);
+  const [savingDraft, setSavingDraft] = useState(false);
+
+  const nicheCategories = useMemo(
+    () => getCategoriesForNiche(activeNiche.id),
+    [activeNiche.id],
   );
+
+  // Strict tenant-relational list: ONLY templates matching the active tenant's niche + its own custom templates
+  const tenantTemplates = useMemo(
+    () => getTemplatesForTenant(activeNiche.id, customTemplates),
+    [activeNiche.id, customTemplates],
+  );
+
+  const tenantCustomTemplates = useMemo(
+    () => tenantTemplates.filter((t) => t.isCustom),
+    [tenantTemplates],
+  );
+  const builtInCount = tenantTemplates.length - tenantCustomTemplates.length;
+
+  const availableCategories = useMemo(() => {
+    const present = new Set(tenantTemplates.map((t) => t.category));
+    return nicheCategories.filter((cat) => present.has(cat));
+  }, [tenantTemplates, nicheCategories]);
+
+  const categoryCounts = useMemo(() => {
+    const counts: Partial<Record<TemplateCategory, number>> = {};
+    for (const tpl of tenantTemplates) {
+      if (sourceFilter === 'custom' && !tpl.isCustom) continue;
+      counts[tpl.category] = (counts[tpl.category] ?? 0) + 1;
+    }
+    return counts;
+  }, [tenantTemplates, sourceFilter]);
 
   const filteredTemplates = useMemo(
     () =>
-      filterTemplateGallery(allTemplates, {
-        audience: audienceFilter,
+      filterTemplateGallery(tenantTemplates, {
+        nicheId: activeNiche.id,
         category: categoryFilter,
         search,
+        onlyCustom: sourceFilter === 'custom',
       }),
-    [allTemplates, audienceFilter, categoryFilter, search],
+    [tenantTemplates, activeNiche.id, categoryFilter, search, sourceFilter],
   );
-
-  const [selectedId, setSelectedId] = useState<string>(
-    () =>
-      WHATSAPP_TEMPLATE_GALLERY.find((t) => t.audience === 'advogados')?.id ??
-      WHATSAPP_TEMPLATE_GALLERY[0].id,
-  );
-  const [selectedLeadId, setSelectedLeadId] = useState<string>(leads[0]?.id ?? '');
-  const [varValues, setVarValues] = useState<Record<string, string>>({});
-  const [customBodyOverride, setCustomBodyOverride] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
-  const [sending, setSending] = useState(false);
-  const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string; sentLeadId?: string } | null>(
-    null,
-  );
-
-  // New custom template composer
-  const [createOpen, setCreateOpen] = useState(false);
-  const [newTitle, setNewTitle] = useState('');
-  const [newAudience, setNewAudience] = useState<TemplateAudience>('advogados');
-  const [newCategory, setNewCategory] = useState<TemplateCategory>('peticao_protocolo');
-  const [newTiming, setNewTiming] = useState('');
-  const [newBody, setNewBody] = useState('');
-  const [savingCustom, setSavingCustom] = useState(false);
-  const [createError, setCreateError] = useState<string | null>(null);
 
   const selectedTemplate = useMemo(
     () =>
-      filteredTemplates.find((t) => t.id === selectedId) ??
-      audienceTemplates.find((t) => t.id === selectedId) ??
+      filteredTemplates.find((t) => t.id === selectedTemplateId) ??
+      tenantTemplates.find((t) => t.id === selectedTemplateId) ??
       filteredTemplates[0] ??
-      audienceTemplates[0] ??
-      allTemplates[0],
-    [allTemplates, audienceTemplates, filteredTemplates, selectedId],
+      tenantTemplates[0] ??
+      null,
+    [filteredTemplates, tenantTemplates, selectedTemplateId],
   );
 
   const selectedLead = useMemo(
-    () => leads.find((l) => l.id === selectedLeadId) ?? null,
+    () => leads.find((l) => l.id === selectedLeadId) ?? leads[0] ?? null,
     [leads, selectedLeadId],
   );
 
-  // Sync default variable values when template, lead, or company changes
+  // Reset filters & selection cleanly when the active tenant niche changes
+  useEffect(() => {
+    setCategoryFilter('todas');
+    setSourceFilter('todos');
+    setSearch('');
+    setDraftCategory(nicheCategories[0] ?? 'boas_vindas');
+    setAiPreferredCategory('auto');
+    setDraftMode('closed');
+    setCreatorError(null);
+  }, [activeNiche.id, nicheCategories]);
+
+  useEffect(() => {
+    if (selectedTemplate && selectedTemplate.id !== selectedTemplateId) {
+      setSelectedTemplateId(selectedTemplate.id);
+    }
+  }, [selectedTemplate, selectedTemplateId]);
+
+  useEffect(() => {
+    if (!selectedLead && leads[0]) {
+      setSelectedLeadId(leads[0].id);
+    }
+  }, [leads, selectedLead]);
+
   useEffect(() => {
     if (!selectedTemplate) return;
-    setVarValues(
+    setVariableValues(
       buildDefaultVariableValues(selectedTemplate, {
         companyName,
         lead: selectedLead,
       }),
     );
-    setCustomBodyOverride(null);
-  }, [selectedTemplate, selectedLead, companyName]);
+    setManualOverride(null);
+  }, [selectedTemplate?.id, selectedLead?.id, companyName]);
 
-  // Keep selectedLeadId valid if leads list changes
-  useEffect(() => {
-    if (leads.length > 0 && !leads.some((l) => l.id === selectedLeadId)) {
-      setSelectedLeadId(leads[0].id);
-    }
-  }, [leads, selectedLeadId]);
-
-  const activeTemplateVariables = useMemo(() => {
-    if (!selectedTemplate) return [];
-    const keys = extractTemplateVariables(selectedTemplate.body);
-    const labelMap = new Map(selectedTemplate.variables.map((v) => [v.key, v]));
-    return keys.map((key) => ({
-      key,
-      label:
-        labelMap.get(key)?.label ??
-        key.replace(/_/g, ' ').replace(/^\w/, (c) => c.toUpperCase()),
-      example: labelMap.get(key)?.example ?? '',
-    }));
-  }, [selectedTemplate]);
-
-  const renderedPreview = useMemo(() => {
+  const renderedText = useMemo(() => {
+    if (manualOverride !== null) return manualOverride;
     if (!selectedTemplate) return '';
-    if (customBodyOverride !== null) return customBodyOverride;
-    return renderWhatsAppTemplate(selectedTemplate.body, varValues);
-  }, [selectedTemplate, customBodyOverride, varValues]);
+    return renderWhatsAppTemplate(selectedTemplate.body, variableValues);
+  }, [manualOverride, selectedTemplate, variableValues]);
 
-  const handleCopy = async () => {
-    if (!renderedPreview.trim()) return;
+  const detectedDraftVars = useMemo(() => extractTemplateVariables(draftBody), [draftBody]);
+
+  const quickSuggestions = NICHE_AI_PROMPT_SUGGESTIONS[activeNiche.id] ?? [];
+
+  const handleCopyText = async (text: string, id: string) => {
     try {
-      await navigator.clipboard.writeText(renderedPreview);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
+      await navigator.clipboard.writeText(text);
+      setCopiedId(id);
+      setTimeout(() => setCopiedId((prev) => (prev === id ? null : prev)), 2000);
     } catch {
-      setFeedback({ type: 'err', text: 'Não foi possível copiar automaticamente. Selecione o texto na prévia.' });
+      setFeedback({
+        type: 'error',
+        text: 'Não foi possível copiar automaticamente. Selecione o texto da prévia.',
+      });
     }
   };
 
-  const handleSend = async () => {
+  const handleSendToSelectedLead = async () => {
     if (!selectedLead) {
-      setFeedback({ type: 'err', text: 'Selecione um lead destinatário para enviar a mensagem.' });
+      setFeedback({
+        type: 'error',
+        text: 'Cadastre ou selecione um contato para enviar este modelo.',
+      });
       return;
     }
-    if (!renderedPreview.trim()) return;
+    const textToSend = renderedText.trim();
+    if (!textToSend) return;
     setSending(true);
     setFeedback(null);
     try {
-      await onSendToLead(selectedLead.id, renderedPreview.trim());
+      await onSendToLead(selectedLead.id, textToSend);
       setFeedback({
-        type: 'ok',
+        type: 'success',
         text: whatsappConnected
-          ? `Mensagem enviada no WhatsApp de ${selectedLead.name}.`
-          : `Mensagem registrada na conversa de ${selectedLead.name} (conecte o WhatsApp para entrega imediata no aparelho).`,
-        sentLeadId: selectedLead.id,
+          ? `Mensagem enviada via WhatsApp para ${selectedLead.name}.`
+          : `Mensagem registrada na conversa de ${selectedLead.name} (conecte o WhatsApp para disparo real).`,
+        leadId: selectedLead.id,
       });
     } catch (err) {
       setFeedback({
-        type: 'err',
-        text: err instanceof Error ? err.message : 'Falha ao enviar mensagem para o lead.',
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Erro ao enviar mensagem.',
       });
     } finally {
       setSending(false);
     }
   };
 
-  const handleCreateCustomTemplate = async (e: FormEvent) => {
-    e.preventDefault();
-    setCreateError(null);
-    const check = validateCustomTemplateInput({
-      title: newTitle,
-      body: newBody,
-      audience: newAudience,
-      category: newCategory,
-      timingHint: newTiming,
-    });
-    if (!check.valid) {
-      setCreateError(check.error);
+  const handleGenerateWithAi = async (briefOverride?: string) => {
+    const promptText = (briefOverride ?? aiBrief).trim();
+    if (promptText.length < 5) {
+      setCreatorError('Escreva pelo menos uma frase curta descrevendo a mensagem desejada.');
       return;
     }
-
-    setSavingCustom(true);
+    if (briefOverride) {
+      setAiBrief(briefOverride);
+    }
+    setAiGenerating(true);
+    setCreatorError(null);
     try {
-      const nextList = [check.template, ...customTemplates];
-      await onSaveCustomTemplates(nextList);
-      setSelectedId(check.template.id);
-      setAudienceFilter(check.template.audience);
-      setCategoryFilter('todas');
-      setSearch('');
-      setNewTitle('');
-      setNewTiming('');
-      setNewBody('');
-      setCreateOpen(false);
-      setFeedback({
-        type: 'ok',
-        text: `Modelo "${check.template.title}" salvo na biblioteca da sua equipe.`,
+      const res = await onGenerateAiTemplate({
+        brief: promptText,
+        tone: aiTone,
+        category: aiPreferredCategory === 'auto' ? undefined : aiPreferredCategory,
       });
+      setDraftTitle(res.template.title);
+      setDraftCategory(res.template.category);
+      setDraftTiming(res.template.timingHint);
+      setDraftRecommendedUse(res.template.recommendedUse);
+      setDraftBody(res.template.body);
+      setDraftVariables(res.template.variables);
+      setDraftAiGenerated(true);
+      setDraftMode('ai_review');
     } catch (err) {
-      setCreateError(
-        err instanceof Error ? err.message : 'Não foi possível salvar o modelo personalizado.',
+      setCreatorError(
+        err instanceof Error
+          ? err.message
+          : 'Não foi possível gerar o modelo com IA agora. Verifique sua chave Gemini.',
       );
     } finally {
-      setSavingCustom(false);
+      setAiGenerating(false);
     }
   };
 
-  const handleDeleteCustom = async (tplId: string) => {
-    const nextList = customTemplates.filter((t) => t.id !== tplId);
-    try {
-      await onSaveCustomTemplates(nextList);
-      if (selectedId === tplId) {
-        setSelectedId(WHATSAPP_TEMPLATE_GALLERY[0].id);
-      }
-      setFeedback({ type: 'ok', text: 'Modelo personalizado removido.' });
-    } catch (err) {
-      setFeedback({
-        type: 'err',
-        text: err instanceof Error ? err.message : 'Falha ao remover modelo.',
-      });
-    }
-  };
-
-  const categoryEntries = useMemo(() => {
-    const validCategories = new Set(audienceTemplates.map((t) => t.category));
-    return (Object.entries(TEMPLATE_CATEGORY_LABELS) as Array<[TemplateCategory, string]>).filter(
-      ([catKey]) => validCategories.has(catKey),
+  const handleOpenManualCreator = () => {
+    setCreatorError(null);
+    setDraftTitle('');
+    setDraftCategory(nicheCategories[0] ?? 'boas_vindas');
+    setDraftTiming('Envio sob demanda no WhatsApp');
+    setDraftRecommendedUse(`Modelo criado manualmente para ${activeNiche.name}.`);
+    setDraftBody(
+      `Olá *{{cliente}}*, aqui é da *{{empresa}}*.\n\nEscreva aqui a mensagem ideal para seus contatos usando {{variaveis}} quando quiser personalizar.`,
     );
-  }, [audienceTemplates]);
+    setDraftVariables([]);
+    setDraftAiGenerated(false);
+    setDraftMode('manual');
+  };
 
-  const switchAudience = (nextAudience: TemplateAudience) => {
-    setAudienceFilter(nextAudience);
-    setCategoryFilter('todas');
-    setNewAudience(nextAudience);
-    setNewCategory(nextAudience === 'advogados' ? 'peticao_protocolo' : 'confirmacao_consulta');
-    const firstMatch = allTemplates.find((t) => t.audience === nextAudience);
-    if (firstMatch) {
-      setSelectedId(firstMatch.id);
+  const handleSaveDraftTemplate = async () => {
+    setCreatorError(null);
+    const check = validateCustomTemplateInput({
+      title: draftTitle,
+      nicheId: activeNiche.id,
+      audience: activeNiche.id,
+      category: draftCategory,
+      timingHint: draftTiming,
+      recommendedUse: draftRecommendedUse,
+      body: draftBody,
+      variables: draftVariables,
+      aiGenerated: draftAiGenerated,
+    });
+    if (!check.valid) {
+      setCreatorError(check.error);
+      return;
+    }
+    setSavingDraft(true);
+    try {
+      const nextTemplate: WhatsAppMessageTemplate = {
+        ...check.template,
+        id: `tpl-${draftAiGenerated ? 'ai' : 'custom'}-${Date.now()}`,
+        isCustom: true,
+        aiGenerated: draftAiGenerated,
+      };
+      await onSaveCustomTemplates([nextTemplate, ...customTemplates]);
+      setCategoryFilter('todas');
+      setSourceFilter('todos');
+      setSelectedTemplateId(nextTemplate.id);
+      setDraftMode('closed');
+      setAiBrief('');
+      setFeedback({
+        type: 'success',
+        text: `Modelo "${nextTemplate.title}" salvo na sua galeria de ${activeNiche.name}.`,
+      });
+    } catch (err) {
+      setCreatorError(err instanceof Error ? err.message : 'Erro ao salvar modelo.');
+    } finally {
+      setSavingDraft(false);
+    }
+  };
+
+  const handleDeleteCustomTemplate = async (templateId: string) => {
+    const next = customTemplates.filter((t) => t.id !== templateId);
+    await onSaveCustomTemplates(next);
+    if (selectedTemplateId === templateId) {
+      const fallback = tenantTemplates.find((t) => t.id !== templateId);
+      setSelectedTemplateId(fallback?.id ?? '');
     }
   };
 
   return (
     <div className="space-y-6">
-      {/* Profession-Focused Header */}
-      <header className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-slate-200 pb-4">
-        <div className="space-y-1">
-          <h1 className="text-xl font-semibold text-slate-900">
-            {audienceFilter === 'advogados'
-              ? 'Galeria de Modelos WhatsApp — Escritórios de Advocacia'
-              : 'Galeria de Modelos WhatsApp — Clínicas Odontológicas'}
+      {/* Clean Contextual Header */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <div className="flex items-center gap-2 text-xs font-semibold text-emerald-700">
+            <Layers className="h-3.5 w-3.5 text-emerald-600" />
+            <span>{activeNiche.name}</span>
+            <span className="text-slate-300">·</span>
+            <span className="font-medium text-slate-500">{companyName}</span>
+          </div>
+          <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-900">
+            Galeria de Modelos WhatsApp
           </h1>
-          <p className="text-sm text-slate-600">
-            {audienceFilter === 'advogados'
-              ? 'Mensagens prontas com variáveis dinâmicas para protocolo de petições, coleta de documentos, procurações, reuniões e audiências (ética OAB — Provimento 205/2021).'
-              : 'Mensagens prontas com variáveis dinâmicas para confirmação de consultas anti-falta, preparo pós-operatório, retorno semestral de profilaxia e orçamentos (ética CRO).'}
+          <p className="mt-1 text-sm text-slate-600">
+            Modelos exclusivos para <span className="font-semibold text-slate-900">{activeNiche.name}</span>{' '}
+            ({builtInCount} prontos do setor
+            {tenantCustomTemplates.length > 0
+              ? ` · ${tenantCustomTemplates.length} criado${tenantCustomTemplates.length === 1 ? '' : 's'} por você`
+              : ''}
+            ).
           </p>
         </div>
 
-        <div className="flex items-center gap-3 shrink-0">
-          <span className="text-xs font-mono tabular-nums text-slate-500">
-            {filteredTemplates.length} de {audienceTemplates.length} modelos
-          </span>
-          <button
-            type="button"
-            onClick={() => {
-              setCreateOpen((v) => !v);
-              setCreateError(null);
-            }}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
-          >
-            {createOpen ? <X className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
-            {createOpen ? 'Fechar formulário' : 'Novo modelo'}
-          </button>
-        </div>
-      </header>
-
-      {/* Global Feedback Banner */}
-      {feedback && (
-        <div
-          role={feedback.type === 'err' ? 'alert' : 'status'}
-          className={`px-4 py-2.5 rounded-lg border text-xs font-medium flex flex-wrap items-center justify-between gap-2 ${
-            feedback.type === 'ok'
-              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-              : 'bg-red-50 border-red-200 text-red-800'
-          }`}
+        <button
+          type="button"
+          onClick={draftMode === 'manual' ? () => setDraftMode('closed') : handleOpenManualCreator}
+          className="inline-flex items-center justify-center gap-2 self-start rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-xs transition hover:border-slate-400 hover:bg-slate-50 sm:self-auto"
         >
-          <span className="inline-flex items-center gap-2">
-            {feedback.type === 'ok' ? (
-              <Check className="w-4 h-4 shrink-0" />
-            ) : (
-              <AlertTriangle className="w-4 h-4 shrink-0" />
-            )}
-            {feedback.text}
-          </span>
-          {feedback.sentLeadId && (
+          <PenLine className="h-3.5 w-3.5 text-slate-500" />
+          {draftMode === 'manual' ? 'Fechar editor manual' : 'Escrever manualmente'}
+        </button>
+      </div>
+
+      {/* Prominent, Effortless AI Template Creator */}
+      <section className="rounded-2xl border border-emerald-200 bg-gradient-to-br from-white via-white to-emerald-50/60 p-5 shadow-xs">
+        <div className="flex items-start gap-3">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-white shadow-xs">
+            <Sparkles className="h-5 w-5" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <h2 className="text-sm font-bold text-slate-900">
+              Criar novo modelo com IA em segundos
+            </h2>
+            <p className="mt-0.5 text-xs text-slate-600">
+              Digite um texto breve com sua ideia — a IA escreve no formato ideal de WhatsApp para{' '}
+              <span className="font-semibold text-slate-800">{companyName}</span> e já prepara os
+              campos dinâmicos automaticamente.
+            </p>
+          </div>
+        </div>
+
+        <div className="mt-4 space-y-3">
+          <div className="flex flex-col gap-2.5 lg:flex-row">
+            <textarea
+              rows={2}
+              value={aiBrief}
+              onChange={(e) => setAiBrief(e.target.value)}
+              onKeyDown={(e) => {
+                if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && !aiGenerating) {
+                  e.preventDefault();
+                  void handleGenerateWithAi();
+                }
+              }}
+              placeholder={
+                quickSuggestions[0]
+                  ? `Ex: ${quickSuggestions[0]}`
+                  : 'Descreva em 1 frase a mensagem que você quer enviar no WhatsApp...'
+              }
+              className="min-h-[78px] flex-1 resize-none rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm leading-snug text-slate-900 placeholder:text-slate-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 focus:outline-none lg:min-h-[58px]"
+            />
             <button
               type="button"
-              onClick={() => onOpenLeadConversation(feedback.sentLeadId!)}
-              className="text-xs font-semibold text-emerald-900 underline cursor-pointer"
+              disabled={aiGenerating || aiBrief.trim().length < 5}
+              onClick={() => void handleGenerateWithAi()}
+              className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-emerald-600 px-5 py-3 text-sm font-semibold text-white shadow-xs transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:bg-emerald-600/45 lg:min-w-[205px]"
             >
-              Abrir conversa →
+              {aiGenerating ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  Criando modelo...
+                </>
+              ) : (
+                <>
+                  <Wand2 className="h-4 w-4" />
+                  Gerar modelo com IA
+                </>
+              )}
             </button>
-          )}
-        </div>
-      )}
-
-      {/* Collapsible Custom Template Creator */}
-      {createOpen && (
-        <form
-          onSubmit={(e) => void handleCreateCustomTemplate(e)}
-          className="bg-white border border-slate-200 rounded-lg p-5 space-y-4"
-        >
-          <div className="flex items-center justify-between gap-2">
-            <div>
-              <h2 className="text-sm font-semibold text-slate-900">
-                Criar modelo personalizado para sua equipe
-              </h2>
-              <p className="text-xs text-slate-500">
-                Use variáveis entre chaves duplas, como <code className="font-mono">{'{{cliente}}'}</code>, <code className="font-mono">{'{{data}}'}</code> ou <code className="font-mono">{'{{numero_processo}}'}</code>.
-              </p>
-            </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-            <div>
-              <label htmlFor="custom-tpl-title" className="block text-xs font-medium text-slate-700 mb-1">
-                Título do modelo
-              </label>
-              <input
-                id="custom-tpl-title"
-                type="text"
-                placeholder="Ex: Aviso de Alvará Expedido"
-                value={newTitle}
-                onChange={(e) => setNewTitle(e.target.value)}
-                className="w-full px-3 py-2 text-xs border border-slate-300 rounded-md"
-              />
-            </div>
+          {/* Controls + 1-click Niche Suggestions */}
+          <div className="flex flex-col gap-3 border-t border-slate-200/80 pt-3 lg:flex-row lg:items-center lg:justify-between">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[11px] font-semibold text-slate-500">Tom:</span>
+              <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100/80 p-0.5">
+                {TONE_OPTIONS.map((tone) => (
+                  <button
+                    key={tone.id}
+                    type="button"
+                    onClick={() => setAiTone(tone.id)}
+                    className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition ${
+                      aiTone === tone.id
+                        ? 'bg-white text-emerald-700 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    {tone.label}
+                  </button>
+                ))}
+              </div>
 
-            <div>
-              <label htmlFor="custom-tpl-audience" className="block text-xs font-medium text-slate-700 mb-1">
-                Especialidade
-              </label>
               <select
-                id="custom-tpl-audience"
-                value={newAudience}
-                onChange={(e) => setNewAudience(e.target.value as TemplateAudience)}
-                className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-md"
+                value={aiPreferredCategory}
+                onChange={(e) =>
+                  setAiPreferredCategory(e.target.value as TemplateCategory | 'auto')
+                }
+                aria-label="Categoria preferida para o modelo"
+                className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-medium text-slate-700 focus:border-emerald-500 focus:outline-none"
               >
-                <option value="advogados">Advogados & Escritórios</option>
-                <option value="dentistas">Dentistas & Clínicas</option>
-              </select>
-            </div>
-
-            <div>
-              <label htmlFor="custom-tpl-category" className="block text-xs font-medium text-slate-700 mb-1">
-                Categoria
-              </label>
-              <select
-                id="custom-tpl-category"
-                value={newCategory}
-                onChange={(e) => setNewCategory(e.target.value as TemplateCategory)}
-                className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-md"
-              >
-                {categoryEntries.map(([key, label]) => (
-                  <option key={key} value={key}>
-                    {label}
+                <option value="auto">Categoria: IA escolhe</option>
+                {nicheCategories.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {TEMPLATE_CATEGORY_LABELS[cat]}
                   </option>
                 ))}
               </select>
             </div>
+
+            {quickSuggestions.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[11px] font-medium text-slate-500">Ideias rápidas:</span>
+                {quickSuggestions.map((suggestion, idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    disabled={aiGenerating}
+                    onClick={() => setAiBrief(suggestion)}
+                    className="max-w-[260px] truncate rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 transition hover:border-emerald-400 hover:bg-emerald-50/70 hover:text-emerald-800 disabled:opacity-50"
+                    title={suggestion}
+                  >
+                    {suggestion}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
 
-          <div>
-            <label htmlFor="custom-tpl-timing" className="block text-xs font-medium text-slate-700 mb-1">
-              Momento ideal de envio (opcional)
-            </label>
-            <input
-              id="custom-tpl-timing"
-              type="text"
-              placeholder="Ex: Assim que sair a expedição no PJe"
-              value={newTiming}
-              onChange={(e) => setNewTiming(e.target.value)}
-              className="w-full px-3 py-2 text-xs border border-slate-300 rounded-md"
-            />
-          </div>
-
-          <div>
-            <label htmlFor="custom-tpl-body" className="block text-xs font-medium text-slate-700 mb-1">
-              Texto da mensagem (use *asteriscos* para negrito no WhatsApp)
-            </label>
-            <textarea
-              id="custom-tpl-body"
-              rows={4}
-              placeholder="Olá {{cliente}}, temos uma atualização importante no processo {{numero_processo}} pela *{{empresa}}*..."
-              value={newBody}
-              onChange={(e) => setNewBody(e.target.value)}
-              className="w-full px-3 py-2 text-xs border border-slate-300 rounded-md font-sans"
-            />
-          </div>
-
-          {createError && (
-            <p role="alert" className="text-xs font-medium text-red-700">
-              {createError}
-            </p>
+          {creatorError && (
+            <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-700">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
+              <span>{creatorError}</span>
+            </div>
           )}
 
-          <div className="flex items-center justify-end gap-2">
-            <button
-              type="button"
-              onClick={() => setCreateOpen(false)}
-              className="px-3.5 py-2 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer"
-            >
-              Cancelar
-            </button>
-            <button
-              type="submit"
-              disabled={savingCustom}
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg cursor-pointer disabled:opacity-60"
-            >
-              <Check className="w-3.5 h-3.5" />
-              {savingCustom ? 'Salvando...' : 'Salvar modelo'}
-            </button>
-          </div>
-        </form>
-      )}
+          {/* Review & Save Draft Drawer (AI Generated or Manual) */}
+          {draftMode !== 'closed' && (
+            <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50/90 p-4">
+              <div className="mb-3 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-bold text-slate-900">
+                    {draftMode === 'ai_review'
+                      ? 'Rascunho gerado pela IA — revise e salve'
+                      : 'Criar modelo manual'}
+                  </span>
+                  {draftMode === 'ai_review' && (
+                    <span className="rounded bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-800">
+                      {TEMPLATE_TONE_LABELS[aiTone]}
+                    </span>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setDraftMode('closed')}
+                  className="rounded-lg p-1 text-slate-400 hover:bg-slate-200 hover:text-slate-700"
+                  aria-label="Fechar rascunho"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
 
-      {/* Filter Bar */}
-      <section className="bg-white border border-slate-200 rounded-lg p-4 space-y-3">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          {/* Audience Segmented Control (Strictly one profession at a time) */}
-          <div
-            role="tablist"
-            aria-label="Selecionar área profissional"
-            className="inline-flex flex-wrap p-1 bg-slate-100 rounded-lg border border-slate-200/70 gap-1"
-          >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={audienceFilter === 'advogados'}
-              onClick={() => switchAudience('advogados')}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap cursor-pointer ${
-                audienceFilter === 'advogados'
-                  ? 'bg-slate-900 text-white shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <Scale className="w-3.5 h-3.5" />
-              Modelos para Advogados
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={audienceFilter === 'dentistas'}
-              onClick={() => switchAudience('dentistas')}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap cursor-pointer ${
-                audienceFilter === 'dentistas'
-                  ? 'bg-emerald-700 text-white shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <Smile className="w-3.5 h-3.5" />
-              Modelos para Dentistas
-            </button>
-          </div>
+              <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+                <div className="space-y-3 lg:col-span-7">
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                    <div>
+                      <label className="mb-1 block text-[11px] font-semibold text-slate-600">
+                        Título do modelo
+                      </label>
+                      <input
+                        type="text"
+                        value={draftTitle}
+                        onChange={(e) => setDraftTitle(e.target.value)}
+                        placeholder="Ex: Aprovação na Concessionária"
+                        className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-emerald-500 focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[11px] font-semibold text-slate-600">
+                        Categoria
+                      </label>
+                      <select
+                        value={draftCategory}
+                        onChange={(e) => setDraftCategory(e.target.value as TemplateCategory)}
+                        className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-emerald-500 focus:outline-none"
+                      >
+                        {nicheCategories.map((cat) => (
+                          <option key={cat} value={cat}>
+                            {TEMPLATE_CATEGORY_LABELS[cat]}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
 
-          {/* Search */}
-          <div className="relative w-full lg:w-72">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <label htmlFor="tpl-search" className="sr-only">
-              Buscar modelo de mensagem
-            </label>
-            <input
-              id="tpl-search"
-              type="search"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder={
-                audienceFilter === 'advogados'
-                  ? 'Buscar petição, PJe, procuração, audiência...'
-                  : 'Buscar avaliação, profilaxia, retorno, pós-op...'
-              }
-              className="w-full pl-9 pr-3 py-2 text-xs border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
-            />
-          </div>
-        </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-semibold text-slate-600">
+                      Quando usar (dica rápida)
+                    </label>
+                    <input
+                      type="text"
+                      value={draftTiming}
+                      onChange={(e) => setDraftTiming(e.target.value)}
+                      placeholder="Ex: Assim que o parecer de acesso for liberado"
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-emerald-500 focus:outline-none"
+                    />
+                  </div>
 
-        {/* Category Filter Tabs */}
-        <div
-          role="tablist"
-          aria-label="Filtrar por categoria"
-          className="flex flex-nowrap sm:flex-wrap items-center gap-1.5 pt-2 border-t border-slate-100 overflow-x-auto"
-        >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={categoryFilter === 'todas'}
-            onClick={() => setCategoryFilter('todas')}
-            className={`px-2.5 py-1 text-xs font-medium rounded-md border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-              categoryFilter === 'todas'
-                ? 'bg-slate-900 text-white border-slate-900'
-                : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
-            }`}
-          >
-            Todas categorias
-          </button>
-          {categoryEntries.map(([catKey, catLabel]) => (
-            <button
-              key={catKey}
-              type="button"
-              role="tab"
-              aria-selected={categoryFilter === catKey}
-              onClick={() => setCategoryFilter(catKey)}
-              className={`px-2.5 py-1 text-xs font-medium rounded-md border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                categoryFilter === catKey
-                  ? 'bg-slate-900 text-white border-slate-900'
-                  : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
-              }`}
-            >
-              {catLabel}
-            </button>
-          ))}
+                  <div>
+                    <div className="mb-1 flex items-center justify-between">
+                      <label className="text-[11px] font-semibold text-slate-600">
+                        Texto da mensagem (use {'{{variavel}}'} para campos dinâmicos)
+                      </label>
+                      <span className="text-[10px] font-medium text-slate-500">
+                        {detectedDraftVars.length} campo(s) detectado(s)
+                      </span>
+                    </div>
+                    <textarea
+                      rows={6}
+                      value={draftBody}
+                      onChange={(e) => setDraftBody(e.target.value)}
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-xs leading-relaxed text-slate-900 focus:border-emerald-500 focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                {/* Live WhatsApp Preview of the Draft */}
+                <div className="flex flex-col justify-between rounded-xl border border-slate-200 bg-[#efeae2] p-3.5 lg:col-span-5">
+                  <div>
+                    <div className="mb-2 flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-slate-600">
+                      <span>Prévia no WhatsApp</span>
+                      <span>{activeNiche.name}</span>
+                    </div>
+                    <div className="rounded-xl rounded-tr-none bg-[#d9fdd3] px-3.5 py-2.5 text-xs leading-relaxed text-slate-900 shadow-xs">
+                      {draftBody.trim() ? (
+                        renderWhatsAppFormattedText(draftBody)
+                      ) : (
+                        <span className="text-slate-500">Digite a mensagem ao lado...</span>
+                      )}
+                      <div className="mt-1.5 flex items-center justify-end gap-1 text-[10px] text-slate-500">
+                        <span>agora</span>
+                        <CheckCheck className="h-3.5 w-3.5 text-sky-500" />
+                      </div>
+                    </div>
+                    {detectedDraftVars.length > 0 && (
+                      <div className="mt-3 rounded-lg bg-white/80 px-2.5 py-2 text-[11px] text-slate-600">
+                        <span className="font-semibold text-slate-800">Campos automáticos:</span>{' '}
+                        {detectedDraftVars.map((k) => `{{${k}}}`).join(', ')}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="mt-4 flex flex-wrap items-center justify-end gap-2 border-t border-slate-300/60 pt-3">
+                    {draftMode === 'ai_review' && aiBrief.trim().length >= 5 && (
+                      <button
+                        type="button"
+                        disabled={aiGenerating}
+                        onClick={() => void handleGenerateWithAi()}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-50"
+                      >
+                        <RefreshCw className={`h-3.5 w-3.5 ${aiGenerating ? 'animate-spin' : ''}`} />
+                        Gerar outra
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      disabled={savingDraft}
+                      onClick={() => void handleSaveDraftTemplate()}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-emerald-700 disabled:opacity-50"
+                    >
+                      {savingDraft ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Check className="h-3.5 w-3.5" />
+                      )}
+                      Salvar na galeria
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       </section>
 
-      {/* Main 2-Column Split: Gallery List + Live WhatsApp Composer/Preview */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
-        {/* Left: Template Gallery Cards */}
-        <section aria-label="Lista de modelos" className="xl:col-span-7 space-y-3">
-          {filteredTemplates.length === 0 ? (
-            <div className="bg-white border border-slate-200 rounded-lg p-8 text-center space-y-2">
-              <p className="text-sm font-medium text-slate-900">
-                Nenhum modelo encontrado para esse filtro.
-              </p>
+      {/* Global Feedback Banner */}
+      {feedback && (
+        <div
+          className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 text-xs font-medium ${
+            feedback.type === 'success'
+              ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+              : 'border-rose-200 bg-rose-50 text-rose-800'
+          }`}
+        >
+          <span>{feedback.text}</span>
+          <div className="flex items-center gap-2">
+            {feedback.leadId && onOpenLeadConversation && (
               <button
                 type="button"
-                onClick={() => {
-                  setCategoryFilter('todas');
-                  setSearch('');
-                }}
-                className="px-3 py-1.5 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 rounded-md cursor-pointer"
+                onClick={() => onOpenLeadConversation(feedback.leadId!)}
+                className="rounded-lg border border-emerald-300 bg-white px-2.5 py-1 font-semibold text-emerald-700 hover:bg-emerald-50"
               >
-                Limpar filtros
+                Abrir conversa
               </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setFeedback(null)}
+              className="rounded p-0.5 text-slate-400 hover:text-slate-700"
+              aria-label="Dispensar aviso"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Search & Clean Category Filter Bar */}
+      <div className="space-y-3">
+        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="relative flex-1 sm:max-w-md">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder={`Buscar nos modelos de ${activeNiche.name}...`}
+              className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-3 text-xs text-slate-900 placeholder:text-slate-400 shadow-xs focus:border-emerald-500 focus:outline-none"
+            />
+          </div>
+
+          <div className="inline-flex rounded-xl border border-slate-200 bg-slate-100/80 p-1">
+            <button
+              type="button"
+              onClick={() => setSourceFilter('todos')}
+              className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                sourceFilter === 'todos'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Todos ({tenantTemplates.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setSourceFilter('custom')}
+              className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                sourceFilter === 'custom'
+                  ? 'bg-emerald-600 text-white shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Criados por você ({tenantCustomTemplates.length})
+            </button>
+          </div>
+        </div>
+
+        {/* Categories strictly relevant to this tenant */}
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+          <button
+            type="button"
+            onClick={() => setCategoryFilter('todas')}
+            className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+              categoryFilter === 'todas'
+                ? 'bg-slate-900 text-white'
+                : 'border border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:text-slate-900'
+            }`}
+          >
+            Todas
+          </button>
+          {availableCategories.map((cat) => {
+            const count = categoryCounts[cat] ?? 0;
+            if (count === 0) return null;
+            return (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => setCategoryFilter(cat)}
+                className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                  categoryFilter === cat
+                    ? 'bg-slate-900 text-white'
+                    : 'border border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:text-slate-900'
+                }`}
+              >
+                {TEMPLATE_CATEGORY_LABELS[cat]}{' '}
+                <span className="ml-1 opacity-70">{count}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Main 2-Column Organized Workspace */}
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
+        {/* Left: Scannable Tenant-Only Gallery */}
+        <div className="xl:col-span-7">
+          {filteredTemplates.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center">
+              <FileText className="mx-auto h-9 w-9 text-slate-400" />
+              <p className="mt-3 text-sm font-semibold text-slate-900">
+                {sourceFilter === 'custom'
+                  ? 'Você ainda não criou modelos personalizados'
+                  : 'Nenhum modelo encontrado para esse filtro'}
+              </p>
+              <p className="mt-1 text-xs text-slate-500">
+                {sourceFilter === 'custom'
+                  ? 'Digite uma frase no criador com IA acima e salve seu primeiro modelo exclusivo.'
+                  : 'Limpe a busca ou crie um modelo sob medida com a IA acima.'}
+              </p>
+              {sourceFilter === 'custom' && (
+                <button
+                  type="button"
+                  onClick={() => setSourceFilter('todos')}
+                  className="mt-4 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  Ver modelos prontos de {activeNiche.name}
+                </button>
+              )}
             </div>
           ) : (
-            filteredTemplates.map((tpl) => {
-              const active = selectedTemplate?.id === tpl.id;
-              return (
-                <article
-                  key={tpl.id}
-                  className={`bg-white border rounded-lg p-4 transition-colors ${
-                    active
-                      ? 'border-emerald-600 ring-1 ring-emerald-600/20'
-                      : 'border-slate-200 hover:border-slate-300'
-                  }`}
-                >
-                  <div className="flex items-start justify-between gap-3">
-                    <button
-                      type="button"
-                      onClick={() => setSelectedId(tpl.id)}
-                      className="text-left flex-1 min-w-0 space-y-1.5 cursor-pointer"
-                    >
-                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-500">
-                        <span
-                          className={`font-semibold ${
-                            tpl.audience === 'advogados' ? 'text-slate-900' : 'text-emerald-700'
-                          }`}
-                        >
-                          {TEMPLATE_AUDIENCE_LABELS[tpl.audience]}
+            <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+              {filteredTemplates.map((tpl) => {
+                const isSelected = selectedTemplate?.id === tpl.id;
+                return (
+                  <div
+                    key={tpl.id}
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => setSelectedTemplateId(tpl.id)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        setSelectedTemplateId(tpl.id);
+                      }
+                    }}
+                    className={`group flex cursor-pointer flex-col justify-between rounded-2xl border p-4 text-left transition ${
+                      isSelected
+                        ? 'border-emerald-500 bg-white ring-2 ring-emerald-500/15 shadow-sm'
+                        : 'border-slate-200 bg-white hover:border-slate-300 hover:shadow-xs'
+                    }`}
+                  >
+                    <div>
+                      <div className="flex items-start justify-between gap-2">
+                        <span className="text-[11px] font-semibold text-emerald-700">
+                          {TEMPLATE_CATEGORY_LABELS[tpl.category]}
                         </span>
-                        <span aria-hidden="true">·</span>
-                        <span>{TEMPLATE_CATEGORY_LABELS[tpl.category]}</span>
-                        <span aria-hidden="true">·</span>
-                        <span className="inline-flex items-center gap-1">
-                          <Clock className="w-3 h-3" />
-                          {tpl.timingHint}
-                        </span>
+                        <div className="flex items-center gap-1.5">
+                          {tpl.aiGenerated ? (
+                            <span className="inline-flex items-center gap-1 rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800">
+                              <Sparkles className="h-2.5 w-2.5" />
+                              IA
+                            </span>
+                          ) : tpl.isCustom ? (
+                            <span className="rounded bg-sky-100 px-1.5 py-0.5 text-[10px] font-bold text-sky-800">
+                              Meu modelo
+                            </span>
+                          ) : null}
+
+                          {tpl.isCustom && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void handleDeleteCustomTemplate(tpl.id);
+                              }}
+                              title="Excluir modelo personalizado"
+                              className="rounded-md p-1 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                        </div>
                       </div>
 
-                      <h2 className="text-sm font-semibold text-slate-900">
+                      <h3 className="mt-1.5 text-sm font-bold leading-snug text-slate-900">
                         {tpl.title}
-                      </h2>
+                      </h3>
 
-                      <p className="text-xs text-slate-600 leading-relaxed line-clamp-2">
-                        {tpl.body.replace(/\n+/g, ' ')}
+                      <p className="mt-1 flex items-center gap-1.5 text-[11px] text-slate-500">
+                        <Clock className="h-3 w-3 shrink-0 text-slate-400" />
+                        <span className="truncate">{tpl.timingHint}</span>
                       </p>
 
-                      <div className="pt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500">
-                        <span className="inline-flex items-center gap-1 text-emerald-800 font-medium">
-                          <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-                          {tpl.ethicsNote}
-                        </span>
-                        <span className="font-mono tabular-nums">
-                          {extractTemplateVariables(tpl.body).length} variáveis
-                        </span>
-                      </div>
-                    </button>
+                      <p className="mt-3 line-clamp-3 rounded-xl border border-slate-100 bg-slate-50 px-3 py-2.5 text-xs leading-relaxed text-slate-700">
+                        {tpl.body.replace(/\s*\n+\s*/g, ' ')}
+                      </p>
+                    </div>
 
-                    <div className="flex flex-col items-end gap-2 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => setSelectedId(tpl.id)}
-                        className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap cursor-pointer ${
-                          active
-                            ? 'bg-emerald-700 text-white'
-                            : 'bg-slate-100 text-slate-800 hover:bg-slate-200'
+                    <div className="mt-3 flex items-center justify-between border-t border-slate-100 pt-2.5 text-[11px]">
+                      <span className="text-slate-500">
+                        {tpl.variables.length} campo{tpl.variables.length === 1 ? '' : 's'} dinâmico
+                        {tpl.variables.length === 1 ? '' : 's'}
+                      </span>
+                      <span
+                        className={`font-semibold ${
+                          isSelected
+                            ? 'text-emerald-700'
+                            : 'text-slate-500 group-hover:text-emerald-700'
                         }`}
                       >
-                        {active ? 'Em edição' : 'Usar modelo'}
-                      </button>
-
-                      {tpl.isCustom && (
-                        <button
-                          type="button"
-                          aria-label={`Remover modelo ${tpl.title}`}
-                          onClick={() => void handleDeleteCustom(tpl.id)}
-                          className="p-1 text-slate-400 hover:text-red-600 cursor-pointer"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      )}
+                        {isSelected ? 'Selecionado' : 'Usar →'}
+                      </span>
                     </div>
                   </div>
-                </article>
-              );
-            })
-          )}
-        </section>
-
-        {/* Right: Sticky Live Variables Editor + WhatsApp Preview + Send */}
-        {selectedTemplate && (
-          <aside className="xl:col-span-5 xl:sticky xl:top-4 xl:max-h-[calc(100vh-5rem)] xl:overflow-y-auto bg-white border border-slate-200 rounded-lg">
-            <div className="px-4 py-3 border-b border-slate-200 bg-slate-50/70 space-y-0.5">
-              <div className="flex items-center justify-between gap-2">
-                <p className="text-xs font-semibold text-emerald-700">
-                  Personalizar & Enviar no WhatsApp
-                </p>
-                <span className="text-[11px] font-mono tabular-nums text-slate-500">
-                  {renderedPreview.length} caracteres
-                </span>
-              </div>
-              <h2 className="text-sm font-semibold text-slate-900">
-                {selectedTemplate.title}
-              </h2>
-              <p className="text-xs text-slate-500">{selectedTemplate.recommendedUse}</p>
+                );
+              })}
             </div>
+          )}
+        </div>
 
-            <div className="p-3.5 space-y-3">
-              {/* Target Lead Selector */}
-              <div className="space-y-1">
-                <label
-                  htmlFor="tpl-target-lead"
-                  className="block text-xs font-semibold text-slate-700"
-                >
-                  Lead destinatário (preenche nome automaticamente)
-                </label>
-                <select
-                  id="tpl-target-lead"
-                  value={selectedLeadId}
-                  onChange={(e) => setSelectedLeadId(e.target.value)}
-                  className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md text-slate-900"
-                >
-                  {leads.length === 0 ? (
-                    <option value="">Nenhum lead cadastrado ainda</option>
-                  ) : (
-                    leads.map((lead) => (
-                      <option key={lead.id} value={lead.id}>
-                        {lead.name} ({lead.phone})
-                      </option>
-                    ))
-                  )}
-                </select>
+        {/* Right: Sticky Personalizer & Live WhatsApp Preview */}
+        <div className="xl:col-span-5">
+          {selectedTemplate ? (
+            <div className="sticky top-6 space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+              <div className="border-b border-slate-100 pb-3.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold text-emerald-700">
+                    {TEMPLATE_CATEGORY_LABELS[selectedTemplate.category]}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyText(renderedText, selectedTemplate.id)}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-700 transition hover:border-slate-300 hover:bg-slate-100"
+                  >
+                    {copiedId === selectedTemplate.id ? (
+                      <>
+                        <Check className="h-3.5 w-3.5 text-emerald-600" />
+                        Copiado
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-3.5 w-3.5 text-slate-500" />
+                        Copiar
+                      </>
+                    )}
+                  </button>
+                </div>
+                <h2 className="mt-1 text-base font-bold text-slate-900">
+                  {selectedTemplate.title}
+                </h2>
+                <p className="mt-0.5 text-xs text-slate-500">{selectedTemplate.recommendedUse}</p>
               </div>
 
-              {/* Dynamic Variables Form */}
-              {activeTemplateVariables.length > 0 && customBodyOverride === null && (
-                <div className="space-y-2 pt-2 border-t border-slate-100">
-                  <div className="flex items-center justify-between">
-                    <h3 className="text-xs font-semibold text-slate-700">
-                      Campos do modelo
-                    </h3>
-                    <button
-                      type="button"
-                      onClick={() => setCustomBodyOverride(renderedPreview)}
-                      className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-600 hover:text-slate-900 cursor-pointer"
-                    >
-                      <Pencil className="w-3 h-3" />
-                      Editar texto livre
-                    </button>
+              {/* Lead selector */}
+              <div>
+                <label className="mb-1.5 flex items-center gap-1.5 text-[11px] font-semibold text-slate-700">
+                  <User className="h-3.5 w-3.5 text-emerald-600" />
+                  Destinatário (preenche nome automaticamente)
+                </label>
+                {leads.length > 0 ? (
+                  <select
+                    value={selectedLead?.id ?? ''}
+                    onChange={(e) => setSelectedLeadId(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-900 focus:border-emerald-500 focus:bg-white focus:outline-none"
+                  >
+                    {leads.map((lead) => (
+                      <option key={lead.id} value={lead.id}>
+                        {lead.name} · {lead.phone} ({lead.stage})
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-500">
+                    Nenhum contato cadastrado — preencha os campos e copie o texto pronto.
                   </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    {activeTemplateVariables.map((v) => (
-                      <div key={v.key} className={v.key.includes('link') || v.key.includes('doc') || v.key.includes('resumo') || v.key.includes('proximo') ? 'sm:col-span-2' : ''}>
-                        <label
-                          htmlFor={`tpl-var-${v.key}`}
-                          className="block text-[11px] font-medium text-slate-600 mb-0.5"
-                        >
+                )}
+              </div>
+
+              {/* Dynamic Fields */}
+              {selectedTemplate.variables.length > 0 && (
+                <div>
+                  <div className="mb-2 flex items-center justify-between">
+                    <span className="text-[11px] font-semibold text-slate-700">
+                      Preencher campos
+                    </span>
+                    {manualOverride !== null && (
+                      <button
+                        type="button"
+                        onClick={() => setManualOverride(null)}
+                        className="text-[11px] font-semibold text-emerald-700 hover:underline"
+                      >
+                        Voltar para campos automáticos
+                      </button>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    {selectedTemplate.variables.map((v) => (
+                      <div key={v.key}>
+                        <label className="mb-1 block text-[10px] font-semibold text-slate-500">
                           {v.label}
                         </label>
                         <input
-                          id={`tpl-var-${v.key}`}
                           type="text"
-                          value={varValues[v.key] ?? ''}
+                          value={variableValues[v.key] ?? ''}
+                          onChange={(e) => {
+                            setManualOverride(null);
+                            setVariableValues((prev) => ({
+                              ...prev,
+                              [v.key]: e.target.value,
+                            }));
+                          }}
                           placeholder={v.example}
-                          onChange={(e) =>
-                            setVarValues((prev) => ({ ...prev, [v.key]: e.target.value }))
-                          }
-                          className="w-full px-2.5 py-1 text-xs bg-slate-50 border border-slate-200 rounded-md text-slate-900 focus:outline-none focus:border-emerald-600 focus:bg-white"
+                          className="w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-emerald-500 focus:bg-white focus:outline-none"
                         />
                       </div>
                     ))}
@@ -760,83 +999,79 @@ export function MessageTemplatesGalleryView({
                 </div>
               )}
 
-              {/* Free Text Edit Mode */}
-              {customBodyOverride !== null && (
-                <div className="space-y-1.5 pt-2 border-t border-slate-100">
-                  <div className="flex items-center justify-between">
-                    <label htmlFor="tpl-free-edit" className="text-xs font-semibold text-slate-700">
-                      Edição livre da mensagem
-                    </label>
-                    <button
-                      type="button"
-                      onClick={() => setCustomBodyOverride(null)}
-                      className="text-[11px] font-medium text-emerald-700 hover:underline cursor-pointer"
-                    >
-                      Voltar aos campos
-                    </button>
-                  </div>
-                  <textarea
-                    id="tpl-free-edit"
-                    rows={5}
-                    value={customBodyOverride}
-                    onChange={(e) => setCustomBodyOverride(e.target.value)}
-                    className="w-full px-3 py-2 text-xs border border-slate-300 rounded-md text-slate-900"
-                  />
-                </div>
-              )}
-
-              {/* Live WhatsApp Bubble Preview */}
-              <div className="space-y-1.5 pt-2 border-t border-slate-100">
-                <div className="flex items-center justify-between text-[11px] text-slate-500">
-                  <span className="inline-flex items-center gap-1 font-medium text-slate-700">
-                    <MessageSquare className="w-3.5 h-3.5 text-emerald-700" />
+              {/* Authentic WhatsApp Bubble Preview or Free Edit */}
+              <div>
+                <div className="mb-1.5 flex items-center justify-between">
+                  <span className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-700">
+                    <MessageSquare className="h-3.5 w-3.5 text-emerald-600" />
                     Prévia no WhatsApp
                   </span>
-                  <span>
-                    {selectedLead ? selectedLead.name : 'Contato de exemplo'}
-                  </span>
-                </div>
-                <div className="p-3 rounded-xl bg-[#f6f5f0] border border-slate-200">
-                  <div
-                    data-testid="whatsapp-template-preview"
-                    className="ml-auto max-w-[96%] bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2 text-xs text-slate-800 leading-relaxed space-y-0.5"
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setManualOverride(manualOverride === null ? renderedText : null)
+                    }
+                    className="text-[11px] font-semibold text-slate-500 transition hover:text-emerald-700"
                   >
-                    {renderFormattedWhatsAppText(renderedPreview)}
-                    <p className="pt-0.5 text-[10px] font-mono tabular-nums text-slate-400 text-right">
-                      Agora ✓✓
-                    </p>
-                  </div>
+                    {manualOverride === null ? 'Editar texto livre' : 'Ver prévia WhatsApp'}
+                  </button>
                 </div>
+
+                {manualOverride !== null ? (
+                  <textarea
+                    rows={8}
+                    value={manualOverride}
+                    onChange={(e) => setManualOverride(e.target.value)}
+                    className="w-full rounded-xl border border-emerald-400 bg-white p-3 text-xs leading-relaxed text-slate-900 focus:border-emerald-500 focus:outline-none"
+                  />
+                ) : (
+                  <div className="rounded-xl border border-slate-200 bg-[#efeae2] p-3.5">
+                    <div className="rounded-xl rounded-tr-none bg-[#d9fdd3] px-3.5 py-2.5 text-xs leading-relaxed text-slate-900 shadow-xs">
+                      {renderWhatsAppFormattedText(renderedText)}
+                      <div className="mt-1.5 flex items-center justify-end gap-1 text-[10px] text-slate-500">
+                        <span>agora</span>
+                        <CheckCheck className="h-3.5 w-3.5 text-sky-500" />
+                      </div>
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Action Buttons */}
-              <div className="flex flex-wrap gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={() => void handleCopy()}
-                  className="flex-1 inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 text-xs font-semibold text-slate-800 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
-                >
-                  {copied ? (
-                    <Check className="w-3.5 h-3.5 text-emerald-700" />
-                  ) : (
-                    <Copy className="w-3.5 h-3.5" />
-                  )}
-                  {copied ? 'Copiado!' : 'Copiar mensagem'}
-                </button>
-
+              <div className="flex flex-wrap items-center gap-2 pt-1">
                 <button
                   type="button"
                   disabled={sending || !selectedLead}
-                  onClick={() => void handleSend()}
-                  className="flex-1 inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors whitespace-nowrap cursor-pointer disabled:opacity-50"
+                  onClick={() => void handleSendToSelectedLead()}
+                  className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-semibold text-white shadow-xs transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                  <Send className="w-3.5 h-3.5" />
-                  {sending ? 'Enviando...' : 'Enviar no WhatsApp'}
+                  {sending ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Send className="h-4 w-4" />
+                  )}
+                  {sending
+                    ? 'Enviando...'
+                    : selectedLead
+                      ? `Enviar para ${selectedLead.name.split(' ')[0]}`
+                      : 'Enviar no WhatsApp'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleCopyText(renderedText, selectedTemplate.id)}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-semibold text-slate-700 transition hover:border-slate-300 hover:bg-slate-50"
+                >
+                  <Copy className="h-3.5 w-3.5" />
+                  Copiar texto
                 </button>
               </div>
             </div>
-          </aside>
-        )}
+          ) : (
+            <div className="rounded-2xl border border-slate-200 bg-white p-6 text-center text-xs text-slate-500">
+              Selecione um modelo à esquerda ou crie um novo com IA acima.
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );

@@ -5,24 +5,38 @@ import {
   buildDefaultVariableValues,
   extractTemplateVariables,
   filterTemplateGallery,
+  getTemplatesForTenant,
   renderWhatsAppTemplate,
   validateCustomTemplateInput,
 } from './messageTemplates.js';
+import { NICHE_PRESETS } from './niches.js';
 
-test('WHATSAPP_TEMPLATE_GALLERY covers both dental appointment confirmations and legal petitions', () => {
-  const dentTemplates = WHATSAPP_TEMPLATE_GALLERY.filter((t) => t.audience === 'dentistas');
-  const advTemplates = WHATSAPP_TEMPLATE_GALLERY.filter((t) => t.audience === 'advogados');
+test('WHATSAPP_TEMPLATE_GALLERY provides dedicated templates for EVERY niche including energia_solar, advocacia, and clinica', () => {
+  for (const niche of NICHE_PRESETS) {
+    const tenantTemplates = getTemplatesForTenant(niche.id);
+    assert.ok(
+      tenantTemplates.length >= 3,
+      `Niche ${niche.id} should have at least 3 relevant built-in templates (found ${tenantTemplates.length})`,
+    );
+  }
+});
 
-  assert.ok(dentTemplates.length >= 5, 'Should provide at least 5 dental/clinic templates');
-  assert.ok(advTemplates.length >= 6, 'Should provide at least 6 legal templates');
+test('getTemplatesForTenant strictly isolates engineering tenant from lawyer and dentist templates', () => {
+  const engineeringTemplates = getTemplatesForTenant('energia_solar');
+  assert.ok(engineeringTemplates.length >= 5, 'Should provide rich engineering/solar templates');
 
-  const peticaoTemplates = advTemplates.filter((t) => t.category === 'peticao_protocolo');
-  assert.ok(peticaoTemplates.length >= 3, 'Should provide at least 3 legal petition templates');
+  const combinedText = engineeringTemplates
+    .map((t) => `${t.title} ${t.body} ${t.ethicsNote}`.toLowerCase())
+    .join(' ');
 
-  const confirmTemplates = WHATSAPP_TEMPLATE_GALLERY.filter(
-    (t) => t.category === 'confirmacao_consulta',
+  assert.ok(
+    combinedText.includes('conta de luz') || combinedText.includes('fotovoltaico') || combinedText.includes('homologação'),
+    'Engineering templates should speak engineering & solar language',
   );
-  assert.ok(confirmTemplates.length >= 2, 'Should cover appointment confirmations for both professions');
+  assert.equal(combinedText.includes('oab'), false, 'Engineering tenant must NEVER see OAB/lawyer templates');
+  assert.equal(combinedText.includes('petição'), false, 'Engineering tenant must NEVER see petition templates');
+  assert.equal(combinedText.includes('odontológ'), false, 'Engineering tenant must NEVER see dental templates');
+  assert.equal(combinedText.includes('profilaxia'), false, 'Engineering tenant must NEVER see dental templates');
 });
 
 test('extractTemplateVariables and renderWhatsAppTemplate interpolate cleanly and preserve unfilled tokens', () => {
@@ -40,7 +54,15 @@ test('extractTemplateVariables and renderWhatsAppTemplate interpolate cleanly an
   );
 });
 
-test('filterTemplateGallery filters by audience, category, and Portuguese search terms', () => {
+test('filterTemplateGallery filters by nicheId, audience, category, and Portuguese search terms', () => {
+  const onlySolar = filterTemplateGallery(WHATSAPP_TEMPLATE_GALLERY, {
+    nicheId: 'energia_solar',
+    category: 'agendamento',
+    search: 'vistoria',
+  });
+  assert.ok(onlySolar.length >= 1);
+  assert.ok(onlySolar.every((t) => t.nicheId === 'energia_solar'));
+
   const onlyPetitions = filterTemplateGallery(WHATSAPP_TEMPLATE_GALLERY, {
     audience: 'advogados',
     category: 'peticao_protocolo',
@@ -48,28 +70,21 @@ test('filterTemplateGallery filters by audience, category, and Portuguese search
   });
   assert.ok(onlyPetitions.length >= 2);
   assert.ok(onlyPetitions.every((t) => t.audience === 'advogados' && t.category === 'peticao_protocolo'));
-
-  const onlyDentalConfirm = filterTemplateGallery(WHATSAPP_TEMPLATE_GALLERY, {
-    audience: 'dentistas',
-    category: 'confirmacao_consulta',
-    search: 'avaliação',
-  });
-  assert.ok(onlyDentalConfirm.length >= 1);
 });
 
 test('buildDefaultVariableValues pre-fills lead name and active company name accurately', () => {
-  const tpl = WHATSAPP_TEMPLATE_GALLERY.find((t) => t.id === 'tpl-adv-peticao-protocolada')!;
+  const tpl = WHATSAPP_TEMPLATE_GALLERY.find((t) => t.id === 'tpl-solar-visita-tecnica')!;
   const values = buildDefaultVariableValues(tpl, {
-    companyName: 'Silva & Mendes Advocacia',
+    companyName: 'Solarix Engenharia',
     lead: {
-      id: 'l-1',
-      name: 'Cláudia Peixoto',
-      phone: '+55 41 99102-8840',
-      jid: '5541991028840@s.whatsapp.net',
-      category: 'previdenciario',
-      creditAmount: 3200,
-      termMonths: 6,
-      stage: 'proposta',
+      id: 'sol-1',
+      name: 'Eduardo Bastos',
+      phone: '+55 19 99744-5521',
+      jid: '5519997445521@s.whatsapp.net',
+      category: 'comercial',
+      creditAmount: 54000,
+      termMonths: 60,
+      stage: 'qualificado',
       aiPaused: false,
       lastInteraction: 'Hoje',
       notes: '',
@@ -77,33 +92,36 @@ test('buildDefaultVariableValues pre-fills lead name and active company name acc
     },
   });
 
-  assert.equal(values.cliente, 'Cláudia');
-  assert.equal(values.empresa, 'Silva & Mendes Advocacia');
-  assert.ok(values.numero_processo.length > 5);
+  assert.equal(values.cliente, 'Eduardo');
+  assert.equal(values.empresa, 'Solarix Engenharia');
+  assert.ok(values.endereco.length > 5);
 });
 
-test('validateCustomTemplateInput validates bounds and auto-detects {{variables}}', () => {
+test('validateCustomTemplateInput accepts any tenant nicheId and preserves AI-generated metadata', () => {
   const invalid = validateCustomTemplateInput({
     title: 'Oi',
     body: 'Curto',
-    audience: 'advogados',
-    category: 'peticao_protocolo',
+    nicheId: 'energia_solar',
+    category: 'agendamento',
   });
   assert.equal(invalid.valid, false);
 
   const valid = validateCustomTemplateInput({
-    title: 'Aviso de Alvará Liberado',
-    body: 'Olá {{cliente}}, o alvará do processo {{numero_processo}} foi expedido pela {{empresa}}!',
-    audience: 'advogados',
-    category: 'audiencia_andamento',
-    timingHint: 'Após expedição de alvará',
+    title: 'Aviso de Medidor Bidirecional Instalado',
+    body: 'Olá {{cliente}}, a {{empresa}} confirma que o medidor bidirecional da {{concessionaria}} já foi ativado!',
+    nicheId: 'energia_solar',
+    category: 'acompanhamento',
+    timingHint: 'Logo após a troca do medidor pela concessionária',
+    aiGenerated: true,
   });
   assert.equal(valid.valid, true);
   if (valid.valid) {
     assert.equal(valid.template.isCustom, true);
+    assert.equal(valid.template.nicheId, 'energia_solar');
+    assert.equal(valid.template.aiGenerated, true);
     assert.deepEqual(
       valid.template.variables.map((v) => v.key),
-      ['cliente', 'numero_processo', 'empresa'],
+      ['cliente', 'empresa', 'concessionaria'],
     );
   }
 });

@@ -102,6 +102,7 @@ import {
   askSuperAdminAiApi,
   fetchAdminSiteAnalyticsApi,
   resetAdminSiteAnalyticsApi,
+  generateAiMessageTemplateApi,
   type AppStateResponse,
 } from './api';
 import { formatBRL, type Invoice, type LeadStage } from '../shared/consortium';
@@ -978,6 +979,7 @@ export function App() {
 
               {section === 'modelos' && (
                 <MessageTemplatesGalleryView
+                  activeNiche={state.activeNiche}
                   companyName={state.activeTenant.companyName}
                   leads={state.leads}
                   whatsappConnected={state.whatsappConnected}
@@ -986,6 +988,7 @@ export function App() {
                     const res = await updatePlatformConfigApi({ customMessageTemplates });
                     setState(res.state);
                   }}
+                  onGenerateAiTemplate={generateAiMessageTemplateApi}
                   onSendToLead={async (leadId, text) => {
                     const res = await sendLeadMessage(leadId, {
                       text,
