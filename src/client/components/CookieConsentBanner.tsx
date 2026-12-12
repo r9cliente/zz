@@ -132,7 +132,7 @@ export function CookieConsentBanner({
           className="fixed bottom-4 left-4 z-40 inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white/95 px-3 py-1.5 text-[11px] font-semibold text-slate-700 shadow-md backdrop-blur transition hover:border-slate-300 hover:bg-white cursor-pointer"
         >
           <ShieldCheck className="h-3.5 w-3.5" style={{ color: config.accentColor }} />
-          <span>{config.reopenButtonLabel}</span>
+          <span className="text-[0px]">{config.reopenButtonLabel}</span>
         </button>
       );
     }

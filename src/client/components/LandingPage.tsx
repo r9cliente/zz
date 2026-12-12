@@ -1,20 +1,31 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   ArrowRight,
+  Building2,
+  Calculator,
   Check,
   CheckCircle2,
+  ChevronRight,
   Lock,
   MessageCircle,
   Play,
   Scale,
   Send,
   ShieldCheck,
+  ShoppingBag,
   Smile,
+  Sparkles,
+  Stethoscope,
   X,
   Zap,
 } from 'lucide-react';
 import { fetchPublicSiteStudioApi, type NicheCatalogItem } from '../api';
 import { formatBRL } from '../../shared/consortium';
+import {
+  REGULATED_VERTICAL_DIRECTORY,
+  type PublicVerticalPath,
+} from '../../shared/ecommercePlaybook';
+import type { ProfessionKey } from '../../shared/professionPlaybooks';
 import { PLAN_LIST, PLAN_SPECS, type PlanId } from '../../shared/tenants';
 import type { TenantKnowledgeInput } from '../../shared/tenantKnowledge';
 import {
@@ -22,7 +33,11 @@ import {
   type SiteAccentPreset,
   type SiteContentSpec,
 } from '../../shared/superAdminStudio';
-import { useSiteAnalyticsTracker } from '../siteTracker';
+import { trackDedicatedCtaEvent, useSiteAnalyticsTracker } from '../siteTracker';
+import {
+  buildOnboardingTrackEvent,
+  type OnboardingTriggerContext,
+} from '../../shared/onboardingTrigger';
 import {
   CompanyIntelligenceFields,
   createEmptyCompanyIntelligenceDraft,
@@ -42,6 +57,9 @@ import {
   LandingWhiteLabelStrip,
 } from './LandingSections';
 import { CookieConsentBanner } from './CookieConsentBanner';
+import { MascotCursorGuide, type MascotArrivalInfo } from './MascotCursorGuide';
+import { LandingFollowUpExact } from './LandingFollowUpExact';
+import { OnboardingModalPopover } from './OnboardingModalPopover';
 
 interface LandingPageProps {
   niches: NicheCatalogItem[];
@@ -56,10 +74,20 @@ interface LandingPageProps {
     companyProfile?: TenantKnowledgeInput;
     runInitialScan?: boolean;
   }) => Promise<void>;
+  onOpenSignup: () => void;
   onOpenWorkspace: () => void;
   onOpenSuperAdmin: () => void;
-  onNavigatePage: (path: '/' | '/advogados' | '/dentistas') => void;
+  onNavigatePage: (path: PublicVerticalPath) => void;
 }
+
+const REGULATED_DIRECTORY_ICONS: Record<ProfessionKey, typeof Scale> = {
+  advogados: Scale,
+  dentistas: Smile,
+  medicos: Stethoscope,
+  contadores: Calculator,
+  imobiliarias: Building2,
+  estetica: Sparkles,
+};
 
 const HERO_HIGHLIGHTS = [
   {
@@ -166,6 +194,7 @@ export function LandingPage({
   niches,
   activeTenantName,
   onProvisionTenant,
+  onOpenSignup,
   onOpenWorkspace,
   onOpenSuperAdmin,
   onNavigatePage,
@@ -202,6 +231,59 @@ export function LandingPage({
   const [companyDraft, setCompanyDraft] = useState(() => createEmptyCompanyIntelligenceDraft());
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+
+  // Smooth Onboarding Modal Popover state (triggered by direct CTA click or mascot drag)
+  const [onboardingOpen, setOnboardingOpen] = useState(false);
+  const [onboardingTrigger, setOnboardingTrigger] = useState<OnboardingTriggerContext | null>(null);
+
+  const openOnboardingWithTracking = (ctx: OnboardingTriggerContext) => {
+    const tracked = buildOnboardingTrackEvent(ctx);
+    void trackDedicatedCtaEvent(tracked);
+    setOnboardingTrigger(ctx);
+    setOnboardingOpen(true);
+  };
+
+  const handleComecarAgoraClick = (meta: {
+    buttonId: string;
+    buttonLabel: string;
+    sectionId: string;
+  }) => {
+    openOnboardingWithTracking({
+      source: 'direct_click',
+      buttonId: meta.buttonId,
+      buttonLabel: meta.buttonLabel,
+      sectionId: meta.sectionId,
+      pagePath: '/',
+      gesture: 'click',
+      triggeredAt: new Date().toISOString(),
+    });
+  };
+
+  const handleMascotArrivedAtCta = (info: MascotArrivalInfo) => {
+    openOnboardingWithTracking({
+      source: 'mascot_drag',
+      buttonId: info.targetButtonId,
+      buttonLabel: info.targetLabel,
+      sectionId: info.targetSectionId,
+      pagePath: '/',
+      mascotKind: info.mascotKind,
+      gesture: info.gesture,
+      triggeredAt: new Date().toISOString(),
+    });
+  };
+
+  const handleMascotBubbleActivate = (info?: MascotArrivalInfo) => {
+    openOnboardingWithTracking({
+      source: 'mascot_bubble',
+      buttonId: info?.targetButtonId ?? 'cta-header-comecar-agora',
+      buttonLabel: info?.targetLabel ?? siteContent.headerCtaLabel,
+      sectionId: info?.targetSectionId ?? 'header',
+      pagePath: '/',
+      mascotKind: info?.mascotKind ?? 'green',
+      gesture: 'click',
+      triggeredAt: new Date().toISOString(),
+    });
+  };
 
   // Floating Live Assistant Test Chat state
   const [chatOpen, setChatOpen] = useState(false);
@@ -381,10 +463,20 @@ export function LandingPage({
             <button
               type="button"
               data-track-id="cta-header-comecar-agora"
-              onClick={() => scrollToSection('iniciar-tenant')}
-              className={`px-5 py-2.5 text-xs sm:text-sm font-semibold text-white rounded-xl shadow-xs transition-colors whitespace-nowrap shrink-0 cursor-pointer ${accent.primaryBtn}`}
+              data-dedicated-track="true"
+              data-mascot-cta="comecar-agora"
+              data-mascot-cta-priority="3"
+              onClick={() =>
+                handleComecarAgoraClick({
+                  buttonId: 'cta-header-comecar-agora',
+                  buttonLabel: siteContent.headerCtaLabel,
+                  sectionId: 'header',
+                })
+              }
+              className={`inline-flex items-center gap-1.5 px-5 py-2.5 text-xs sm:text-sm font-semibold text-white rounded-xl shadow-xs transition-all whitespace-nowrap shrink-0 cursor-pointer ${accent.primaryBtn}`}
             >
-              {siteContent.headerCtaLabel}
+              <span>{siteContent.headerCtaLabel}</span>
+              <ChevronRight className="w-4 h-4 shrink-0" aria-hidden="true" />
             </button>
           </div>
         </div>
@@ -418,8 +510,17 @@ export function LandingPage({
                 <button
                   type="button"
                   data-track-id="cta-hero-testar-gratis"
-                  onClick={() => scrollToSection('iniciar-tenant', 'trial')}
-                  className={`inline-flex items-center gap-2 px-6 py-3 text-sm font-semibold text-white rounded-xl shadow-sm transition-colors whitespace-nowrap cursor-pointer ${accent.primaryBtn}`}
+                  data-dedicated-track="true"
+                  data-mascot-cta="comecar-agora"
+                  data-mascot-cta-priority="1"
+                  onClick={() =>
+                    handleComecarAgoraClick({
+                      buttonId: 'cta-hero-testar-gratis',
+                      buttonLabel: siteContent.primaryCtaLabel,
+                      sectionId: 'home',
+                    })
+                  }
+                  className={`inline-flex items-center gap-2 px-6 py-3 text-sm font-semibold text-white rounded-xl shadow-sm transition-all whitespace-nowrap cursor-pointer ${accent.primaryBtn}`}
                 >
                   {siteContent.primaryCtaLabel}
                 </button>
@@ -483,7 +584,13 @@ export function LandingPage({
         {/* 2. Exact How-To-Connect Section matching ozapgpt.com.br main > section[2] */}
         {vis.howToConnect && (
           <LandingHowToConnectExact
-            onStartNow={() => scrollToSection('iniciar-tenant', 'trial')}
+            onStartNow={() =>
+              handleComecarAgoraClick({
+                buttonId: 'cta-steps-comecar-gratis',
+                buttonLabel: 'Começar Grátis e Configurar',
+                sectionId: 'how-to-connect',
+              })
+            }
             onGoToPricing={() => scrollToSection('pricing')}
           />
         )}
@@ -491,18 +598,59 @@ export function LandingPage({
         {/* 3-5. Flagship Real Videos Showcase */}
         {vis.videos && (
           <>
-            <LandingMainDemoVideos onStartNow={() => scrollToSection('iniciar-tenant')} />
+            <LandingMainDemoVideos
+              onStartNow={() =>
+                handleComecarAgoraClick({
+                  buttonId: 'cta-videos-comecar-agora',
+                  buttonLabel: 'Começar Agora',
+                  sectionId: 'video-section',
+                })
+              }
+            />
             <LandingMcpVideoSection
-              onStartNow={() => scrollToSection('iniciar-tenant')}
+              onStartNow={() =>
+                handleComecarAgoraClick({
+                  buttonId: 'cta-mcp-comecar-agora',
+                  buttonLabel: 'Começar Agora',
+                  sectionId: 'mcp-section',
+                })
+              }
               onOpenWorkspace={onOpenWorkspace}
             />
-            <LandingCalendarVideoSection onStartNow={() => scrollToSection('iniciar-tenant')} />
+            <LandingCalendarVideoSection
+              onStartNow={() =>
+                handleComecarAgoraClick({
+                  buttonId: 'cta-calendar-comecar-agora',
+                  buttonLabel: 'Começar Agora',
+                  sectionId: 'calendar-section',
+                })
+              }
+            />
           </>
         )}
 
-        {/* 6. Modo IA e Modo Manual + 4 Clean Capabilities */}
+        {/* 6. Modo IA e Modo Manual + 4 Clean Capabilities + Exact Follow-Up Automático Inteligente */}
         {vis.controlFollowUp && (
-          <LandingControlAndFollowUpSection onStartNow={() => scrollToSection('iniciar-tenant')} />
+          <>
+            <LandingControlAndFollowUpSection
+              onStartNow={() =>
+                handleComecarAgoraClick({
+                  buttonId: 'cta-control-comecar-agora',
+                  buttonLabel: 'Começar Agora',
+                  sectionId: 'control-followup',
+                })
+              }
+            />
+            <LandingFollowUpExact
+              onStartNow={() =>
+                handleComecarAgoraClick({
+                  buttonId: 'cta-followup-comecar-recuperar',
+                  buttonLabel: 'Começar a Recuperar Vendas Agora',
+                  sectionId: 'follow-up',
+                })
+              }
+            />
+          </>
         )}
 
         {/* 9. Interactive 10-Niche Selector & Tenant Provisioner */}
@@ -588,16 +736,26 @@ export function LandingPage({
 
               {/* Right: Tenant Provisioning Form + Company Intelligence Scanner */}
               <div className="lg:col-span-5 lg:sticky lg:top-24 bg-slate-50/70 border border-slate-200 rounded-2xl p-6 space-y-5">
-                <div className="space-y-1 pb-4 border-b border-slate-200">
-                  <p className="text-xs font-medium text-emerald-700">Ambiente selecionado</p>
-                  <h3 className="text-lg font-bold text-slate-900">
-                    {selectedNiche?.name ?? 'Selecione um nicho'}
-                  </h3>
-                  {selectedNiche && (
-                    <p className="text-xs text-slate-500">
-                      {selectedNiche.categories.map((c) => c.label).join(' · ')}
-                    </p>
-                  )}
+                <div className="space-y-1 pb-4 border-b border-slate-200 flex items-start justify-between gap-3">
+                  <div>
+                    <p className="text-xs font-medium text-emerald-700">Ambiente selecionado</p>
+                    <h3 className="text-lg font-bold text-slate-900">
+                      {selectedNiche?.name ?? 'Selecione um nicho'}
+                    </h3>
+                    {selectedNiche && (
+                      <p className="text-xs text-slate-500">
+                        {selectedNiche.categories.map((c) => c.label).join(' · ')}
+                      </p>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={onOpenSignup}
+                    className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold transition-colors cursor-pointer"
+                  >
+                    Cadastro rápido
+                    <ArrowRight className="w-3 h-3" />
+                  </button>
                 </div>
 
                 <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3.5" noValidate>
@@ -736,37 +894,92 @@ export function LandingPage({
               </div>
             </div>
 
-            {/* Subtle optional links to dedicated standalone vertical sales pages */}
-            <div className="pt-4 border-t border-slate-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <p className="text-xs sm:text-sm text-slate-600">
-                O ZapSaaSPro funciona para <strong className="text-slate-900">todos os negócios</strong>. Precisa de uma apresentação exclusiva para área regulada?
-              </p>
-              <div className="flex flex-wrap items-center gap-3 shrink-0">
+            {/* Dedicated standalone pages directory: 6 Regulated Areas + Exclusive E-commerce */}
+            <div
+              data-testid="regulated-verticals-directory"
+              className="pt-8 border-t border-slate-200/80 space-y-6"
+            >
+              <div className="flex flex-col md:flex-row md:items-end justify-between gap-3">
+                <div className="space-y-1">
+                  <p className="text-xs font-semibold text-emerald-700">
+                    Apresentações exclusivas por área
+                  </p>
+                  <h3 className="text-lg sm:text-xl font-bold tracking-tight text-slate-950">
+                    O ZapSaaSPro funciona para todos os negócios. Precisa de uma página exclusiva
+                    para área regulada?
+                  </h3>
+                </div>
+                <p className="text-xs text-slate-500 max-w-sm">
+                  Cada vertical abaixo possui página própria com roteiros aderentes ao conselho da
+                  classe, simulador de conversas e calculadora de retorno.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                {REGULATED_VERTICAL_DIRECTORY.map((vertical) => {
+                  const VerticalIcon = REGULATED_DIRECTORY_ICONS[vertical.key];
+                  return (
+                    <a
+                      key={vertical.key}
+                      href={vertical.path}
+                      data-track-id={`link-niche-${vertical.key}`}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        onNavigatePage(vertical.path);
+                      }}
+                      className="group bg-white hover:bg-emerald-50/40 border border-slate-200 hover:border-emerald-300 rounded-xl p-4 flex flex-col justify-between gap-2.5 transition-all"
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <span className="w-8 h-8 rounded-lg bg-emerald-50 border border-emerald-200/70 text-emerald-700 flex items-center justify-center shrink-0">
+                            <VerticalIcon className="w-4 h-4" />
+                          </span>
+                          <div className="min-w-0">
+                            <p className="text-sm font-bold text-slate-950 group-hover:text-emerald-800 transition-colors truncate">
+                              Para {vertical.shortLabel}
+                            </p>
+                            <p className="text-[11px] font-medium text-emerald-700 truncate">
+                              {vertical.councilTag}
+                            </p>
+                          </div>
+                        </div>
+                        <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-emerald-700 group-hover:translate-x-0.5 transition-all shrink-0 mt-1" />
+                      </div>
+                      <p className="text-xs text-slate-600 leading-relaxed">{vertical.tagline}</p>
+                    </a>
+                  );
+                })}
+              </div>
+
+              {/* Ultra-Exclusive Flagship E-commerce Spotlight Card */}
+              <div className="rounded-2xl bg-[#070d17] text-white border border-slate-800 p-6 sm:p-7 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+                <div className="space-y-2 max-w-2xl">
+                  <p className="inline-flex items-center gap-2 text-xs font-semibold text-emerald-400">
+                    <ShoppingBag className="w-4 h-4 shrink-0" />
+                    <span>Página Ultra-Exclusiva · WhatsApp Commerce para Lojas Virtuais</span>
+                  </p>
+                  <h4 className="text-xl sm:text-2xl font-bold tracking-tight text-white [text-wrap:balance]">
+                    Tem um E-commerce ou operação D2C? Recupere carrinhos e venda no PIX pelo
+                    WhatsApp
+                  </h4>
+                  <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+                    Integração nativa com Shopify, Nuvemshop, WooCommerce, VTEX, Tray, Bling/Tiny e
+                    Mercado Pago — com vitrine interativa, rastreio automático e calculadora de GMV
+                    recuperado.
+                  </p>
+                </div>
+
                 <a
-                  href="/advogados"
-                  data-track-id="link-niche-advogados"
+                  href="/ecommerce"
+                  data-track-id="link-niche-ecommerce"
                   onClick={(e) => {
                     e.preventDefault();
-                    onNavigatePage('/advogados');
+                    onNavigatePage('/ecommerce');
                   }}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-800 bg-slate-100 hover:bg-emerald-50 hover:text-emerald-800 border border-slate-200 rounded-lg transition-colors whitespace-nowrap"
+                  className="inline-flex items-center justify-center gap-2 px-5 py-3.5 text-sm font-semibold text-slate-950 bg-emerald-400 hover:bg-emerald-300 rounded-xl transition-colors whitespace-nowrap shrink-0"
                 >
-                  <Scale className="w-3.5 h-3.5 text-emerald-700" />
-                  Página para Advogados
-                  <ArrowRight className="w-3 h-3" />
-                </a>
-                <a
-                  href="/dentistas"
-                  data-track-id="link-niche-dentistas"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    onNavigatePage('/dentistas');
-                  }}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-800 bg-slate-100 hover:bg-emerald-50 hover:text-emerald-800 border border-slate-200 rounded-lg transition-colors whitespace-nowrap"
-                >
-                  <Smile className="w-3.5 h-3.5 text-emerald-700" />
-                  Página para Dentistas
-                  <ArrowRight className="w-3 h-3" />
+                  Página Exclusiva E-commerce
+                  <ArrowRight className="w-4 h-4" />
                 </a>
               </div>
             </div>
@@ -968,7 +1181,7 @@ export function LandingPage({
               }}
               className="hover:text-slate-900 transition-colors"
             >
-              Para Advogados
+              Advogados
             </a>
             <a
               href="/dentistas"
@@ -979,7 +1192,62 @@ export function LandingPage({
               }}
               className="hover:text-slate-900 transition-colors"
             >
-              Para Dentistas
+              Dentistas
+            </a>
+            <a
+              href="/medicos"
+              data-track-id="footer-link-medicos"
+              onClick={(e) => {
+                e.preventDefault();
+                onNavigatePage('/medicos');
+              }}
+              className="hover:text-slate-900 transition-colors"
+            >
+              Médicos
+            </a>
+            <a
+              href="/contadores"
+              data-track-id="footer-link-contadores"
+              onClick={(e) => {
+                e.preventDefault();
+                onNavigatePage('/contadores');
+              }}
+              className="hover:text-slate-900 transition-colors"
+            >
+              Contadores
+            </a>
+            <a
+              href="/imobiliarias"
+              data-track-id="footer-link-imobiliarias"
+              onClick={(e) => {
+                e.preventDefault();
+                onNavigatePage('/imobiliarias');
+              }}
+              className="hover:text-slate-900 transition-colors"
+            >
+              Imobiliárias
+            </a>
+            <a
+              href="/estetica"
+              data-track-id="footer-link-estetica"
+              onClick={(e) => {
+                e.preventDefault();
+                onNavigatePage('/estetica');
+              }}
+              className="hover:text-slate-900 transition-colors"
+            >
+              Estética
+            </a>
+            <a
+              href="/ecommerce"
+              data-track-id="footer-link-ecommerce"
+              onClick={(e) => {
+                e.preventDefault();
+                onNavigatePage('/ecommerce');
+              }}
+              className="font-semibold text-emerald-700 hover:text-emerald-800 transition-colors"
+            >
+              E-commerce
             </a>
             <a href="#pricing" className="hover:text-slate-900 transition-colors">
               Preços
@@ -1095,6 +1363,22 @@ export function LandingPage({
         </button>
       </div>
       <CookieConsentBanner consent={consent} onDecide={updateConsent} />
+      <MascotCursorGuide
+        disabled={onboardingOpen}
+        onMascotArrived={handleMascotArrivedAtCta}
+        onActivateCta={handleMascotBubbleActivate}
+      />
+      <OnboardingModalPopover
+        open={onboardingOpen}
+        triggerContext={onboardingTrigger}
+        niches={niches}
+        defaultNicheId={selectedNicheId}
+        pagePath="/"
+        onClose={() => setOnboardingOpen(false)}
+        onProvisionTenant={onProvisionTenant}
+        onOpenFullSignup={onOpenSignup}
+        onOpenWorkspace={onOpenWorkspace}
+      />
     </div>
     </div>
   );

@@ -1,15 +1,20 @@
 import { useMemo, useState } from 'react';
 import {
   ArrowRight,
+  Building2,
+  Calculator,
   CalendarCheck,
   Clock,
   FileText,
   Scale,
   ShieldCheck,
   Smile,
+  Sparkles,
+  Stethoscope,
   Users,
 } from 'lucide-react';
 import { formatBRL } from '../../shared/consortium';
+import type { NicheId } from '../../shared/niches';
 import {
   PROFESSION_PLAYBOOKS,
   computeProfessionImpact,
@@ -17,18 +22,23 @@ import {
 } from '../../shared/professionPlaybooks';
 import lawyerPhoto from '../../assets/images/lawyer_entrepreneur_office_1796939509834.jpg';
 import dentistPhoto from '../../assets/images/dentist_entrepreneur_clinic_1796939513911.jpg';
+import doctorPhoto from '../../assets/images/doctor_modern_clinic_1797079887631.jpg';
+import accountantPhoto from '../../assets/images/accountant_advisory_office_1797079888956.jpg';
+import realestatePhoto from '../../assets/images/realestate_broker_modern_1797079888637.jpg';
+import aestheticsPhoto from '../../assets/images/aesthetics_clinic_specialist_1797079888916.jpg';
 
 export interface ProfessionSectionProps {
-  onSelectProfessionNiche: (nicheId: 'advocacia' | 'clinica', sampleCompany: string) => void;
+  onSelectProfessionNiche: (nicheId: NicheId, sampleCompany: string) => void;
 }
 
 type DetailTab = 'conversas' | 'rotina' | 'roi';
 
 interface DedicatedProfessionConfig {
   key: ProfessionKey;
-  sectionId: 'advogados' | 'dentistas';
+  sectionId: ProfessionKey;
   sectionBgClass: string;
   badgeText: string;
+  cardEyebrow: string;
   sectionTitle: string;
   sectionSubtitle: string;
   photoSrc: string;
@@ -44,12 +54,22 @@ interface DedicatedProfessionConfig {
   roiHeading: string;
 }
 
+const PROFESSION_ICONS: Record<ProfessionKey, typeof Scale> = {
+  advogados: Scale,
+  dentistas: Smile,
+  medicos: Stethoscope,
+  contadores: Calculator,
+  imobiliarias: Building2,
+  estetica: Sparkles,
+};
+
 const DEDICATED_CONFIGS: Record<ProfessionKey, DedicatedProfessionConfig> = {
   advogados: {
     key: 'advogados',
     sectionId: 'advogados',
     sectionBgClass: 'bg-slate-50/80 border-y border-slate-200/80',
     badgeText: 'Exclusivo para Escritórios de Advocacia · Ética OAB (Provimento 205/2021)',
+    cardEyebrow: 'Triagem Jurídica, Documentos & Agenda 24h',
     sectionTitle: 'O funcionário de IA que transforma a rotina do Advogado empreendedor',
     sectionSubtitle:
       'Enquanto você está em audiência, sustentação oral ou redigindo peças complexas, seu assistente jurídico acolhe cada cliente no WhatsApp em segundos, ouve áudios longos, organiza fotos de documentos (CNIS, TRCT, CTPS) e agenda a consulta com sobriedade e sigilo.',
@@ -72,6 +92,7 @@ const DEDICATED_CONFIGS: Record<ProfessionKey, DedicatedProfessionConfig> = {
     sectionId: 'dentistas',
     sectionBgClass: 'bg-emerald-50/35 border-y border-emerald-200/60',
     badgeText: 'Exclusivo para Clínicas e Consultórios Odontológicos · Ética CRO',
+    cardEyebrow: 'Recepção Humanizada, Avaliações & Confirmação Anti-Falta',
     sectionTitle: 'O funcionário de IA que preenche a cadeira do Dentista empreendedor',
     sectionSubtitle:
       'Enquanto você está de luvas calçadas em procedimento clínico, seu assistente odontológico responde pacientes do Instagram em segundos, valoriza sua avaliação presencial, recebe radiografias panorâmicas e confirma a agenda para eliminar horários vagos.',
@@ -89,18 +110,110 @@ const DEDICATED_CONFIGS: Record<ProfessionKey, DedicatedProfessionConfig> = {
     dayHeading: 'Um dia no seu consultório com a secretária odontológica de IA',
     roiHeading: 'Quantas avaliações e tratamentos sua clínica recupera respondendo na hora?',
   },
+  medicos: {
+    key: 'medicos',
+    sectionId: 'medicos',
+    sectionBgClass: 'bg-slate-50/80 border-y border-slate-200/80',
+    badgeText: 'Exclusivo para Clínicas e Consultórios Médicos · Resolução CFM 2.336/2023 & LGPD',
+    cardEyebrow: 'Triagem Sigilosa, Reembolso Assistido & Confirmação de Agenda',
+    sectionTitle: 'A secretária médica de IA que protege seu foco clínico e lota sua agenda',
+    sectionSubtitle:
+      'Enquanto você está em consulta, centro cirúrgico ou visita hospitalar, seu assistente médico responde pacientes com sigilo e respeito à Resolução CFM 2.336/2023, esclarece particular/reembolso, recebe guias de exames e confirma a agenda sem depender de fila manual.',
+    photoSrc: doctorPhoto,
+    photoAlt:
+      'Médico especialista em consultório clínico contemporâneo iluminado com serenidade e profissionalismo',
+    tabs: {
+      conversas: 'Triagem Médica no WhatsApp',
+      rotina: 'Rotina do Consultório & Equipe Médica IA',
+      roi: 'Simulador de Consultas e Agenda',
+    },
+    templatesFootnote:
+      'Modelos clínicos de preparo de exames, confirmação 48h/24h, pós-consulta e orientações de retorno inclusos no painel',
+    teamHeading: 'Equipe médica de 3 agentes pronta no WhatsApp do consultório',
+    dayHeading: 'Um dia no seu consultório com o assistente médico de IA',
+    roiHeading: 'Quantas consultas particulares e horas de recepção sua clínica recupera?',
+  },
+  contadores: {
+    key: 'contadores',
+    sectionId: 'contadores',
+    sectionBgClass: 'bg-slate-50/80 border-y border-slate-200/80',
+    badgeText: 'Exclusivo para Escritórios de Contabilidade · Ética CFC / CRC (CEPC)',
+    cardEyebrow: 'Abertura de CNPJ, Coleta Mensal de Notas & Roteamento Fiscal/DP',
+    sectionTitle: 'O funcionário de IA que elimina o gargalo de guias e fecha novos contratos recorrentes',
+    sectionSubtitle:
+      'Em plena semana de fechamento fiscal e folha de pagamento, sua equipe não precisa interromper entregas para cobrar extratos bancários ou qualificar quem quer trocar de contador. A IA acolhe empresários, coleta documentos e roteia demandas para Fiscal, DP e Contábil.',
+    photoSrc: accountantPhoto,
+    photoAlt:
+      'Contador consultivo em escritório contábil moderno analisando planejamento tributário empresarial',
+    tabs: {
+      conversas: 'Atendimento Contábil no WhatsApp',
+      rotina: 'Rotina do Escritório & Equipe Contábil IA',
+      roi: 'Simulador de Honorários Recorrentes',
+    },
+    templatesFootnote:
+      'Modelos contábeis de coleta mensal de extratos/XML, vencimento de DAS/FGTS e onboarding de abertura de CNPJ inclusos',
+    teamHeading: 'Equipe contábil de 3 agentes pronta no WhatsApp do escritório',
+    dayHeading: 'Um dia no seu escritório com o assistente contábil de IA',
+    roiHeading: 'Quantos novos contratos mensais e horas operacionais sua contabilidade recupera?',
+  },
+  imobiliarias: {
+    key: 'imobiliarias',
+    sectionId: 'imobiliarias',
+    sectionBgClass: 'bg-emerald-50/30 border-y border-emerald-200/60',
+    badgeText: 'Exclusivo para Imobiliárias e Corretores · Diretrizes CRECI / COFECI',
+    cardEyebrow: 'Resposta em Segundos a Portais, Qualificação FGTS & Visitas Confirmadas',
+    sectionTitle: 'O SDR imobiliário de IA que responde portais em segundos e agenda visitas qualificadas',
+    sectionSubtitle:
+      'Leads do ZAP, VivaReal, OLX e Instagram esfriam em minutos. Enquanto seus corretores estão em visita presencial, o assistente imobiliário qualifica renda, entrada/FGTS e região desejada, apresenta imóveis compatíveis e confirma a visita para acabar com os bolos.',
+    photoSrc: realestatePhoto,
+    photoAlt:
+      'Corretora imobiliária em apartamento moderno apresentando projeto residencial com transparência',
+    tabs: {
+      conversas: 'Qualificação & Visitas no WhatsApp',
+      rotina: 'Rotina da Imobiliária & Equipe Corretora IA',
+      roi: 'Simulador de Comissões e Visitas',
+    },
+    templatesFootnote:
+      'Modelos imobiliários de resposta a portais, confirmação de visita com localização e captação de proprietários inclusos',
+    teamHeading: 'Equipe imobiliária de 3 agentes pronta no WhatsApp da imobiliária',
+    dayHeading: 'Um dia na sua imobiliária com o SDR imobiliário de IA',
+    roiHeading: 'Quantas visitas qualificadas e comissões sua imobiliária recupera por mês?',
+  },
+  estetica: {
+    key: 'estetica',
+    sectionId: 'estetica',
+    sectionBgClass: 'bg-slate-50/80 border-y border-slate-200/80',
+    badgeText: 'Exclusivo para Clínicas de Estética & Harmonização · ANVISA · CFBM / CFF',
+    cardEyebrow: 'Avaliação Personalizada, Pré-Anamnese & Retorno de Manutenção',
+    sectionTitle: 'A consultora de IA que transforma curiosos do Instagram em avaliações presenciais',
+    sectionSubtitle:
+      'Enquanto você está em cabine realizando procedimentos, sua consultora digital acolhe cada paciente com elegância e responsabilidade sanitária (ANVISA / CFBM / CFF), valoriza a avaliação personalizada, envia cuidados pré-procedimento e reativa retornos periódicos.',
+    photoSrc: aestheticsPhoto,
+    photoAlt:
+      'Especialista em clínica de estética contemporânea realizando acolhimento personalizado em ambiente iluminado',
+    tabs: {
+      conversas: 'Atendimento de Estética no WhatsApp',
+      rotina: 'Rotina da Clínica & Equipe Estética IA',
+      roi: 'Simulador de Protocolos e Retorno',
+    },
+    templatesFootnote:
+      'Modelos estéticos de pré-anamnese, cuidados pós-procedimento e reativação de manutenção a cada 4–6 meses inclusos',
+    teamHeading: 'Equipe estética de 3 agentes pronta no WhatsApp da clínica',
+    dayHeading: 'Um dia na sua clínica com a consultora estética de IA',
+    roiHeading: 'Quantas avaliações presenciais e protocolos sua clínica recupera por mês?',
+  },
 };
 
-function DedicatedProfessionSection({
+export function DedicatedProfessionSpotlight({
   professionKey,
   onSelectProfessionNiche,
 }: {
   professionKey: ProfessionKey;
-  onSelectProfessionNiche: (nicheId: 'advocacia' | 'clinica', sampleCompany: string) => void;
+  onSelectProfessionNiche: (nicheId: NicheId, sampleCompany: string) => void;
 }) {
   const config = DEDICATED_CONFIGS[professionKey];
   const playbook = PROFESSION_PLAYBOOKS[professionKey];
-  const Icon = professionKey === 'advogados' ? Scale : Smile;
+  const Icon = PROFESSION_ICONS[professionKey];
 
   const [detailTab, setDetailTab] = useState<DetailTab>('conversas');
   const [scenarioIdx, setScenarioIdx] = useState(0);
@@ -150,9 +263,7 @@ function DedicatedProfessionSection({
           <div className="lg:col-span-7 bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 flex flex-col justify-between gap-6">
             <div className="space-y-3.5">
               <p className="text-xs font-semibold text-slate-500">
-                {professionKey === 'advogados'
-                  ? 'Triagem Jurídica, Documentos & Agenda 24h'
-                  : 'Recepção Humanizada, Avaliações & Confirmação Anti-Falta'}
+                {config.cardEyebrow}
               </p>
               <h3 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-950 leading-tight [text-wrap:balance]">
                 {playbook.headline}
@@ -566,7 +677,7 @@ function DedicatedProfessionSection({
 
 export function LandingLawyersSection({ onSelectProfessionNiche }: ProfessionSectionProps) {
   return (
-    <DedicatedProfessionSection
+    <DedicatedProfessionSpotlight
       professionKey="advogados"
       onSelectProfessionNiche={onSelectProfessionNiche}
     />
@@ -575,7 +686,7 @@ export function LandingLawyersSection({ onSelectProfessionNiche }: ProfessionSec
 
 export function LandingDentistsSection({ onSelectProfessionNiche }: ProfessionSectionProps) {
   return (
-    <DedicatedProfessionSection
+    <DedicatedProfessionSpotlight
       professionKey="dentistas"
       onSelectProfessionNiche={onSelectProfessionNiche}
     />

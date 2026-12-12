@@ -1,0 +1,102 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { PROFESSION_PLAYBOOKS, type ProfessionKey } from './professionPlaybooks';
+import {
+  ECOMMERCE_FAQS,
+  ECOMMERCE_INTEGRATIONS,
+  ECOMMERCE_SCENARIOS,
+  ECOMMERCE_STOREFRONT_DEMO_ITEMS,
+  REGULATED_VERTICAL_DIRECTORY,
+  computeEcommerceRecoveryImpact,
+  resolvePublicVerticalPath,
+} from './ecommercePlaybook';
+
+test('All 6 regulated professions have complete, domain-authentic playbooks with zero empty arrays', () => {
+  const expectedKeys: ProfessionKey[] = [
+    'advogados',
+    'dentistas',
+    'medicos',
+    'contadores',
+    'imobiliarias',
+    'estetica',
+  ];
+
+  assert.equal(REGULATED_VERTICAL_DIRECTORY.length, expectedKeys.length);
+
+  for (const key of expectedKeys) {
+    const pb = PROFESSION_PLAYBOOKS[key];
+    assert.ok(pb, `Playbook missing for ${key}`);
+    assert.ok(pb.councilTag.length >= 3, `Council tag missing for ${key}`);
+    assert.equal(pb.pillars.length, 4, `${key} should have 4 pillars`);
+    assert.equal(pb.dayInTheLife.length, 4, `${key} should have 4 day-in-the-life moments`);
+    assert.equal(pb.scenarios.length, 3, `${key} should have 3 WhatsApp scenarios`);
+    assert.equal(pb.specializedTeam.length, 3, `${key} should have 3 specialized agents`);
+    assert.ok(pb.ethicsNote.length > 30, `${key} must document regulatory ethics compliance`);
+
+    for (const sc of pb.scenarios) {
+      assert.ok(sc.messages.length >= 4, `Scenario ${sc.id} must have >= 4 messages`);
+      assert.ok(sc.crmOutcome.length > 15);
+    }
+  }
+});
+
+test('New regulated playbooks maintain strict council references without cross-domain leaks', () => {
+  assert.match(PROFESSION_PLAYBOOKS.medicos.ethicsNote, /CFM|2\.336/i);
+  assert.match(PROFESSION_PLAYBOOKS.contadores.ethicsNote, /CFC|NBC PG 01|Contador/i);
+  assert.match(PROFESSION_PLAYBOOKS.imobiliarias.ethicsNote, /CRECI|COFECI/i);
+  assert.match(PROFESSION_PLAYBOOKS.estetica.ethicsNote, /ANVISA|Biomedicina|Estética/i);
+
+  // No medical/legal/dental leaks inside contadores or imobiliarias
+  const contJson = JSON.stringify(PROFESSION_PLAYBOOKS.contadores);
+  assert.doesNotMatch(contJson, /\b(radiografia|panorâmica|alinhador|petição|CNIS|TRCT)\b/i);
+
+  const imobJson = JSON.stringify(PROFESSION_PLAYBOOKS.imobiliarias);
+  assert.doesNotMatch(imobJson, /\b(radiografia|CRO|OAB|petição|DAS|eSocial)\b/i);
+});
+
+test('computeEcommerceRecoveryImpact computes realistic cart recovery, GMV, SAC hours, and ROI multiple', () => {
+  const result = computeEcommerceRecoveryImpact({
+    monthlyOrders: 400,
+    avgOrderValue: 280,
+    cartAbandonmentPercent: 70,
+    aiRecoveryRatePercent: 22,
+  });
+
+  // 400 orders at 30% completion => ~933 abandoned carts/month; 22% recovery => ~205 recovered orders
+  assert.ok(result.estimatedAbandonedCartsPerMonth >= 900);
+  assert.ok(result.recoveredOrdersPerMonth >= 180);
+  assert.equal(result.monthlyRevenueRecovered, result.recoveredOrdersPerMonth * 280);
+  assert.equal(result.annualRevenueRecovered, result.monthlyRevenueRecovered * 12);
+  assert.ok(result.sacHoursSavedPerWeek > 0);
+  assert.ok(result.roiMultiple >= 50);
+
+  // Clamping guards on invalid/extreme inputs
+  const clamped = computeEcommerceRecoveryImpact({
+    monthlyOrders: -50,
+    avgOrderValue: 0,
+    cartAbandonmentPercent: 5,
+    aiRecoveryRatePercent: 0,
+  });
+  assert.ok(clamped.estimatedAbandonedCartsPerMonth >= 1);
+  assert.ok(clamped.recoveredOrdersPerMonth >= 1);
+  assert.ok(clamped.monthlyRevenueRecovered >= 30);
+  assert.ok(clamped.roiMultiple >= 1);
+});
+
+test('Ecommerce exclusive playbook provides 4 commerce scenarios, 3 demo storefront products, integrations, and FAQs', () => {
+  assert.equal(ECOMMERCE_SCENARIOS.length, 4);
+  assert.equal(ECOMMERCE_STOREFRONT_DEMO_ITEMS.length, 3);
+  assert.ok(ECOMMERCE_INTEGRATIONS.length >= 6);
+  assert.ok(ECOMMERCE_FAQS.length >= 4);
+});
+
+test('resolvePublicVerticalPath resolves all regulated routes and /ecommerce cleanly', () => {
+  assert.equal(resolvePublicVerticalPath('/'), '/');
+  assert.equal(resolvePublicVerticalPath('/advogados/'), '/advogados');
+  assert.equal(resolvePublicVerticalPath('/medicos'), '/medicos');
+  assert.equal(resolvePublicVerticalPath('/contadores'), '/contadores');
+  assert.equal(resolvePublicVerticalPath('/imobiliarias'), '/imobiliarias');
+  assert.equal(resolvePublicVerticalPath('/estetica'), '/estetica');
+  assert.equal(resolvePublicVerticalPath('/ecommerce'), '/ecommerce');
+  assert.equal(resolvePublicVerticalPath('/desconhecido'), null);
+});

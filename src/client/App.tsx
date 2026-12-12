@@ -150,9 +150,12 @@ import { TenantWebhooksView } from './components/TenantWebhooksView';
 import { NichesView } from './components/NichesView';
 import { AdminLicensesView } from './components/AdminLicensesView';
 import { LandingPage } from './components/LandingPage';
-import { NicheSalesPage } from './components/NicheSalesPage';
+import { NicheSalesPage, type NicheSalesProfession } from './components/NicheSalesPage';
+import { EcommerceSalesPage } from './components/EcommerceSalesPage';
+import { TenantSignupPage } from './components/TenantSignupPage';
 import { NewLeadModal } from './components/NewLeadModal';
 import { QrMatrix } from './components/QrMatrix';
+import type { PublicVerticalPath } from '../shared/ecommercePlaybook';
 
 type SectionKey =
   | 'dashboard_ia'
@@ -172,7 +175,27 @@ type SectionKey =
   | 'configuracoes'
   | 'admin';
 
-type AppSurface = 'landing' | 'niche_advogados' | 'niche_dentistas' | 'workspace';
+type AppSurface =
+  | 'landing'
+  | 'niche_advogados'
+  | 'niche_dentistas'
+  | 'niche_medicos'
+  | 'niche_contadores'
+  | 'niche_imobiliarias'
+  | 'niche_estetica'
+  | 'niche_ecommerce'
+  | 'signup'
+  | 'login'
+  | 'workspace';
+
+const REGULATED_SURFACE_TO_PROFESSION: Partial<Record<AppSurface, NicheSalesProfession>> = {
+  niche_advogados: 'advogados',
+  niche_dentistas: 'dentistas',
+  niche_medicos: 'medicos',
+  niche_contadores: 'contadores',
+  niche_imobiliarias: 'imobiliarias',
+  niche_estetica: 'estetica',
+};
 
 const REF_STORAGE_KEY = 'zapsaas_partner_ref';
 
@@ -224,11 +247,32 @@ function getInitialRoute(): { surface: AppSurface; section: SectionKey } {
       // ignore storage quota error
     }
   }
+  if (path === '/cadastro' || path.startsWith('/cadastro/')) {
+    return { surface: 'signup', section: 'dashboard_ia' };
+  }
+  if (path === '/login' || path.startsWith('/login/')) {
+    return { surface: 'login', section: 'dashboard_ia' };
+  }
   if (path === '/advogados' || path.startsWith('/advogados/')) {
     return { surface: 'niche_advogados', section: 'dashboard_ia' };
   }
   if (path === '/dentistas' || path.startsWith('/dentistas/')) {
     return { surface: 'niche_dentistas', section: 'dashboard_ia' };
+  }
+  if (path === '/medicos' || path.startsWith('/medicos/')) {
+    return { surface: 'niche_medicos', section: 'dashboard_ia' };
+  }
+  if (path === '/contadores' || path.startsWith('/contadores/')) {
+    return { surface: 'niche_contadores', section: 'dashboard_ia' };
+  }
+  if (path === '/imobiliarias' || path.startsWith('/imobiliarias/')) {
+    return { surface: 'niche_imobiliarias', section: 'dashboard_ia' };
+  }
+  if (path === '/estetica' || path.startsWith('/estetica/')) {
+    return { surface: 'niche_estetica', section: 'dashboard_ia' };
+  }
+  if (path === '/ecommerce' || path.startsWith('/ecommerce/')) {
+    return { surface: 'niche_ecommerce', section: 'dashboard_ia' };
   }
   if (path.startsWith('/admin')) {
     return { surface: 'workspace', section: 'admin' };
@@ -413,13 +457,27 @@ export function App() {
       const targetPath =
         nextSurface === 'landing'
           ? '/'
-          : nextSurface === 'niche_advogados'
-            ? '/advogados'
-            : nextSurface === 'niche_dentistas'
-              ? '/dentistas'
-              : (nextSection ?? section) === 'admin'
-                ? '/admin'
-                : '/app';
+          : nextSurface === 'signup'
+            ? '/cadastro'
+            : nextSurface === 'login'
+              ? '/login'
+              : nextSurface === 'niche_advogados'
+                ? '/advogados'
+                : nextSurface === 'niche_dentistas'
+                  ? '/dentistas'
+                  : nextSurface === 'niche_medicos'
+                    ? '/medicos'
+                    : nextSurface === 'niche_contadores'
+                      ? '/contadores'
+                      : nextSurface === 'niche_imobiliarias'
+                        ? '/imobiliarias'
+                        : nextSurface === 'niche_estetica'
+                          ? '/estetica'
+                          : nextSurface === 'niche_ecommerce'
+                            ? '/ecommerce'
+                            : (nextSection ?? section) === 'admin'
+                              ? '/admin'
+                              : '/app';
       if (window.location.pathname !== targetPath) {
         window.history.pushState({}, '', targetPath);
       }
@@ -427,9 +485,14 @@ export function App() {
     }
   };
 
-  const navigatePublicPath = (path: '/' | '/advogados' | '/dentistas') => {
+  const navigatePublicPath = (path: PublicVerticalPath) => {
     if (path === '/advogados') navigateSurface('niche_advogados');
     else if (path === '/dentistas') navigateSurface('niche_dentistas');
+    else if (path === '/medicos') navigateSurface('niche_medicos');
+    else if (path === '/contadores') navigateSurface('niche_contadores');
+    else if (path === '/imobiliarias') navigateSurface('niche_imobiliarias');
+    else if (path === '/estetica') navigateSurface('niche_estetica');
+    else if (path === '/ecommerce') navigateSurface('niche_ecommerce');
     else navigateSurface('landing');
   };
 
@@ -519,8 +582,19 @@ export function App() {
     void reloadState().finally(() => setSyncingAdminState(false));
   }, [authReady, user?.uid, isSuperAdmin]);
 
-  if (surface === 'landing' || surface === 'niche_advogados' || surface === 'niche_dentistas') {
-    if (!state) {
+  if (
+    surface === 'landing' ||
+    surface === 'niche_advogados' ||
+    surface === 'niche_dentistas' ||
+    surface === 'niche_medicos' ||
+    surface === 'niche_contadores' ||
+    surface === 'niche_imobiliarias' ||
+    surface === 'niche_estetica' ||
+    surface === 'niche_ecommerce' ||
+    surface === 'signup' ||
+    surface === 'login'
+  ) {
+    if (!state && surface !== 'signup' && surface !== 'login') {
       return (
         <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
           <p className="text-sm text-slate-500">Carregando ZapSaaSPro...</p>
@@ -549,13 +623,43 @@ export function App() {
       navigateSurface('workspace', 'dashboard_ia');
     };
 
-    if (surface === 'niche_advogados' || surface === 'niche_dentistas') {
+    if (surface === 'signup' || surface === 'login') {
       return (
-        <NicheSalesPage
-          profession={surface === 'niche_advogados' ? 'advogados' : 'dentistas'}
+        <TenantSignupPage
+          initialMode={surface === 'login' ? 'login' : 'cadastro'}
+          defaultNicheId={state?.niches[0]?.id ?? 'consorcio'}
+          onProvisionTenant={handlePublicProvision}
+          onOpenWorkspace={() => navigateSurface('workspace', 'dashboard_ia')}
+          onNavigateHome={() => navigatePublicPath('/')}
+        />
+      );
+    }
+
+    if (!state) return null;
+
+    if (surface === 'niche_ecommerce') {
+      return (
+        <EcommerceSalesPage
           niches={state.niches}
           activeTenantName={state.activeTenant?.companyName}
           onProvisionTenant={handlePublicProvision}
+          onOpenSignup={() => navigateSurface('signup')}
+          onOpenWorkspace={() => navigateSurface('workspace', 'dashboard_ia')}
+          onOpenSuperAdmin={() => navigateSurface('workspace', 'admin')}
+          onNavigateHome={() => navigatePublicPath('/')}
+        />
+      );
+    }
+
+    const regulatedProfession = REGULATED_SURFACE_TO_PROFESSION[surface];
+    if (regulatedProfession) {
+      return (
+        <NicheSalesPage
+          profession={regulatedProfession}
+          niches={state.niches}
+          activeTenantName={state.activeTenant?.companyName}
+          onProvisionTenant={handlePublicProvision}
+          onOpenSignup={() => navigateSurface('signup')}
           onOpenWorkspace={() => navigateSurface('workspace', 'dashboard_ia')}
           onOpenSuperAdmin={() => navigateSurface('workspace', 'admin')}
           onNavigateHome={() => navigatePublicPath('/')}
@@ -568,6 +672,7 @@ export function App() {
         niches={state.niches}
         activeTenantName={state.activeTenant?.companyName}
         onProvisionTenant={handlePublicProvision}
+        onOpenSignup={() => navigateSurface('signup')}
         onOpenWorkspace={() => navigateSurface('workspace', 'dashboard_ia')}
         onOpenSuperAdmin={() => navigateSurface('workspace', 'admin')}
         onNavigatePage={navigatePublicPath}

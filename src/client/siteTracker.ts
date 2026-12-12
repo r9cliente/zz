@@ -27,6 +27,21 @@ const SECTION_LABELS: Record<string, string> = {
   advogados: 'Triagem Jurídica & Simulador de Honorários',
   'dentistas-hero': 'Hero Dentistas (CRO)',
   dentistas: 'Recepção Odontológica & Simulador de Agenda',
+  'medicos-hero': 'Hero Médicos (CFM)',
+  medicos: 'Recepção Médica & Simulador de Consultas',
+  'contadores-hero': 'Hero Contadores (CFC)',
+  contadores: 'Atendimento Contábil & Simulador de Honorários',
+  'imobiliarias-hero': 'Hero Imobiliárias (CRECI)',
+  imobiliarias: 'SDR Imobiliário & Simulador de Visitas',
+  'estetica-hero': 'Hero Estética (ANVISA)',
+  estetica: 'Consultora Estética & Simulador de Protocolos',
+  'ecommerce-hero': 'Hero Flagship E-commerce',
+  'ecommerce-conversas': 'Simulador WhatsApp Commerce (4 Fluxos)',
+  'ecommerce-vitrine': 'Vitrine Interativa & Checkout PIX Demo',
+  'ecommerce-roi': 'Calculadora de Carrinho Abandonado & GMV',
+  'ecommerce-integracoes': 'Integrações Nativas E-commerce',
+  'ecommerce-signup': 'Cadastro Exclusivo E-commerce',
+  'ecommerce-pricing': 'Planos E-commerce',
   'niche-signup': 'Cadastro Exclusivo do Nicho',
   'niche-pricing': 'Planos do Nicho',
 };
@@ -156,6 +171,105 @@ function slugifyButtonId(text: string): string {
   return slug || 'cta-btn';
 }
 
+export interface DedicatedCtaTrackInput {
+  buttonId: string;
+  label: string;
+  sectionId: string;
+  pagePath?: string;
+  eventName?: string;
+  source?: string;
+  mascotKind?: string;
+  gesture?: string;
+  clickedAt?: string;
+}
+
+const ACTIVE_SESSION_KEY = 'zsp_active_session_id';
+
+function getOrCreateActiveSessionId(): string {
+  if (typeof window === 'undefined') return 'ses-ssr';
+  try {
+    const existing = window.sessionStorage.getItem(ACTIVE_SESSION_KEY);
+    if (existing) return existing;
+    const next = `ses-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+    window.sessionStorage.setItem(ACTIVE_SESSION_KEY, next);
+    return next;
+  } catch {
+    return `ses-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  }
+}
+
+/**
+ * Dedicated, immediate event tracker for high-intent CTA interactions (both
+ * direct clicks and mascot-drag arrivals). Sends directly to /api/analytics/collect
+ * so Super Admin site analytics reflects the interaction in real time without
+ * waiting for the periodic heartbeat.
+ */
+export async function trackDedicatedCtaEvent(input: DedicatedCtaTrackInput): Promise<void> {
+  if (typeof window === 'undefined') return;
+  const { visitorId } = getOrCreateVisitorId();
+  const sessionId = getOrCreateActiveSessionId();
+  const clickedAt = input.clickedAt ?? new Date().toISOString();
+  const pagePath = input.pagePath || window.location.pathname || '/';
+
+  // Dispatch a structured browser event for decoupled listeners
+  try {
+    window.dispatchEvent(
+      new CustomEvent('zapsaas:cta_tracked', {
+        detail: {
+          ...input,
+          visitorId,
+          sessionId,
+          pagePath,
+          clickedAt,
+        },
+      }),
+    );
+  } catch {
+    // ignore CustomEvent errors in restricted environments
+  }
+
+  const payload: AnalyticsCollectPayload = {
+    visitorId,
+    sessionId,
+    isNewVisit: false,
+    pagePath,
+    referrer: document.referrer || 'Direto',
+    timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Sao_Paulo',
+    language: navigator.language || 'pt-BR',
+    platform: navigator.platform || '',
+    viewportWidth: window.innerWidth ?? 0,
+    viewportHeight: window.innerHeight ?? 0,
+    cookiesEnabled: navigator.cookieEnabled,
+    consentStatus: getSavedCookieConsent(),
+    cookieNames: getAllSafeCookieNames(),
+    clicks: [
+      {
+        buttonId: input.buttonId,
+        label: input.label,
+        sectionId: input.sectionId,
+        clickedAt,
+      },
+    ],
+  };
+
+  try {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    const currentUser = auth.currentUser;
+    if (currentUser) {
+      const token = await currentUser.getIdToken().catch(() => null);
+      if (token) headers.Authorization = `Bearer ${token}`;
+    }
+    await fetch('/api/analytics/collect', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(payload),
+      keepalive: true,
+    });
+  } catch {
+    // telemetry is best-effort and never blocks onboarding UI
+  }
+}
+
 export function useSiteAnalyticsTracker(pagePath: string, enabled = true) {
   const [consent, setConsent] = useState<CookieConsentStatus>(() => getSavedCookieConsent());
   const [consentPreferences, setConsentPreferences] = useState<LgpdConsentPreferences | null>(() =>
@@ -166,7 +280,7 @@ export function useSiteAnalyticsTracker(pagePath: string, enabled = true) {
     if (!enabled || typeof window === 'undefined') return;
 
     const { visitorId, isNewVisit } = getOrCreateVisitorId();
-    const sessionId = `ses-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+    const sessionId = getOrCreateActiveSessionId();
     const startedAtMs = Date.now();
     let maxScrollDepthPercent = 10;
     let visitIncrementSent = false;
@@ -326,11 +440,12 @@ export function useSiteAnalyticsTracker(pagePath: string, enabled = true) {
       sections.forEach((sec) => observer?.observe(sec));
     }
 
-    // Track clicks on buttons and links
+    // Track clicks on buttons and links (skipping elements with dedicated CTA trackers to prevent double-counting)
     const onClick = (ev: MouseEvent) => {
       const target = ev.target as HTMLElement | null;
       const clickable = target?.closest<HTMLElement>('button, a');
       if (!clickable) return;
+      if (clickable.dataset.dedicatedTrack === 'true') return;
       const label = (
         clickable.dataset.trackCta ||
         clickable.getAttribute('aria-label') ||

@@ -3,7 +3,6 @@ import {
   ArrowRight,
   Calendar,
   Check,
-  Maximize2,
   Pause,
   Play,
   Terminal,
@@ -30,6 +29,7 @@ function SeamlessLoopVideo({
 }: SeamlessLoopVideoProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const pointerDownAtRef = useRef<number>(0);
   const [isPlaying, setIsPlaying] = useState(true);
   const [isLoaded, setIsLoaded] = useState(false);
   const [progressPct, setProgressPct] = useState(0);
@@ -39,7 +39,28 @@ function SeamlessLoopVideo({
     const vid = videoRef.current;
     if (!el || !vid) return;
 
-    if (typeof IntersectionObserver === 'undefined') return;
+    // Enforce locked-down playback properties directly on the DOM node
+    vid.controls = false;
+    vid.disablePictureInPicture = true;
+    const extendedVid = vid as HTMLVideoElement & {
+      disableRemotePlayback?: boolean;
+    };
+    extendedVid.disableRemotePlayback = true;
+
+    const handleFullscreenGuard = () => {
+      if (document.fullscreenElement === vid && typeof document.exitFullscreen === 'function') {
+        void document.exitFullscreen().catch(() => {
+          // Ignore fullscreen exit rejection
+        });
+      }
+    };
+    document.addEventListener('fullscreenchange', handleFullscreenGuard);
+
+    if (typeof IntersectionObserver === 'undefined') {
+      return () => {
+        document.removeEventListener('fullscreenchange', handleFullscreenGuard);
+      };
+    }
 
     const observer = new IntersectionObserver(
       (entries) => {
@@ -61,7 +82,10 @@ function SeamlessLoopVideo({
     );
 
     observer.observe(el);
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      document.removeEventListener('fullscreenchange', handleFullscreenGuard);
+    };
   }, []);
 
   const togglePlay = () => {
@@ -76,12 +100,14 @@ function SeamlessLoopVideo({
     }
   };
 
-  const openFullscreen = () => {
-    const vid = videoRef.current;
-    if (!vid) return;
-    if (vid.requestFullscreen) {
-      void vid.requestFullscreen();
+  const handleShieldClick = () => {
+    // Ignore click immediately following a long-press gesture (handled by mascot guide)
+    if (pointerDownAtRef.current > 0 && Date.now() - pointerDownAtRef.current >= 420) {
+      pointerDownAtRef.current = 0;
+      return;
     }
+    pointerDownAtRef.current = 0;
+    togglePlay();
   };
 
   const handleTimeUpdate = () => {
@@ -93,6 +119,9 @@ function SeamlessLoopVideo({
   return (
     <div
       ref={containerRef}
+      data-video-locked="true"
+      onContextMenu={(e) => e.preventDefault()}
+      onDragStart={(e) => e.preventDefault()}
       className={`relative group overflow-hidden select-none ${
         darkLoader ? 'bg-slate-900' : 'bg-slate-100'
       } ${aspectClassName}`}
@@ -101,7 +130,7 @@ function SeamlessLoopVideo({
       {!isLoaded && (
         <div
           aria-hidden="true"
-          className={`absolute inset-0 z-10 flex items-center justify-center transition-opacity duration-500 ${
+          className={`pointer-events-none absolute inset-0 z-10 flex items-center justify-center transition-opacity duration-500 ${
             darkLoader ? 'bg-slate-900/60' : 'bg-slate-100/75'
           }`}
         >
@@ -118,16 +147,23 @@ function SeamlessLoopVideo({
         loop
         muted
         playsInline
+        controls={false}
+        controlsList="nodownload nofullscreen noremoteplayback"
+        disablePictureInPicture
+        disableRemotePlayback
+        draggable={false}
+        tabIndex={-1}
         preload="metadata"
         poster={poster}
         aria-label={ariaLabel}
-        onClick={togglePlay}
+        onContextMenu={(e) => e.preventDefault()}
+        onDragStart={(e) => e.preventDefault()}
         onLoadedData={() => setIsLoaded(true)}
         onCanPlay={() => setIsLoaded(true)}
         onTimeUpdate={handleTimeUpdate}
         onPlay={() => setIsPlaying(true)}
         onPause={() => setIsPlaying(false)}
-        className={`${videoClassName} cursor-pointer transition-opacity duration-500 ${
+        className={`${videoClassName} pointer-events-none select-none transition-opacity duration-500 ${
           isLoaded ? 'opacity-100' : 'opacity-90'
         }`}
       >
@@ -135,10 +171,33 @@ function SeamlessLoopVideo({
         <source src={mp4Src} type="video/mp4" />
       </video>
 
+      {/* Transparent protective shield: blocks native video menus, drag-save, PiP & fullscreen expand */}
+      <div
+        data-video-shield="true"
+        role="presentation"
+        draggable={false}
+        onPointerDown={(e) => {
+          if (e.button === 0 || e.pointerType === 'touch') {
+            pointerDownAtRef.current = Date.now();
+          }
+        }}
+        onClick={handleShieldClick}
+        onDoubleClick={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+        }}
+        onContextMenu={(e) => {
+          // Block browser native menu while letting event bubble to MascotCursorGuide
+          e.preventDefault();
+        }}
+        onDragStart={(e) => e.preventDefault()}
+        className="absolute inset-0 z-10 cursor-pointer select-none"
+      />
+
       {/* Bottom Synchronized Playback Progress Line */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute bottom-0 inset-x-0 h-[3px] bg-slate-950/15 overflow-hidden"
+        className="pointer-events-none absolute bottom-0 inset-x-0 z-20 h-[3px] bg-slate-950/15 overflow-hidden"
       >
         <div
           className="h-full bg-emerald-500 transition-[width] duration-150 ease-linear"
@@ -146,25 +205,19 @@ function SeamlessLoopVideo({
         />
       </div>
 
-      {/* Subtle Floating Play/Pause + Fullscreen Controls */}
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 p-2.5 flex items-center justify-between opacity-0 group-hover:opacity-100 transition-opacity bg-gradient-to-t from-slate-950/45 to-transparent">
+      {/* Minimal Locked Control: Play/Pause only (no fullscreen, no download, no PiP, no speed menu) */}
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 p-2.5 flex items-center justify-start opacity-0 group-hover:opacity-100 transition-opacity bg-gradient-to-t from-slate-950/45 to-transparent">
         <button
           type="button"
-          onClick={togglePlay}
+          onClick={(e) => {
+            e.stopPropagation();
+            togglePlay();
+          }}
           aria-label={isPlaying ? 'Pausar vídeo' : 'Reproduzir vídeo'}
           className="pointer-events-auto inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-slate-950/75 text-white text-[11px] font-medium hover:bg-slate-950 cursor-pointer"
         >
           {isPlaying ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
           {isPlaying ? 'Pausar' : 'Reproduzir'}
-        </button>
-
-        <button
-          type="button"
-          onClick={openFullscreen}
-          aria-label="Tela cheia"
-          className="pointer-events-auto p-1.5 rounded-md bg-slate-950/75 text-white hover:bg-slate-950 cursor-pointer"
-        >
-          <Maximize2 className="w-3 h-3" />
         </button>
       </div>
     </div>
@@ -289,8 +342,10 @@ export function LandingMainDemoVideos({ onStartNow }: MainDemoProps) {
         <div className="flex justify-center pt-2">
           <button
             type="button"
+            data-mascot-cta="comecar-agora"
+            data-mascot-cta-priority="2"
             onClick={onStartNow}
-            className="inline-flex items-center gap-2 px-7 py-3.5 text-sm font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl shadow-sm transition-colors whitespace-nowrap cursor-pointer"
+            className="inline-flex items-center gap-2 px-7 py-3.5 text-sm font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl shadow-sm transition-all whitespace-nowrap cursor-pointer"
           >
             Começar Agora
             <ArrowRight className="w-4 h-4" />

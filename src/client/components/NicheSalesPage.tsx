@@ -2,32 +2,42 @@ import { useState, type FormEvent } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
+  Building2,
+  Calculator,
   CheckCircle2,
   ChevronDown,
+  ChevronRight,
   Lock,
   Scale,
   ShieldCheck,
   Smile,
+  Sparkles,
+  Stethoscope,
   Zap,
 } from 'lucide-react';
 import type { NicheCatalogItem } from '../api';
 import { formatBRL } from '../../shared/consortium';
+import type { NicheId } from '../../shared/niches';
+import type { ProfessionKey } from '../../shared/professionPlaybooks';
 import { PLAN_LIST, PLAN_SPECS, type PlanId } from '../../shared/tenants';
 import type { TenantKnowledgeInput } from '../../shared/tenantKnowledge';
-import { useSiteAnalyticsTracker } from '../siteTracker';
+import { trackDedicatedCtaEvent, useSiteAnalyticsTracker } from '../siteTracker';
+import {
+  buildOnboardingTrackEvent,
+  type OnboardingTriggerContext,
+} from '../../shared/onboardingTrigger';
 import {
   CompanyIntelligenceFields,
   createEmptyCompanyIntelligenceDraft,
   draftToCompanyProfileInput,
 } from './CompanyIntelligenceFields';
 import { LandingHowToConnectExact } from './LandingHowToConnectExact';
-import {
-  LandingDentistsSection,
-  LandingLawyersSection,
-} from './LandingProfessionsSpotlight';
+import { DedicatedProfessionSpotlight } from './LandingProfessionsSpotlight';
 import { CookieConsentBanner } from './CookieConsentBanner';
+import { MascotCursorGuide, type MascotArrivalInfo } from './MascotCursorGuide';
+import { OnboardingModalPopover } from './OnboardingModalPopover';
 
-export type NicheSalesProfession = 'advogados' | 'dentistas';
+export type NicheSalesProfession = ProfessionKey;
 
 interface NicheSalesPageProps {
   profession: NicheSalesProfession;
@@ -43,15 +53,28 @@ interface NicheSalesPageProps {
     companyProfile?: TenantKnowledgeInput;
     runInitialScan?: boolean;
   }) => Promise<void>;
+  onOpenSignup?: () => void;
   onOpenWorkspace: () => void;
   onOpenSuperAdmin: () => void;
   onNavigateHome: () => void;
 }
 
 interface VerticalCopy {
-  pagePath: '/advogados' | '/dentistas';
-  heroSectionId: 'advogados-hero' | 'dentistas-hero';
-  nicheId: 'advocacia' | 'clinica';
+  pagePath:
+    | '/advogados'
+    | '/dentistas'
+    | '/medicos'
+    | '/contadores'
+    | '/imobiliarias'
+    | '/estetica';
+  heroSectionId:
+    | 'advogados-hero'
+    | 'dentistas-hero'
+    | 'medicos-hero'
+    | 'contadores-hero'
+    | 'imobiliarias-hero'
+    | 'estetica-hero';
+  nicheId: NicheId;
   badgeLabel: string;
   heroTitleStart: string;
   heroHighlight: string;
@@ -63,6 +86,7 @@ interface VerticalCopy {
   signupEyebrow: string;
   signupTitle: string;
   signupSubtitle: string;
+  companyFieldLabel: string;
   companyPlaceholder: string;
   ownerPlaceholder: string;
   emailPlaceholder: string;
@@ -72,6 +96,15 @@ interface VerticalCopy {
   faqs: Array<{ question: string; answer: string }>;
   footerTagline: string;
 }
+
+const PROFESSION_HERO_ICONS: Record<NicheSalesProfession, typeof Scale> = {
+  advogados: Scale,
+  dentistas: Smile,
+  medicos: Stethoscope,
+  contadores: Calculator,
+  imobiliarias: Building2,
+  estetica: Sparkles,
+};
 
 const VERTICAL_COPY: Record<NicheSalesProfession, VerticalCopy> = {
   advogados: {
@@ -92,6 +125,7 @@ const VERTICAL_COPY: Record<NicheSalesProfession, VerticalCopy> = {
     signupTitle: 'Ative o WhatsApp IA do seu escritório em menos de 2 minutos',
     signupSubtitle:
       'Seu ambiente já nasce configurado com triagem trabalhista, previdenciária, cível e família, modelos éticos de protocolo e agenda integrada.',
+    companyFieldLabel: 'Nome do escritório',
     companyPlaceholder: 'Ex: Silva & Mendonça Advocacia',
     ownerPlaceholder: 'Ex: Dra. Carolina Mendes',
     emailPlaceholder: 'contato@seuescritorio.adv.br',
@@ -141,6 +175,7 @@ const VERTICAL_COPY: Record<NicheSalesProfession, VerticalCopy> = {
     signupTitle: 'Ative a secretária de IA do seu consultório em menos de 2 minutos',
     signupSubtitle:
       'Seu ambiente já nasce configurado com acolhimento para implantes, ortodontia, estética e profilaxia, confirmação anti-falta e retorno semestral.',
+    companyFieldLabel: 'Nome da clínica',
     companyPlaceholder: 'Ex: Clínica Odonto Vita',
     ownerPlaceholder: 'Ex: Dra. Juliana Rocha',
     emailPlaceholder: 'contato@suaclinicaodonto.com.br',
@@ -172,6 +207,206 @@ const VERTICAL_COPY: Record<NicheSalesProfession, VerticalCopy> = {
     ],
     footerTagline: 'Automação humanizada de WhatsApp com IA para Clínicas Odontológicas',
   },
+  medicos: {
+    pagePath: '/medicos',
+    heroSectionId: 'medicos-hero',
+    nicheId: 'clinica',
+    badgeLabel: 'ZapSaaSPro Medicina · Conformidade CFM (Res. 2.336/2023) & LGPD',
+    heroTitleStart: 'Recepção médica no',
+    heroHighlight: 'WhatsApp',
+    heroTitleEnd: 'enquanto você cuida dos pacientes',
+    heroSubtitle:
+      'Atendimento sigiloso em segundos para consultas particulares e reembolso assistido, coleta organizada de guias e exames, preparo pré-exame e confirmação automática sem jamais emitir diagnóstico ou prescrição.',
+    heroPrimaryCta: 'Criar secretária médica grátis',
+    heroPrimaryTrackId: 'cta-medicos-criar-conta',
+    heroSecondaryNote:
+      '14 dias grátis · Diretrizes CFM 2.336/2023 · 3 agentes médicos prontos',
+    signupEyebrow: 'Exclusivo para Clínicas e Consultórios Médicos',
+    signupTitle: 'Ative o WhatsApp IA do seu consultório médico em menos de 2 minutos',
+    signupSubtitle:
+      'Seu ambiente já nasce configurado com triagem administrativa de especialidades, orientação de reembolso/convênios, preparo de exames e confirmação 48h/24h.',
+    companyFieldLabel: 'Nome da clínica / consultório',
+    companyPlaceholder: 'Ex: Instituto Médico Horizonte',
+    ownerPlaceholder: 'Ex: Dr. Henrique Vasconcelos',
+    emailPlaceholder: 'contato@suaclinicamedica.com.br',
+    submitLabel: 'Criar ambiente médico agora',
+    pricingTitle: 'Planos para Clínicas e Consultórios Médicos',
+    pricingSubtitle:
+      'Comece grátis por 14 dias e escale conforme o volume de especialidades, médicos e unidades.',
+    faqs: [
+      {
+        question: 'A IA realiza diagnóstico ou indica medicamentos pelo WhatsApp?',
+        answer:
+          'Nunca. O fluxo segue estritamente a Resolução CFM 2.336/2023: a IA atua exclusivamente na recepção administrativa, orientações logísticas de consulta/reembolso, recebimento de guias e agendamento.',
+      },
+      {
+        question: 'Como ela lida com pacientes que perguntam sobre convênio e reembolso?',
+        answer:
+          'Ela informa com clareza se o atendimento é particular com emissão de recibo/nota fiscal para reembolso assistido ou quais convênios são aceitos, evitando fricção na recepção.',
+      },
+      {
+        question: 'Sinais de urgência clínica são identificados e direcionados corretamente?',
+        answer:
+          'Sim. Caso o paciente relate sintomas agudos de emergência, a IA orienta imediatamente a procura por pronto-socorro ou SAMU 192 e notifica a equipe médica no painel.',
+      },
+      {
+        question: 'Os dados de saúde e exames ficam isolados pela LGPD?',
+        answer:
+          'Sim. Cada consultório opera em tenant isolado com controle de retenção, registro de consentimento e acesso restrito à sua equipe.',
+      },
+    ],
+    footerTagline: 'Automação sigilosa de WhatsApp com IA para Clínicas Médicas',
+  },
+  contadores: {
+    pagePath: '/contadores',
+    heroSectionId: 'contadores-hero',
+    nicheId: 'consorcio',
+    badgeLabel: 'ZapSaaSPro Contábil · Ética CFC / CRC (CEPC)',
+    heroTitleStart: 'Atendimento contábil no',
+    heroHighlight: 'WhatsApp',
+    heroTitleEnd: 'enquanto sua equipe fecha o mês',
+    heroSubtitle:
+      'Qualifique empresários para abertura de CNPJ e troca de contador 24h, automatize a cobrança mensal de notas e extratos bancários e roteie chamados entre Fiscal, DP e Contábil sem interromper entregas.',
+    heroPrimaryCta: 'Criar assistente contábil grátis',
+    heroPrimaryTrackId: 'cta-contadores-criar-conta',
+    heroSecondaryNote:
+      '14 dias grátis · Sobriedade CFC/CRC · 3 agentes contábeis prontos',
+    signupEyebrow: 'Exclusivo para Escritórios de Contabilidade',
+    signupTitle: 'Ative o WhatsApp IA da sua contabilidade em menos de 2 minutos',
+    signupSubtitle:
+      'Seu ambiente já nasce configurado com triagem de abertura de CNPJ, migração de MEI para ME, coleta mensal de extratos/XML e roteamento para Fiscal, DP e Contábil.',
+    companyFieldLabel: 'Nome da contabilidade',
+    companyPlaceholder: 'Ex: Vértice Contabilidade Consultiva',
+    ownerPlaceholder: 'Ex: Contador Marcelo Nogueira',
+    emailPlaceholder: 'contato@suacontabilidade.com.br',
+    submitLabel: 'Criar ambiente contábil agora',
+    pricingTitle: 'Planos para Escritórios de Contabilidade',
+    pricingSubtitle:
+      'Comece grátis por 14 dias e escale conforme sua carteira de empresas e departamentos.',
+    faqs: [
+      {
+        question: 'A comunicação respeita o Código de Ética do Contador (CEPC / CFC)?',
+        answer:
+          'Sim. Os roteiros são técnicos, consultivos e sem concorrência desleal ou aviltamento de honorários, coletando faturamento, CNAE e regime tributário antes da proposta do contador responsável.',
+      },
+      {
+        question: 'A IA ajuda a cobrar documentos e extratos dos clientes todo início de mês?',
+        answer:
+          'Sim! Você pode acionar lembretes organizados por carteira de clientes para receber extratos bancários, notas fiscais e movimentações de folha sem ocupar analistas no telefone.',
+      },
+      {
+        question: 'Ela consegue separar o que é dúvida do Fiscal, DP ou Contábil?',
+        answer:
+          'Perfeitamente. A IA identifica o CNPJ e o assunto (ex: admissão, férias, DAS, NF-e) e já registra a etiqueta correta no Kanban para o analista responsável.',
+      },
+      {
+        question: 'Posso integrar com o meu calendário para agendar reuniões de diagnóstico tributário?',
+        answer:
+          'Sim, via integração nativa com Google Calendar, garantindo que novos empresários só cheguem na sua reunião já qualificados.',
+      },
+    ],
+    footerTagline: 'Automação consultiva de WhatsApp com IA para Escritórios Contábeis',
+  },
+  imobiliarias: {
+    pagePath: '/imobiliarias',
+    heroSectionId: 'imobiliarias-hero',
+    nicheId: 'imobiliaria',
+    badgeLabel: 'ZapSaaSPro Imobiliário · Diretrizes CRECI / COFECI',
+    heroTitleStart: 'Qualifique leads de portais no',
+    heroHighlight: 'WhatsApp',
+    heroTitleEnd: 'em segundos, 24 horas por dia',
+    heroSubtitle:
+      'Responda contatos do ZAP, VivaReal, OLX e Instagram na hora, levante renda, entrada/FGTS e bairros de interesse, apresente imóveis do seu catálogo e confirme visitas presenciais com localização.',
+    heroPrimaryCta: 'Criar SDR imobiliário grátis',
+    heroPrimaryTrackId: 'cta-imobiliarias-criar-conta',
+    heroSecondaryNote:
+      '14 dias grátis · Transparência CRECI/COFECI · 3 agentes imobiliários prontos',
+    signupEyebrow: 'Exclusivo para Imobiliárias e Corretores',
+    signupTitle: 'Ative o SDR de WhatsApp IA da sua imobiliária em menos de 2 minutos',
+    signupSubtitle:
+      'Seu ambiente já nasce configurado com qualificação de venda e locação, simulação de entrada/FGTS, confirmação anti-bolo de visitas e captação de proprietários.',
+    companyFieldLabel: 'Nome da imobiliária',
+    companyPlaceholder: 'Ex: Prime Habitat Imóveis',
+    ownerPlaceholder: 'Ex: Renata Albuquerque',
+    emailPlaceholder: 'contato@suaimobiliaria.com.br',
+    submitLabel: 'Criar ambiente imobiliário agora',
+    pricingTitle: 'Planos para Imobiliárias e Corretores',
+    pricingSubtitle:
+      'Comece grátis por 14 dias e escale conforme o número de corretores, números de WhatsApp e lançamentos.',
+    faqs: [
+      {
+        question: 'A IA atende leads que chegam de noite e fim de semana dos portais?',
+        answer:
+          'Sim. Ela responde em menos de 5 segundos 24/7, mantendo o interesse quente quando o comprador está pesquisando imóveis fora do horário comercial.',
+      },
+      {
+        question: 'Ela respeita a transparência de valores e regras do CRECI/COFECI?',
+        answer:
+          'Sim. Os roteiros apresentam exclusivamente informações oficiais de metragem, condomínio, IPTU e financiamento fornecidas pela imobiliária, encaminhando proposta e contrato ao corretor credenciado.',
+      },
+      {
+        question: 'Como ela reduz visitas perdidas ("bolos")?',
+        answer:
+          'Antes de deslocar o corretor, a IA envia confirmação automática no dia anterior e 2 horas antes com endereço e ponto de encontro, oferecendo reagendamento instantâneo se houver imprevisto.',
+      },
+      {
+        question: 'Funciona tanto para venda quanto para locação e captação?',
+        answer:
+          'Sim! A equipe de 3 agentes separa automaticamente compradores, inquilinos e proprietários interessados em anunciar imóveis.',
+      },
+    ],
+    footerTagline: 'Automação de WhatsApp com IA para Imobiliárias e Corretores',
+  },
+  estetica: {
+    pagePath: '/estetica',
+    heroSectionId: 'estetica-hero',
+    nicheId: 'estetica',
+    badgeLabel: 'ZapSaaSPro Estética · Responsabilidade ANVISA · CFBM / CFF',
+    heroTitleStart: 'Converta leads do Instagram no',
+    heroHighlight: 'WhatsApp',
+    heroTitleEnd: 'enquanto você atende em cabine',
+    heroSubtitle:
+      'Acolha pacientes de harmonização, laser e estética avançada com elegância e responsabilidade sanitária, valorize a avaliação presencial personalizada, colete pré-anamnese e reative manutenções periódicas.',
+    heroPrimaryCta: 'Ativar consultora de IA grátis',
+    heroPrimaryTrackId: 'cta-estetica-criar-conta',
+    heroSecondaryNote:
+      '14 dias grátis · Comunicação ética ANVISA/CFBM · 3 agentes estéticos prontos',
+    signupEyebrow: 'Exclusivo para Clínicas de Estética & Harmonização',
+    signupTitle: 'Ative a consultora de WhatsApp IA da sua clínica em menos de 2 minutos',
+    signupSubtitle:
+      'Seu ambiente já nasce configurado com acolhimento para toxina, bioestimuladores, laser e corporais, envio de pré-anamnese e campanhas de retorno.',
+    companyFieldLabel: 'Nome da clínica de estética',
+    companyPlaceholder: 'Ex: Clínica Lumière Estética Avançada',
+    ownerPlaceholder: 'Ex: Dra. Beatriz Tavares',
+    emailPlaceholder: 'contato@suaclinicaestetica.com.br',
+    submitLabel: 'Criar ambiente de estética agora',
+    pricingTitle: 'Planos para Clínicas de Estética & Harmonização',
+    pricingSubtitle:
+      'Comece grátis por 14 dias e escale conforme suas cabines, especialistas e volume de campanhas.',
+    faqs: [
+      {
+        question: 'A IA promete resultados ou faz orçamento de protocolo sem avaliação?',
+        answer:
+          'Não. Seguindo diretrizes da ANVISA, CFBM e CFF, a consultora de IA nunca promete resultados padronizados nem prescreve dosagens: ela explica a importância da avaliação presencial personalizada e agenda o horário.',
+      },
+      {
+        question: 'Ela envia orientações pré e pós-procedimento automaticamente?',
+        answer:
+          'Sim. Antes da sessão ela envia checklist de preparo (ex: evitar sol/ácidos ou preparo para laser) e após o procedimento acompanha o conforto do paciente com check-ins gentis.',
+      },
+      {
+        question: 'Como ela ajuda a aumentar a recorrência de pacientes antigos?',
+        answer:
+          'Você pode programar lembretes respeitosos de manutenção a cada 4 a 6 meses (ex: revisão de toxina ou sessões de bioestimulador), preenchendo horários ociosos sem depender só de anúncios.',
+      },
+      {
+        question: 'Minha equipe comercial pode assumir o atendimento para fechar pacotes?',
+        answer:
+          'Com 1 clique no painel a equipe assume no Modo Manual com todo o histórico de interesses e pré-anamnese já resumido pela IA.',
+      },
+    ],
+    footerTagline: 'Automação elegante de WhatsApp com IA para Clínicas de Estética',
+  },
 };
 
 export function NicheSalesPage({
@@ -179,13 +414,14 @@ export function NicheSalesPage({
   niches,
   activeTenantName,
   onProvisionTenant,
+  onOpenSignup,
   onOpenWorkspace,
   onOpenSuperAdmin,
   onNavigateHome,
 }: NicheSalesPageProps) {
   const copy = VERTICAL_COPY[profession];
   const { consent, updateConsent } = useSiteAnalyticsTracker(copy.pagePath, true);
-  const Icon = profession === 'advogados' ? Scale : Smile;
+  const Icon = PROFESSION_HERO_ICONS[profession];
   const matchedNiche = niches.find((n) => n.id === copy.nicheId) ?? niches[0] ?? null;
 
   const [planId, setPlanId] = useState<PlanId>('trial');
@@ -198,6 +434,40 @@ export function NicheSalesPage({
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [openFaqIdx, setOpenFaqIdx] = useState<number | null>(0);
+  const [onboardingOpen, setOnboardingOpen] = useState(false);
+  const [onboardingTrigger, setOnboardingTrigger] = useState<OnboardingTriggerContext | null>(null);
+
+  const openOnboardingWithTracking = (ctx: OnboardingTriggerContext) => {
+    const tracked = buildOnboardingTrackEvent(ctx);
+    void trackDedicatedCtaEvent(tracked);
+    setOnboardingTrigger(ctx);
+    setOnboardingOpen(true);
+  };
+
+  const handleNicheComecarClick = (buttonId: string, buttonLabel: string, sectionId: string) => {
+    openOnboardingWithTracking({
+      source: 'direct_click',
+      buttonId,
+      buttonLabel,
+      sectionId,
+      pagePath: copy.pagePath,
+      gesture: 'click',
+      triggeredAt: new Date().toISOString(),
+    });
+  };
+
+  const handleNicheMascotArrived = (info: MascotArrivalInfo) => {
+    openOnboardingWithTracking({
+      source: 'mascot_drag',
+      buttonId: info.targetButtonId,
+      buttonLabel: info.targetLabel,
+      sectionId: info.targetSectionId,
+      pagePath: copy.pagePath,
+      mascotKind: info.mascotKind,
+      gesture: info.gesture,
+      triggeredAt: new Date().toISOString(),
+    });
+  };
 
   const scrollToSection = (sectionId: string, presetPlan?: PlanId) => {
     if (presetPlan) setPlanId(presetPlan);
@@ -309,10 +579,16 @@ export function NicheSalesPage({
             <button
               type="button"
               data-track-id={`header-cta-${profession}`}
-              onClick={() => scrollToSection('niche-signup', 'trial')}
-              className="px-5 py-2.5 text-xs sm:text-sm font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl shadow-xs transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              data-dedicated-track="true"
+              data-mascot-cta="comecar-agora"
+              data-mascot-cta-priority="3"
+              onClick={() =>
+                handleNicheComecarClick(`header-cta-${profession}`, 'Começar Agora', 'header')
+              }
+              className="inline-flex items-center gap-1.5 px-5 py-2.5 text-xs sm:text-sm font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl shadow-xs transition-all whitespace-nowrap shrink-0 cursor-pointer"
             >
-              Começar Grátis
+              <span>Começar Agora</span>
+              <ChevronRight className="w-4 h-4 shrink-0" aria-hidden="true" />
             </button>
           </div>
         </div>
@@ -332,11 +608,7 @@ export function NicheSalesPage({
 
             <h1 className="text-[clamp(2.1rem,4.3vw,3.5rem)] font-extrabold tracking-tight text-slate-950 leading-[1.14] [text-wrap:balance]">
               {copy.heroTitleStart}{' '}
-              <span className="inline-flex items-center gap-2 px-4 py-0.5 rounded-2xl bg-emerald-100/90 text-slate-950 align-baseline">
-                <span
-                  aria-hidden="true"
-                  className="w-3 h-3 rounded-full bg-emerald-500 ring-4 ring-emerald-500/25 animate-pulse"
-                />
+              <span className="inline-flex items-center px-3.5 py-0.5 rounded-xl bg-emerald-100/90 text-emerald-950 align-baseline">
                 <span>{copy.heroHighlight}</span>
               </span>{' '}
               {copy.heroTitleEnd}
@@ -350,8 +622,10 @@ export function NicheSalesPage({
               <button
                 type="button"
                 data-track-id={copy.heroPrimaryTrackId}
+                data-mascot-cta="comecar-agora"
+                data-mascot-cta-priority="1"
                 onClick={() => scrollToSection('niche-signup', 'trial')}
-                className="inline-flex items-center gap-2 px-6 py-3.5 text-sm font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl shadow-sm transition-colors whitespace-nowrap cursor-pointer"
+                className="inline-flex items-center gap-2 px-6 py-3.5 text-sm font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl shadow-sm transition-all whitespace-nowrap cursor-pointer"
               >
                 {copy.heroPrimaryCta}
                 <ArrowRight className="w-4 h-4" />
@@ -372,21 +646,13 @@ export function NicheSalesPage({
         </section>
 
         {/* 2. Deep Exclusive Vertical Section (100% isolated to this profession) */}
-        {profession === 'advogados' ? (
-          <LandingLawyersSection
-            onSelectProfessionNiche={(_nicheId, sampleCompany) => {
-              if (!companyName.trim()) setCompanyName(sampleCompany);
-              scrollToSection('niche-signup', 'trial');
-            }}
-          />
-        ) : (
-          <LandingDentistsSection
-            onSelectProfessionNiche={(_nicheId, sampleCompany) => {
-              if (!companyName.trim()) setCompanyName(sampleCompany);
-              scrollToSection('niche-signup', 'trial');
-            }}
-          />
-        )}
+        <DedicatedProfessionSpotlight
+          professionKey={profession}
+          onSelectProfessionNiche={(_nicheId, sampleCompany) => {
+            if (!companyName.trim()) setCompanyName(sampleCompany);
+            scrollToSection('niche-signup', 'trial');
+          }}
+        />
 
         {/* 3. Exact 5-Step Connection Experience */}
         <LandingHowToConnectExact
@@ -426,7 +692,7 @@ export function NicheSalesPage({
                       htmlFor="niche-signup-company"
                       className="block text-xs font-medium text-slate-700"
                     >
-                      {profession === 'advogados' ? 'Nome do escritório' : 'Nome da clínica'}
+                      {copy.companyFieldLabel}
                     </label>
                     <input
                       id="niche-signup-company"
@@ -787,6 +1053,35 @@ export function NicheSalesPage({
       </footer>
 
       <CookieConsentBanner consent={consent} onDecide={updateConsent} />
+      <MascotCursorGuide
+        disabled={onboardingOpen}
+        onMascotArrived={handleNicheMascotArrived}
+        onActivateCta={(info) =>
+          openOnboardingWithTracking({
+            source: 'mascot_bubble',
+            buttonId: info?.targetButtonId ?? `header-cta-${profession}`,
+            buttonLabel: info?.targetLabel ?? 'Começar Agora',
+            sectionId: info?.targetSectionId ?? 'header',
+            pagePath: copy.pagePath,
+            mascotKind: info?.mascotKind ?? 'green',
+            gesture: 'click',
+            triggeredAt: new Date().toISOString(),
+          })
+        }
+      />
+      <OnboardingModalPopover
+        open={onboardingOpen}
+        triggerContext={onboardingTrigger}
+        niches={niches}
+        defaultNicheId={copy.nicheId}
+        pagePath={copy.pagePath}
+        onClose={() => setOnboardingOpen(false)}
+        onProvisionTenant={onProvisionTenant}
+        onOpenFullSignup={() =>
+          onOpenSignup ? onOpenSignup() : scrollToSection('niche-signup', 'trial')
+        }
+        onOpenWorkspace={onOpenWorkspace}
+      />
     </div>
   );
 }

@@ -219,8 +219,13 @@ const TIMEZONE_CITY_MAP: Record<string, { country: string; region: string; city:
 
 const PAGE_LABELS: Record<string, string> = {
   '/': 'Home Geral (Todos os Nichos)',
-  '/advogados': 'Página de Vendas · Advogados',
-  '/dentistas': 'Página de Vendas · Dentistas',
+  '/advogados': 'Página de Vendas · Advogados (OAB)',
+  '/dentistas': 'Página de Vendas · Dentistas (CRO)',
+  '/medicos': 'Página de Vendas · Médicos (CFM)',
+  '/contadores': 'Página de Vendas · Contadores (CFC)',
+  '/imobiliarias': 'Página de Vendas · Imobiliárias (CRECI)',
+  '/estetica': 'Página de Vendas · Estética (ANVISA)',
+  '/ecommerce': 'Página Exclusiva · E-commerce',
   '/app': 'Painel do Tenant',
   '/dashboard': 'Dashboard IA',
   '/admin': 'Super Admin',
