@@ -179,4 +179,59 @@ describe('superAdminAi pure engine', () => {
     assert.equal(merged[0].fingerprint, 'commission:c9');
     assert.equal(merged.filter((a) => a.status === 'dispensada').length, 1);
   });
+
+  it('orchestrates Fleet OTA rollout: promotes validated Canary wave and pauses on rollback alert', async () => {
+    const { createInitialStudioState } = await import('./superAdminStudio');
+    const nowMs = Date.parse('2026-12-11T12:00:00.000Z');
+    const config = createDefaultSuperAdminAiConfig();
+    const tenant = makeTenant('t_ota', 'Empresa Escala', 'pro', 'consorcio', nowMs, 30);
+    const mrrAnalytics = computeMrrAnalytics([tenant], [], []);
+
+    // Case 1: Canary node is healthy on target SHA while stable nodes are pending -> propose promote_fleet_ota_stable
+    const studioCanaryReady = createInitialStudioState();
+    studioCanaryReady.fleetPolicy.waveStatus = 'canary_em_andamento';
+    const reportPromote = computeFleetDiagnostics({
+      tenants: [tenant],
+      mrrAnalytics,
+      billingTransactions: [],
+      commissions: [],
+      partners: [],
+      gateways: [],
+      telemetryEvents: [],
+      vpsBlueprints: studioCanaryReady.vpsBlueprints,
+      fleetPolicy: studioCanaryReady.fleetPolicy,
+      config,
+      nowMs,
+    });
+    const promoteAction = reportPromote.proposedActions.find(
+      (a) => a.executionKind === 'promote_fleet_ota_stable',
+    );
+    assert.ok(promoteAction, 'Expected AI Employee to propose promoting validated Canary wave');
+    assert.equal(promoteAction.mandateId, 'fleet_ota_rollout');
+    assert.equal(promoteAction.requiresApproval, false);
+
+    // Case 2: A VPS reports rollback_automatico -> propose critical pause_fleet_ota_rollback
+    const studioRollback = createInitialStudioState();
+    studioRollback.fleetPolicy.waveStatus = 'promovido_frota';
+    studioRollback.vpsBlueprints[0].telemetry.otaStatus = 'rollback_automatico';
+    const reportPause = computeFleetDiagnostics({
+      tenants: [tenant],
+      mrrAnalytics,
+      billingTransactions: [],
+      commissions: [],
+      partners: [],
+      gateways: [],
+      telemetryEvents: [],
+      vpsBlueprints: studioRollback.vpsBlueprints,
+      fleetPolicy: studioRollback.fleetPolicy,
+      config,
+      nowMs,
+    });
+    const pauseAction = reportPause.proposedActions.find(
+      (a) => a.executionKind === 'pause_fleet_ota_rollback',
+    );
+    assert.ok(pauseAction, 'Expected AI Employee to propose pausing fleet OTA on rollback alert');
+    assert.equal(pauseAction.severity, 'critico');
+  });
 });
+

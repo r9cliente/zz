@@ -1,4 +1,5 @@
 import { useMemo, useState, type FormEvent } from 'react';
+import { MascotDuo } from './BrandMascots';
 import {
   Check,
   CheckCircle2,
@@ -103,14 +104,17 @@ export function FollowUpView({
     <div className="space-y-6">
       {/* Per-Number Session Selector */}
       <section className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div className="space-y-1">
-          <h2 className="text-base font-semibold text-slate-900 inline-flex items-center gap-2">
-            <RefreshCw className="w-4 h-4 text-emerald-600" />
-            Follow-up por Número & Leads Parados
-          </h2>
-          <p className="text-xs text-slate-500">
-            Revise rascunhos inteligentes para conversas esquecidas e dispare a retomada pelo número selecionado.
-          </p>
+        <div className="flex items-center gap-3">
+          <MascotDuo size={34} status="respondendo" className="hidden sm:inline-flex shrink-0" />
+          <div className="space-y-1">
+            <h2 className="text-base font-semibold text-slate-900 inline-flex items-center gap-2">
+              <RefreshCw className="w-4 h-4 text-emerald-600" />
+              Follow-up por Número &amp; Leads Parados
+            </h2>
+            <p className="text-xs text-slate-500">
+              Revise rascunhos inteligentes para conversas esquecidas e dispare a retomada pelo número selecionado.
+            </p>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">

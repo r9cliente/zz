@@ -134,6 +134,8 @@ export interface AdvancedAiRuntimeConfig {
   includeContactName: boolean;
   audioAsTool: boolean;
   separateLinksFromAudio: boolean;
+  disableLinkPreview?: boolean;
+  conversationPace?: 'muito_rapido' | 'rapido' | 'normal' | 'lento' | 'humanizado' | 'personalizado';
   responseDelaySec: number;
   timezone: string;
 }

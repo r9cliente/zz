@@ -29,6 +29,7 @@ import type {
   SuperAdminBriefing,
   SuperAdminMandateId,
 } from '../../shared/superAdminAi';
+import { GreenMascot, OrangeMascot } from './BrandMascots';
 
 interface AdminAiCommandCenterProps {
   config: SuperAdminAiConfig;
@@ -376,23 +377,26 @@ export function AdminAiCommandCenter({
   return (
     <div className="space-y-6">
       {/* Executive Command Banner */}
-      <section className="bg-slate-950 text-white rounded-xl border border-slate-800 p-5 sm:p-6 space-y-5">
+      <section className="bg-slate-950 text-white rounded-2xl border border-slate-800 p-5 sm:p-6 space-y-5 shadow-sm">
         <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-5">
           <div className="flex items-start gap-4">
-            <div className="w-12 h-12 rounded-xl bg-emerald-500/15 border border-emerald-400/30 flex items-center justify-center shrink-0">
-              <Cpu className="w-6 h-6 text-emerald-400" />
+            <div className="w-14 h-14 rounded-2xl bg-emerald-500/15 border border-emerald-400/30 flex items-center justify-center shrink-0">
+              <GreenMascot
+                size={44}
+                status={auditing || runningAutopilot ? 'digitando' : 'respondendo'}
+              />
             </div>
             <div className="space-y-1">
               <div className="flex flex-wrap items-center gap-2.5">
-                <h2 className="text-lg font-semibold tracking-tight text-white">
+                <h2 className="text-xl font-extrabold tracking-tight text-white">
                   {config.employeeName} · {config.employeeTitle}
                 </h2>
-                <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 tabular-nums">
                   <ShieldCheck className="w-3.5 h-3.5" />
                   Confiabilidade {trustScore}%
                 </span>
               </div>
-              <p className="text-xs text-slate-300 max-w-2xl leading-relaxed">
+              <p className="text-xs sm:text-[13px] text-slate-300 max-w-2xl leading-relaxed">
                 Central executiva autônoma do Super Admin. Audita tenants, previne churn, detecta
                 upsells, aprova comissões dentro do teto e registra cada decisão com transparência
                 total para você focar no crescimento.
@@ -520,20 +524,20 @@ export function AdminAiCommandCenter({
 
       {/* 4 Executive KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white border border-slate-200 rounded-lg p-4 space-y-2">
-          <div className="flex items-center justify-between text-xs text-slate-500">
+        <div className="bg-white border border-slate-200/90 rounded-2xl p-5 shadow-xs space-y-2.5">
+          <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-slate-400">
             <span>Saúde da Frota</span>
-            <Activity className="w-4 h-4 text-emerald-600" />
+            <Activity className="w-4 h-4 text-[#009966]" />
           </div>
           <div className="flex items-baseline gap-1.5">
             <span
-              className={`text-2xl font-bold tabular-nums ${healthColorClass(
+              className={`text-3xl font-extrabold tracking-tight tabular-nums ${healthColorClass(
                 diagnostics.fleetHealthScore,
               )}`}
             >
               {diagnostics.fleetHealthScore}
             </span>
-            <span className="text-xs text-slate-400">/ 100</span>
+            <span className="text-xs font-semibold text-slate-400">/ 100</span>
           </div>
           <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
             <div
@@ -546,12 +550,12 @@ export function AdminAiCommandCenter({
           </p>
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-lg p-4 space-y-2">
-          <div className="flex items-center justify-between text-xs text-slate-500">
+        <div className="bg-white border border-slate-200/90 rounded-2xl p-5 shadow-xs space-y-2.5">
+          <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-slate-400">
             <span>MRR sob Risco</span>
-            <AlertTriangle className="w-4 h-4 text-amber-600" />
+            <AlertTriangle className="w-4 h-4 text-amber-500" />
           </div>
-          <p className="text-2xl font-bold tabular-nums text-slate-900">
+          <p className="text-3xl font-extrabold tracking-tight tabular-nums text-slate-950">
             {formatBRL(diagnostics.mrrAtRiskBRL)}
           </p>
           <p className="text-[11px] text-slate-500">
@@ -559,26 +563,26 @@ export function AdminAiCommandCenter({
           </p>
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-lg p-4 space-y-2">
-          <div className="flex items-center justify-between text-xs text-slate-500">
+        <div className="bg-white border border-slate-200/90 rounded-2xl p-5 shadow-xs space-y-2.5">
+          <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-slate-400">
             <span>Potencial de Upsell</span>
-            <TrendingUp className="w-4 h-4 text-emerald-600" />
+            <TrendingUp className="w-4 h-4 text-[#009966]" />
           </div>
-          <p className="text-2xl font-bold tabular-nums text-emerald-700">
+          <p className="text-3xl font-extrabold tracking-tight tabular-nums text-[#009966]">
             +{formatBRL(diagnostics.upsellPotentialBRL)}
-            <span className="text-xs font-medium text-slate-400">/mês</span>
+            <span className="text-xs font-semibold text-slate-400">/mês</span>
           </p>
           <p className="text-[11px] text-slate-500">
             {diagnostics.opportunityCount} oportunidade(s) de expansão mapeadas
           </p>
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-lg p-4 space-y-2">
-          <div className="flex items-center justify-between text-xs text-slate-500">
+        <div className="bg-white border border-slate-200/90 rounded-2xl p-5 shadow-xs space-y-2.5">
+          <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-slate-400">
             <span>Comissões Pendentes</span>
-            <ShieldCheck className="w-4 h-4 text-slate-600" />
+            <ShieldCheck className="w-4 h-4 text-slate-500" />
           </div>
-          <p className="text-2xl font-bold tabular-nums text-slate-900">
+          <p className="text-3xl font-extrabold tracking-tight tabular-nums text-slate-950">
             {formatBRL(diagnostics.pendingCommissionsBRL)}
           </p>
           <p className="text-[11px] text-slate-500">
@@ -1050,12 +1054,10 @@ export function AdminAiCommandCenter({
         <div className="lg:col-span-5 space-y-6">
           {/* Executive Copilot Chat */}
           <section className="bg-white border border-slate-200 rounded-xl overflow-hidden flex flex-col">
-            <div className="px-5 py-4 border-b border-slate-200 flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-lg bg-emerald-50 border border-emerald-200 flex items-center justify-center">
-                <Bot className="w-4 h-4 text-emerald-700" />
-              </div>
+            <div className="px-5 py-4 border-b border-slate-200 flex items-center gap-3">
+              <OrangeMascot size={36} status={askingAi ? 'digitando' : 'respondendo'} className="shrink-0" />
               <div>
-                <h3 className="text-sm font-semibold text-slate-900">
+                <h3 className="text-sm font-bold text-slate-900">
                   Converse com {config.employeeName}
                 </h3>
                 <p className="text-[11px] text-slate-500">

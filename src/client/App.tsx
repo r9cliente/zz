@@ -11,6 +11,7 @@ import {
   KeyRound,
   Layers,
   LayoutDashboard,
+  LifeBuoy,
   Lock,
   LogIn,
   LogOut,
@@ -27,6 +28,7 @@ import {
   Sparkles,
   Webhook,
   X,
+  Zap,
 } from 'lucide-react';
 import {
   activateTenantApi,
@@ -115,6 +117,10 @@ import {
   deleteStudioVpsBlueprintApi,
   simulateStudioVpsHeartbeatApi,
   downloadStudioVpsScriptApi,
+  updateStudioFleetPolicyApi,
+  triggerStudioFleetRolloutApi,
+  updateStudioVpsOtaApi,
+  simulateStudioVpsOtaApi,
   createAffiliateMasterLicenseApi,
   updateAffiliateMasterLicenseApi,
   deleteAffiliateMasterLicenseApi,
@@ -127,6 +133,7 @@ import { formatBRL, type Invoice, type LeadStage } from '../shared/consortium';
 import { PLAN_SPECS, type TenantRecord } from '../shared/tenants';
 import { useFirebaseAuth } from './components/FirebaseAuthProvider';
 import { DashboardIaView } from './components/DashboardIaView';
+import { GreenMascot, MascotDuo } from './components/BrandMascots';
 import { FollowUpView } from './components/FollowUpView';
 import { BroadcastCampaignsView } from './components/BroadcastCampaignsView';
 import { AgentStudioView } from './components/AgentStudioView';
@@ -169,24 +176,41 @@ type AppSurface = 'landing' | 'niche_advogados' | 'niche_dentistas' | 'workspace
 
 const REF_STORAGE_KEY = 'zapsaas_partner_ref';
 
-const NAV_ITEMS: Array<{ key: SectionKey; label: string; icon: typeof LayoutDashboard }> = [
-  { key: 'dashboard_ia', label: 'Dashboard IA', icon: Sparkles },
-  { key: 'crm', label: 'Painel CRM', icon: LayoutDashboard },
-  { key: 'conversas', label: 'Conversas IA', icon: MessageSquare },
-  { key: 'followup', label: 'Follow-up', icon: Repeat },
-  { key: 'campanhas', label: 'Campanhas & Transmissão', icon: Megaphone },
-  { key: 'modelos', label: 'Modelos WhatsApp', icon: FileCheck2 },
-  { key: 'editor_agente', label: 'Editor & Equipe', icon: Bot },
-  { key: 'integracoes', label: 'Integrações & MCP', icon: Plug },
-  { key: 'catalogo', label: 'Catálogo Business', icon: ShoppingBag },
-  { key: 'simulador', label: 'Propostas e Cards', icon: Calculator },
-  { key: 'faturas', label: 'Faturas e PIX', icon: FileText },
-  { key: 'nichos', label: 'Ambientes (Nichos)', icon: Layers },
-  { key: 'chaves', label: 'Chaves de API', icon: KeyRound },
-  { key: 'webhooks', label: 'Webhooks CRM/ERP', icon: Webhook },
-  { key: 'configuracoes', label: 'WhatsApp e IA', icon: Settings },
-  { key: 'admin', label: 'Central Super Admin IA', icon: ShieldCheck },
+type NavGroupKey = 'root' | 'agentes' | 'conectar' | 'operacao' | 'gestao';
+
+const NAV_ITEMS: Array<{
+  key: SectionKey;
+  label: string;
+  icon: typeof LayoutDashboard;
+  group: NavGroupKey;
+  badge?: string;
+  badgeTone?: 'solid' | 'soft';
+}> = [
+  { key: 'dashboard_ia', label: 'Dashboard', icon: LayoutDashboard, group: 'root', badge: 'NOVO', badgeTone: 'solid' },
+  { key: 'editor_agente', label: 'Agentes & Estúdio', icon: Bot, group: 'agentes' },
+  { key: 'followup', label: 'Follow-up', icon: Repeat, group: 'agentes', badge: 'Novo', badgeTone: 'soft' },
+  { key: 'campanhas', label: 'Campanhas', icon: Megaphone, group: 'agentes' },
+  { key: 'modelos', label: 'Modelos WhatsApp', icon: FileCheck2, group: 'agentes' },
+  { key: 'integracoes', label: 'Integrações & MCP', icon: Plug, group: 'conectar', badge: 'Novo', badgeTone: 'soft' },
+  { key: 'webhooks', label: 'Webhooks', icon: Webhook, group: 'conectar' },
+  { key: 'chaves', label: 'Chaves de API', icon: KeyRound, group: 'conectar' },
+  { key: 'configuracoes', label: 'WhatsApp e IA', icon: Settings, group: 'conectar' },
+  { key: 'conversas', label: 'Chat', icon: MessageSquare, group: 'operacao' },
+  { key: 'crm', label: 'Kanban / CRM', icon: Sparkles, group: 'operacao' },
+  { key: 'catalogo', label: 'Catálogo Business', icon: ShoppingBag, group: 'operacao' },
+  { key: 'simulador', label: 'Propostas e Cards', icon: Calculator, group: 'operacao' },
+  { key: 'faturas', label: 'Faturas e PIX', icon: FileText, group: 'operacao' },
+  { key: 'nichos', label: 'Ambientes (Nichos)', icon: Layers, group: 'gestao' },
+  { key: 'admin', label: 'Super Admin IA', icon: ShieldCheck, group: 'gestao' },
 ];
+
+const NAV_GROUP_TITLES: Record<NavGroupKey, string | null> = {
+  root: null,
+  agentes: 'AGENTES',
+  conectar: 'CONECTAR',
+  operacao: 'OPERAÇÃO',
+  gestao: 'GESTÃO',
+};
 
 function getInitialRoute(): { surface: AppSurface; section: SectionKey } {
   if (typeof window === 'undefined') return { surface: 'landing', section: 'dashboard_ia' };
@@ -380,6 +404,7 @@ export function App() {
   const [downloadingInstaller, setDownloadingInstaller] = useState(false);
   const [installerError, setInstallerError] = useState<string | null>(null);
   const [syncingAdminState, setSyncingAdminState] = useState(false);
+  const [changelogOpen, setChangelogOpen] = useState(false);
 
   const navigateSurface = (nextSurface: AppSurface, nextSection?: SectionKey) => {
     setSurface(nextSurface);
@@ -521,7 +546,7 @@ export function App() {
       setState(res.state);
       setSelectedLeadId(res.state.leads[0]?.id ?? null);
       setWelcomeTenant(res.tenant);
-      navigateSurface('workspace', 'crm');
+      navigateSurface('workspace', 'dashboard_ia');
     };
 
     if (surface === 'niche_advogados' || surface === 'niche_dentistas') {
@@ -531,7 +556,7 @@ export function App() {
           niches={state.niches}
           activeTenantName={state.activeTenant?.companyName}
           onProvisionTenant={handlePublicProvision}
-          onOpenWorkspace={() => navigateSurface('workspace', 'crm')}
+          onOpenWorkspace={() => navigateSurface('workspace', 'dashboard_ia')}
           onOpenSuperAdmin={() => navigateSurface('workspace', 'admin')}
           onNavigateHome={() => navigatePublicPath('/')}
         />
@@ -543,7 +568,7 @@ export function App() {
         niches={state.niches}
         activeTenantName={state.activeTenant?.companyName}
         onProvisionTenant={handlePublicProvision}
-        onOpenWorkspace={() => navigateSurface('workspace', 'crm')}
+        onOpenWorkspace={() => navigateSurface('workspace', 'dashboard_ia')}
         onOpenSuperAdmin={() => navigateSurface('workspace', 'admin')}
         onNavigatePage={navigatePublicPath}
       />
@@ -559,89 +584,188 @@ export function App() {
 
   const currentNav = NAV_ITEMS.find((item) => item.key === section) ?? NAV_ITEMS[0];
   const workspaceLabel = state?.activeTenant?.companyName || state?.settings.companyName || 'ZapSaaSPro';
+  const ownerDisplayName =
+    user?.displayName ||
+    state?.activeTenant?.ownerName ||
+    user?.email?.split('@')[0] ||
+    'Gestor';
+  const ownerInitials = ownerDisplayName
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase() ?? '')
+    .join('') || 'ZS';
+
+  const navigateSection = (target: SectionKey) => {
+    setSection(target);
+    if (typeof window !== 'undefined') {
+      const nextUrl =
+        target === 'admin'
+          ? '/admin'
+          : target === 'dashboard_ia'
+            ? '/dashboard'
+            : target === 'followup'
+              ? '/followup'
+              : target === 'campanhas'
+                ? '/campanhas'
+                : target === 'modelos'
+                  ? '/modelos'
+                  : target === 'editor_agente'
+                    ? '/agente'
+                    : target === 'integracoes'
+                      ? '/integracoes'
+                      : target === 'catalogo'
+                        ? '/catalogo'
+                        : target === 'chaves'
+                          ? '/chaves'
+                          : target === 'webhooks'
+                            ? '/webhooks'
+                            : '/app';
+      if (window.location.pathname !== nextUrl) {
+        window.history.pushState({}, '', nextUrl);
+      }
+    }
+  };
+
+  const navGroupOrder: NavGroupKey[] = ['root', 'agentes', 'conectar', 'operacao', 'gestao'];
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 flex">
-      {/* Desktop Sidebar */}
-      <aside className="hidden md:flex md:flex-col w-64 shrink-0 bg-white border-r border-slate-200">
-        <div className="h-16 px-6 flex items-center border-b border-slate-200">
+    <div className="min-h-screen bg-[#f8fafc] text-slate-900 flex">
+      {/* Desktop Sidebar matching site demo shell */}
+      <aside className="hidden md:flex md:flex-col w-64 shrink-0 bg-white border-r border-slate-200/90">
+        <div className="h-16 px-4 flex items-center gap-2.5 border-b border-slate-100">
           <a
-            href="/app"
+            href="/dashboard"
             onClick={(e) => {
               e.preventDefault();
-              setSection('crm');
+              navigateSection('dashboard_ia');
             }}
-            className="text-base font-bold tracking-tight text-slate-900 whitespace-nowrap truncate"
+            className="flex items-center gap-2.5 min-w-0 group"
           >
-            ZapSaaSPro
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#00bc7d] to-[#009966] text-white shadow-sm">
+              <Zap className="h-5 w-5 fill-current" />
+            </span>
+            <span className="min-w-0 leading-tight">
+              <span className="block text-[15px] font-extrabold tracking-tight text-slate-900 whitespace-nowrap truncate">
+                ZapSaaS<span className="text-[#009966]">Pro</span>
+              </span>
+              <span className="block text-[11px] font-medium text-slate-500 whitespace-nowrap">
+                WhatsApp IA
+              </span>
+            </span>
           </a>
         </div>
 
-        <nav aria-label="Navegação principal" className="flex-1 p-3 space-y-1 overflow-y-auto">
-          {visibleNavItems.map((item) => {
-            const Icon = item.icon;
-            const active = section === item.key;
-            return (
-              <button
-                key={item.key}
-                type="button"
-                onClick={() => {
-                  setSection(item.key);
-                  if (typeof window !== 'undefined') {
-                    const nextUrl =
-                      item.key === 'admin'
-                        ? '/admin'
-                        : item.key === 'dashboard_ia'
-                          ? '/dashboard'
-                          : item.key === 'followup'
-                            ? '/followup'
-                            : item.key === 'campanhas'
-                              ? '/campanhas'
-                              : item.key === 'modelos'
-                                ? '/modelos'
-                              : item.key === 'editor_agente'
-                              ? '/agente'
-                              : item.key === 'integracoes'
-                                ? '/integracoes'
-                                : item.key === 'catalogo'
-                                  ? '/catalogo'
-                                  : item.key === 'chaves'
-                                    ? '/chaves'
-                                    : item.key === 'webhooks'
-                                      ? '/webhooks'
-                                      : '/app';
-                    if (window.location.pathname !== nextUrl) {
-                      window.history.pushState({}, '', nextUrl);
-                    }
-                  }
-                }}
-                className={`w-full flex items-center gap-3 px-3 py-2.5 text-sm font-medium rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
-                  active
-                    ? 'bg-emerald-50 text-emerald-800'
-                    : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+        {/* Número selecionado card */}
+        <div className="px-3 pt-3 pb-2">
+          <p className="px-1.5 pb-1.5 text-[10px] font-bold uppercase tracking-[0.12em] text-slate-400">
+            Número selecionado
+          </p>
+          <button
+            type="button"
+            onClick={() => navigateSection('configuracoes')}
+            className="w-full flex items-center justify-between gap-2 rounded-xl border border-slate-200/90 bg-slate-50/70 hover:bg-emerald-50/40 hover:border-emerald-200 px-3 py-2.5 text-left transition-colors cursor-pointer"
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span
+                className={`h-2.5 w-2.5 rounded-full shrink-0 ${
+                  state?.whatsappConnected
+                    ? 'bg-[#00bc7d] ring-4 ring-emerald-500/15'
+                    : 'bg-amber-400 ring-4 ring-amber-400/20'
                 }`}
-              >
-                <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-emerald-700' : 'text-slate-400'}`} />
-                {item.label}
-              </button>
+              />
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-slate-900 truncate">{workspaceLabel}</p>
+                <p className="text-[11px] font-medium text-slate-500 truncate">
+                  {state?.whatsappConnected ? 'Conectado' : 'Aguardando conexão'}
+                </p>
+              </div>
+            </div>
+            <GreenMascot
+              size={28}
+              status="respondendo"
+              interactive={false}
+              className="shrink-0"
+            />
+          </button>
+        </div>
+
+        <nav aria-label="Navegação principal" className="flex-1 px-2.5 py-2 space-y-3 overflow-y-auto">
+          {navGroupOrder.map((groupKey) => {
+            const items = visibleNavItems.filter((item) => item.group === groupKey);
+            if (items.length === 0) return null;
+            const title = NAV_GROUP_TITLES[groupKey];
+            return (
+              <div key={groupKey} className="space-y-0.5">
+                {title && (
+                  <p className="px-3 pt-1 pb-1 text-[10px] font-bold uppercase tracking-[0.12em] text-slate-400">
+                    {title}
+                  </p>
+                )}
+                {items.map((item) => {
+                  const Icon = item.icon;
+                  const active = section === item.key;
+                  return (
+                    <button
+                      key={item.key}
+                      type="button"
+                      onClick={() => navigateSection(item.key)}
+                      className={`relative w-full flex items-center justify-between gap-2 px-3 py-2 text-[13px] font-medium rounded-xl transition-colors whitespace-nowrap cursor-pointer ${
+                        active
+                          ? 'bg-emerald-50/90 text-emerald-900 font-semibold'
+                          : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                      }`}
+                    >
+                      {active && (
+                        <span
+                          aria-hidden="true"
+                          className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r-full bg-[#00bc7d]"
+                        />
+                      )}
+                      <span className="flex items-center gap-2.5 min-w-0">
+                        <Icon
+                          className={`w-4 h-4 shrink-0 ${
+                            active ? 'text-[#009966]' : 'text-slate-400'
+                          }`}
+                        />
+                        <span className="truncate">{item.label}</span>
+                      </span>
+                      {item.badge && (
+                        <span
+                          className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold leading-none ${
+                            item.badgeTone === 'solid'
+                              ? 'bg-[#00bc7d] text-white'
+                              : 'bg-emerald-50 text-emerald-700 border border-emerald-200/70'
+                          }`}
+                        >
+                          {item.badge}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
             );
           })}
         </nav>
 
-        <div className="p-4 border-t border-slate-200 text-xs text-slate-500 space-y-2.5">
-          <div className="space-y-0.5">
-            <p className="font-semibold text-slate-800 truncate">{workspaceLabel}</p>
-            {state?.activeTenant && (
-              <p className="font-mono tabular-nums text-slate-500">
-                {PLAN_SPECS[state.activeTenant.planId].name} ·{' '}
-                {state.activeLicenseValidation.effectiveStatus}
+        <div className="p-3.5 border-t border-slate-200/80 bg-slate-50/50 text-xs text-slate-500 space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0 space-y-0.5">
+              <p className="font-semibold text-slate-800 truncate">{workspaceLabel}</p>
+              {state?.activeTenant && (
+                <p className="font-mono tabular-nums text-[11px] text-slate-500 truncate">
+                  {PLAN_SPECS[state.activeTenant.planId].name} ·{' '}
+                  {state.activeLicenseValidation.effectiveStatus}
+                </p>
+              )}
+              <p className="font-mono tabular-nums text-[11px] text-slate-500">
+                {state
+                  ? `${state.leads.length} leads ativos`
+                  : 'Sincronizando...'}
               </p>
-            )}
-            <p className="font-mono tabular-nums">
-              {state
-                ? `${state.whatsappConnected ? 'Baileys online' : 'WhatsApp offline'} · ${state.leads.length} leads`
-                : 'Sincronizando...'}
-            </p>
+            </div>
+            <MascotDuo size={26} status={state?.whatsappConnected ? 'respondendo' : 'pausado'} />
           </div>
 
           {state?.activeTenant && (
@@ -649,7 +773,7 @@ export function App() {
               type="button"
               disabled={downloadingInstaller}
               onClick={() => void handleDownloadActiveTenantInstaller(state.activeTenant)}
-              className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium text-emerald-800 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100/70 rounded-md transition-colors cursor-pointer disabled:opacity-60"
+              className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium text-emerald-800 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100/70 rounded-lg transition-colors cursor-pointer disabled:opacity-60"
             >
               <Download className="w-3.5 h-3.5 shrink-0" />
               {downloadingInstaller ? 'Gerando .zip...' : 'Instalador Local (.zip)'}
@@ -657,7 +781,7 @@ export function App() {
           )}
           {installerError && <p className="text-[11px] text-red-700">{installerError}</p>}
 
-          <div className="pt-2 border-t border-slate-200 space-y-2">
+          <div className="pt-2 border-t border-slate-200/80 space-y-2">
             {user ? (
               <div className="flex items-center justify-between gap-2">
                 <div className="min-w-0">
@@ -681,7 +805,7 @@ export function App() {
                 type="button"
                 disabled={signingIn}
                 onClick={() => void signInWithGoogle()}
-                className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-800 bg-white border border-slate-200 hover:bg-slate-50 rounded-md transition-colors cursor-pointer disabled:opacity-60"
+                className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-800 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors cursor-pointer disabled:opacity-60"
               >
                 <LogIn className="w-3.5 h-3.5" />
                 {signingIn ? 'Autenticando...' : 'Entrar com Google'}
@@ -690,7 +814,7 @@ export function App() {
             <button
               type="button"
               onClick={() => navigateSurface('landing')}
-              className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-md transition-colors cursor-pointer"
+              className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
             >
               <Globe className="w-3.5 h-3.5" />
               Página de Vendas
@@ -703,9 +827,16 @@ export function App() {
       {mobileMenuOpen && (
         <div className="fixed inset-0 z-40 md:hidden flex">
           <div className="fixed inset-0 bg-slate-900/40" onClick={() => setMobileMenuOpen(false)} />
-          <aside className="relative w-64 max-w-[80vw] bg-white border-r border-slate-200 flex flex-col z-10">
+          <aside className="relative w-72 max-w-[85vw] bg-white border-r border-slate-200 flex flex-col z-10">
             <div className="h-14 px-4 flex items-center justify-between border-b border-slate-200">
-              <span className="text-base font-bold text-slate-900">ZapSaaSPro</span>
+              <div className="flex items-center gap-2">
+                <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-[#00bc7d] to-[#009966] text-white">
+                  <Zap className="h-4 w-4 fill-current" />
+                </span>
+                <span className="text-sm font-extrabold text-slate-900">
+                  ZapSaaS<span className="text-[#009966]">Pro</span>
+                </span>
+              </div>
               <button
                 type="button"
                 aria-label="Fechar menu"
@@ -715,35 +846,66 @@ export function App() {
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <nav aria-label="Navegação mobile" className="flex-1 p-3 space-y-1 overflow-y-auto">
-              {visibleNavItems.map((item) => {
-                const Icon = item.icon;
-                const active = section === item.key;
+            <nav aria-label="Navegação mobile" className="flex-1 p-3 space-y-3 overflow-y-auto">
+              {navGroupOrder.map((groupKey) => {
+                const items = visibleNavItems.filter((item) => item.group === groupKey);
+                if (items.length === 0) return null;
+                const title = NAV_GROUP_TITLES[groupKey];
                 return (
-                  <button
-                    key={item.key}
-                    type="button"
-                    onClick={() => {
-                      setSection(item.key);
-                      setMobileMenuOpen(false);
-                    }}
-                    className={`w-full flex items-center gap-3 px-3 py-2.5 text-sm font-medium rounded-lg ${
-                      active ? 'bg-emerald-50 text-emerald-800' : 'text-slate-600'
-                    }`}
-                  >
-                    <Icon className="w-4 h-4 shrink-0" />
-                    {item.label}
-                  </button>
+                  <div key={groupKey} className="space-y-0.5">
+                    {title && (
+                      <p className="px-3 pt-1 pb-1 text-[10px] font-bold uppercase tracking-[0.12em] text-slate-400">
+                        {title}
+                      </p>
+                    )}
+                    {items.map((item) => {
+                      const Icon = item.icon;
+                      const active = section === item.key;
+                      return (
+                        <button
+                          key={item.key}
+                          type="button"
+                          onClick={() => {
+                            navigateSection(item.key);
+                            setMobileMenuOpen(false);
+                          }}
+                          className={`w-full flex items-center justify-between gap-2 px-3 py-2 text-sm font-medium rounded-xl ${
+                            active ? 'bg-emerald-50 text-emerald-900 font-semibold' : 'text-slate-600'
+                          }`}
+                        >
+                          <span className="flex items-center gap-2.5 min-w-0">
+                            <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-[#009966]' : 'text-slate-400'}`} />
+                            <span className="truncate">{item.label}</span>
+                          </span>
+                          {item.badge && (
+                            <span
+                              className={`rounded-full px-2 py-0.5 text-[10px] font-bold leading-none ${
+                                item.badgeTone === 'solid'
+                                  ? 'bg-[#00bc7d] text-white'
+                                  : 'bg-emerald-50 text-emerald-700'
+                              }`}
+                            >
+                              {item.badge}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
                 );
               })}
             </nav>
             <div className="p-3 border-t border-slate-200 space-y-2">
+              <div className="flex items-center justify-between px-1 pb-1">
+                <span className="text-xs font-semibold text-slate-800 truncate">{workspaceLabel}</span>
+                <MascotDuo size={24} status={state?.whatsappConnected ? 'respondendo' : 'pausado'} />
+              </div>
               {state?.activeTenant && (
                 <button
                   type="button"
                   disabled={downloadingInstaller}
                   onClick={() => void handleDownloadActiveTenantInstaller(state.activeTenant)}
-                  className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-md"
+                  className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg"
                 >
                   <Download className="w-3.5 h-3.5" />
                   {downloadingInstaller ? 'Gerando .zip...' : 'Instalador Local (.zip)'}
@@ -756,7 +918,7 @@ export function App() {
                     setMobileMenuOpen(false);
                     void signOut();
                   }}
-                  className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-md"
+                  className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg"
                 >
                   <LogOut className="w-3.5 h-3.5" />
                   Sair ({user.email?.split('@')[0]})
@@ -769,7 +931,7 @@ export function App() {
                     setMobileMenuOpen(false);
                     void signInWithGoogle();
                   }}
-                  className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-800 bg-white border border-slate-200 rounded-md"
+                  className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-800 bg-white border border-slate-200 rounded-lg"
                 >
                   <LogIn className="w-3.5 h-3.5" />
                   Entrar com Google
@@ -781,7 +943,7 @@ export function App() {
                   setMobileMenuOpen(false);
                   navigateSurface('landing');
                 }}
-                className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-slate-100 rounded-md"
+                className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-slate-100 rounded-lg"
               >
                 <Globe className="w-3.5 h-3.5" />
                 Página de Vendas
@@ -793,7 +955,7 @@ export function App() {
 
       {/* Main Content Area */}
       <div className="flex-1 min-w-0 flex flex-col">
-        <header className="h-16 bg-white border-b border-slate-200 px-4 sm:px-6 flex items-center justify-between gap-4">
+        <header className="relative h-16 bg-white/95 border-b border-slate-200/90 px-4 sm:px-6 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
@@ -814,14 +976,72 @@ export function App() {
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setNewLeadOpen(true)}
-            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-emerald-700 rounded-lg hover:bg-emerald-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <Plus className="w-4 h-4" />
-            Novo Lead
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => navigateSection('configuracoes')}
+              className="hidden lg:inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50/70 hover:bg-emerald-100/70 px-3 py-1.5 text-xs font-medium text-emerald-700 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <LifeBuoy className="w-3.5 h-3.5" />
+              <span>Suporte</span>
+            </button>
+
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setChangelogOpen((v) => !v)}
+                className="hidden sm:inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-[#009966] via-[#00bc7d] to-teal-500 hover:opacity-95 py-1.5 pl-2.5 pr-3.5 text-xs font-semibold text-white shadow-sm transition-opacity cursor-pointer whitespace-nowrap"
+              >
+                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-white/20">
+                  <Megaphone className="h-3 w-3 text-white" />
+                </span>
+                <span>Novidades</span>
+              </button>
+              {changelogOpen && (
+                <div className="absolute right-0 mt-2 w-72 rounded-xl border border-slate-200 bg-white shadow-lg p-3.5 z-50 space-y-2.5 text-xs">
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-slate-900">Novidades ZapSaaSPro</span>
+                    <button
+                      type="button"
+                      aria-label="Fechar novidades"
+                      onClick={() => setChangelogOpen(false)}
+                      className="text-slate-400 hover:text-slate-700 cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  <ul className="space-y-2 text-[11px] text-slate-600">
+                    <li className="p-2 rounded-lg bg-emerald-50/60 border border-emerald-100">
+                      <strong className="text-slate-900 block">Treino da IA em 1 clique</strong>
+                      Aprove dúvidas reais do WhatsApp direto no Dashboard.
+                    </li>
+                    <li className="p-2 rounded-lg bg-slate-50 border border-slate-100">
+                      <strong className="text-slate-900 block">Auto-Update OTA na Frota VPS</strong>
+                      Atualizações em onda Canary → Produção com rollback automático.
+                    </li>
+                  </ul>
+                </div>
+              )}
+            </div>
+
+            <div className="hidden xl:flex items-center gap-2 rounded-full py-1 pl-1 pr-2.5 text-xs text-slate-700 border border-slate-200/70 bg-slate-50/70">
+              <span className="flex h-6 w-6 items-center justify-center rounded-full bg-emerald-50 text-[11px] font-bold text-emerald-700 ring-1 ring-inset ring-emerald-600/20">
+                {ownerInitials}
+              </span>
+              <span className="max-w-[120px] truncate font-medium text-slate-700">
+                {ownerDisplayName}
+              </span>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setNewLeadOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-emerald-700 rounded-lg hover:bg-emerald-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              Novo Lead
+            </button>
+          </div>
         </header>
 
         <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto space-y-5">
@@ -921,6 +1141,9 @@ export function App() {
                 <DashboardIaView
                   leads={state.leads}
                   platformConfig={state.platformConfig}
+                  companyName={workspaceLabel}
+                  ownerName={ownerDisplayName}
+                  onRefresh={reloadState}
                   onDecideTraining={async (id, payload) => {
                     const res = await decideTrainingQaApi(id, payload);
                     setState(res.state);
@@ -931,10 +1154,10 @@ export function App() {
                   }}
                   onOpenLeadConversation={(leadId) => {
                     setSelectedLeadId(leadId);
-                    setSection('conversas');
+                    navigateSection('conversas');
                   }}
-                  onOpenFollowUp={() => setSection('followup')}
-                  onOpenAgentStudio={() => setSection('editor_agente')}
+                  onOpenFollowUp={() => navigateSection('followup')}
+                  onOpenAgentStudio={() => navigateSection('editor_agente')}
                 />
               )}
 
@@ -1446,22 +1669,25 @@ export function App() {
                       </p>
                     </div>
                   ) : !user ? (
-                    <section className="max-w-xl mx-auto bg-white border border-slate-200 rounded-lg p-6 sm:p-8 space-y-5">
-                      <div className="flex items-start gap-3">
-                        <div className="w-10 h-10 rounded-lg bg-emerald-50 border border-emerald-200 flex items-center justify-center shrink-0">
-                          <Lock className="w-5 h-5 text-emerald-700" />
+                    <section className="max-w-xl mx-auto bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 shadow-sm space-y-5">
+                      <div className="flex items-start justify-between gap-4">
+                        <div className="flex items-start gap-3">
+                          <div className="w-10 h-10 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-center shrink-0">
+                            <Lock className="w-5 h-5 text-emerald-700" />
+                          </div>
+                          <div className="space-y-1">
+                            <h2 className="text-base font-bold tracking-tight text-slate-900">
+                              Central Super Admin IA · ZapSaaSPro
+                            </h2>
+                            <p className="text-xs text-slate-600 leading-relaxed">
+                              O centro de comando com Funcionário de IA autônomo, auditoria da frota,
+                              Licenças, Faturamento Recorrente (MRR), Gateways (Stripe e Mercado
+                              Pago), Comissões de Parceiros e Supabase é protegido por autenticação
+                              Google verificada no servidor.
+                            </p>
+                          </div>
                         </div>
-                        <div className="space-y-1">
-                          <h2 className="text-base font-semibold text-slate-900">
-                            Central Super Admin IA · ZapSaaSPro
-                          </h2>
-                          <p className="text-xs text-slate-600 leading-relaxed">
-                            O centro de comando com Funcionário de IA autônomo, auditoria da frota,
-                            Licenças, Faturamento Recorrente (MRR), Gateways (Stripe e Mercado
-                            Pago), Comissões de Parceiros e Supabase é protegido por autenticação
-                            Google verificada no servidor.
-                          </p>
-                        </div>
+                        <MascotDuo size={36} status="respondendo" className="hidden sm:inline-flex shrink-0" />
                       </div>
 
                       {authError && (
@@ -1485,10 +1711,10 @@ export function App() {
                         </button>
                         <button
                           type="button"
-                          onClick={() => navigateSurface('workspace', 'crm')}
+                          onClick={() => navigateSurface('workspace', 'dashboard_ia')}
                           className="px-4 py-2.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer"
                         >
-                          Voltar ao Painel CRM
+                          Voltar ao Dashboard
                         </button>
                       </div>
                     </section>
@@ -1553,6 +1779,9 @@ export function App() {
                       supabaseConfig={state.supabaseConfig}
                       superAdminStudio={state.superAdminStudio}
                       studioOverview={state.studioOverview}
+                      whatsappSessionsOnline={state.sessions.filter((s) => s.status === 'conectado').length}
+                      whatsappSessionsTotal={state.sessions.length}
+                      onRefreshState={reloadState}
                       onProvisionTenant={async (payload) => {
                         const res = await provisionTenantApi(payload);
                         setState(res.state);
@@ -1722,6 +1951,23 @@ export function App() {
                       }}
                       onDownloadVpsScript={async (id, slug) => {
                         await downloadStudioVpsScriptApi(id, slug);
+                      }}
+                      onUpdateFleetPolicy={async (patch) => {
+                        const res = await updateStudioFleetPolicyApi(patch);
+                        setState(res.state);
+                      }}
+                      onTriggerFleetRollout={async (payload) => {
+                        const res = await triggerStudioFleetRolloutApi(payload);
+                        setState(res.state);
+                        return { affectedNodes: res.affectedNodes };
+                      }}
+                      onUpdateVpsOta={async (id, patch) => {
+                        const res = await updateStudioVpsOtaApi(id, patch);
+                        setState(res.state);
+                      }}
+                      onSimulateVpsOta={async (id, simulateRollback) => {
+                        const res = await simulateStudioVpsOtaApi(id, simulateRollback);
+                        setState(res.state);
                       }}
                       onCreateMasterLicense={async (payload) => {
                         const res = await createAffiliateMasterLicenseApi(payload);

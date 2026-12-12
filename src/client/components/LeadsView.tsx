@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { GreenMascot } from './BrandMascots';
 import {
   ChevronLeft,
   ChevronRight,
@@ -170,14 +171,17 @@ export function LeadsView({
   return (
     <div className="space-y-6">
       <section aria-label="Indicadores comerciais" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white border border-slate-200 rounded-lg p-5">
-          <p className="text-xs font-medium text-slate-500">Pipeline em negociação</p>
-          <p className="mt-2 text-2xl font-semibold text-slate-900 font-mono tabular-nums">
-            {formatBRL(metrics.pipelineCreditVolume)}
-          </p>
-          <p className="mt-1 text-xs text-slate-500">
-            {metrics.totalLeads} contatos · {metrics.activeAiCount} com IA ativa
-          </p>
+        <div className="bg-white border border-slate-200 rounded-xl p-5 flex items-start justify-between gap-3">
+          <div>
+            <p className="text-xs font-medium text-slate-500">Pipeline em negociação</p>
+            <p className="mt-2 text-2xl font-bold text-slate-900 font-mono tabular-nums">
+              {formatBRL(metrics.pipelineCreditVolume)}
+            </p>
+            <p className="mt-1 text-xs text-slate-500">
+              {metrics.totalLeads} contatos · {metrics.activeAiCount} com IA ativa
+            </p>
+          </div>
+          <GreenMascot size={32} status="respondendo" interactive={false} className="shrink-0" />
         </div>
 
         <div className="bg-white border border-slate-200 rounded-lg p-5">

@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   ArrowDown,
   ArrowUp,
+  Ban,
   BellRing,
   Bot,
   Check,
@@ -11,12 +12,18 @@ import {
   Filter,
   GitBranch,
   Layers,
+  Link2,
+  MessageSquare,
+  Mic,
+  Paperclip,
   Plus,
   Save,
+  Search,
   Send,
   Sparkles,
   Trash2,
   Upload,
+  UserCheck,
   Users,
 } from 'lucide-react';
 import {
@@ -36,7 +43,7 @@ import {
 } from '../../shared/agentPlatform';
 import type { SynthesizeAgentResult } from '../../shared/agentCreator';
 import { AgentQuickCreator } from './AgentQuickCreator';
-import { AgentFace } from './tour/AgentFace';
+import { GreenMascot, MascotDuo, OrangeMascot } from './BrandMascots';
 
 interface AgentStudioViewProps {
   companyName: string;
@@ -55,7 +62,24 @@ interface AgentStudioViewProps {
 }
 
 type StudioMode = 'quick_creator' | 'agent_cards' | 'advanced_editor';
-type StudioTab = 'prompt_models' | 'team' | 'funnel' | 'handoff' | 'filters_groups';
+type StudioTab = 'rhythm' | 'prompt_models' | 'team' | 'funnel' | 'handoff' | 'filters_groups';
+
+type ConversationPaceId =
+  | 'muito_rapido'
+  | 'rapido'
+  | 'normal'
+  | 'lento'
+  | 'humanizado'
+  | 'personalizado';
+
+const PACE_OPTIONS: Array<{ id: ConversationPaceId; label: string; delaySec: number | null }> = [
+  { id: 'muito_rapido', label: 'Muito rápido', delaySec: 0 },
+  { id: 'rapido', label: 'Rápido', delaySec: 1 },
+  { id: 'normal', label: 'Normal', delaySec: 3 },
+  { id: 'lento', label: 'Lento', delaySec: 7 },
+  { id: 'humanizado', label: 'Humanizado', delaySec: 5 },
+  { id: 'personalizado', label: 'Personalizado', delaySec: null },
+];
 
 interface SandboxMessage {
   id: string;
@@ -68,76 +92,45 @@ interface SandboxMessage {
   separatedLinks?: string[];
 }
 
-function ReactiveMascot({ mood }: { mood: 'happy' | 'thinking' | 'speaking' | 'alert' }) {
-  const palette = {
-    happy: { bg: '#ecfdf5', stroke: '#047857', accent: '#10b981', label: 'Pronto para vender' },
-    thinking: { bg: '#f0f9ff', stroke: '#0369a1', accent: '#0ea5e9', label: 'Processando resposta' },
-    speaking: { bg: '#f8fafc', stroke: '#0f172a', accent: '#059669', label: 'Respondendo lead' },
-    alert: { bg: '#fef2f2', stroke: '#b91c1c', accent: '#ef4444', label: 'Alerta de intervenção' },
-  }[mood];
+function derivePaceFromRuntime(
+  pace: ConversationPaceId | undefined,
+  delaySec: number,
+): ConversationPaceId {
+  if (pace) return pace;
+  if (delaySec <= 0) return 'muito_rapido';
+  if (delaySec === 1) return 'rapido';
+  if (delaySec === 3) return 'normal';
+  if (delaySec === 5) return 'humanizado';
+  if (delaySec === 7) return 'lento';
+  return 'personalizado';
+}
 
+function ToggleSwitch({
+  checked,
+  onChange,
+  label,
+}: {
+  checked: boolean;
+  onChange: (next: boolean) => void;
+  label: string;
+}) {
   return (
-    <div className="flex items-center gap-3">
-      <svg
-        width="54"
-        height="54"
-        viewBox="0 0 64 64"
-        role="img"
-        aria-label={`Mascote do agente: ${palette.label}`}
-        className="shrink-0"
-      >
-        <rect
-          x="6"
-          y="10"
-          width="52"
-          height="46"
-          rx="14"
-          fill={palette.bg}
-          stroke={palette.stroke}
-          strokeWidth="2.2"
-        />
-        <line x1="32" y1="4" x2="32" y2="10" stroke={palette.stroke} strokeWidth="2.2" strokeLinecap="round" />
-        <circle cx="32" cy="4" r="2.8" fill={palette.accent} />
-
-        {/* Eyes */}
-        {mood === 'thinking' ? (
-          <>
-            <circle cx="23" cy="29" r="2.8" fill={palette.stroke} />
-            <rect x="37" y="27.5" width="7" height="3" rx="1.5" fill={palette.stroke} />
-          </>
-        ) : mood === 'alert' ? (
-          <>
-            <path d="M19 26 L26 31 M26 26 L19 31" stroke={palette.stroke} strokeWidth="2.2" strokeLinecap="round" />
-            <path d="M38 26 L45 31 M45 26 L38 31" stroke={palette.stroke} strokeWidth="2.2" strokeLinecap="round" />
-          </>
-        ) : (
-          <>
-            <circle cx="23" cy="29" r="3" fill={palette.stroke} />
-            <circle cx="41" cy="29" r="3" fill={palette.stroke} />
-          </>
-        )}
-
-        {/* Mouth */}
-        {mood === 'happy' && (
-          <path d="M22 40 Q32 48 42 40" fill="none" stroke={palette.stroke} strokeWidth="2.4" strokeLinecap="round" />
-        )}
-        {mood === 'speaking' && (
-          <rect x="24" y="38" width="16" height="7" rx="3.5" fill={palette.accent} />
-        )}
-        {mood === 'thinking' && (
-          <line x1="25" y1="42" x2="39" y2="42" stroke={palette.stroke} strokeWidth="2.4" strokeLinecap="round" />
-        )}
-        {mood === 'alert' && (
-          <path d="M23 44 Q32 37 41 44" fill="none" stroke={palette.stroke} strokeWidth="2.4" strokeLinecap="round" />
-        )}
-      </svg>
-      <div className="min-w-0">
-        <p className="text-sm font-semibold text-slate-900">Teste ao Vivo</p>
-        <p className="text-xs text-slate-600 truncate" data-testid="mascot-mood-label">
-          {palette.label}
-        </p>
-      </div>
-    </div>
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      onClick={() => onChange(!checked)}
+      className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors cursor-pointer ${
+        checked ? 'bg-[#00bc7d]' : 'bg-slate-200'
+      }`}
+    >
+      <span
+        className={`inline-block h-5 w-5 transform rounded-full bg-white shadow-sm transition-transform ${
+          checked ? 'translate-x-5' : 'translate-x-0.5'
+        }`}
+      />
+    </button>
   );
 }
 
@@ -154,11 +147,13 @@ export function AgentStudioView({
   onTestAgent,
   onAutoGenerateTeam,
 }: AgentStudioViewProps) {
-  const [studioMode, setStudioMode] = useState<StudioMode>('quick_creator');
-  const [activeTab, setActiveTab] = useState<StudioTab>('prompt_models');
+  const [studioMode, setStudioMode] = useState<StudioMode>('advanced_editor');
+  const [activeTab, setActiveTab] = useState<StudioTab>('rhythm');
+  const [settingsSearch, setSettingsSearch] = useState('');
   const [draftPrompt, setDraftPrompt] = useState(systemPrompt);
   const [draftConfig, setDraftConfig] = useState<TenantPlatformConfig>(platformConfig);
   const [dirty, setDirty] = useState(false);
+  const [changeCount, setChangeCount] = useState(0);
   const [saving, setSaving] = useState(false);
   const [generatingTeam, setGeneratingTeam] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
@@ -175,17 +170,11 @@ export function AgentStudioView({
 
   // Live sandbox state
   const sandboxScrollRef = useRef<HTMLDivElement | null>(null);
+  const sandboxInputRef = useRef<HTMLInputElement | null>(null);
   const [sandboxInput, setSandboxInput] = useState('');
   const [sandboxLoading, setSandboxLoading] = useState(false);
   const [mascotMood, setMascotMood] = useState<'happy' | 'thinking' | 'speaking' | 'alert'>('happy');
-  const [sandboxMessages, setSandboxMessages] = useState<SandboxMessage[]>([
-    {
-      id: 'welcome',
-      sender: 'bot',
-      text: `Olá! Envie uma mensagem para testar o comportamento, roteamento da equipe e regras de intervenção da ${companyName}.`,
-      activeAgentName: platformConfig.agentTeam.find((a) => a.isEntryAgent)?.name || 'Assistente Principal',
-    },
-  ]);
+  const [sandboxMessages, setSandboxMessages] = useState<SandboxMessage[]>([]);
 
   useEffect(() => {
     const el = sandboxScrollRef.current;
@@ -205,8 +194,31 @@ export function AgentStudioView({
   const updateDraft = (updater: (prev: TenantPlatformConfig) => TenantPlatformConfig) => {
     setDraftConfig((prev) => updater(prev));
     setDirty(true);
+    setChangeCount((c) => c + 1);
     setFeedback(null);
   };
+
+  const handleDiscardChanges = () => {
+    setDraftPrompt(systemPrompt);
+    setDraftConfig(platformConfig);
+    setDirty(false);
+    setChangeCount(0);
+    setFeedback(null);
+  };
+
+  const entryAgent = useMemo(
+    () => draftConfig.agentTeam.find((a) => a.isEntryAgent) ?? draftConfig.agentTeam[0],
+    [draftConfig.agentTeam],
+  );
+  const entryAgentTitle = entryAgent
+    ? entryAgent.name.includes(companyName)
+      ? entryAgent.name
+      : `${entryAgent.name} · ${companyName}`
+    : `Bia da ${companyName}`;
+  const currentPace = derivePaceFromRuntime(
+    draftConfig.aiRuntime.conversationPace,
+    draftConfig.aiRuntime.responseDelaySec,
+  );
 
   const selectedModelMeta = useMemo(
     () =>
@@ -247,7 +259,8 @@ export function AgentStudioView({
         groups: draftConfig.groups,
       });
       setDirty(false);
-      setFeedback({ type: 'ok', text: 'Configurações do agente, equipe e funil salvas com sucesso.' });
+      setChangeCount(0);
+      setFeedback({ type: 'ok', text: 'Configurações do agente, ritmo, equipe e funil salvas com sucesso.' });
     } catch (err) {
       setFeedback({
         type: 'err',
@@ -443,41 +456,109 @@ export function AgentStudioView({
     setNewPost({ groupName: '', groupJid: '', cronExpression: '0 9 * * 1-5', message: '' });
   };
 
-  const tabs: Array<{ id: StudioTab; label: string; icon: typeof Bot }> = [
-    { id: 'prompt_models', label: 'Prompt & Modelos', icon: Bot },
-    { id: 'team', label: 'Equipe de Agentes', icon: Users },
-    { id: 'funnel', label: 'Funil (2–10 etapas)', icon: GitBranch },
-    { id: 'handoff', label: 'Intervenção & Alertas', icon: BellRing },
-    { id: 'filters_groups', label: 'Filtros, Fuso & Grupos', icon: Filter },
+  const editorNavItems: Array<{
+    id: StudioTab;
+    label: string;
+    subtitle: string;
+    icon: typeof Bot;
+    subLinks?: string[];
+  }> = [
+    {
+      id: 'prompt_models',
+      label: 'Instruções',
+      subtitle: 'Nome, modelo e o que ele fala',
+      icon: Bot,
+    },
+    {
+      id: 'rhythm',
+      label: 'Ritmo da conversa',
+      subtitle: 'Tempo e jeito de mandar',
+      icon: Clock,
+      subLinks: ['Tempo para responder', 'Como as mensagens saem'],
+    },
+    {
+      id: 'handoff',
+      label: 'Quando você assume',
+      subtitle: 'Pausa da IA e avisos pra você',
+      icon: BellRing,
+    },
+    {
+      id: 'team',
+      label: 'Equipe de agentes',
+      subtitle: 'Especialistas no mesmo número',
+      icon: Users,
+    },
+    {
+      id: 'funnel',
+      label: 'Vendas e funil',
+      subtitle: 'Etapas automáticas (2–10)',
+      icon: GitBranch,
+    },
+    {
+      id: 'filters_groups',
+      label: 'Filtros e grupos',
+      subtitle: 'Números, fuso e agendamentos',
+      icon: Filter,
+    },
   ];
 
+  const filteredEditorNav = useMemo(() => {
+    const q = settingsSearch.trim().toLowerCase();
+    if (!q) return editorNavItems;
+    return editorNavItems.filter(
+      (item) =>
+        item.label.toLowerCase().includes(q) ||
+        item.subtitle.toLowerCase().includes(q) ||
+        item.subLinks?.some((s) => s.toLowerCase().includes(q)),
+    );
+  }, [settingsSearch]);
+
+  const sandboxMascotStatus =
+    mascotMood === 'thinking'
+      ? 'digitando'
+      : mascotMood === 'alert'
+        ? 'pausado'
+        : 'respondendo';
+
   return (
-    <div className="space-y-6">
-      {/* Header + Studio Mode Switcher + Save Action */}
-      <header className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-slate-200 pb-4">
-        <div>
-          <div className="inline-flex items-center gap-2 px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-semibold mb-1.5">
-            <Sparkles className="w-3 h-3 text-emerald-600" />
-            Criação do Agente no Painel • Em menos de 2 minutos
+    <div className="space-y-5">
+      {/* Compact Header + 3-Mode Switcher + MascotDuo */}
+      <header className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
+          <MascotDuo size={34} status="respondendo" className="hidden sm:inline-flex shrink-0" />
+          <div className="min-w-0">
+            <h1 className="text-lg font-bold tracking-tight text-slate-900 leading-tight">
+              Agentes &amp; Estúdio IA
+            </h1>
+            <p className="text-xs text-slate-500 truncate">
+              Configure o ritmo das mensagens, teste ao vivo ou crie um agente em &lt; 2 min.
+            </p>
           </div>
-          <h1 className="text-xl font-bold text-slate-900">
-            Criador & Estúdio de Agentes Inteligentes
-          </h1>
-          <p className="mt-0.5 text-sm text-slate-600">
-            Defina o papel, conecte as fontes da empresa e ative em menos de 2 minutos — ou personalize a equipe e o funil.
-          </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           {/* 3-Mode Switcher */}
-          <div className="inline-flex rounded-xl bg-slate-100 p-1 border border-slate-200">
+          <div className="inline-flex rounded-xl bg-white p-1 border border-slate-200 shadow-xs">
+            <button
+              type="button"
+              data-testid="studio-mode-advanced-editor"
+              onClick={() => setStudioMode('advanced_editor')}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
+                studioMode === 'advanced_editor'
+                  ? 'bg-[#00bc7d] text-white shadow-xs'
+                  : 'text-slate-700 hover:text-slate-900'
+              }`}
+            >
+              <Layers className="w-3.5 h-3.5" />
+              <span>Editar Agente</span>
+            </button>
             <button
               type="button"
               data-testid="studio-mode-quick-creator"
               onClick={() => setStudioMode('quick_creator')}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
                 studioMode === 'quick_creator'
-                  ? 'bg-[#00bc7d] text-white shadow-sm'
+                  ? 'bg-slate-900 text-white shadow-xs'
                   : 'text-slate-700 hover:text-slate-900'
               }`}
             >
@@ -488,43 +569,25 @@ export function AgentStudioView({
               type="button"
               data-testid="studio-mode-agent-cards"
               onClick={() => setStudioMode('agent_cards')}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
                 studioMode === 'agent_cards'
-                  ? 'bg-slate-900 text-white shadow-sm'
+                  ? 'bg-slate-900 text-white shadow-xs'
                   : 'text-slate-700 hover:text-slate-900'
               }`}
             >
               <Bot className="w-3.5 h-3.5" />
               <span>Meus Agentes ({draftConfig.agentTeam.length})</span>
             </button>
-            <button
-              type="button"
-              data-testid="studio-mode-advanced-editor"
-              onClick={() => setStudioMode('advanced_editor')}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                studioMode === 'advanced_editor'
-                  ? 'bg-slate-900 text-white shadow-sm'
-                  : 'text-slate-700 hover:text-slate-900'
-              }`}
-            >
-              <Layers className="w-3.5 h-3.5" />
-              <span>Editor Completo &amp; Funil</span>
-            </button>
           </div>
 
-          {dirty && (
-            <span className="text-xs font-medium text-amber-700">
-              Alterações não salvas
-            </span>
-          )}
           <button
             type="button"
             disabled={saving}
             onClick={() => void handleSaveAll()}
-            className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-xl transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap"
           >
-            <Save className="w-4 h-4" />
-            {saving ? 'Salvando...' : 'Salvar alterações'}
+            <Save className="w-3.5 h-3.5" />
+            {saving ? 'Salvando...' : 'Salvar'}
           </button>
         </div>
       </header>
@@ -621,7 +684,11 @@ export function AgentStudioView({
                 <div>
                   <div className="flex items-center justify-between gap-2 mb-3">
                     <div className="flex items-center gap-2.5 min-w-0">
-                      <AgentFace size={40} status={agent.enabled ? 'respondendo' : 'semnumero'} />
+                      {agent.isEntryAgent || index % 2 === 0 ? (
+                        <OrangeMascot size={40} status={agent.enabled ? 'respondendo' : 'semnumero'} />
+                      ) : (
+                        <GreenMascot size={40} status={agent.enabled ? 'respondendo' : 'semnumero'} />
+                      )}
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5">
                           <h3 className="text-sm font-bold text-slate-900 truncate">
@@ -694,54 +761,294 @@ export function AgentStudioView({
         </section>
       )}
 
-      {/* Subject Tabs for Advanced Editor & Live Sandbox */}
-      <nav aria-label="Assuntos do editor de agente" className="flex flex-wrap gap-2 border-b border-slate-200 pb-3">
-        {tabs.map((tab) => {
-          const Icon = tab.icon;
-          const active = activeTab === tab.id;
-          return (
+      {/* Screenshot-2 Agent Editor Shell: Top Agent Strip + Left Settings Nav + Center Form + Right Testar */}
+      <section
+        id="live-agent-sandbox"
+        className="rounded-2xl border border-slate-200/90 bg-white shadow-xs overflow-hidden"
+      >
+        {/* Top Agent Identity Bar */}
+        <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 border-b border-slate-200/80 bg-white">
+          <div className="flex items-center gap-3 min-w-0">
+            <OrangeMascot size={40} status={sandboxMascotStatus} className="shrink-0" />
+            <div className="min-w-0">
+              <h2 className="text-[15px] font-bold tracking-tight text-slate-900 truncate">
+                {entryAgentTitle}
+              </h2>
+              <p className="text-xs text-slate-500 truncate">
+                Atende no número {companyName}
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="hidden sm:inline-flex items-center gap-1.5 rounded-full bg-slate-50 border border-slate-200 px-2.5 py-1 text-[11px] font-mono text-slate-600">
+              {draftConfig.aiRuntime.selectedModel}
+            </span>
             <button
-              key={tab.id}
               type="button"
-              onClick={() => {
-                setActiveTab(tab.id);
-              }}
-              className={`inline-flex items-center gap-2 px-3.5 py-2 text-xs font-medium rounded-lg border transition-colors cursor-pointer ${
-                active
-                  ? 'bg-slate-900 text-white border-slate-900'
-                  : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-              }`}
+              onClick={() => sandboxInputRef.current?.focus()}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#00bc7d]/40 bg-emerald-50/70 hover:bg-emerald-100/70 px-3.5 py-1.5 text-xs font-semibold text-[#009966] transition-colors cursor-pointer"
             >
-              <Icon className="w-3.5 h-3.5" />
-              {tab.label}
+              Testar
             </button>
-          );
-        })}
-      </nav>
+          </div>
+        </div>
 
-      {/* Main Split: Left Configuration + Right Live Sandbox */}
-      <div id="live-agent-sandbox" className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
-        <div className="xl:col-span-7 space-y-6">
-          {activeTab === 'prompt_models' && (
-            <section className="bg-white border border-slate-200 rounded-lg p-5 space-y-5">
-              <div className="space-y-2">
-                <label htmlFor="agent-system-prompt" className="block text-sm font-semibold text-slate-900">
-                  Instruções Principais (Prompt do Agente)
-                </label>
-                <p className="text-xs text-slate-500">
-                  Define a personalidade, tom de voz, política de descontos e objetivos do atendimento para {companyName}.
-                </p>
-                <textarea
-                  id="agent-system-prompt"
-                  rows={5}
-                  value={draftPrompt}
-                  onChange={(e) => {
-                    setDraftPrompt(e.target.value);
-                    setDirty(true);
-                  }}
-                  className="w-full px-3 py-2.5 text-sm text-slate-900 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
-                />
+        <div className="grid grid-cols-1 lg:grid-cols-12 items-start">
+          {/* Left Vertical Settings Navigation */}
+          <aside className="lg:col-span-3 border-b lg:border-b-0 lg:border-r border-slate-200/80 p-3.5 space-y-3 bg-white">
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={settingsSearch}
+                onChange={(e) => setSettingsSearch(e.target.value)}
+                placeholder="Procurar ajuste"
+                aria-label="Procurar ajuste do agente"
+                className="w-full rounded-xl border border-slate-200 bg-slate-50/70 pl-8 pr-3 py-2 text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-[#00bc7d] focus:bg-white transition-colors"
+              />
+            </div>
+
+            <nav aria-label="Assuntos do editor de agente" className="space-y-1">
+              {filteredEditorNav.map((item) => {
+                const Icon = item.icon;
+                const active = activeTab === item.id;
+                return (
+                  <div key={item.id}>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab(item.id)}
+                      className={`relative w-full flex items-start gap-2.5 rounded-xl px-3 py-2.5 text-left transition-colors cursor-pointer ${
+                        active
+                          ? 'bg-emerald-50/90 text-emerald-950'
+                          : 'text-slate-700 hover:bg-slate-50'
+                      }`}
+                    >
+                      {active && (
+                        <span
+                          aria-hidden="true"
+                          className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r-full bg-[#00bc7d]"
+                        />
+                      )}
+                      <Icon
+                        className={`w-4 h-4 shrink-0 mt-0.5 ${
+                          active ? 'text-[#009966]' : 'text-slate-400'
+                        }`}
+                      />
+                      <span className="min-w-0 flex-1">
+                        <span className="flex items-center gap-1.5 text-[13px] font-semibold leading-tight">
+                          <span className="truncate">{item.label}</span>
+                          {item.id === 'rhythm' && (
+                            <span className="h-1.5 w-1.5 rounded-full bg-[#00bc7d] shrink-0" />
+                          )}
+                        </span>
+                        <span className="block text-[11px] text-slate-500 mt-0.5 leading-snug">
+                          {item.subtitle}
+                        </span>
+                      </span>
+                    </button>
+                    {active && item.subLinks && (
+                      <div className="ml-6 mt-1 mb-1 pl-3 border-l border-slate-200 space-y-1">
+                        {item.subLinks.map((sub) => (
+                          <div
+                            key={sub}
+                            className="py-1 text-[11px] font-medium text-slate-600"
+                          >
+                            {sub}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </nav>
+          </aside>
+
+          {/* Center Settings Canvas */}
+          <div className="lg:col-span-5 p-4 sm:p-5 space-y-4 bg-[#f8fafc]/70 min-h-[540px]">
+            {activeTab === 'rhythm' && (
+              <div className="space-y-4" data-testid="agent-rhythm-section">
+                {/* Velocidade + Delay Card */}
+                <div className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs space-y-4">
+                  <div>
+                    <h3 className="text-sm font-bold text-slate-900">Velocidade</h3>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Escolha o tempo de resposta natural do agente no WhatsApp.
+                    </p>
+                  </div>
+
+                  <div className="space-y-2.5" role="radiogroup" aria-label="Velocidade da conversa">
+                    {PACE_OPTIONS.map((opt) => {
+                      const selected = currentPace === opt.id;
+                      return (
+                        <label
+                          key={opt.id}
+                          className="flex items-center gap-2.5 text-sm text-slate-700 cursor-pointer select-none"
+                        >
+                          <input
+                            type="radio"
+                            name="conversation-pace"
+                            checked={selected}
+                            onChange={() =>
+                              updateDraft((prev) => ({
+                                ...prev,
+                                aiRuntime: {
+                                  ...prev.aiRuntime,
+                                  conversationPace: opt.id,
+                                  responseDelaySec:
+                                    opt.delaySec !== null
+                                      ? opt.delaySec
+                                      : prev.aiRuntime.responseDelaySec,
+                                },
+                              }))
+                            }
+                            className="h-4 w-4 accent-[#009966] cursor-pointer"
+                          />
+                          <span className={selected ? 'font-semibold text-slate-900' : 'text-slate-700'}>
+                            {opt.label}
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+
+                  <div className="pt-2 space-y-1.5">
+                    <label
+                      htmlFor="rhythm-delay-sec"
+                      className="block text-xs font-semibold text-slate-700"
+                    >
+                      Esperar antes de responder (segundos)
+                    </label>
+                    <input
+                      id="rhythm-delay-sec"
+                      type="number"
+                      min={0}
+                      max={30}
+                      value={draftConfig.aiRuntime.responseDelaySec}
+                      onChange={(e) => {
+                        const val = Math.max(0, Math.min(30, Number(e.target.value) || 0));
+                        updateDraft((prev) => ({
+                          ...prev,
+                          aiRuntime: {
+                            ...prev.aiRuntime,
+                            conversationPace: 'personalizado',
+                            responseDelaySec: val,
+                          },
+                        }));
+                      }}
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-mono tabular-nums text-slate-900 focus:outline-none focus:border-[#00bc7d]"
+                    />
+                  </div>
+                </div>
+
+                {/* Como as mensagens saem Card */}
+                <div className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs space-y-4">
+                  <div className="flex items-center gap-2">
+                    <h3 className="text-sm font-bold text-slate-900">Como as mensagens saem</h3>
+                    <span className="h-2 w-2 rounded-full bg-[#00bc7d]" />
+                  </div>
+
+                  <div className="space-y-3.5">
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="flex items-center gap-2.5 text-xs sm:text-[13px] font-medium text-slate-700">
+                        <MessageSquare className="w-4 h-4 text-[#009966] shrink-0" />
+                        <span>Enviar resposta em uma mensagem</span>
+                      </span>
+                      <ToggleSwitch
+                        label="Enviar resposta em uma mensagem"
+                        checked={draftConfig.aiRuntime.singleMessageMode}
+                        onChange={(next) =>
+                          updateDraft((prev) => ({
+                            ...prev,
+                            aiRuntime: { ...prev.aiRuntime, singleMessageMode: next },
+                          }))
+                        }
+                      />
+                    </div>
+
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="flex items-center gap-2.5 text-xs sm:text-[13px] font-medium text-slate-700">
+                        <UserCheck className="w-4 h-4 text-[#009966] shrink-0" />
+                        <span>Incluir nome do contato na resposta</span>
+                      </span>
+                      <ToggleSwitch
+                        label="Incluir nome do contato na resposta"
+                        checked={draftConfig.aiRuntime.includeContactName}
+                        onChange={(next) =>
+                          updateDraft((prev) => ({
+                            ...prev,
+                            aiRuntime: { ...prev.aiRuntime, includeContactName: next },
+                          }))
+                        }
+                      />
+                    </div>
+
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="flex items-center gap-2.5 text-xs sm:text-[13px] font-medium text-slate-700">
+                        <Ban className="w-4 h-4 text-[#009966] shrink-0" />
+                        <span>Cancelar resposta ao receber nova mensagem</span>
+                      </span>
+                      <ToggleSwitch
+                        label="Cancelar resposta ao receber nova mensagem"
+                        checked={draftConfig.aiRuntime.cancelOnNewMessage}
+                        onChange={(next) =>
+                          updateDraft((prev) => ({
+                            ...prev,
+                            aiRuntime: { ...prev.aiRuntime, cancelOnNewMessage: next },
+                          }))
+                        }
+                      />
+                    </div>
+
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="flex items-center gap-2.5 text-xs sm:text-[13px] font-medium text-slate-700">
+                        <Link2 className="w-4 h-4 text-[#009966] shrink-0" />
+                        <span>Enviar links sem o cartão de pré-visualização</span>
+                      </span>
+                      <ToggleSwitch
+                        label="Enviar links sem o cartão de pré-visualização"
+                        checked={
+                          draftConfig.aiRuntime.disableLinkPreview ??
+                          draftConfig.aiRuntime.separateLinksFromAudio
+                        }
+                        onChange={(next) =>
+                          updateDraft((prev) => ({
+                            ...prev,
+                            aiRuntime: {
+                              ...prev.aiRuntime,
+                              disableLinkPreview: next,
+                              separateLinksFromAudio: next,
+                            },
+                          }))
+                        }
+                      />
+                    </div>
+                  </div>
+                </div>
               </div>
+            )}
+
+            {activeTab === 'prompt_models' && (
+              <section className="bg-white border border-slate-200/90 rounded-2xl p-5 shadow-xs space-y-5">
+                <div className="space-y-2">
+                  <label htmlFor="agent-system-prompt" className="block text-sm font-semibold text-slate-900">
+                    Instruções Principais (Prompt do Agente)
+                  </label>
+                  <p className="text-xs text-slate-500">
+                    Define a personalidade, tom de voz, política de descontos e objetivos do atendimento para {companyName}.
+                  </p>
+                  <textarea
+                    id="agent-system-prompt"
+                    rows={5}
+                    value={draftPrompt}
+                    onChange={(e) => {
+                      setDraftPrompt(e.target.value);
+                      setDirty(true);
+                      setChangeCount((c) => c + 1);
+                    }}
+                    className="w-full px-3 py-2.5 text-sm text-slate-900 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
+                  />
+                </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-slate-200">
                 <div>
@@ -1700,107 +2007,189 @@ export function AgentStudioView({
               </section>
             </div>
           )}
-        </div>
-
-        {/* Right Sticky Live Sandbox with Reactive Mascot */}
-        <aside className="xl:col-span-5 xl:sticky xl:top-6 bg-white border border-slate-200 rounded-lg overflow-hidden">
-          <div className="p-4 border-b border-slate-200 bg-slate-50/70 flex items-center justify-between gap-3">
-            <ReactiveMascot mood={mascotMood} />
-            <span className="text-[11px] font-mono text-slate-500">
-              {draftConfig.aiRuntime.selectedModel}
-            </span>
-          </div>
-
-          <div
-            ref={sandboxScrollRef}
-            className="p-4 space-y-3 max-h-[380px] overflow-y-auto bg-slate-50/30"
-          >
-            {sandboxMessages.map((msg) => (
+            {/* Floating Dark-Emerald Unsaved Changes Bar matching Screenshot 2 */}
+            {dirty && (
               <div
-                key={msg.id}
-                className={`flex flex-col ${msg.sender === 'user' ? 'items-end' : 'items-start'}`}
+                data-testid="agent-unsaved-bar"
+                className="sticky bottom-3 z-20 flex items-center justify-between gap-3 rounded-2xl bg-[#063223] px-4 py-3 text-white shadow-xl"
               >
-                <div
-                  className={`max-w-[90%] rounded-lg px-3.5 py-2.5 text-xs leading-relaxed ${
-                    msg.sender === 'user'
-                      ? 'bg-slate-900 text-white'
-                      : msg.handoffTriggered
-                        ? 'bg-red-50 border border-red-200 text-red-900'
-                        : 'bg-white border border-slate-200 text-slate-800'
-                  }`}
-                >
-                  {msg.activeAgentName && msg.sender === 'bot' && (
-                    <p className="text-[11px] font-semibold text-emerald-700 mb-1">
-                      {msg.activeAgentName}
-                    </p>
-                  )}
-                  <p>{msg.text}</p>
-                  {msg.suggestedStage && (
-                    <p className="mt-2 pt-1.5 border-t border-slate-200/80 text-[11px] text-slate-600 flex items-center gap-1">
-                      <Layers className="w-3 h-3 text-emerald-700" />
-                      Etapa sugerida: <strong className="text-slate-900">{msg.suggestedStage}</strong>
-                    </p>
-                  )}
-                  {msg.separatedLinks && msg.separatedLinks.length > 0 && (
-                    <div className="mt-2 pt-1.5 border-t border-slate-200/80 text-[11px] text-sky-800">
-                      Link separado do áudio: <span className="font-mono">{msg.separatedLinks[0]}</span>
-                    </div>
-                  )}
-                  {msg.handoffReason && (
-                    <p className="mt-1.5 text-[11px] font-medium text-red-700">
-                      {msg.handoffReason}
-                    </p>
-                  )}
+                <span className="text-xs sm:text-sm font-semibold">
+                  Você mudou {Math.max(1, changeCount)}{' '}
+                  {Math.max(1, changeCount) === 1 ? 'coisa' : 'coisas'}
+                </span>
+                <div className="flex items-center gap-3 shrink-0">
+                  <button
+                    type="button"
+                    onClick={handleDiscardChanges}
+                    className="text-xs font-medium text-emerald-100 hover:text-white transition-colors cursor-pointer"
+                  >
+                    Descartar
+                  </button>
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() => void handleSaveAll()}
+                    className="rounded-xl bg-white hover:bg-emerald-50 px-4 py-1.5 text-xs font-bold text-[#063223] shadow-xs transition-colors cursor-pointer disabled:opacity-60"
+                  >
+                    {saving ? 'Salvando...' : 'Salvar'}
+                  </button>
                 </div>
               </div>
-            ))}
+            )}
           </div>
 
-          {/* Quick Test Presets */}
-          <div className="px-4 py-2.5 border-t border-slate-200 bg-white flex flex-wrap gap-1.5">
-            {[
-              'Qual o valor no PIX?',
-              'Quero agendar reunião',
-              'Quero falar com gerente',
-            ].map((sample) => (
-              <button
-                key={sample}
-                type="button"
-                disabled={sandboxLoading}
-                onClick={() => void handleSendSandbox(sample)}
-                className="px-2.5 py-1 text-[11px] font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-md transition-colors cursor-pointer"
-              >
-                {sample}
-              </button>
-            ))}
-          </div>
+          {/* Right Sticky Live Sandbox (Testar) matching Screenshot 2 */}
+          <aside className="lg:col-span-4 lg:sticky lg:top-6 border-t lg:border-t-0 lg:border-l border-slate-200/80 bg-white flex flex-col min-h-[540px]">
+            <div className="px-4 py-3.5 border-b border-slate-200/80 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <OrangeMascot size={36} status={sandboxMascotStatus} className="shrink-0" />
+                <div className="min-w-0">
+                  <p className="text-sm font-bold text-slate-900 leading-tight">Testar</p>
+                  <p
+                    className="mt-0.5 flex items-center gap-1.5 text-[11px] text-slate-500 truncate"
+                    data-testid="mascot-mood-label"
+                  >
+                    <span className="inline-block h-2 w-2 rounded-full border-2 border-[#00bc7d] shrink-0" />
+                    <span className="truncate">
+                      {mascotMood === 'thinking'
+                        ? 'Digitando resposta...'
+                        : 'Responde na hora, sem o ritmo da conversa'}
+                    </span>
+                  </p>
+                </div>
+              </div>
+              {sandboxMessages.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setSandboxMessages([])}
+                  className="text-[11px] font-medium text-slate-400 hover:text-slate-700 cursor-pointer shrink-0"
+                >
+                  Limpar
+                </button>
+              )}
+            </div>
 
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              void handleSendSandbox();
-            }}
-            className="p-3 border-t border-slate-200 bg-white flex gap-2"
-          >
-            <input
-              type="text"
-              placeholder="Simule uma mensagem de cliente..."
-              value={sandboxInput}
-              onChange={(e) => setSandboxInput(e.target.value)}
-              className="flex-1 px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-emerald-600"
-            />
-            <button
-              type="submit"
-              disabled={sandboxLoading || !sandboxInput.trim()}
-              aria-label="Enviar mensagem de teste"
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg cursor-pointer disabled:opacity-50"
+            <div
+              ref={sandboxScrollRef}
+              className="flex-1 p-4 space-y-3 max-h-[380px] overflow-y-auto bg-white flex flex-col"
             >
-              <Send className="w-3.5 h-3.5" />
-              Testar
-            </button>
-          </form>
-        </aside>
-      </div>
+              {sandboxMessages.length === 0 ? (
+                <div className="flex-1 flex flex-col items-center justify-center text-center px-4 py-8">
+                  <div className="flex h-11 w-11 items-center justify-center rounded-full bg-emerald-50 text-[#009966] mb-3">
+                    <MessageSquare className="w-5 h-5" />
+                  </div>
+                  <p className="text-sm font-semibold text-slate-800">
+                    Envie uma mensagem para começar
+                  </p>
+                  <p className="mt-1 text-xs text-slate-400">
+                    Teste como o agente responderá
+                  </p>
+                </div>
+              ) : (
+                sandboxMessages.map((msg) => (
+                  <div
+                    key={msg.id}
+                    className={`flex flex-col ${msg.sender === 'user' ? 'items-end' : 'items-start'}`}
+                  >
+                    <div
+                      className={`max-w-[90%] rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed ${
+                        msg.sender === 'user'
+                          ? 'bg-[#009966] text-white'
+                          : msg.handoffTriggered
+                            ? 'bg-red-50 border border-red-200 text-red-900'
+                            : 'bg-slate-50 border border-slate-200 text-slate-800'
+                      }`}
+                    >
+                      {msg.activeAgentName && msg.sender === 'bot' && (
+                        <p className="text-[11px] font-semibold text-[#009966] mb-1">
+                          {msg.activeAgentName}
+                        </p>
+                      )}
+                      <p>{msg.text}</p>
+                      {msg.suggestedStage && (
+                        <p className="mt-2 pt-1.5 border-t border-slate-200/80 text-[11px] text-slate-600 flex items-center gap-1">
+                          <Layers className="w-3 h-3 text-emerald-700" />
+                          Etapa sugerida: <strong className="text-slate-900">{msg.suggestedStage}</strong>
+                        </p>
+                      )}
+                      {msg.separatedLinks && msg.separatedLinks.length > 0 && (
+                        <div className="mt-2 pt-1.5 border-t border-slate-200/80 text-[11px] text-sky-800">
+                          Link separado do áudio: <span className="font-mono">{msg.separatedLinks[0]}</span>
+                        </div>
+                      )}
+                      {msg.handoffReason && (
+                        <p className="mt-1.5 text-[11px] font-medium text-red-700">
+                          {msg.handoffReason}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+
+            {/* Quick Test Presets */}
+            <div className="px-4 py-2 border-t border-slate-100 bg-slate-50/40 flex flex-wrap gap-1.5">
+              {[
+                'Qual o valor no PIX?',
+                'Quero agendar reunião',
+                'Quero falar com gerente',
+              ].map((sample) => (
+                <button
+                  key={sample}
+                  type="button"
+                  disabled={sandboxLoading}
+                  onClick={() => void handleSendSandbox(sample)}
+                  className="px-2.5 py-1 text-[11px] font-medium text-slate-600 bg-white border border-slate-200 hover:border-emerald-300 hover:text-emerald-800 rounded-lg transition-colors cursor-pointer"
+                >
+                  {sample}
+                </button>
+              ))}
+            </div>
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void handleSendSandbox();
+              }}
+              className="p-3 border-t border-slate-200/80 bg-white flex items-center gap-2"
+            >
+              <button
+                type="button"
+                aria-label="Anexar arquivo de teste"
+                onClick={() => void handleSendSandbox('Enviei um comprovante em PDF')}
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-200 text-slate-400 hover:text-slate-700 hover:bg-slate-50 cursor-pointer"
+              >
+                <Paperclip className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                aria-label="Simular áudio de cliente"
+                onClick={() => void handleSendSandbox('Áudio transcrito: olá, vocês atendem hoje?')}
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-200 text-slate-400 hover:text-slate-700 hover:bg-slate-50 cursor-pointer"
+              >
+                <Mic className="w-4 h-4" />
+              </button>
+              <input
+                ref={sandboxInputRef}
+                type="text"
+                placeholder="Ex.: oi, tudo bem?"
+                value={sandboxInput}
+                onChange={(e) => setSandboxInput(e.target.value)}
+                className="flex-1 min-w-0 px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-[#00bc7d]"
+              />
+              <button
+                type="submit"
+                disabled={sandboxLoading || !sandboxInput.trim()}
+                aria-label="Enviar mensagem de teste"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-white bg-[#00bc7d] hover:bg-[#009966] transition-colors cursor-pointer disabled:opacity-45"
+              >
+                <Send className="w-4 h-4" />
+              </button>
+            </form>
+          </aside>
+        </div>
+      </section>
     </div>
   );
 }

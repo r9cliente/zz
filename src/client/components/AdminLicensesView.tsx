@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   Activity,
   BarChart3,
@@ -16,12 +16,15 @@ import {
   RefreshCw,
   Rocket,
   Search,
+  Server,
   ShieldAlert,
   ShieldCheck,
   Trash2,
   TrendingUp,
+  Wifi,
   X,
 } from 'lucide-react';
+import { MascotDuo } from './BrandMascots';
 import type { NicheCatalogItem } from '../api';
 import { formatBRL } from '../../shared/consortium';
 import {
@@ -68,8 +71,10 @@ import type {
   SiteContentSpec,
   StudioTelemetryOverview,
   SuperAdminStudioState,
+  VpsMaintenanceWindow,
   VpsProviderId,
   VpsSetupRole,
+  VpsUpdateChannel,
 } from '../../shared/superAdminStudio';
 import type {
   FleetDiagnosticsReport,
@@ -107,6 +112,9 @@ interface AdminLicensesViewProps {
   supabaseConfig: SupabasePublicConfig;
   superAdminStudio: SuperAdminStudioState | null;
   studioOverview: StudioTelemetryOverview | null;
+  whatsappSessionsOnline?: number;
+  whatsappSessionsTotal?: number;
+  onRefreshState?: () => Promise<void> | void;
   onProvisionTenant: (payload: {
     companyName: string;
     ownerName: string;
@@ -263,10 +271,37 @@ interface AdminLicensesViewProps {
     licenseKey?: string;
     pinnedBranch?: string;
     pinnedCommitSha?: string;
+    updateChannel?: VpsUpdateChannel;
+    maintenanceWindow?: VpsMaintenanceWindow;
   }) => Promise<void>;
   onDeleteVpsBlueprint: (id: string) => Promise<void>;
   onSimulateVpsHeartbeat: (id: string) => Promise<void>;
   onDownloadVpsScript: (id: string, slug: string) => Promise<void>;
+  onUpdateFleetPolicy: (patch: {
+    autoRolloutEnabled?: boolean;
+    canaryFirstEnabled?: boolean;
+    autoRollbackOnFailure?: boolean;
+    aiOrchestratedRollout?: boolean;
+    urgentHotfix?: boolean;
+    defaultMaintenanceWindow?: VpsMaintenanceWindow;
+  }) => Promise<void>;
+  onTriggerFleetRollout: (payload: {
+    mode: 'canary_first' | 'promote_all' | 'pause';
+    commitSha?: string;
+    versionTag?: string;
+    branch?: string;
+    releaseNotes?: string;
+    urgentHotfix?: boolean;
+  }) => Promise<{ affectedNodes: number }>;
+  onUpdateVpsOta: (
+    id: string,
+    patch: {
+      updateChannel?: VpsUpdateChannel;
+      autoUpdateEnabled?: boolean;
+      maintenanceWindow?: VpsMaintenanceWindow;
+    },
+  ) => Promise<void>;
+  onSimulateVpsOta: (id: string, simulateRollback?: boolean) => Promise<void>;
   onCreateMasterLicense: (payload: {
     partnerId?: string;
     partnerName: string;
@@ -369,6 +404,9 @@ export function AdminLicensesView({
   supabaseConfig,
   superAdminStudio,
   studioOverview,
+  whatsappSessionsOnline = 0,
+  whatsappSessionsTotal = 0,
+  onRefreshState,
   onProvisionTenant,
   onActivateTenant,
   onUpdateLicense,
@@ -407,6 +445,10 @@ export function AdminLicensesView({
   onDeleteVpsBlueprint,
   onSimulateVpsHeartbeat,
   onDownloadVpsScript,
+  onUpdateFleetPolicy,
+  onTriggerFleetRollout,
+  onUpdateVpsOta,
+  onSimulateVpsOta,
   onCreateMasterLicense,
   onUpdateMasterLicense,
   onDeleteMasterLicense,
@@ -415,6 +457,34 @@ export function AdminLicensesView({
   onDeleteSubLicense,
 }: AdminLicensesViewProps) {
   const [activeTab, setActiveTab] = useState<AdminTabKey>('ai_command');
+  const [liveClock, setLiveClock] = useState(() =>
+    new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+  );
+  const [refreshingLive, setRefreshingLive] = useState(false);
+
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      setLiveClock(
+        new Date().toLocaleTimeString('pt-BR', {
+          hour: '2-digit',
+          minute: '2-digit',
+          second: '2-digit',
+        }),
+      );
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const handleManualSync = async () => {
+    if (!onRefreshState || refreshingLive) return;
+    setRefreshingLive(true);
+    try {
+      await onRefreshState();
+    } finally {
+      setRefreshingLive(false);
+    }
+  };
+
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'todos' | LicenseStatus>('todos');
   const [nicheFilter, setNicheFilter] = useState<string>('todos');
@@ -553,20 +623,167 @@ export function AdminLicensesView({
     setTimeout(() => setCopiedKeyId(null), 1800);
   };
 
+  const fleetHealthScore = superAdminDiagnostics?.fleetHealthScore ?? 94;
+  const pendingAiCount = superAdminAi
+    ? superAdminAi.actions.filter((a) => a.status === 'pendente').length
+    : 0;
+  const activeTenantsCount = enrichedTenants.filter(
+    (item) => item.evalRes.effectiveStatus === 'ativa' || item.evalRes.effectiveStatus === 'trial',
+  ).length;
+  const vpsOnline = studioOverview?.onlineVpsNodes ?? 0;
+  const vpsTotal = studioOverview?.totalVpsNodes ?? 0;
+  const vpsUpdated = studioOverview?.updatedVpsNodes ?? 0;
+  const avgLatencyMs = telemetrySummary.avgLatencyMs || 0;
+
   return (
     <div className="space-y-6">
+      {/* Executive Super Admin Masthead + Real-Time Status Indicators */}
+      <section
+        aria-label="Cabeçalho executivo e status em tempo real do Super Admin"
+        className="rounded-2xl border border-slate-200/90 bg-white shadow-xs overflow-hidden"
+      >
+        <div className="px-5 sm:px-6 py-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-slate-100">
+          <div className="space-y-1 min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#009966]">
+                Super Admin · Governança Multi-Tenant
+              </span>
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 border border-emerald-200/80 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800 font-mono tabular-nums">
+                <span className="relative flex h-2 w-2">
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#00bc7d] opacity-75" />
+                  <span className="relative inline-flex rounded-full h-2 w-2 bg-[#00bc7d]" />
+                </span>
+                Ao vivo · {liveClock}
+              </span>
+            </div>
+            <h1 className="text-2xl sm:text-[26px] font-extrabold tracking-tight text-slate-950 leading-tight">
+              Central de Comando ZapSaaSPro
+            </h1>
+            <p className="text-xs sm:text-sm text-slate-500 max-w-2xl">
+              Monitore saúde da frota, receita recorrente, auto-update OTA de VPS e delegue rotinas
+              ao seu funcionário executivo de IA.
+            </p>
+          </div>
+
+          <div className="flex items-center gap-3 shrink-0">
+            <MascotDuo size={38} status="respondendo" />
+            {onRefreshState && (
+              <button
+                type="button"
+                disabled={refreshingLive}
+                onClick={() => void handleManualSync()}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 px-3.5 py-2 text-xs font-semibold text-slate-700 transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${refreshingLive ? 'animate-spin' : ''}`} />
+                Sincronizar
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Real-Time Telemetry Strip */}
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 divide-y sm:divide-y-0 sm:divide-x divide-slate-100 bg-slate-50/50">
+          <div className="px-4 py-3 flex items-center gap-2.5">
+            <span
+              className={`h-2.5 w-2.5 rounded-full shrink-0 ${
+                fleetHealthScore >= 82
+                  ? 'bg-[#00bc7d]'
+                  : fleetHealthScore >= 60
+                    ? 'bg-amber-400'
+                    : 'bg-red-500'
+              }`}
+            />
+            <div className="min-w-0">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 truncate">
+                Saúde da Frota
+              </p>
+              <p className="text-sm font-extrabold text-slate-900 font-mono tabular-nums">
+                {fleetHealthScore}/100
+              </p>
+            </div>
+          </div>
+
+          <div className="px-4 py-3 flex items-center gap-2.5">
+            <Wifi
+              className={`w-4 h-4 shrink-0 ${
+                whatsappSessionsOnline > 0 ? 'text-[#009966]' : 'text-amber-500'
+              }`}
+            />
+            <div className="min-w-0">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 truncate">
+                Baileys / WhatsApp
+              </p>
+              <p className="text-sm font-extrabold text-slate-900 font-mono tabular-nums">
+                {whatsappSessionsOnline}/{Math.max(1, whatsappSessionsTotal)}{' '}
+                <span className="text-[11px] font-semibold text-slate-500">online</span>
+              </p>
+            </div>
+          </div>
+
+          <div className="px-4 py-3 flex items-center gap-2.5">
+            <Server
+              className={`w-4 h-4 shrink-0 ${
+                vpsOnline === vpsTotal && vpsTotal > 0 ? 'text-[#009966]' : 'text-sky-600'
+              }`}
+            />
+            <div className="min-w-0">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 truncate">
+                Frota VPS · OTA
+              </p>
+              <p className="text-sm font-extrabold text-slate-900 font-mono tabular-nums">
+                {vpsOnline}/{vpsTotal}{' '}
+                <span className="text-[11px] font-semibold text-emerald-700">
+                  ({vpsUpdated} OTA)
+                </span>
+              </p>
+            </div>
+          </div>
+
+          <div className="px-4 py-3 flex items-center gap-2.5">
+            <Activity
+              className={`w-4 h-4 shrink-0 ${
+                avgLatencyMs <= 900 ? 'text-[#009966]' : 'text-amber-500'
+              }`}
+            />
+            <div className="min-w-0">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 truncate">
+                Latência Média IA
+              </p>
+              <p className="text-sm font-extrabold text-slate-900 font-mono tabular-nums">
+                {avgLatencyMs > 0 ? `${avgLatencyMs} ms` : 'Nominal'}
+              </p>
+            </div>
+          </div>
+
+          <div className="col-span-2 sm:col-span-1 px-4 py-3 flex items-center gap-2.5">
+            <ShieldCheck className="w-4 h-4 shrink-0 text-[#009966]" />
+            <div className="min-w-0">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 truncate">
+                Tenants · Fila IA
+              </p>
+              <p className="text-sm font-extrabold text-slate-900 font-mono tabular-nums">
+                {activeTenantsCount}/{tenants.length}{' '}
+                <span className="text-[11px] font-semibold text-amber-700">
+                  · {pendingAiCount} ação(ões)
+                </span>
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+
       {/* Super Admin Sub-Navigation Bar */}
-      <div className="bg-white border border-slate-200 rounded-lg p-1.5 flex flex-wrap items-center gap-1">
+      <div className="bg-white border border-slate-200/90 rounded-2xl p-1.5 shadow-xs flex flex-wrap items-center gap-1">
         {(
           [
-            { key: 'ai_command', label: 'Central IA (Comando)', icon: Cpu },
-            { key: 'studio', label: 'Studio, Deploy & VPS', icon: Rocket },
-            { key: 'analytics', label: 'Métricas do Site', icon: BarChart3 },
-            { key: 'tenants', label: 'Tenants & Licenças', icon: ShieldCheck },
-            { key: 'mrr', label: 'Faturamento (MRR)', icon: TrendingUp },
-            { key: 'gateways', label: 'Gateways (Stripe & MP)', icon: CreditCard },
-            { key: 'comissoes', label: 'Comissões & Parceiros', icon: Handshake },
-            { key: 'instalador', label: 'Instalador & Supabase', icon: Laptop },
+            { key: 'ai_command', label: 'Central IA (Comando)', icon: Cpu, count: pendingAiCount },
+            { key: 'studio', label: 'Studio, Deploy & VPS', icon: Rocket, count: 0 },
+            { key: 'analytics', label: 'Métricas do Site', icon: BarChart3, count: 0 },
+            { key: 'tenants', label: 'Tenants & Licenças', icon: ShieldCheck, count: tenants.length },
+            { key: 'mrr', label: 'Faturamento (MRR)', icon: TrendingUp, count: 0 },
+            { key: 'gateways', label: 'Gateways (Stripe & MP)', icon: CreditCard, count: 0 },
+            { key: 'comissoes', label: 'Comissões & Parceiros', icon: Handshake, count: 0 },
+            { key: 'instalador', label: 'Instalador & Supabase', icon: Laptop, count: 0 },
           ] as const
         ).map((tab) => {
           const Icon = tab.icon;
@@ -576,14 +793,23 @@ export function AdminLicensesView({
               key={tab.key}
               type="button"
               onClick={() => setActiveTab(tab.key)}
-              className={`inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+              className={`inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-xl transition-colors whitespace-nowrap cursor-pointer ${
                 active
-                  ? 'bg-emerald-700 text-white'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+                  ? 'bg-[#009966] text-white shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/80'
               }`}
             >
               <Icon className="w-3.5 h-3.5" />
-              {tab.label}
+              <span>{tab.label}</span>
+              {tab.count > 0 && (
+                <span
+                  className={`rounded-full px-1.5 py-0.5 text-[10px] font-mono tabular-nums font-bold leading-none ${
+                    active ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'
+                  }`}
+                >
+                  {tab.count}
+                </span>
+              )}
             </button>
           );
         })}
@@ -619,6 +845,10 @@ export function AdminLicensesView({
           onDeleteVpsBlueprint={onDeleteVpsBlueprint}
           onSimulateVpsHeartbeat={onSimulateVpsHeartbeat}
           onDownloadVpsScript={onDownloadVpsScript}
+          onUpdateFleetPolicy={onUpdateFleetPolicy}
+          onTriggerFleetRollout={onTriggerFleetRollout}
+          onUpdateVpsOta={onUpdateVpsOta}
+          onSimulateVpsOta={onSimulateVpsOta}
           onCreateMasterLicense={onCreateMasterLicense}
           onUpdateMasterLicense={onUpdateMasterLicense}
           onDeleteMasterLicense={onDeleteMasterLicense}

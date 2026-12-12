@@ -103,6 +103,7 @@ import {
   buildDeterministicExecutiveBriefing,
   computeFleetDiagnostics,
   createDefaultSuperAdminAiConfig,
+  createDefaultSuperAdminMandates,
   mergeProposedActionsWithExisting,
   type FleetDiagnosticsReport,
   type SuperAdminAiAction,
@@ -112,6 +113,7 @@ import {
   type SuperAdminBriefing,
   type SuperAdminMandateId,
 } from '../shared/superAdminAi.js';
+import { getStudioState, triggerFleetOtaRollout } from './studioStore.js';
 
 export interface AppStore {
   leads: Lead[];
@@ -2535,7 +2537,18 @@ export function deleteTenantBroadcastCampaign(
 
 // --- Super Admin AI Employee Governance, Audit & Execution ---
 
+function ensureAllDefaultMandates(): void {
+  const defaults = createDefaultSuperAdminMandates();
+  for (const def of defaults) {
+    if (!store.superAdminAi.mandates.some((m) => m.id === def.id)) {
+      store.superAdminAi.mandates.push({ ...def });
+    }
+  }
+}
+
 export function getSuperAdminDiagnosticsSnapshot(): FleetDiagnosticsReport {
+  ensureAllDefaultMandates();
+  const studio = getStudioState();
   const mrrAnalytics = computeMrrAnalytics(
     store.tenants,
     store.billingTransactions,
@@ -2549,6 +2562,8 @@ export function getSuperAdminDiagnosticsSnapshot(): FleetDiagnosticsReport {
     partners: store.partners,
     gateways: getPublicGatewayConfigs(),
     telemetryEvents: store.telemetryEvents,
+    vpsBlueprints: studio.vpsBlueprints,
+    fleetPolicy: studio.fleetPolicy,
     config: store.superAdminAi,
   });
 }
@@ -2637,6 +2652,8 @@ export function applySuperAdminAudit(briefingOverride?: Partial<SuperAdminBriefi
   diagnostics: FleetDiagnosticsReport;
   briefing: SuperAdminBriefing;
 } {
+  ensureAllDefaultMandates();
+  const studio = getStudioState();
   const mrrAnalytics = computeMrrAnalytics(
     store.tenants,
     store.billingTransactions,
@@ -2650,6 +2667,8 @@ export function applySuperAdminAudit(briefingOverride?: Partial<SuperAdminBriefi
     partners: store.partners,
     gateways: getPublicGatewayConfigs(),
     telemetryEvents: store.telemetryEvents,
+    vpsBlueprints: studio.vpsBlueprints,
+    fleetPolicy: studio.fleetPolicy,
     config: store.superAdminAi,
   });
 
@@ -2742,6 +2761,18 @@ export function executeSuperAdminAiAction(
       },
     );
     resultNote = `Pulso de diagnóstico e estabilidade validado em ${tenant.companyName} (sessão e latência normalizadas).`;
+  } else if (action.executionKind === 'dispatch_fleet_ota_canary') {
+    const res = triggerFleetOtaRollout({ mode: 'canary_first' });
+    if (!res.ok) return { ok: false, message: res.error };
+    resultNote = `Onda OTA iniciada para ${res.policy.targetVersionTag} (${res.policy.targetCommitSha.slice(0, 7)}) — ${res.affectedNodes} VPS sinalizada(s) para atualização automática.`;
+  } else if (action.executionKind === 'promote_fleet_ota_stable') {
+    const res = triggerFleetOtaRollout({ mode: 'promote_all' });
+    if (!res.ok) return { ok: false, message: res.error };
+    resultNote = `Release ${res.policy.targetVersionTag} promovido automaticamente para 100% da frota Estável (${res.affectedNodes} VPS liberadas para auto-update OTA).`;
+  } else if (action.executionKind === 'pause_fleet_ota_rollback') {
+    triggerFleetOtaRollout({ mode: 'pause' });
+    resultNote =
+      'Rollout OTA pausado automaticamente pela IA após detecção de rollback em nó da frota, protegendo os demais tenants.';
   }
 
   const nowIso = new Date().toISOString();

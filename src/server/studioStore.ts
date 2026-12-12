@@ -5,8 +5,10 @@ import {
   DEFAULT_SITE_CONTENT,
   computeStudioTelemetryOverview,
   createInitialStudioState,
+  evaluateVpsReleaseManifest,
   generateScopedLicenseKey,
   sanitizeDomain,
+  sanitizeGitRef,
   sanitizeSlug,
   validateDeployInput,
   validateGitHubConfigInput,
@@ -16,12 +18,17 @@ import {
   type AffiliateMasterLicense,
   type AffiliateSubLicense,
   type DeploymentRecord,
+  type FleetUpdatePolicy,
   type GitHubCommitSummary,
   type SiteContentSpec,
   type SiteVersionRecord,
   type StudioTelemetryOverview,
   type SuperAdminStudioState,
   type VpsBlueprintRecord,
+  type VpsMaintenanceWindow,
+  type VpsOtaStatus,
+  type VpsReleaseManifestResponse,
+  type VpsUpdateChannel,
 } from '../shared/superAdminStudio.js';
 import type { PlanId } from '../shared/tenants.js';
 import {
@@ -60,13 +67,26 @@ function loadStudioState(): SuperAdminStudioState {
             tokenConfigured: Boolean(resolveGitHubToken()),
             tokenMasked: maskToken(resolveGitHubToken()),
           },
+          fleetPolicy: {
+            ...fallback.fleetPolicy,
+            ...(parsed.fleetPolicy ?? {}),
+          },
           recentCommits: Array.isArray(parsed.recentCommits)
             ? parsed.recentCommits.slice(0, 30)
             : fallback.recentCommits,
           deployments: Array.isArray(parsed.deployments)
             ? parsed.deployments.slice(0, 60)
             : fallback.deployments,
-          vpsBlueprints: parsed.vpsBlueprints.slice(0, 80),
+          vpsBlueprints: parsed.vpsBlueprints.slice(0, 80).map((b) => ({
+            ...b,
+            updateChannel: b.updateChannel ?? (b.role === 'suporte' ? 'canary' : 'estavel'),
+            autoUpdateEnabled: b.autoUpdateEnabled !== false,
+            maintenanceWindow: b.maintenanceWindow ?? 'imediato',
+            telemetry: {
+              ...b.telemetry,
+              otaStatus: b.telemetry?.otaStatus ?? 'atualizado',
+            },
+          })),
           affiliateLicenses: parsed.affiliateLicenses.slice(0, 80),
         };
       }
@@ -433,6 +453,25 @@ export async function triggerGitHubCommitDeploy(
       studioState.github.activeVersionTag = linkedVersion.versionTag;
       linkedVersion.commitSha = commitSha;
     }
+    // Automatically propagate production deploy to VPS Fleet OTA Pipeline when enabled
+    if (studioState.fleetPolicy.autoRolloutEnabled) {
+      const nextTag = linkedVersion?.versionTag ?? studioState.github.activeVersionTag;
+      studioState.fleetPolicy.targetCommitSha = commitSha;
+      studioState.fleetPolicy.targetVersionTag = nextTag;
+      studioState.fleetPolicy.targetBranch = branch;
+      studioState.fleetPolicy.releaseNotes = commitMessage;
+      studioState.fleetPolicy.lastRolloutAt = new Date().toISOString();
+      studioState.fleetPolicy.waveStatus = studioState.fleetPolicy.canaryFirstEnabled
+        ? 'canary_em_andamento'
+        : 'promovido_frota';
+      for (const node of studioState.vpsBlueprints) {
+        if (node.autoUpdateEnabled && node.updateChannel !== 'congelada') {
+          if (!commitSha.startsWith((node.telemetry.runningCommitSha || '').slice(0, 7))) {
+            node.telemetry.otaStatus = 'atualizacao_pendente';
+          }
+        }
+      }
+    }
   }
 
   // Ensure commit exists in recentCommits list for quick future rollbacks
@@ -499,6 +538,7 @@ export function createVpsBlueprint(raw: unknown):
       runningCommitSha:
         (check.data.pinnedCommitSha || studioState.github.activeCommitSha || 'main').slice(0, 7),
       runningVersionTag: activeVersion?.versionTag ?? studioState.github.activeVersionTag,
+      otaStatus: check.data.updateChannel === 'congelada' ? 'pausado' : 'atualizado',
     },
   };
 
@@ -541,6 +581,8 @@ export function ingestVpsTelemetryHeartbeat(input: {
   activeWhatsappSessions?: number;
   runningCommitSha?: string;
   runningVersionTag?: string;
+  otaStatus?: VpsOtaStatus;
+  lastOtaError?: string;
 }): { ok: true; blueprint: VpsBlueprintRecord } | { ok: false; error: string; statusCode: number } {
   const blueprint = studioState.vpsBlueprints.find((b) => b.id === input.blueprintId);
   if (!blueprint) {
@@ -569,27 +611,309 @@ export function ingestVpsTelemetryHeartbeat(input: {
     blueprint.telemetry.activeWhatsappSessions || 1,
   );
 
+  const validOtaStatuses = new Set<VpsOtaStatus>([
+    'atualizado',
+    'atualizacao_pendente',
+    'atualizando',
+    'rollback_automatico',
+    'erro',
+    'pausado',
+  ]);
+  const runningSha =
+    typeof input.runningCommitSha === 'string' && input.runningCommitSha.trim()
+      ? input.runningCommitSha.trim().slice(0, 12)
+      : blueprint.telemetry.runningCommitSha;
+  const targetShort = (studioState.fleetPolicy.targetCommitSha || '').slice(0, 7).toLowerCase();
+  const nextOtaStatus: VpsOtaStatus =
+    input.otaStatus && validOtaStatuses.has(input.otaStatus)
+      ? input.otaStatus
+      : targetShort && runningSha.toLowerCase().startsWith(targetShort)
+        ? 'atualizado'
+        : blueprint.telemetry.otaStatus;
+  const cleanOtaErr =
+    typeof input.lastOtaError === 'string'
+      ? input.lastOtaError.replace(/[\u0000-\u001F\u007F]/g, ' ').trim().slice(0, 220)
+      : nextOtaStatus === 'atualizado'
+        ? undefined
+        : blueprint.telemetry.lastOtaError;
+  const nowIso = new Date().toISOString();
+
   blueprint.telemetry = {
-    status: cpu >= 90 || ram >= 92 || disk >= 92 ? 'degradado' : 'online',
+    status:
+      cpu >= 90 || ram >= 92 || disk >= 92 || nextOtaStatus === 'erro'
+        ? 'degradado'
+        : 'online',
     cpuPercent: cpu,
     ramPercent: ram,
     diskPercent: disk,
     latencyMs: latency,
     uptimeHours: uptime,
     activeWhatsappSessions: sessions,
-    runningCommitSha:
-      typeof input.runningCommitSha === 'string' && input.runningCommitSha.trim()
-        ? input.runningCommitSha.trim().slice(0, 12)
-        : blueprint.telemetry.runningCommitSha,
+    runningCommitSha: runningSha,
     runningVersionTag:
       typeof input.runningVersionTag === 'string' && input.runningVersionTag.trim()
         ? input.runningVersionTag.trim().slice(0, 36)
         : blueprint.telemetry.runningVersionTag,
-    lastHeartbeatAt: new Date().toISOString(),
+    otaStatus: nextOtaStatus,
+    lastOtaUpdateAt:
+      nextOtaStatus === 'atualizado' ? nowIso : blueprint.telemetry.lastOtaUpdateAt,
+    lastOtaError: cleanOtaErr || undefined,
+    lastHeartbeatAt: nowIso,
   };
+
+  // Auto-guard: if any node rolls back automatically during a wave, pause the rollout immediately!
+  if (nextOtaStatus === 'rollback_automatico' || nextOtaStatus === 'erro') {
+    studioState.fleetPolicy.waveStatus = 'pausado_erro';
+  } else {
+    recomputeFleetWaveCompletion();
+  }
 
   schedulePersistStudio();
   return { ok: true, blueprint };
+}
+
+function recomputeFleetWaveCompletion(): void {
+  const policy = studioState.fleetPolicy;
+  if (policy.waveStatus !== 'promovido_frota') return;
+  const targetShort = (policy.targetCommitSha || '').slice(0, 7).toLowerCase();
+  if (!targetShort) return;
+  const managedNodes = studioState.vpsBlueprints.filter(
+    (n) => n.autoUpdateEnabled && n.updateChannel !== 'congelada',
+  );
+  if (
+    managedNodes.length > 0 &&
+    managedNodes.every(
+      (n) =>
+        (n.telemetry.runningCommitSha || '').slice(0, 7).toLowerCase() === targetShort &&
+        n.telemetry.otaStatus === 'atualizado',
+    )
+  ) {
+    policy.waveStatus = 'concluido';
+  }
+}
+
+export function getVpsReleaseManifestForNode(
+  blueprintId: string,
+  nodeToken: string,
+  licenseAllowed = true,
+):
+  | { ok: true; manifest: VpsReleaseManifestResponse }
+  | { ok: false; error: string; statusCode: number } {
+  const blueprint = studioState.vpsBlueprints.find((b) => b.id === blueprintId);
+  if (!blueprint) {
+    return { ok: false, error: 'Nó VPS não encontrado.', statusCode: 404 };
+  }
+  if (!nodeToken || !safeTokenMatch(nodeToken, blueprint.nodeToken)) {
+    return { ok: false, error: 'Token de autenticação VPS inválido.', statusCode: 401 };
+  }
+  const manifest = evaluateVpsReleaseManifest(
+    blueprint,
+    studioState.fleetPolicy,
+    new Date(),
+    licenseAllowed,
+  );
+  return { ok: true, manifest };
+}
+
+export function updateFleetUpdatePolicy(patch: {
+  autoRolloutEnabled?: boolean;
+  canaryFirstEnabled?: boolean;
+  autoRollbackOnFailure?: boolean;
+  aiOrchestratedRollout?: boolean;
+  defaultMaintenanceWindow?: VpsMaintenanceWindow;
+  urgentHotfix?: boolean;
+}): FleetUpdatePolicy {
+  const policy = studioState.fleetPolicy;
+  if (typeof patch.autoRolloutEnabled === 'boolean') {
+    policy.autoRolloutEnabled = patch.autoRolloutEnabled;
+  }
+  if (typeof patch.canaryFirstEnabled === 'boolean') {
+    policy.canaryFirstEnabled = patch.canaryFirstEnabled;
+  }
+  if (typeof patch.autoRollbackOnFailure === 'boolean') {
+    policy.autoRollbackOnFailure = patch.autoRollbackOnFailure;
+  }
+  if (typeof patch.aiOrchestratedRollout === 'boolean') {
+    policy.aiOrchestratedRollout = patch.aiOrchestratedRollout;
+  }
+  if (typeof patch.urgentHotfix === 'boolean') {
+    policy.urgentHotfix = patch.urgentHotfix;
+  }
+  if (
+    patch.defaultMaintenanceWindow === 'imediato' ||
+    patch.defaultMaintenanceWindow === 'madrugada_02_05' ||
+    patch.defaultMaintenanceWindow === 'fim_de_semana'
+  ) {
+    policy.defaultMaintenanceWindow = patch.defaultMaintenanceWindow;
+  }
+  schedulePersistStudio();
+  return policy;
+}
+
+export function triggerFleetOtaRollout(input: {
+  mode: 'canary_first' | 'promote_all' | 'pause';
+  commitSha?: string;
+  versionTag?: string;
+  branch?: string;
+  releaseNotes?: string;
+  urgentHotfix?: boolean;
+}): { ok: true; policy: FleetUpdatePolicy; affectedNodes: number } | { ok: false; error: string } {
+  const policy = studioState.fleetPolicy;
+  const nowIso = new Date().toISOString();
+
+  if (input.mode === 'pause') {
+    policy.waveStatus = 'pausado_erro';
+    schedulePersistStudio();
+    return { ok: true, policy, affectedNodes: 0 };
+  }
+
+  const nextSha =
+    typeof input.commitSha === 'string' && /^[a-f0-9]{7,40}$/i.test(input.commitSha.trim())
+      ? input.commitSha.trim().toLowerCase()
+      : policy.targetCommitSha || studioState.github.activeCommitSha;
+
+  if (!nextSha || !/^[a-f0-9]{7,40}$/i.test(nextSha)) {
+    return { ok: false, error: 'Commit SHA alvo inválido para rollout da frota.' };
+  }
+
+  policy.targetCommitSha = nextSha;
+  if (typeof input.versionTag === 'string' && input.versionTag.trim()) {
+    policy.targetVersionTag = input.versionTag.trim().slice(0, 36);
+  }
+  if (typeof input.branch === 'string' && input.branch.trim()) {
+    policy.targetBranch = sanitizeGitRef(input.branch, 'main');
+  }
+  if (typeof input.releaseNotes === 'string' && input.releaseNotes.trim()) {
+    policy.releaseNotes = input.releaseNotes.trim().slice(0, 220);
+  }
+  if (typeof input.urgentHotfix === 'boolean') {
+    policy.urgentHotfix = input.urgentHotfix;
+  }
+
+  policy.autoRolloutEnabled = true;
+  policy.lastRolloutAt = nowIso;
+
+  let affectedNodes = 0;
+  if (input.mode === 'promote_all') {
+    policy.waveStatus = 'promovido_frota';
+    policy.lastPromotedAt = nowIso;
+    for (const node of studioState.vpsBlueprints) {
+      if (!node.autoUpdateEnabled || node.updateChannel === 'congelada') continue;
+      if (!nextSha.startsWith((node.telemetry.runningCommitSha || '').slice(0, 7).toLowerCase())) {
+        node.telemetry.otaStatus = 'atualizacao_pendente';
+        node.telemetry.lastOtaError = undefined;
+        affectedNodes += 1;
+      }
+    }
+    recomputeFleetWaveCompletion();
+  } else {
+    policy.waveStatus = policy.canaryFirstEnabled ? 'canary_em_andamento' : 'promovido_frota';
+    for (const node of studioState.vpsBlueprints) {
+      if (!node.autoUpdateEnabled || node.updateChannel === 'congelada') continue;
+      if (policy.canaryFirstEnabled && node.updateChannel !== 'canary') continue;
+      if (!nextSha.startsWith((node.telemetry.runningCommitSha || '').slice(0, 7).toLowerCase())) {
+        node.telemetry.otaStatus = 'atualizacao_pendente';
+        node.telemetry.lastOtaError = undefined;
+        affectedNodes += 1;
+      }
+    }
+  }
+
+  schedulePersistStudio();
+  return { ok: true, policy, affectedNodes };
+}
+
+export function updateVpsBlueprintOtaSettings(
+  id: string,
+  patch: {
+    updateChannel?: VpsUpdateChannel;
+    autoUpdateEnabled?: boolean;
+    maintenanceWindow?: VpsMaintenanceWindow;
+  },
+): VpsBlueprintRecord | null {
+  const blueprint = studioState.vpsBlueprints.find((b) => b.id === id);
+  if (!blueprint) return null;
+  if (
+    patch.updateChannel === 'canary' ||
+    patch.updateChannel === 'estavel' ||
+    patch.updateChannel === 'congelada'
+  ) {
+    blueprint.updateChannel = patch.updateChannel;
+    if (patch.updateChannel === 'congelada') {
+      blueprint.autoUpdateEnabled = false;
+      blueprint.telemetry.otaStatus = 'pausado';
+    } else if (patch.autoUpdateEnabled === undefined) {
+      blueprint.autoUpdateEnabled = true;
+    }
+  }
+  if (typeof patch.autoUpdateEnabled === 'boolean') {
+    blueprint.autoUpdateEnabled =
+      blueprint.updateChannel === 'congelada' ? false : patch.autoUpdateEnabled;
+  }
+  if (
+    patch.maintenanceWindow === 'imediato' ||
+    patch.maintenanceWindow === 'madrugada_02_05' ||
+    patch.maintenanceWindow === 'fim_de_semana'
+  ) {
+    blueprint.maintenanceWindow = patch.maintenanceWindow;
+  }
+  schedulePersistStudio();
+  return blueprint;
+}
+
+export function simulateVpsOtaPull(
+  id: string,
+  simulateRollback = false,
+):
+  | { ok: true; blueprint: VpsBlueprintRecord; applied: boolean; message: string }
+  | { ok: false; error: string } {
+  const blueprint = studioState.vpsBlueprints.find((b) => b.id === id);
+  if (!blueprint) {
+    return { ok: false, error: 'Nó VPS não encontrado.' };
+  }
+  const policy = studioState.fleetPolicy;
+  const manifest = evaluateVpsReleaseManifest(blueprint, policy, new Date(), true);
+
+  if (simulateRollback) {
+    ingestVpsTelemetryHeartbeat({
+      blueprintId: id,
+      bypassTokenForAdmin: true,
+      runningCommitSha: blueprint.telemetry.runningCommitSha,
+      runningVersionTag: blueprint.telemetry.runningVersionTag,
+      otaStatus: 'rollback_automatico',
+      lastOtaError: 'Simulação: healthcheck falhou após build; versão anterior restaurada automaticamente.',
+    });
+    return {
+      ok: true,
+      blueprint,
+      applied: false,
+      message: `${blueprint.name} executou rollback automático e pausou o rollout global por segurança.`,
+    };
+  }
+
+  if (!manifest.shouldUpdate) {
+    return {
+      ok: true,
+      blueprint,
+      applied: false,
+      message: `${blueprint.name}: ${manifest.reason}`,
+    };
+  }
+
+  ingestVpsTelemetryHeartbeat({
+    blueprintId: id,
+    bypassTokenForAdmin: true,
+    runningCommitSha: manifest.targetCommitSha.slice(0, 7),
+    runningVersionTag: manifest.targetVersionTag,
+    otaStatus: 'atualizado',
+    lastOtaError: '',
+  });
+  return {
+    ok: true,
+    blueprint,
+    applied: true,
+    message: `${blueprint.name} atualizado automaticamente via OTA para ${manifest.targetVersionTag} (${manifest.targetCommitSha.slice(0, 7)}) com healthcheck aprovado!`,
+  };
 }
 
 export function createAffiliateMasterLicense(input: {

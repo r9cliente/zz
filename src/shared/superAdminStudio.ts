@@ -7,7 +7,52 @@ export type DeployRunStatus = 'sucesso' | 'em_andamento' | 'falha' | 'rollback';
 export type VpsSetupRole = 'tenant' | 'afiliado' | 'suporte';
 export type VpsProviderId = 'hetzner' | 'digitalocean' | 'hostinger' | 'lightsail' | 'contabo' | 'oracle';
 export type VpsNodeStatus = 'online' | 'aguardando_setup' | 'degradado' | 'offline';
+export type VpsUpdateChannel = 'canary' | 'estavel' | 'congelada';
+export type VpsMaintenanceWindow = 'imediato' | 'madrugada_02_05' | 'fim_de_semana';
+export type VpsOtaStatus =
+  | 'atualizado'
+  | 'atualizacao_pendente'
+  | 'atualizando'
+  | 'rollback_automatico'
+  | 'erro'
+  | 'pausado';
+export type FleetWaveStatus =
+  | 'ocioso'
+  | 'canary_em_andamento'
+  | 'promovido_frota'
+  | 'concluido'
+  | 'pausado_erro';
 export type AffiliateLicenseStatus = 'ativa' | 'pausada' | 'revogada' | 'expirada';
+
+export interface FleetUpdatePolicy {
+  autoRolloutEnabled: boolean;
+  canaryFirstEnabled: boolean;
+  autoRollbackOnFailure: boolean;
+  aiOrchestratedRollout: boolean;
+  defaultMaintenanceWindow: VpsMaintenanceWindow;
+  targetCommitSha: string;
+  targetVersionTag: string;
+  targetBranch: string;
+  releaseNotes: string;
+  urgentHotfix: boolean;
+  waveStatus: FleetWaveStatus;
+  lastRolloutAt?: string;
+  lastPromotedAt?: string;
+}
+
+export interface VpsReleaseManifestResponse {
+  blueprintId: string;
+  channel: VpsUpdateChannel;
+  shouldUpdate: boolean;
+  reason: string;
+  targetCommitSha: string;
+  targetVersionTag: string;
+  targetBranch: string;
+  autoRollbackOnFailure: boolean;
+  urgentHotfix: boolean;
+  waveStatus: FleetWaveStatus;
+  evaluatedAt: string;
+}
 
 export interface SiteContentSpec {
   announcementBannerEnabled: boolean;
@@ -101,6 +146,9 @@ export interface VpsTelemetrySnapshot {
   activeWhatsappSessions: number;
   runningCommitSha: string;
   runningVersionTag: string;
+  otaStatus: VpsOtaStatus;
+  lastOtaUpdateAt?: string;
+  lastOtaError?: string;
   lastHeartbeatAt?: string;
 }
 
@@ -116,6 +164,9 @@ export interface VpsBlueprintRecord {
   enableSsl: boolean;
   enableFirewall: boolean;
   telemetryIntervalSec: number;
+  updateChannel: VpsUpdateChannel;
+  autoUpdateEnabled: boolean;
+  maintenanceWindow: VpsMaintenanceWindow;
   targetTenantId?: string;
   targetPartnerId?: string;
   licenseKey: string;
@@ -164,6 +215,7 @@ export interface SuperAdminStudioState {
   activeVersionId: string;
   versions: SiteVersionRecord[];
   github: GitHubDeployConfig;
+  fleetPolicy: FleetUpdatePolicy;
   recentCommits: GitHubCommitSummary[];
   deployments: DeploymentRecord[];
   vpsBlueprints: VpsBlueprintRecord[];
@@ -177,6 +229,10 @@ export interface StudioTelemetryOverview {
   totalDeployments: number;
   totalVpsNodes: number;
   onlineVpsNodes: number;
+  updatedVpsNodes: number;
+  outdatedVpsNodes: number;
+  canaryVpsNodes: number;
+  rollbackAlertNodes: number;
   avgVpsCpuPercent: number;
   avgVpsRamPercent: number;
   totalMasterLicenses: number;
@@ -243,8 +299,38 @@ export const VPS_ROLE_LABELS: Record<VpsSetupRole, { label: string; description:
   },
 };
 
+export const VPS_CHANNEL_LABELS: Record<
+  VpsUpdateChannel,
+  { label: string; description: string }
+> = {
+  canary: {
+    label: 'Canary (Onda 1)',
+    description: 'Recebe novas versões primeiro para validação de saúde antes dos clientes.',
+  },
+  estavel: {
+    label: 'Estável (Produção)',
+    description: 'Recebe atualizações automáticas assim que a onda Canary passar 100% saudável.',
+  },
+  congelada: {
+    label: 'Congelada (Manual)',
+    description: 'Não atualiza automaticamente; mantém a versão travada até liberação manual.',
+  },
+};
+
+export const MAINTENANCE_WINDOW_LABELS: Record<VpsMaintenanceWindow, string> = {
+  imediato: 'Imediato (assim que liberado)',
+  madrugada_02_05: 'Madrugada (02h às 05h BRT)',
+  fim_de_semana: 'Fim de semana (Sáb/Dom 02h–06h BRT)',
+};
+
 const VALID_ACCENTS = new Set<SiteAccentPreset>(['emerald', 'blue', 'violet', 'slate']);
 const VALID_ROLES = new Set<VpsSetupRole>(['tenant', 'afiliado', 'suporte']);
+const VALID_CHANNELS = new Set<VpsUpdateChannel>(['canary', 'estavel', 'congelada']);
+const VALID_WINDOWS = new Set<VpsMaintenanceWindow>([
+  'imediato',
+  'madrugada_02_05',
+  'fim_de_semana',
+]);
 const VALID_PROVIDERS = new Set<VpsProviderId>([
   'hetzner',
   'digitalocean',
@@ -473,6 +559,9 @@ export function validateVpsBlueprintInput(raw: unknown):
         enableSsl: boolean;
         enableFirewall: boolean;
         telemetryIntervalSec: number;
+        updateChannel: VpsUpdateChannel;
+        autoUpdateEnabled: boolean;
+        maintenanceWindow: VpsMaintenanceWindow;
         targetTenantId?: string;
         targetPartnerId?: string;
         licenseKey: string;
@@ -508,6 +597,16 @@ export function validateVpsBlueprintInput(raw: unknown):
     15,
     Math.min(3600, Math.round(Number(input.telemetryIntervalSec) || 60)),
   );
+  const defaultChannel: VpsUpdateChannel = role === 'suporte' ? 'canary' : 'estavel';
+  const rawChannel = String(input.updateChannel || defaultChannel) as VpsUpdateChannel;
+  const updateChannel: VpsUpdateChannel = VALID_CHANNELS.has(rawChannel)
+    ? rawChannel
+    : defaultChannel;
+  const rawWindow = String(input.maintenanceWindow || 'imediato') as VpsMaintenanceWindow;
+  const maintenanceWindow: VpsMaintenanceWindow = VALID_WINDOWS.has(rawWindow)
+    ? rawWindow
+    : 'imediato';
+  const autoUpdateEnabled = input.autoUpdateEnabled !== false && updateChannel !== 'congelada';
   const slug = sanitizeSlug(name, role);
   const licenseKey = cleanText(input.licenseKey, generateScopedLicenseKey('VPS', slug), 64);
   const pinnedBranch = sanitizeGitRef(String(input.pinnedBranch || 'main'), 'main');
@@ -527,12 +626,126 @@ export function validateVpsBlueprintInput(raw: unknown):
       enableSsl: input.enableSsl !== false,
       enableFirewall: input.enableFirewall !== false,
       telemetryIntervalSec,
+      updateChannel,
+      autoUpdateEnabled,
+      maintenanceWindow,
       targetTenantId: typeof input.targetTenantId === 'string' ? input.targetTenantId.trim() || undefined : undefined,
       targetPartnerId: typeof input.targetPartnerId === 'string' ? input.targetPartnerId.trim() || undefined : undefined,
       licenseKey,
       pinnedBranch,
       pinnedCommitSha,
     },
+  };
+}
+
+export function isWithinMaintenanceWindow(
+  windowMode: VpsMaintenanceWindow,
+  nowDate: Date = new Date(),
+): boolean {
+  if (windowMode === 'imediato') return true;
+  // Convert to BRT (UTC-3) deterministically without host TZ dependency
+  const brtMs = nowDate.getTime() - 3 * 60 * 60 * 1000;
+  const brt = new Date(brtMs);
+  const hour = brt.getUTCHours();
+  const day = brt.getUTCDay(); // 0=Sun, 6=Sat
+  if (windowMode === 'madrugada_02_05') {
+    return hour >= 2 && hour < 5;
+  }
+  if (windowMode === 'fim_de_semana') {
+    return (day === 0 || day === 6) && hour >= 2 && hour < 6;
+  }
+  return true;
+}
+
+export function evaluateVpsReleaseManifest(
+  blueprint: VpsBlueprintRecord,
+  policy: FleetUpdatePolicy,
+  nowDate: Date = new Date(),
+  licenseAllowed = true,
+): VpsReleaseManifestResponse {
+  const targetSha = policy.targetCommitSha.trim().toLowerCase();
+  const currentSha = (blueprint.telemetry.runningCommitSha || '').trim().toLowerCase();
+  const base: Omit<VpsReleaseManifestResponse, 'shouldUpdate' | 'reason'> = {
+    blueprintId: blueprint.id,
+    channel: blueprint.updateChannel,
+    targetCommitSha: targetSha,
+    targetVersionTag: policy.targetVersionTag,
+    targetBranch: policy.targetBranch || 'main',
+    autoRollbackOnFailure: policy.autoRollbackOnFailure,
+    urgentHotfix: policy.urgentHotfix,
+    waveStatus: policy.waveStatus,
+    evaluatedAt: nowDate.toISOString(),
+  };
+
+  if (!licenseAllowed) {
+    return {
+      ...base,
+      shouldUpdate: false,
+      reason: 'Licença suspensa ou expirada — atualizações OTA pausadas.',
+    };
+  }
+  if (!policy.autoRolloutEnabled) {
+    return {
+      ...base,
+      shouldUpdate: false,
+      reason: 'Auto-update global da frota está desativado no Super Admin.',
+    };
+  }
+  if (policy.waveStatus === 'pausado_erro') {
+    return {
+      ...base,
+      shouldUpdate: false,
+      reason: 'Rollout pausado automaticamente por alerta de rollback em outro nó.',
+    };
+  }
+  if (!blueprint.autoUpdateEnabled || blueprint.updateChannel === 'congelada') {
+    return {
+      ...base,
+      shouldUpdate: false,
+      reason: 'VPS configurada no canal Congelada (atualização apenas manual).',
+    };
+  }
+  if (!targetSha || !GIT_SHA_RE.test(targetSha)) {
+    return {
+      ...base,
+      shouldUpdate: false,
+      reason: 'Nenhum commit alvo válido configurado na política de frota.',
+    };
+  }
+  if (currentSha && targetSha.startsWith(currentSha.slice(0, 7))) {
+    return {
+      ...base,
+      shouldUpdate: false,
+      reason: `VPS já está na versão alvo (${policy.targetVersionTag} · ${targetSha.slice(0, 7)}).`,
+    };
+  }
+
+  // Wave gating: Canary vs Estável
+  if (blueprint.updateChannel === 'estavel' && policy.canaryFirstEnabled) {
+    if (policy.waveStatus !== 'promovido_frota' && policy.waveStatus !== 'concluido') {
+      return {
+        ...base,
+        shouldUpdate: false,
+        reason: 'Aguardando aprovação da onda Canary antes de promover para clientes Estáveis.',
+      };
+    }
+  }
+
+  const effectiveWindow = blueprint.maintenanceWindow || policy.defaultMaintenanceWindow;
+  if (!policy.urgentHotfix && !isWithinMaintenanceWindow(effectiveWindow, nowDate)) {
+    return {
+      ...base,
+      shouldUpdate: false,
+      reason: `Fora da janela de manutenção (${MAINTENANCE_WINDOW_LABELS[effectiveWindow]}).`,
+    };
+  }
+
+  return {
+    ...base,
+    shouldUpdate: true,
+    reason: policy.urgentHotfix
+      ? `Hotfix urgente ${policy.targetVersionTag} liberado imediatamente.`
+      : `Nova versão ${policy.targetVersionTag} (${targetSha.slice(0, 7)}) pronta para aplicação OTA.`,
   };
 }
 
@@ -666,7 +879,7 @@ export function buildVpsSetupScript(
         ]
       : []),
     '',
-    'echo ">>> [7/7] Instalando agente de telemetria periódica para o Super Admin..."',
+    'echo ">>> [7/8] Instalando agente de telemetria periódica para o Super Admin..."',
     'cat > "/usr/local/bin/zsp-telemetry-$APP_SLUG.sh" <<\'TELEMETRY_EOF\'',
     '#!/usr/bin/env bash',
     `VPS_ID=${shellSingleQuote(blueprint.id)}`,
@@ -687,10 +900,65 @@ export function buildVpsSetupScript(
     '(crontab -l 2>/dev/null | grep -v "zsp-telemetry-$APP_SLUG.sh"; echo "* * * * * /usr/local/bin/zsp-telemetry-$APP_SLUG.sh") | crontab -',
     '"/usr/local/bin/zsp-telemetry-$APP_SLUG.sh" || true',
     '',
+    'echo ">>> [8/8] Instalando agente OTA Auto-Update (Zero-Touch com Rollback Automático)..."',
+    'cat > "/usr/local/bin/zsp-ota-updater-$APP_SLUG.sh" <<\'OTA_EOF\'',
+    '#!/usr/bin/env bash',
+    'set -euo pipefail',
+    `VPS_ID=${shellSingleQuote(blueprint.id)}`,
+    `NODE_TOKEN=${shellSingleQuote(blueprint.nodeToken)}`,
+    `ADMIN_URL=${shellSingleQuote(safeAdminUrl)}`,
+    `APP_SLUG=${shellSingleQuote(blueprint.slug)}`,
+    `APP_DIR="/opt/zapsaaspro/${blueprint.slug}"`,
+    `APP_PORT=${blueprint.appPort}`,
+    'LOCK_FILE="/tmp/zsp-ota-$APP_SLUG.lock"',
+    'exec 9>"$LOCK_FILE"',
+    'flock -n 9 || exit 0',
+    'MANIFEST=$(curl -fsS --max-time 15 -H "X-VPS-Node-Token: $NODE_TOKEN" "$ADMIN_URL/api/studio/vps/release-manifest?blueprintId=$VPS_ID" || exit 0)',
+    'SHOULD_UPDATE=$(printf "%s" "$MANIFEST" | jq -r ".shouldUpdate // false")',
+    'if [ "$SHOULD_UPDATE" != "true" ]; then exit 0; fi',
+    'TARGET_SHA=$(printf "%s" "$MANIFEST" | jq -r ".targetCommitSha // empty")',
+    'TARGET_TAG=$(printf "%s" "$MANIFEST" | jq -r ".targetVersionTag // empty")',
+    'AUTO_ROLLBACK=$(printf "%s" "$MANIFEST" | jq -r ".autoRollbackOnFailure // true")',
+    'if ! printf "%s" "$TARGET_SHA" | grep -Eq "^[a-fA-F0-9]{7,40}$"; then exit 0; fi',
+    'cd "$APP_DIR"',
+    'PREV_SHA=$(git rev-parse HEAD)',
+    'if [ "${PREV_SHA:0:7}" = "${TARGET_SHA:0:7}" ]; then exit 0; fi',
+    'report_ota() {',
+    '  curl -fsS -X POST "$ADMIN_URL/api/studio/vps/telemetry" \\',
+    '    -H "Content-Type: application/json" \\',
+    '    -H "X-VPS-Node-Token: $NODE_TOKEN" \\',
+    '    -d "{\\"blueprintId\\":\\"$VPS_ID\\",\\"runningCommitSha\\":\\"$1\\",\\"runningVersionTag\\":\\"$2\\",\\"otaStatus\\":\\"$3\\",\\"lastOtaError\\":\\"$4\\"}" >/dev/null 2>&1 || true',
+    '}',
+    'report_ota "${PREV_SHA:0:7}" "$TARGET_TAG" "atualizando" ""',
+    'update_ok=true',
+    'if ! (git fetch origin --tags && git checkout "$TARGET_SHA" && (npm ci --omit=dev || npm install) && npm run build && pm2 reload "zapsaaspro-$APP_SLUG" --update-env); then',
+    '  update_ok=false',
+    'fi',
+    'if [ "$update_ok" = "true" ]; then',
+    '  sleep 4',
+    '  if ! curl -fsS --max-time 8 "http://127.0.0.1:$APP_PORT/api/public/site-studio" >/dev/null 2>&1; then',
+    '    update_ok=false',
+    '  fi',
+    'fi',
+    'if [ "$update_ok" = "true" ]; then',
+    '  report_ota "${TARGET_SHA:0:7}" "$TARGET_TAG" "atualizado" ""',
+    'else',
+    '  if [ "$AUTO_ROLLBACK" = "true" ]; then',
+    '    git checkout "$PREV_SHA" && (npm ci --omit=dev || npm install) && npm run build && pm2 reload "zapsaaspro-$APP_SLUG" --update-env || true',
+    '    report_ota "${PREV_SHA:0:7}" "$TARGET_TAG" "rollback_automatico" "Falha no build ou healthcheck; versao anterior restaurada automaticamente."',
+    '  else',
+    '    report_ota "${PREV_SHA:0:7}" "$TARGET_TAG" "erro" "Falha ao aplicar atualizacao OTA."',
+    '  fi',
+    'fi',
+    'OTA_EOF',
+    'chmod +x "/usr/local/bin/zsp-ota-updater-$APP_SLUG.sh"',
+    '(crontab -l 2>/dev/null | grep -v "zsp-ota-updater-$APP_SLUG.sh"; echo "*/5 * * * * /usr/local/bin/zsp-ota-updater-$APP_SLUG.sh >> /var/log/zsp-ota-$APP_SLUG.log 2>&1") | crontab -',
+    '',
     'echo "========================================================================"',
     'echo "  SETUP VPS CONCLUÍDO COM SUCESSO!"',
     'echo "  URL        : https://$APP_DOMAIN"',
     'echo "  Telemetria : ativa e reportando para $SUPER_ADMIN_URL"',
+    'echo "  Auto-OTA   : ativo (verifica novas versões a cada 5 min com auto-rollback)"',
     'echo "========================================================================"',
     '',
   ];
@@ -791,6 +1059,31 @@ export function computeStudioTelemetryOverview(
     state.versions.find((v) => v.id === state.activeVersionId) ?? state.versions[0];
   const nodes = state.vpsBlueprints;
   const onlineNodes = nodes.filter((n) => n.telemetry.status === 'online');
+  const targetShort = (
+    state.fleetPolicy?.targetCommitSha ||
+    state.github.activeCommitSha ||
+    ''
+  )
+    .slice(0, 7)
+    .toLowerCase();
+
+  let updatedVpsNodes = 0;
+  let outdatedVpsNodes = 0;
+  let canaryVpsNodes = 0;
+  let rollbackAlertNodes = 0;
+  for (const node of nodes) {
+    if (node.updateChannel === 'canary') canaryVpsNodes += 1;
+    if (node.telemetry.otaStatus === 'rollback_automatico' || node.telemetry.otaStatus === 'erro') {
+      rollbackAlertNodes += 1;
+    }
+    const runningShort = (node.telemetry.runningCommitSha || '').slice(0, 7).toLowerCase();
+    if (targetShort && runningShort === targetShort) {
+      updatedVpsNodes += 1;
+    } else if (node.updateChannel !== 'congelada' && node.autoUpdateEnabled) {
+      outdatedVpsNodes += 1;
+    }
+  }
+
   const avgCpu =
     onlineNodes.length > 0
       ? Math.round(
@@ -822,6 +1115,10 @@ export function computeStudioTelemetryOverview(
     totalDeployments: state.deployments.length,
     totalVpsNodes: nodes.length,
     onlineVpsNodes: onlineNodes.length,
+    updatedVpsNodes,
+    outdatedVpsNodes,
+    canaryVpsNodes,
+    rollbackAlertNodes,
     avgVpsCpuPercent: avgCpu,
     avgVpsRamPercent: avgRam,
     totalMasterLicenses: state.affiliateLicenses.length,
@@ -883,6 +1180,21 @@ export function createInitialStudioState(nowMs = Date.now()): SuperAdminStudioSt
       activeVersionTag: 'v1.0.0',
       lastSyncedAt: isoAgo(1),
     },
+    fleetPolicy: {
+      autoRolloutEnabled: true,
+      canaryFirstEnabled: true,
+      autoRollbackOnFailure: true,
+      aiOrchestratedRollout: true,
+      defaultMaintenanceWindow: 'imediato',
+      targetCommitSha: '9c4f2a1d8e7b6a5c4d3e2f1a0b9c8d7e6f5a4b3c',
+      targetVersionTag: 'v1.0.0',
+      targetBranch: 'main',
+      releaseNotes: 'Release estável com Studio IA, LGPD customizável e galeria por nicho.',
+      urgentHotfix: false,
+      waveStatus: 'promovido_frota',
+      lastRolloutAt: isoAgo(2),
+      lastPromotedAt: isoAgo(1),
+    },
     recentCommits: [
       {
         sha: '9c4f2a1d8e7b6a5c4d3e2f1a0b9c8d7e6f5a4b3c',
@@ -943,6 +1255,9 @@ export function createInitialStudioState(nowMs = Date.now()): SuperAdminStudioSt
         enableSsl: true,
         enableFirewall: true,
         telemetryIntervalSec: 60,
+        updateChannel: 'estavel',
+        autoUpdateEnabled: true,
+        maintenanceWindow: 'madrugada_02_05',
         licenseKey: 'ZSP-VPS-SOLAR-9A41-B8C2',
         nodeToken: 'ntok_seed_solar_01',
         pinnedBranch: 'main',
@@ -958,6 +1273,8 @@ export function createInitialStudioState(nowMs = Date.now()): SuperAdminStudioSt
           activeWhatsappSessions: 2,
           runningCommitSha: '9c4f2a1',
           runningVersionTag: 'v1.0.0',
+          otaStatus: 'atualizado',
+          lastOtaUpdateAt: isoAgo(2),
           lastHeartbeatAt: new Date(nowMs - 2 * 60 * 1000).toISOString(),
         },
       },
@@ -973,6 +1290,9 @@ export function createInitialStudioState(nowMs = Date.now()): SuperAdminStudioSt
         enableSsl: true,
         enableFirewall: true,
         telemetryIntervalSec: 60,
+        updateChannel: 'estavel',
+        autoUpdateEnabled: true,
+        maintenanceWindow: 'imediato',
         targetPartnerId: 'partner-01',
         licenseKey: 'ZSP-MST-ESCAL-77D1-E3F4',
         nodeToken: 'ntok_seed_afiliado_01',
@@ -987,14 +1307,15 @@ export function createInitialStudioState(nowMs = Date.now()): SuperAdminStudioSt
           latencyMs: 51,
           uptimeHours: 96,
           activeWhatsappSessions: 5,
-          runningCommitSha: '9c4f2a1',
-          runningVersionTag: 'v1.0.0',
+          runningCommitSha: 'f4b8e21',
+          runningVersionTag: 'v0.9.8',
+          otaStatus: 'atualizacao_pendente',
           lastHeartbeatAt: new Date(nowMs - 4 * 60 * 1000).toISOString(),
         },
       },
       {
         id: 'vps-node-suporte-01',
-        name: 'VPS NOC · Suporte & Homologação',
+        name: 'VPS NOC · Suporte & Homologação (Canary)',
         slug: 'noc-suporte',
         role: 'suporte',
         provider: 'contabo',
@@ -1004,21 +1325,27 @@ export function createInitialStudioState(nowMs = Date.now()): SuperAdminStudioSt
         enableSsl: true,
         enableFirewall: true,
         telemetryIntervalSec: 30,
+        updateChannel: 'canary',
+        autoUpdateEnabled: true,
+        maintenanceWindow: 'imediato',
         licenseKey: 'ZSP-VPS-NOCSP-11B2-C9A0',
         nodeToken: 'ntok_seed_suporte_01',
         pinnedBranch: 'main',
-        pinnedCommitSha: 'f4b8e21a90c3d5e7f1a2b3c4d5e6f7a8b9c0d1e2',
+        pinnedCommitSha: '9c4f2a1d8e7b6a5c4d3e2f1a0b9c8d7e6f5a4b3c',
         createdAt: isoAgo(12),
         telemetry: {
-          status: 'aguardando_setup',
-          cpuPercent: 0,
-          ramPercent: 0,
-          diskPercent: 0,
-          latencyMs: 0,
-          uptimeHours: 0,
-          activeWhatsappSessions: 0,
-          runningCommitSha: 'f4b8e21',
-          runningVersionTag: 'v1.1.0-campanha',
+          status: 'online',
+          cpuPercent: 14,
+          ramPercent: 36,
+          diskPercent: 21,
+          latencyMs: 29,
+          uptimeHours: 48,
+          activeWhatsappSessions: 1,
+          runningCommitSha: '9c4f2a1',
+          runningVersionTag: 'v1.0.0',
+          otaStatus: 'atualizado',
+          lastOtaUpdateAt: isoAgo(2),
+          lastHeartbeatAt: new Date(nowMs - 1 * 60 * 1000).toISOString(),
         },
       },
     ],

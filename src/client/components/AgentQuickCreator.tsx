@@ -36,7 +36,7 @@ import {
 } from '../../shared/agentCreator';
 import type { TenantPlatformConfig } from '../../shared/agentPlatform';
 import { QrMatrix } from './QrMatrix';
-import { AgentFace } from './tour/AgentFace';
+import { GreenMascot, MascotDuo, OrangeMascot } from './BrandMascots';
 
 export interface AgentQuickCreatorProps {
   companyName: string;
@@ -708,8 +708,8 @@ export const AgentQuickCreator: React.FC<AgentQuickCreatorProps> = ({
                 data-testid="wizard-step-1"
                 className="max-w-lg mx-auto text-center py-12 px-6 rounded-2xl bg-[#161c28] border border-white/10"
               >
-                <div className="mx-auto mb-5 w-14 h-14 rounded-2xl bg-[#00bc7d]/15 border border-[#00bc7d]/30 flex items-center justify-center">
-                  <AgentFace size={44} status="digitando" />
+                <div className="mx-auto mb-5 w-16 h-16 rounded-2xl bg-[#00bc7d]/15 border border-[#00bc7d]/30 flex items-center justify-center">
+                  <OrangeMascot size={46} status="digitando" />
                 </div>
                 <h3 className="text-lg font-bold text-white">
                   Construindo {agentName}...

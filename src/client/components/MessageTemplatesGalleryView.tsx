@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { OrangeMascot } from './BrandMascots';
 import {
   AlertCircle,
   Check,
@@ -407,9 +408,7 @@ export function MessageTemplatesGalleryView({
       {/* Prominent, Effortless AI Template Creator */}
       <section className="rounded-2xl border border-emerald-200 bg-gradient-to-br from-white via-white to-emerald-50/60 p-5 shadow-xs">
         <div className="flex items-start gap-3">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-white shadow-xs">
-            <Sparkles className="h-5 w-5" />
-          </div>
+          <OrangeMascot size={40} status={aiGenerating ? 'digitando' : 'respondendo'} className="shrink-0" />
           <div className="min-w-0 flex-1">
             <h2 className="text-sm font-bold text-slate-900">
               Criar novo modelo com IA em segundos

@@ -96,14 +96,17 @@ import type {
   AffiliateSubLicense,
   DeployEnvironment,
   DeploymentRecord,
+  FleetUpdatePolicy,
   GitHubCommitSummary,
   SiteContentSpec,
   SiteVersionRecord,
   StudioTelemetryOverview,
   SuperAdminStudioState,
   VpsBlueprintRecord,
+  VpsMaintenanceWindow,
   VpsProviderId,
   VpsSetupRole,
+  VpsUpdateChannel,
 } from '../shared/superAdminStudio';
 
 export interface NicheCatalogItem extends Omit<NichePreset, 'seedLeads' | 'seedInvoices'> {
@@ -1500,6 +1503,8 @@ export async function createStudioVpsBlueprintApi(payload: {
   licenseKey?: string;
   pinnedBranch?: string;
   pinnedCommitSha?: string;
+  updateChannel?: VpsUpdateChannel;
+  maintenanceWindow?: VpsMaintenanceWindow;
 }): Promise<{
   blueprint: VpsBlueprintRecord;
   studio: SuperAdminStudioState;
@@ -1552,6 +1557,90 @@ export async function downloadStudioVpsScriptApi(id: string, slug: string): Prom
   a.download = `setup-vps-${slug}.sh`;
   a.click();
   URL.revokeObjectURL(url);
+}
+
+export async function updateStudioFleetPolicyApi(patch: {
+  autoRolloutEnabled?: boolean;
+  canaryFirstEnabled?: boolean;
+  autoRollbackOnFailure?: boolean;
+  aiOrchestratedRollout?: boolean;
+  urgentHotfix?: boolean;
+  defaultMaintenanceWindow?: VpsMaintenanceWindow;
+}): Promise<{
+  policy: FleetUpdatePolicy;
+  studio: SuperAdminStudioState;
+  overview: StudioTelemetryOverview;
+  state: AppStateResponse;
+}> {
+  const res = await authFetch('/api/admin/studio/fleet-policy', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(patch),
+  });
+  return parseJson(res);
+}
+
+export async function triggerStudioFleetRolloutApi(payload: {
+  mode: 'canary_first' | 'promote_all' | 'pause';
+  commitSha?: string;
+  versionTag?: string;
+  branch?: string;
+  releaseNotes?: string;
+  urgentHotfix?: boolean;
+}): Promise<{
+  policy: FleetUpdatePolicy;
+  affectedNodes: number;
+  studio: SuperAdminStudioState;
+  overview: StudioTelemetryOverview;
+  state: AppStateResponse;
+}> {
+  const res = await authFetch('/api/admin/studio/fleet-rollout', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson(res);
+}
+
+export async function updateStudioVpsOtaApi(
+  id: string,
+  patch: {
+    updateChannel?: VpsUpdateChannel;
+    autoUpdateEnabled?: boolean;
+    maintenanceWindow?: VpsMaintenanceWindow;
+  },
+): Promise<{
+  blueprint: VpsBlueprintRecord;
+  studio: SuperAdminStudioState;
+  overview: StudioTelemetryOverview;
+  state: AppStateResponse;
+}> {
+  const res = await authFetch(`/api/admin/studio/vps-blueprints/${encodeURIComponent(id)}/ota`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(patch),
+  });
+  return parseJson(res);
+}
+
+export async function simulateStudioVpsOtaApi(
+  id: string,
+  simulateRollback = false,
+): Promise<{
+  blueprint: VpsBlueprintRecord;
+  studio: SuperAdminStudioState;
+  overview: StudioTelemetryOverview;
+  state: AppStateResponse;
+}> {
+  const res = await authFetch(
+    `/api/admin/studio/vps-blueprints/${encodeURIComponent(id)}/simulate-ota`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ simulateRollback }),
+    },
+  );
+  return parseJson(res);
 }
 
 export async function createAffiliateMasterLicenseApi(payload: {

@@ -165,16 +165,26 @@ import {
   getStudioOverview,
   getStudioState,
   getVpsBlueprintById,
+  getVpsReleaseManifestForNode,
   ingestVpsTelemetryHeartbeat,
   issueAffiliateSubLicense,
   saveOrCreateSiteVersion,
+  simulateVpsOtaPull,
   syncGitHubCommitsFromApi,
+  triggerFleetOtaRollout,
   triggerGitHubCommitDeploy,
   updateAffiliateMasterLicense,
   updateAffiliateSubLicense,
+  updateFleetUpdatePolicy,
   updateGitHubDeployConfig,
+  updateVpsBlueprintOtaSettings,
 } from './server/studioStore.js';
-import { buildVpsSetupScript } from './shared/superAdminStudio.js';
+import {
+  buildVpsSetupScript,
+  type VpsMaintenanceWindow,
+  type VpsOtaStatus,
+  type VpsUpdateChannel,
+} from './shared/superAdminStudio.js';
 import type { AnalyticsCollectPayload } from './shared/siteAnalytics.js';
 import {
   filterLeadsForCampaign,
@@ -2459,6 +2469,7 @@ export async function createApp() {
     'health_heartbeat_watchdog',
     'trial_conversion_coach',
     'compliance_suspend_expired',
+    'fleet_ota_rollout',
   ];
 
   app.put('/api/admin/ai-employee/config', requireSuperAdmin, (req: Request, res: Response) => {
@@ -2800,6 +2811,33 @@ export async function createApp() {
     res.json(getPublishedSitePayload());
   });
 
+  app.get('/api/studio/vps/release-manifest', (req: Request, res: Response) => {
+    const blueprintId =
+      typeof req.query.blueprintId === 'string' ? req.query.blueprintId.trim() : '';
+    const headerToken =
+      typeof req.headers['x-vps-node-token'] === 'string'
+        ? req.headers['x-vps-node-token'].trim()
+        : '';
+    if (!blueprintId) {
+      res.status(400).json({ error: 'blueprintId é obrigatório.' });
+      return;
+    }
+    const bp = getVpsBlueprintById(blueprintId);
+    let licenseAllowed = true;
+    if (bp?.targetTenantId) {
+      const tenant = store.tenants.find((t) => t.id === bp.targetTenantId);
+      if (tenant) {
+        licenseAllowed = evaluateLicenseStatus(tenant).allowed;
+      }
+    }
+    const result = getVpsReleaseManifestForNode(blueprintId, headerToken, licenseAllowed);
+    if (!result.ok) {
+      res.status(result.statusCode).json({ error: result.error });
+      return;
+    }
+    res.json(result.manifest);
+  });
+
   app.post('/api/studio/vps/telemetry', (req: Request, res: Response) => {
     const body = req.body as Record<string, unknown>;
     const blueprintId = typeof body?.blueprintId === 'string' ? body.blueprintId.trim() : '';
@@ -2826,12 +2864,18 @@ export async function createApp() {
         typeof body?.runningCommitSha === 'string' ? body.runningCommitSha : undefined,
       runningVersionTag:
         typeof body?.runningVersionTag === 'string' ? body.runningVersionTag : undefined,
+      otaStatus: typeof body?.otaStatus === 'string' ? (body.otaStatus as VpsOtaStatus) : undefined,
+      lastOtaError: typeof body?.lastOtaError === 'string' ? body.lastOtaError : undefined,
     });
     if (!result.ok) {
       res.status(result.statusCode).json({ error: result.error });
       return;
     }
-    res.json({ ok: true, status: result.blueprint.telemetry.status });
+    res.json({
+      ok: true,
+      status: result.blueprint.telemetry.status,
+      otaStatus: result.blueprint.telemetry.otaStatus,
+    });
   });
 
   app.get('/api/admin/studio', requireSuperAdmin, (_req: Request, res: Response) => {
@@ -3032,6 +3076,110 @@ export async function createApp() {
       }
       res.json({
         blueprint: result.blueprint,
+        studio: getStudioState(),
+        overview: getStudioOverview(),
+        state: buildStatePayload({ isSuperAdmin: true }),
+      });
+    },
+  );
+
+  app.put('/api/admin/studio/fleet-policy', requireSuperAdmin, (req: Request, res: Response) => {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const policy = updateFleetUpdatePolicy({
+      autoRolloutEnabled:
+        typeof body.autoRolloutEnabled === 'boolean' ? body.autoRolloutEnabled : undefined,
+      canaryFirstEnabled:
+        typeof body.canaryFirstEnabled === 'boolean' ? body.canaryFirstEnabled : undefined,
+      autoRollbackOnFailure:
+        typeof body.autoRollbackOnFailure === 'boolean' ? body.autoRollbackOnFailure : undefined,
+      aiOrchestratedRollout:
+        typeof body.aiOrchestratedRollout === 'boolean' ? body.aiOrchestratedRollout : undefined,
+      urgentHotfix: typeof body.urgentHotfix === 'boolean' ? body.urgentHotfix : undefined,
+      defaultMaintenanceWindow:
+        typeof body.defaultMaintenanceWindow === 'string'
+          ? (body.defaultMaintenanceWindow as VpsMaintenanceWindow)
+          : undefined,
+    });
+    res.json({
+      policy,
+      studio: getStudioState(),
+      overview: getStudioOverview(),
+      state: buildStatePayload({ isSuperAdmin: true }),
+    });
+  });
+
+  app.post('/api/admin/studio/fleet-rollout', requireSuperAdmin, (req: Request, res: Response) => {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const rawMode = String(body.mode || 'canary_first');
+    const mode =
+      rawMode === 'promote_all' || rawMode === 'pause' ? rawMode : 'canary_first';
+    const result = triggerFleetOtaRollout({
+      mode,
+      commitSha: typeof body.commitSha === 'string' ? body.commitSha : undefined,
+      versionTag: typeof body.versionTag === 'string' ? body.versionTag : undefined,
+      branch: typeof body.branch === 'string' ? body.branch : undefined,
+      releaseNotes: typeof body.releaseNotes === 'string' ? body.releaseNotes : undefined,
+      urgentHotfix: typeof body.urgentHotfix === 'boolean' ? body.urgentHotfix : undefined,
+    });
+    if (!result.ok) {
+      res.status(400).json({ error: result.error });
+      return;
+    }
+    res.json({
+      policy: result.policy,
+      affectedNodes: result.affectedNodes,
+      studio: getStudioState(),
+      overview: getStudioOverview(),
+      state: buildStatePayload({ isSuperAdmin: true }),
+    });
+  });
+
+  app.patch(
+    '/api/admin/studio/vps-blueprints/:id/ota',
+    requireSuperAdmin,
+    (req: Request, res: Response) => {
+      const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const updated = updateVpsBlueprintOtaSettings(id, {
+        updateChannel:
+          typeof body.updateChannel === 'string'
+            ? (body.updateChannel as VpsUpdateChannel)
+            : undefined,
+        autoUpdateEnabled:
+          typeof body.autoUpdateEnabled === 'boolean' ? body.autoUpdateEnabled : undefined,
+        maintenanceWindow:
+          typeof body.maintenanceWindow === 'string'
+            ? (body.maintenanceWindow as VpsMaintenanceWindow)
+            : undefined,
+      });
+      if (!updated) {
+        res.status(404).json({ error: 'Perfil VPS não encontrado.' });
+        return;
+      }
+      res.json({
+        blueprint: updated,
+        studio: getStudioState(),
+        overview: getStudioOverview(),
+        state: buildStatePayload({ isSuperAdmin: true }),
+      });
+    },
+  );
+
+  app.post(
+    '/api/admin/studio/vps-blueprints/:id/simulate-ota',
+    requireSuperAdmin,
+    (req: Request, res: Response) => {
+      const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const result = simulateVpsOtaPull(id, Boolean(body.simulateRollback));
+      if (!result.ok) {
+        res.status(404).json({ error: result.error });
+        return;
+      }
+      res.json({
+        blueprint: result.blueprint,
+        applied: result.applied,
+        message: result.message,
         studio: getStudioState(),
         overview: getStudioOverview(),
         state: buildStatePayload({ isSuperAdmin: true }),

@@ -13,6 +13,7 @@ import type {
   MrrAnalyticsSummary,
   PartnerAffiliateRecord,
 } from './billing.js';
+import type { FleetUpdatePolicy, VpsBlueprintRecord } from './superAdminStudio.js';
 import { formatBRL } from './consortium.js';
 
 export type SuperAdminAutonomyMode = 'supervisionado' | 'hibrido' | 'autonomo_total';
@@ -23,7 +24,8 @@ export type SuperAdminMandateId =
   | 'upsell_quota_detector'
   | 'health_heartbeat_watchdog'
   | 'trial_conversion_coach'
-  | 'compliance_suspend_expired';
+  | 'compliance_suspend_expired'
+  | 'fleet_ota_rollout';
 
 export type SuperAdminActionCategory =
   | 'churn_prevention'
@@ -41,7 +43,10 @@ export type SuperAdminActionExecutionKind =
   | 'upgrade_plan'
   | 'approve_commission'
   | 'send_heartbeat_check'
-  | 'rescan_knowledge';
+  | 'rescan_knowledge'
+  | 'dispatch_fleet_ota_canary'
+  | 'promote_fleet_ota_stable'
+  | 'pause_fleet_ota_rollback';
 
 export interface SuperAdminMandate {
   id: SuperAdminMandateId;
@@ -217,6 +222,18 @@ export function createDefaultSuperAdminMandates(): SuperAdminMandate[] {
       thresholdValue: 2,
       executionsCount: 0,
     },
+    {
+      id: 'fleet_ota_rollout',
+      title: 'Auto-Update OTA da Frota VPS (Canary → Produção)',
+      description:
+        'Distribui correções e novas versões para todas as VPS de tenants e afiliados em ondas automáticas, validando Canary antes de promover e pausando em caso de rollback.',
+      category: 'stability',
+      enabled: true,
+      autoExecuteInHybrid: true,
+      thresholdLabel: 'Falhas Canary p/ pausar',
+      thresholdValue: 1,
+      executionsCount: 0,
+    },
   ];
 }
 
@@ -269,6 +286,8 @@ export interface DiagnosticsInput {
   partners: PartnerAffiliateRecord[];
   gateways: GatewayConfigPublic[];
   telemetryEvents: TelemetryEvent[];
+  vpsBlueprints?: VpsBlueprintRecord[];
+  fleetPolicy?: FleetUpdatePolicy;
   config: SuperAdminAiConfig;
   nowMs?: number;
 }
@@ -585,6 +604,120 @@ export function computeFleetDiagnostics(input: DiagnosticsInput): FleetDiagnosti
         status: 'pendente',
         createdAt: nowIso,
       });
+    }
+  }
+
+  // 7. VPS Fleet OTA Auto-Update Orchestration (Canary -> Stable + Auto-Rollback Guard)
+  const otaMandate = mandateById.get('fleet_ota_rollout');
+  if (
+    otaMandate?.enabled &&
+    input.fleetPolicy &&
+    Array.isArray(input.vpsBlueprints) &&
+    input.vpsBlueprints.length > 0
+  ) {
+    const policy = input.fleetPolicy;
+    const targetShort = (policy.targetCommitSha || '').slice(0, 7).toLowerCase();
+    const rollbackNodes = input.vpsBlueprints.filter(
+      (n) => n.telemetry.otaStatus === 'rollback_automatico' || n.telemetry.otaStatus === 'erro',
+    );
+    const maxAllowedFailures = Math.max(1, otaMandate.thresholdValue || 1);
+
+    if (rollbackNodes.length >= maxAllowedFailures && policy.waveStatus !== 'pausado_erro') {
+      const fingerprint = `fleet_ota_pause:${targetShort}:${rollbackNodes.length}`;
+      proposedActions.push({
+        id: `act_${fingerprint.replace(/[^a-z0-9]/gi, '_')}`,
+        fingerprint,
+        category: 'stability',
+        severity: 'critico',
+        title: `Pausar rollout OTA ${policy.targetVersionTag} (${rollbackNodes.length} VPS em rollback)`,
+        rationale: `${rollbackNodes.map((n) => n.name).join(', ')} reverteu automaticamente após falha no healthcheck. Pausar a onda impede propagação para o restante dos tenants.`,
+        suggestedNextStep: 'Pausar distribuição OTA e inspecionar log do commit.',
+        impactBRL: 0,
+        confidencePercent: 99,
+        tenantName: 'Frota VPS Global',
+        mandateId: otaMandate.id,
+        executionKind: 'pause_fleet_ota_rollback',
+        requiresApproval: shouldRequireApproval(
+          input.config.autonomyMode,
+          otaMandate,
+          0,
+          input.config.maxAutoApproveCommissionBRL,
+        ),
+        status: 'pendente',
+        createdAt: nowIso,
+      });
+    } else if (policy.autoRolloutEnabled && policy.aiOrchestratedRollout && targetShort) {
+      const canaryNodes = input.vpsBlueprints.filter(
+        (n) => n.updateChannel === 'canary' && n.autoUpdateEnabled,
+      );
+      const stableNodes = input.vpsBlueprints.filter(
+        (n) => n.updateChannel === 'estavel' && n.autoUpdateEnabled,
+      );
+      const outdatedCanary = canaryNodes.filter(
+        (n) => (n.telemetry.runningCommitSha || '').slice(0, 7).toLowerCase() !== targetShort,
+      );
+      const outdatedStable = stableNodes.filter(
+        (n) => (n.telemetry.runningCommitSha || '').slice(0, 7).toLowerCase() !== targetShort,
+      );
+
+      if (
+        policy.waveStatus === 'canary_em_andamento' &&
+        outdatedCanary.length === 0 &&
+        outdatedStable.length > 0 &&
+        rollbackNodes.length === 0
+      ) {
+        const fingerprint = `fleet_ota_promote:${targetShort}`;
+        proposedActions.push({
+          id: `act_${fingerprint.replace(/[^a-z0-9]/gi, '_')}`,
+          fingerprint,
+          category: 'stability',
+          severity: 'oportunidade',
+          title: `Promover OTA ${policy.targetVersionTag} para ${outdatedStable.length} VPS Estáveis`,
+          rationale: `Todos os nós Canary validaram o commit ${targetShort} com saúde 100%. Pronto para liberar atualização automática para toda a frota de tenants e afiliados.`,
+          suggestedNextStep: `Promover onda Estável (${outdatedStable.length} servidor(es) atualizados sem intervenção manual).`,
+          impactBRL: 0,
+          confidencePercent: 96,
+          tenantName: 'Frota VPS Estável',
+          mandateId: otaMandate.id,
+          executionKind: 'promote_fleet_ota_stable',
+          requiresApproval: shouldRequireApproval(
+            input.config.autonomyMode,
+            otaMandate,
+            0,
+            input.config.maxAutoApproveCommissionBRL,
+          ),
+          status: 'pendente',
+          createdAt: nowIso,
+        });
+      } else if (
+        (outdatedCanary.length > 0 || outdatedStable.length > 0) &&
+        (policy.waveStatus === 'ocioso' || policy.waveStatus === 'promovido_frota')
+      ) {
+        const totalOutdated = outdatedCanary.length + outdatedStable.length;
+        const fingerprint = `fleet_ota_sync:${targetShort}:${totalOutdated}`;
+        proposedActions.push({
+          id: `act_${fingerprint.replace(/[^a-z0-9]/gi, '_')}`,
+          fingerprint,
+          category: 'stability',
+          severity: 'oportunidade',
+          title: `Sincronizar ${totalOutdated} VPS desatualizada(s) para ${policy.targetVersionTag}`,
+          rationale: `${totalOutdated} servidor(es) VPS da frota ainda rodam versão anterior ao commit ${targetShort}. Disparar sincronização OTA em onda automática mantém todos os clientes atualizados.`,
+          suggestedNextStep: 'Acionar agente OTA Pull nas VPS desatualizadas com rollback automático ativo.',
+          impactBRL: 0,
+          confidencePercent: 95,
+          tenantName: 'Frota VPS Global',
+          mandateId: otaMandate.id,
+          executionKind: 'dispatch_fleet_ota_canary',
+          requiresApproval: shouldRequireApproval(
+            input.config.autonomyMode,
+            otaMandate,
+            0,
+            input.config.maxAutoApproveCommissionBRL,
+          ),
+          status: 'pendente',
+          createdAt: nowIso,
+        });
+      }
     }
   }
 

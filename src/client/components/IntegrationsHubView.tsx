@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { MascotDuo } from './BrandMascots';
 import {
   AlertTriangle,
   Bell,
@@ -303,13 +304,16 @@ export function IntegrationsHubView({
 
   return (
     <div className="space-y-6">
-      <header className="border-b border-slate-200 pb-4">
-        <h1 className="text-xl font-semibold text-slate-900">
-          Integrações, Google Calendar & Claude MCP
-        </h1>
-        <p className="mt-1 text-sm text-slate-600">
-          Conecte agenda com lembrete automático no WhatsApp, controle seu agente direto pelo Claude via MCP e adicione APIs externas.
-        </p>
+      <header className="border-b border-slate-200 pb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-bold tracking-tight text-slate-900">
+            Integrações, Google Calendar &amp; Claude MCP
+          </h1>
+          <p className="mt-1 text-sm text-slate-600">
+            Conecte agenda com lembrete automático no WhatsApp, controle seu agente direto pelo Claude via MCP e adicione APIs externas.
+          </p>
+        </div>
+        <MascotDuo size={36} status="respondendo" className="shrink-0 self-start sm:self-auto" />
       </header>
 
       {feedback && (

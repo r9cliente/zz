@@ -1,6 +1,9 @@
 import { useMemo, useState, type FormEvent } from 'react';
+import { MascotDuo } from './BrandMascots';
 import {
   Activity,
+  AlertTriangle,
+  Bot,
   Check,
   Cloud,
   Code2,
@@ -13,6 +16,7 @@ import {
   KeyRound,
   Layers,
   Palette,
+  Pause,
   Play,
   Plus,
   RefreshCw,
@@ -24,24 +28,31 @@ import {
   Trash2,
   Users,
   X,
+  Zap,
 } from 'lucide-react';
 import {
   buildCommitDeployCommand,
   buildVpsDockerCompose,
   buildVpsSetupScript,
   DEFAULT_SITE_CONTENT,
+  MAINTENANCE_WINDOW_LABELS,
+  VPS_CHANNEL_LABELS,
   VPS_PROVIDER_SPECS,
   VPS_ROLE_LABELS,
   type AffiliateLicenseStatus,
   type DeployEnvironment,
+  type FleetWaveStatus,
   type SiteAccentPreset,
   type SiteContentSpec,
   type SiteVersionRecord,
   type StudioTelemetryOverview,
   type SuperAdminStudioState,
   type VpsBlueprintRecord,
+  type VpsMaintenanceWindow,
+  type VpsOtaStatus,
   type VpsProviderId,
   type VpsSetupRole,
+  type VpsUpdateChannel,
 } from '../../shared/superAdminStudio';
 import { PLAN_SPECS, type PlanId, type TenantRecord } from '../../shared/tenants';
 import type { PartnerAffiliateRecord } from '../../shared/billing';
@@ -97,10 +108,37 @@ interface AdminStudioSuiteProps {
     licenseKey?: string;
     pinnedBranch?: string;
     pinnedCommitSha?: string;
+    updateChannel?: VpsUpdateChannel;
+    maintenanceWindow?: VpsMaintenanceWindow;
   }) => Promise<void>;
   onDeleteVpsBlueprint: (id: string) => Promise<void>;
   onSimulateVpsHeartbeat: (id: string) => Promise<void>;
   onDownloadVpsScript: (id: string, slug: string) => Promise<void>;
+  onUpdateFleetPolicy: (patch: {
+    autoRolloutEnabled?: boolean;
+    canaryFirstEnabled?: boolean;
+    autoRollbackOnFailure?: boolean;
+    aiOrchestratedRollout?: boolean;
+    urgentHotfix?: boolean;
+    defaultMaintenanceWindow?: VpsMaintenanceWindow;
+  }) => Promise<void>;
+  onTriggerFleetRollout: (payload: {
+    mode: 'canary_first' | 'promote_all' | 'pause';
+    commitSha?: string;
+    versionTag?: string;
+    branch?: string;
+    releaseNotes?: string;
+    urgentHotfix?: boolean;
+  }) => Promise<{ affectedNodes: number }>;
+  onUpdateVpsOta: (
+    id: string,
+    patch: {
+      updateChannel?: VpsUpdateChannel;
+      autoUpdateEnabled?: boolean;
+      maintenanceWindow?: VpsMaintenanceWindow;
+    },
+  ) => Promise<void>;
+  onSimulateVpsOta: (id: string, simulateRollback?: boolean) => Promise<void>;
   onCreateMasterLicense: (payload: {
     partnerId?: string;
     partnerName: string;
@@ -165,6 +203,23 @@ const ACCENT_PREVIEW_MAP: Record<SiteAccentPreset, { label: string; swatch: stri
 
 const ALL_PLANS: PlanId[] = ['trial', 'starter', 'pro', 'enterprise'];
 
+const WAVE_STATUS_META: Record<FleetWaveStatus, { label: string; badge: string }> = {
+  ocioso: { label: 'Aguardando release', badge: 'bg-slate-100 text-slate-700' },
+  canary_em_andamento: { label: 'Onda 1 · Canary ativa', badge: 'bg-sky-100 text-sky-800' },
+  promovido_frota: { label: 'Onda 2 · Frota Estável', badge: 'bg-emerald-100 text-emerald-800' },
+  concluido: { label: '100% da frota sincronizada', badge: 'bg-emerald-100 text-emerald-900' },
+  pausado_erro: { label: 'Pausado · Alerta de Rollback', badge: 'bg-red-100 text-red-800' },
+};
+
+const OTA_STATUS_META: Record<VpsOtaStatus, { label: string; badge: string }> = {
+  atualizado: { label: 'OTA Atualizado', badge: 'bg-emerald-100 text-emerald-800' },
+  atualizacao_pendente: { label: 'Update Pendente', badge: 'bg-amber-100 text-amber-800' },
+  atualizando: { label: 'Atualizando...', badge: 'bg-sky-100 text-sky-800' },
+  rollback_automatico: { label: 'Rollback Automático', badge: 'bg-red-100 text-red-800' },
+  pausado: { label: 'OTA Pausado', badge: 'bg-slate-100 text-slate-600' },
+  erro: { label: 'Erro OTA', badge: 'bg-red-100 text-red-800' },
+};
+
 function formatDateTimeBR(iso?: string): string {
   if (!iso) return '—';
   const ms = Date.parse(iso);
@@ -203,6 +258,10 @@ export function AdminStudioSuite({
   onDeleteVpsBlueprint,
   onSimulateVpsHeartbeat,
   onDownloadVpsScript,
+  onUpdateFleetPolicy,
+  onTriggerFleetRollout,
+  onUpdateVpsOta,
+  onSimulateVpsOta,
   onCreateMasterLicense,
   onUpdateMasterLicense,
   onDeleteMasterLicense,
@@ -260,6 +319,10 @@ export function AdminStudioSuite({
   const [vpsPinnedBranch, setVpsPinnedBranch] = useState(studio.github.defaultBranch || 'main');
   const [vpsPinnedCommit, setVpsPinnedCommit] = useState(
     studio.github.activeCommitSha ? studio.github.activeCommitSha.slice(0, 7) : '',
+  );
+  const [vpsChannel, setVpsChannel] = useState<VpsUpdateChannel>('estavel');
+  const [vpsMaintenanceWindow, setVpsMaintenanceWindow] = useState<VpsMaintenanceWindow>(
+    studio.fleetPolicy.defaultMaintenanceWindow,
   );
   const [inspectVpsId, setInspectVpsId] = useState<string | null>(null);
   const [inspectMode, setInspectMode] = useState<'bash' | 'docker'>('bash');
@@ -477,6 +540,8 @@ export function AdminStudioSuite({
         licenseKey: vpsLicenseKey.trim() || undefined,
         pinnedBranch: vpsPinnedBranch.trim() || 'main',
         pinnedCommitSha: vpsPinnedCommit.trim() || undefined,
+        updateChannel: vpsChannel,
+        maintenanceWindow: vpsMaintenanceWindow,
       });
       setVpsName('');
       setVpsDomain('');
@@ -565,6 +630,25 @@ export function AdminStudioSuite({
 
   return (
     <div className="space-y-6">
+      {/* Studio Editorial Header with MascotDuo */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border border-slate-200/90 bg-white px-5 py-4 shadow-xs">
+        <div className="space-y-0.5 min-w-0">
+          <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#009966]">
+            Studio White-Label · GitHub Deploy · Auto-Update OTA
+          </p>
+          <h2 className="text-lg font-extrabold tracking-tight text-slate-950">
+            Engenharia de Releases, Frota VPS &amp; Rede de Afiliados
+          </h2>
+        </div>
+        <div className="flex items-center gap-3 shrink-0">
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 border border-emerald-200 px-3 py-1 text-[11px] font-semibold text-emerald-800">
+            <span className="h-2 w-2 rounded-full bg-[#00bc7d]" />
+            {WAVE_STATUS_META[studio.fleetPolicy.waveStatus].label}
+          </span>
+          <MascotDuo size={32} status="respondendo" />
+        </div>
+      </div>
+
       {/* Top Studio Telemetry Strip */}
       <section
         aria-label="Telemetria consolidada do Studio Super Admin"
@@ -586,7 +670,7 @@ export function AdminStudioSuite({
 
         <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-1">
           <div className="flex items-center justify-between text-xs text-slate-500">
-            <span>Frota VPS & Telemetria</span>
+            <span>Frota VPS & Auto-Update OTA</span>
             <Server className="w-4 h-4 text-emerald-600" />
           </div>
           <p className="text-xl font-bold text-slate-900 font-mono tabular-nums">
@@ -594,7 +678,8 @@ export function AdminStudioSuite({
             <span className="text-xs font-semibold text-emerald-700">online</span>
           </p>
           <p className="text-xs text-slate-500 font-mono tabular-nums">
-            Média CPU {overview.avgVpsCpuPercent}% · RAM {overview.avgVpsRamPercent}%
+            OTA: {overview.updatedVpsNodes}/{overview.totalVpsNodes} atualizadas · CPU{' '}
+            {overview.avgVpsCpuPercent}%
           </p>
         </div>
 
@@ -1429,6 +1514,27 @@ export function AdminStudioSuite({
               </div>
             </div>
 
+            {studio.fleetPolicy.autoRolloutEnabled && (
+              <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-900">
+                <div className="flex items-center gap-2">
+                  <Zap className="w-4 h-4 text-emerald-700 shrink-0" />
+                  <span>
+                    <strong>Auto-Update OTA ativo:</strong> todo deploy em Produção entra automaticamente
+                    na fila das VPS (
+                    {studio.fleetPolicy.canaryFirstEnabled ? 'Onda Canary → Estável' : 'Frota Estável'}
+                    ) sem precisar atualizar servidor por servidor.
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSubTab('vps_setup')}
+                  className="text-[11px] font-semibold text-emerald-800 underline hover:text-emerald-950 cursor-pointer shrink-0"
+                >
+                  Ver fila OTA ({overview.updatedVpsNodes}/{overview.totalVpsNodes})
+                </button>
+              </div>
+            )}
+
             {/* Manual SHA Form */}
             <form
               onSubmit={(e) => void handleManualDeploySubmit(e)}
@@ -1622,16 +1728,265 @@ export function AdminStudioSuite({
       {/* ===================================================================== */}
       {subTab === 'vps_setup' && (
         <div className="space-y-6">
+          {/* Fleet OTA Zero-Touch Auto-Update Control Card */}
+          <section
+            aria-label="Central de Auto-Update OTA da Frota VPS"
+            className="bg-white border border-slate-200 rounded-xl p-5 space-y-4"
+          >
+            <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                    <Zap className="w-4 h-4 text-emerald-600" />
+                    Auto-Update OTA da Frota VPS (Zero-Touch · Canary → Produção)
+                  </h2>
+                  <span
+                    className={`text-[10px] font-semibold px-2 py-0.5 rounded ${
+                      WAVE_STATUS_META[studio.fleetPolicy.waveStatus].badge
+                    }`}
+                  >
+                    {WAVE_STATUS_META[studio.fleetPolicy.waveStatus].label}
+                  </span>
+                  {studio.fleetPolicy.aiOrchestratedRollout && (
+                    <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded bg-slate-900 text-white">
+                      <Bot className="w-3 h-3 text-emerald-400" />
+                      Orquestrado pela IA Super Admin
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs text-slate-600 max-w-3xl">
+                  Cada VPS consulta o manifesto assinado a cada 5 min, baixa o commit validado, roda
+                  healthcheck local e faz <strong>rollback automático</strong> em caso de falha — você
+                  nunca precisa atualizar servidores de tenants ou afiliados um a um.
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  disabled={busyKey !== null}
+                  onClick={async () => {
+                    setBusyKey('ota_canary');
+                    try {
+                      const res = await onTriggerFleetRollout({ mode: 'canary_first' });
+                      notify(
+                        `Onda Canary iniciada (${studio.github.activeCommitSha.slice(0, 7)}) para ${res.affectedNodes} servidor(es) Canary.`,
+                      );
+                    } catch (err) {
+                      notifyError(err, 'Falha ao iniciar onda Canary.');
+                    } finally {
+                      setBusyKey(null);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-900 bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer disabled:opacity-50"
+                >
+                  <Play className="w-3.5 h-3.5 text-sky-700" />
+                  Iniciar Onda Canary
+                </button>
+                <button
+                  type="button"
+                  disabled={busyKey !== null}
+                  onClick={async () => {
+                    setBusyKey('ota_promote');
+                    try {
+                      const res = await onTriggerFleetRollout({ mode: 'promote_all' });
+                      notify(
+                        `Release promovida para 100% da frota elegível (${res.affectedNodes} VPS na fila OTA).`,
+                      );
+                    } catch (err) {
+                      notifyError(err, 'Falha ao promover release para a frota.');
+                    } finally {
+                      setBusyKey(null);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg cursor-pointer disabled:opacity-50"
+                >
+                  <Rocket className="w-3.5 h-3.5" />
+                  Promover p/ 100% da Frota
+                </button>
+                <button
+                  type="button"
+                  disabled={busyKey !== null}
+                  onClick={async () => {
+                    setBusyKey('ota_pause');
+                    try {
+                      await onTriggerFleetRollout({ mode: 'pause' });
+                      notify('Rollout OTA pausado com segurança. Nenhuma VPS puxará novas versões.');
+                    } catch (err) {
+                      notifyError(err, 'Falha ao pausar rollout OTA.');
+                    } finally {
+                      setBusyKey(null);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 rounded-lg cursor-pointer disabled:opacity-50"
+                >
+                  <Pause className="w-3.5 h-3.5" />
+                  Pausar Rollout
+                </button>
+              </div>
+            </div>
+
+            {overview.rollbackAlertNodes > 0 && (
+              <div className="flex items-start gap-2.5 p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-900">
+                <AlertTriangle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-semibold">
+                    Freio de segurança ativado: {overview.rollbackAlertNodes} VPS reportou rollback
+                    automático ou erro de healthcheck.
+                  </p>
+                  <p className="text-red-700 mt-0.5">
+                    A onda foi pausada automaticamente para proteger o restante da frota. Verifique o
+                    log da VPS abaixo ou promova um commit corrigido.
+                  </p>
+                </div>
+              </div>
+            )}
+
+            {/* Target Release & Progress Bar */}
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-center bg-slate-50 border border-slate-200 rounded-lg p-3.5">
+              <div className="md:col-span-5 space-y-0.5">
+                <p className="text-[11px] font-medium text-slate-500">Release alvo da frota</p>
+                <p className="text-xs font-bold font-mono text-slate-900">
+                  {studio.fleetPolicy.targetVersionTag} ·{' '}
+                  {studio.fleetPolicy.targetCommitSha.slice(0, 7)} ({studio.fleetPolicy.targetBranch})
+                </p>
+                <p className="text-[11px] text-slate-600 truncate">
+                  {studio.fleetPolicy.releaseNotes}
+                </p>
+              </div>
+
+              <div className="md:col-span-4 space-y-1.5">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="text-slate-600 font-medium">Progresso de convergência OTA</span>
+                  <span className="font-mono font-bold text-slate-900">
+                    {overview.updatedVpsNodes}/{overview.totalVpsNodes} VPS (
+                    {overview.totalVpsNodes > 0
+                      ? Math.round((overview.updatedVpsNodes / overview.totalVpsNodes) * 100)
+                      : 0}
+                    %)
+                  </span>
+                </div>
+                <div className="h-2 w-full rounded-full bg-slate-200 overflow-hidden">
+                  <div
+                    className={`h-full rounded-full transition-all ${
+                      studio.fleetPolicy.waveStatus === 'pausado_erro'
+                        ? 'bg-red-500'
+                        : 'bg-emerald-600'
+                    }`}
+                    style={{
+                      width: `${
+                        overview.totalVpsNodes > 0
+                          ? Math.max(
+                              6,
+                              Math.round((overview.updatedVpsNodes / overview.totalVpsNodes) * 100),
+                            )
+                          : 0
+                      }%`,
+                    }}
+                  />
+                </div>
+                <p className="text-[11px] text-slate-500">
+                  {overview.canaryVpsNodes} Canary · {overview.outdatedVpsNodes} pendente(s) ·{' '}
+                  {overview.rollbackAlertNodes} alerta(s)
+                </p>
+              </div>
+
+              <div className="md:col-span-3 space-y-1">
+                <label
+                  htmlFor="fleet-default-window"
+                  className="block text-[11px] font-medium text-slate-600"
+                >
+                  Janela padrão da frota
+                </label>
+                <select
+                  id="fleet-default-window"
+                  value={studio.fleetPolicy.defaultMaintenanceWindow}
+                  onChange={async (e) => {
+                    const nextWindow = e.target.value as VpsMaintenanceWindow;
+                    try {
+                      await onUpdateFleetPolicy({ defaultMaintenanceWindow: nextWindow });
+                      notify(
+                        `Janela padrão atualizada para ${MAINTENANCE_WINDOW_LABELS[nextWindow]}.`,
+                      );
+                    } catch (err) {
+                      notifyError(err, 'Erro ao salvar janela padrão.');
+                    }
+                  }}
+                  className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-md bg-white text-slate-900"
+                >
+                  {(Object.keys(MAINTENANCE_WINDOW_LABELS) as VpsMaintenanceWindow[]).map((w) => (
+                    <option key={w} value={w}>
+                      {MAINTENANCE_WINDOW_LABELS[w]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            {/* Policy Toggles */}
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-slate-700 pt-1">
+              {(
+                [
+                  {
+                    key: 'autoRolloutEnabled',
+                    label: 'Auto-Rollout ao fazer deploy em Produção',
+                    checked: studio.fleetPolicy.autoRolloutEnabled,
+                  },
+                  {
+                    key: 'canaryFirstEnabled',
+                    label: 'Validar Onda Canary primeiro',
+                    checked: studio.fleetPolicy.canaryFirstEnabled,
+                  },
+                  {
+                    key: 'autoRollbackOnFailure',
+                    label: 'Auto-Rollback se healthcheck falhar',
+                    checked: studio.fleetPolicy.autoRollbackOnFailure,
+                  },
+                  {
+                    key: 'aiOrchestratedRollout',
+                    label: 'Funcionário de IA gerencia promoção',
+                    checked: studio.fleetPolicy.aiOrchestratedRollout,
+                  },
+                  {
+                    key: 'urgentHotfix',
+                    label: 'Modo Hotfix Urgente (ignorar janela)',
+                    checked: studio.fleetPolicy.urgentHotfix,
+                  },
+                ] as const
+              ).map((toggle) => (
+                <label
+                  key={toggle.key}
+                  className="inline-flex items-center gap-2 cursor-pointer select-none"
+                >
+                  <input
+                    type="checkbox"
+                    checked={toggle.checked}
+                    onChange={async (e) => {
+                      try {
+                        await onUpdateFleetPolicy({ [toggle.key]: e.target.checked });
+                        notify(`Diretriz "${toggle.label}" atualizada.`);
+                      } catch (err) {
+                        notifyError(err, 'Erro ao atualizar política de frota.');
+                      }
+                    }}
+                    className="rounded border-slate-300 text-emerald-600"
+                  />
+                  <span>{toggle.label}</span>
+                </label>
+              ))}
+            </div>
+          </section>
+
           <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
                   <Cloud className="w-4 h-4 text-emerald-600" />
-                  Setup Fácil de VPS (Tenant, Afiliado ou Suporte) com Telemetria
+                  Setup Fácil de VPS (Tenant, Afiliado ou Suporte) com Telemetria & OTA
                 </h2>
                 <p className="text-xs text-slate-500">
-                  Gere um instalador bash 1-clique com Node 20, PM2, Nginx, SSL, licença vinculada e
-                  agente de telemetria reportando CPU, RAM e commit direto para o Super Admin.
+                  Gere um instalador bash 1-clique com Node 20, PM2, Nginx, SSL, licença vinculada,
+                  telemetria ao vivo e agente OTA pull-based de auto-atualização com rollback.
                 </p>
               </div>
               <button
@@ -1657,7 +2012,10 @@ export function AdminStudioSuite({
                       <button
                         key={role}
                         type="button"
-                        onClick={() => setVpsRole(role)}
+                        onClick={() => {
+                          setVpsRole(role);
+                          setVpsChannel(role === 'suporte' ? 'canary' : 'estavel');
+                        }}
                         className={`text-left p-3 rounded-lg border transition-colors cursor-pointer ${
                           selected
                             ? 'border-emerald-600 bg-emerald-50/50'
@@ -1866,6 +2224,43 @@ export function AdminStudioSuite({
                   </div>
                 </div>
 
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <label htmlFor="vps-ota-channel" className="block text-xs font-medium text-slate-700">
+                      Canal de Auto-Update OTA
+                    </label>
+                    <select
+                      id="vps-ota-channel"
+                      value={vpsChannel}
+                      onChange={(e) => setVpsChannel(e.target.value as VpsUpdateChannel)}
+                      className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white"
+                    >
+                      {(Object.keys(VPS_CHANNEL_LABELS) as VpsUpdateChannel[]).map((ch) => (
+                        <option key={ch} value={ch}>
+                          {VPS_CHANNEL_LABELS[ch].label} — {VPS_CHANNEL_LABELS[ch].description}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="space-y-1">
+                    <label htmlFor="vps-ota-window" className="block text-xs font-medium text-slate-700">
+                      Janela de Manutenção OTA
+                    </label>
+                    <select
+                      id="vps-ota-window"
+                      value={vpsMaintenanceWindow}
+                      onChange={(e) => setVpsMaintenanceWindow(e.target.value as VpsMaintenanceWindow)}
+                      className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white"
+                    >
+                      {(Object.keys(MAINTENANCE_WINDOW_LABELS) as VpsMaintenanceWindow[]).map((w) => (
+                        <option key={w} value={w}>
+                          {MAINTENANCE_WINDOW_LABELS[w]}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
                 <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
                   <div className="flex flex-wrap items-center gap-4 text-xs text-slate-700">
                     <label className="inline-flex items-center gap-2 cursor-pointer">
@@ -1932,13 +2327,21 @@ export function AdminStudioSuite({
                               ? 'Aguardando setup'
                               : t.status}
                         </span>
+                        <span
+                          className={`text-[10px] font-semibold px-2 py-0.5 rounded ${
+                            OTA_STATUS_META[t.otaStatus].badge
+                          }`}
+                        >
+                          {OTA_STATUS_META[t.otaStatus].label}
+                        </span>
                       </div>
                       <p className="text-xs text-slate-500 font-mono truncate">
                         {vps.domain || `${vps.slug}.local`} · {VPS_PROVIDER_SPECS[vps.provider].name} ·{' '}
                         {vps.osImage}
                       </p>
                       <p className="text-[11px] text-slate-500 font-mono">
-                        Licença: {vps.licenseKey} · Commit: {t.runningCommitSha || vps.pinnedBranch}
+                        Licença: {vps.licenseKey} · Commit: {t.runningCommitSha || vps.pinnedBranch} ·{' '}
+                        Canal: {VPS_CHANNEL_LABELS[vps.updateChannel].label}
                       </p>
                     </div>
                     <button
@@ -1987,6 +2390,64 @@ export function AdminStudioSuite({
                     <span>Último ping: {formatDateTimeBR(t.lastHeartbeatAt)}</span>
                   </div>
 
+                  {/* Per-Node OTA Channel & Window Inline Controls */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                    <select
+                      aria-label={`Canal OTA de ${vps.name}`}
+                      value={vps.updateChannel}
+                      onChange={async (e) => {
+                        const ch = e.target.value as VpsUpdateChannel;
+                        try {
+                          await onUpdateVpsOta(vps.id, {
+                            updateChannel: ch,
+                            autoUpdateEnabled: ch !== 'congelada',
+                          });
+                          notify(
+                            `Canal OTA de ${vps.name} alterado para ${VPS_CHANNEL_LABELS[ch].label}.`,
+                          );
+                        } catch (err) {
+                          notifyError(err, 'Erro ao atualizar canal OTA.');
+                        }
+                      }}
+                      className="px-2.5 py-1.5 text-[11px] border border-slate-200 rounded-md bg-slate-50 text-slate-800"
+                    >
+                      {(Object.keys(VPS_CHANNEL_LABELS) as VpsUpdateChannel[]).map((ch) => (
+                        <option key={ch} value={ch}>
+                          Canal: {VPS_CHANNEL_LABELS[ch].label}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      aria-label={`Janela de manutenção de ${vps.name}`}
+                      value={vps.maintenanceWindow}
+                      onChange={async (e) => {
+                        const w = e.target.value as VpsMaintenanceWindow;
+                        try {
+                          await onUpdateVpsOta(vps.id, { maintenanceWindow: w });
+                          notify(
+                            `Janela de ${vps.name} definida para ${MAINTENANCE_WINDOW_LABELS[w]}.`,
+                          );
+                        } catch (err) {
+                          notifyError(err, 'Erro ao atualizar janela de manutenção.');
+                        }
+                      }}
+                      className="px-2.5 py-1.5 text-[11px] border border-slate-200 rounded-md bg-slate-50 text-slate-800"
+                    >
+                      {(Object.keys(MAINTENANCE_WINDOW_LABELS) as VpsMaintenanceWindow[]).map((w) => (
+                        <option key={w} value={w}>
+                          Janela: {MAINTENANCE_WINDOW_LABELS[w]}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {t.lastOtaError && (
+                    <div className="p-2.5 rounded-lg bg-red-50 border border-red-200 text-[11px] text-red-800 flex items-start gap-2">
+                      <AlertTriangle className="w-3.5 h-3.5 text-red-600 shrink-0 mt-0.5" />
+                      <span>{t.lastOtaError}</span>
+                    </div>
+                  )}
+
                   {/* Actions */}
                   <div className="flex flex-wrap items-center gap-2 pt-1">
                     <button
@@ -2010,6 +2471,48 @@ export function AdminStudioSuite({
                     </button>
                     <button
                       type="button"
+                      disabled={busyKey === `ota-${vps.id}`}
+                      onClick={async () => {
+                        setBusyKey(`ota-${vps.id}`);
+                        try {
+                          await onSimulateVpsOta(vps.id, false);
+                          notify(
+                            `Pull OTA concluído em ${vps.name} — agora rodando ${studio.fleetPolicy.targetVersionTag} (${studio.fleetPolicy.targetCommitSha.slice(0, 7)}).`,
+                          );
+                        } catch (err) {
+                          notifyError(err, 'Falha ao simular Pull OTA.');
+                        } finally {
+                          setBusyKey(null);
+                        }
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg cursor-pointer disabled:opacity-50"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" />
+                      Simular Pull OTA
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busyKey === `rb-${vps.id}`}
+                      onClick={async () => {
+                        setBusyKey(`rb-${vps.id}`);
+                        try {
+                          await onSimulateVpsOta(vps.id, true);
+                          notify(
+                            `Rollback automático simulado em ${vps.name}: onda pausada para proteger a frota.`,
+                          );
+                        } catch (err) {
+                          notifyError(err, 'Falha ao simular rollback.');
+                        } finally {
+                          setBusyKey(null);
+                        }
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-amber-800 bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded-lg cursor-pointer disabled:opacity-50"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      Testar Rollback
+                    </button>
+                    <button
+                      type="button"
                       disabled={busyKey === `ping-${vps.id}`}
                       onClick={async () => {
                         setBusyKey(`ping-${vps.id}`);
@@ -2022,10 +2525,10 @@ export function AdminStudioSuite({
                           setBusyKey(null);
                         }
                       }}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg cursor-pointer"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg cursor-pointer"
                     >
                       <Activity className="w-3.5 h-3.5" />
-                      Testar telemetria
+                      Ping
                     </button>
                   </div>
                 </article>

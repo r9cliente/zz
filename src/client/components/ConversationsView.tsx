@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { MascotDuo } from './BrandMascots';
 import {
   Bot,
   ImagePlus,
@@ -344,9 +345,12 @@ export function ConversationsView({
         className="lg:col-span-4 xl:col-span-3 bg-white border border-slate-200 rounded-lg overflow-hidden"
       >
         <div className="p-3.5 border-b border-slate-200 space-y-2.5">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-slate-900">Fila de Atendimento</h2>
-            <span className="text-xs text-slate-500 font-mono tabular-nums">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <MascotDuo size={24} status={whatsappConnected ? 'respondendo' : 'pausado'} />
+              <h2 className="text-sm font-semibold text-slate-900 truncate">Fila de Atendimento</h2>
+            </div>
+            <span className="text-xs text-slate-500 font-mono tabular-nums shrink-0">
               {filteredInbox.length}/{leads.length}
             </span>
           </div>
