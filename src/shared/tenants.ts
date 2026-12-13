@@ -5,6 +5,7 @@ import type { CatalogProduct, CatalogSalesConfig } from './catalog.js';
 import type { PixWebhookConfig, PixWebhookLogRecord } from './pixWebhook.js';
 import type { TenantKnowledgeBase } from './tenantKnowledge.js';
 import type { TenantPlatformConfig } from './agentPlatform.js';
+import type { WhatsAppBotModeConfig } from './whatsappBotMode.js';
 
 export type PlanId = 'trial' | 'starter' | 'pro' | 'enterprise';
 export type LicenseStatus = 'ativa' | 'trial' | 'carencia' | 'suspensa' | 'expirada';
@@ -124,6 +125,7 @@ export interface TenantRecord {
   nicheId: NicheId;
   planId: PlanId;
   licenseKey: string;
+  installSerial?: string;
   licenseStatus: LicenseStatus;
   graceHours: number;
   createdAt: string;
@@ -139,6 +141,7 @@ export interface TenantRecord {
   processedPixEndToEndIds?: string[];
   knowledgeBase?: TenantKnowledgeBase;
   platformConfig?: TenantPlatformConfig;
+  whatsappBotMode?: WhatsAppBotModeConfig;
 }
 
 export type TelemetryEventType =
@@ -238,6 +241,46 @@ export function generateLicenseKey(seed?: string): string {
   return `ZAP-${groups.join('-')}`;
 }
 
+export function generateInstallSerial(seed?: string): string {
+  const groups: string[] = [];
+  if (seed) {
+    let hash = 3735928559;
+    for (let i = 0; i < seed.length; i += 1) {
+      hash ^= seed.charCodeAt(i);
+      hash = Math.imul(hash, 16777619);
+    }
+    for (let g = 0; g < 3; g += 1) {
+      let part = '';
+      for (let c = 0; c < 4; c += 1) {
+        hash ^= hash >>> 15;
+        hash = Math.imul(hash, 2246822519);
+        hash ^= hash >>> 13;
+        const idx = Math.abs(hash) % LICENSE_ALPHABET.length;
+        part += LICENSE_ALPHABET[idx];
+      }
+      groups.push(part);
+    }
+  } else {
+    for (let g = 0; g < 3; g += 1) {
+      let part = '';
+      for (let c = 0; c < 4; c += 1) {
+        const idx = Math.floor(Math.random() * LICENSE_ALPHABET.length);
+        part += LICENSE_ALPHABET[idx];
+      }
+      groups.push(part);
+    }
+  }
+  return `SER-${groups.join('-')}`;
+}
+
+export function resolveTenantInstallSerial(
+  tenant: Pick<TenantRecord, 'id' | 'slug' | 'licenseKey' | 'installSerial'>,
+): string {
+  const existing = typeof tenant.installSerial === 'string' ? tenant.installSerial.trim().toUpperCase() : '';
+  if (existing) return existing;
+  return generateInstallSerial(`${tenant.id}:${tenant.slug}:${tenant.licenseKey}`);
+}
+
 export function evaluateLicenseStatus(
   tenant: Pick<TenantRecord, 'licenseStatus' | 'planId' | 'expiresAt' | 'graceHours'>,
   now: Date = new Date(),
@@ -248,7 +291,7 @@ export function evaluateLicenseStatus(
       allowed: false,
       daysRemaining: 0,
       inGracePeriod: false,
-      reason: 'Licença suspensa manualmente pelo Super Admin.',
+      reason: 'Licença suspensa manualmente pela administração.',
     };
   }
 

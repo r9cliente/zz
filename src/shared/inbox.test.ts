@@ -4,9 +4,12 @@ import type { Lead } from './consortium.js';
 import {
   buildFallbackCopilotResult,
   computeInboxQueueCounts,
+  computeNewMessageEntrances,
   filterInboxLeads,
+  getMessageEntranceVariant,
   interpolateCollaboratorTemplate,
   isLeadWaitingReply,
+  isThreadNearBottom,
   sanitizeLeadTags,
 } from './inbox.js';
 
@@ -103,4 +106,57 @@ test('buildFallbackCopilotResult generates contextual summary, suggestion, and p
 test('sanitizeLeadTags deduplicates, trims, and bounds tags cleanly', () => {
   const tags = sanitizeLeadTags([' VIP ', 'VIP', '', 'Urgente', 123, 'Retorno hoje']);
   assert.deepEqual(tags, ['VIP', 'Urgente', 'Retorno hoje']);
+});
+
+test('getMessageEntranceVariant classifies incoming, outgoing, and internal notes accurately', () => {
+  assert.equal(getMessageEntranceVariant({ sender: 'cliente' }), 'incoming');
+  assert.equal(getMessageEntranceVariant({ sender: 'ia' }), 'outgoing');
+  assert.equal(getMessageEntranceVariant({ sender: 'corretor' }), 'outgoing');
+  assert.equal(
+    getMessageEntranceVariant({ sender: 'corretor', isInternalNote: true }),
+    'internal',
+  );
+});
+
+test('computeNewMessageEntrances animates only newly appended messages on the same lead with capped stagger', () => {
+  // Switching leads should NOT mark existing history as newly arrived
+  const switched = computeNewMessageEntrances({
+    previousLeadId: 'l-1',
+    currentLeadId: 'l-2',
+    previousMessageIds: ['m1', 'm2'],
+    currentMessages: LEADS[1].messages,
+  });
+  assert.deepEqual(switched, []);
+
+  // Appending 4 messages to the same lead staggers them smoothly and caps delay at maxDelayMs
+  const appended = computeNewMessageEntrances({
+    previousLeadId: 'l-2',
+    currentLeadId: 'l-2',
+    previousMessageIds: ['m3', 'm4'],
+    currentMessages: [
+      ...LEADS[1].messages,
+      { id: 'm5', sender: 'cliente' },
+      { id: 'm6', sender: 'ia' },
+      { id: 'm7', sender: 'corretor', isInternalNote: true },
+      { id: 'm8', sender: 'corretor' },
+    ],
+  });
+
+  assert.deepEqual(appended, [
+    { messageId: 'm5', variant: 'incoming', delayMs: 0 },
+    { messageId: 'm6', variant: 'outgoing', delayMs: 85 },
+    { messageId: 'm7', variant: 'internal', delayMs: 170 },
+    { messageId: 'm8', variant: 'outgoing', delayMs: 240 },
+  ]);
+});
+
+test('isThreadNearBottom preserves scroll position when operator is reading older history', () => {
+  assert.equal(
+    isThreadNearBottom({ scrollTop: 500, scrollHeight: 900, clientHeight: 380 }, 120),
+    true,
+  );
+  assert.equal(
+    isThreadNearBottom({ scrollTop: 120, scrollHeight: 900, clientHeight: 380 }, 120),
+    false,
+  );
 });

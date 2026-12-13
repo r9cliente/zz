@@ -67,6 +67,13 @@ import type {
   PixWebhookSummary,
 } from '../shared/pixWebhook';
 import type {
+  BackorderApprovalRequest,
+  BackorderDecisionAction,
+  ExternalStockConnectorConfig,
+  ExternalStockItemSnapshot,
+  ExternalStockLookupResult,
+} from '../shared/externalStockApi';
+import type {
   TenantKnowledgeBase,
   TenantKnowledgeInput,
 } from '../shared/tenantKnowledge';
@@ -108,6 +115,11 @@ import type {
   VpsSetupRole,
   VpsUpdateChannel,
 } from '../shared/superAdminStudio';
+import type {
+  BotCommandLogEntry,
+  WhatsAppBotModeConfig,
+  WhatsAppBotModeUpdateInput,
+} from '../shared/whatsappBotMode';
 
 export interface NicheCatalogItem extends Omit<NichePreset, 'seedLeads' | 'seedInvoices'> {
   seedLeadCount: number;
@@ -121,6 +133,7 @@ export interface AppStateResponse {
   settings: BotSettings;
   activeNiche: NichePreset;
   activeTenant: TenantRecord;
+  whatsappBotMode: WhatsAppBotModeConfig;
   platformConfig: TenantPlatformConfig;
   activeTenantAiKeys: TenantAiKeyPublic[];
   activeLicenseValidation: LicenseValidationResult;
@@ -227,6 +240,7 @@ export async function provisionTenantApi(payload: {
   activateImmediately?: boolean;
   companyProfile?: TenantKnowledgeInput;
   runInitialScan?: boolean;
+  whatsappBotMode?: WhatsAppBotModeUpdateInput;
 }): Promise<{ tenant: TenantRecord; validation: LicenseValidationResult; state: AppStateResponse }> {
   const res = await authFetch('/api/tenants/provision', {
     method: 'POST',
@@ -519,6 +533,75 @@ export async function downloadTenantInstallerZip(
   anchor.click();
   anchor.remove();
   setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+}
+
+export async function fetchTenantInstallerMetadataApi(
+  tenantId: string,
+  options?: { superAdminUrl?: string; supabaseUrl?: string; port?: number },
+): Promise<import('../shared/tenantInstaller').TenantInstallerExeMetadata> {
+  const params = new URLSearchParams();
+  if (options?.superAdminUrl?.trim()) params.set('superAdminUrl', options.superAdminUrl.trim());
+  if (options?.supabaseUrl?.trim()) params.set('supabaseUrl', options.supabaseUrl.trim());
+  if (options?.port) params.set('port', String(options.port));
+
+  const queryStr = params.toString();
+  const url = `/api/tenants/${encodeURIComponent(tenantId)}/installer/metadata${queryStr ? `?${queryStr}` : ''}`;
+  const res = await authFetch(url);
+  if (!res.ok) {
+    let errMsg = `Erro ao consultar metadados do instalador (HTTP ${res.status})`;
+    try {
+      const data = (await res.json()) as { error?: string };
+      if (data.error) errMsg = data.error;
+    } catch {
+      // ignore
+    }
+    throw new Error(errMsg);
+  }
+  const data = (await res.json()) as {
+    metadata: import('../shared/tenantInstaller').TenantInstallerExeMetadata;
+  };
+  return data.metadata;
+}
+
+export async function downloadTenantInstallerExe(
+  tenantId: string,
+  slug: string,
+  options?: { superAdminUrl?: string; supabaseUrl?: string; port?: number },
+): Promise<{ filename: string; installSerial: string; sha256: string }> {
+  const params = new URLSearchParams();
+  if (options?.superAdminUrl?.trim()) params.set('superAdminUrl', options.superAdminUrl.trim());
+  if (options?.supabaseUrl?.trim()) params.set('supabaseUrl', options.supabaseUrl.trim());
+  if (options?.port) params.set('port', String(options.port));
+
+  const queryStr = params.toString();
+  const url = `/api/tenants/${encodeURIComponent(tenantId)}/installer.exe${queryStr ? `?${queryStr}` : ''}`;
+  const res = await authFetch(url);
+  if (!res.ok) {
+    let errMsg = `Erro ao compilar instalador .exe (HTTP ${res.status})`;
+    try {
+      const data = (await res.json()) as { error?: string };
+      if (data.error) errMsg = data.error;
+    } catch {
+      // ignore non-json error
+    }
+    throw new Error(errMsg);
+  }
+
+  const installSerial = res.headers.get('X-Installer-Serial') ?? '';
+  const sha256 = res.headers.get('X-Installer-Sha256') ?? '';
+  const filename = `ZapSaaSPro-Setup-${slug}.exe`;
+
+  const blob = await res.blob();
+  const objectUrl = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = objectUrl;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+
+  return { filename, installSerial, sha256 };
 }
 
 export async function addTenantAiKeyApi(
@@ -1765,5 +1848,161 @@ export async function deleteAffiliateSubLicenseApi(subId: string): Promise<{
   });
   return parseJson(res);
 }
+
+export async function saveExternalStockConfigApi(payload: {
+  enabled: boolean;
+  providerType: ExternalStockConnectorConfig['providerType'];
+  apiUrl: string;
+  storefrontUrl?: string;
+  enableAxiosStorefrontFallback?: boolean;
+  method: 'GET' | 'POST';
+  authType: ExternalStockConnectorConfig['authType'];
+  authHeaderName: string;
+  authToken?: string;
+  clearAuthToken?: boolean;
+  timeoutMs: number;
+  cacheTtlSec: number;
+  allowSimilars: boolean;
+  allowBackorder: boolean;
+  managerApprovalThresholdBRL: number;
+  supplierName: string;
+  supplierWebhookUrl: string;
+}): Promise<{
+  externalStock: ExternalStockConnectorConfig;
+  state: AppStateResponse;
+}> {
+  const res = await authFetch('/api/integrations/external-stock/config', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson(res);
+}
+
+export async function scanExternalStorefrontApi(payload: {
+  storefrontUrl?: string;
+  query?: string;
+}): Promise<{
+  items: ExternalStockItemSnapshot[];
+  methodUsed: string;
+  latencyMs: number;
+  finalUrl: string;
+  warning?: string;
+  externalStock: ExternalStockConnectorConfig;
+  state: AppStateResponse;
+}> {
+  const res = await authFetch('/api/integrations/external-stock/scan-storefront', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson(res);
+}
+
+export async function lookupExternalStockApi(payload: {
+  query: string;
+  quantity?: number;
+  mode?: 'auto' | 'live' | 'storefront_axios' | 'catalog_fallback';
+  storefrontUrl?: string;
+}): Promise<{
+  result: ExternalStockLookupResult;
+  state: AppStateResponse;
+}> {
+  const res = await authFetch('/api/integrations/external-stock/lookup', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson(res);
+}
+
+export async function createBackorderRequestApi(payload: {
+  sku: string;
+  productName: string;
+  customerName?: string;
+  customerPhone?: string;
+  quantity: number;
+  estimatedUnitPriceBRL: number;
+  supplierName?: string;
+  supplierEtaDays?: number;
+}): Promise<{
+  backorder: BackorderApprovalRequest;
+  externalStock: ExternalStockConnectorConfig;
+  state: AppStateResponse;
+}> {
+  const res = await authFetch('/api/integrations/external-stock/backorders', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson(res);
+}
+
+export async function decideBackorderRequestApi(
+  backorderId: string,
+  payload: {
+    action: BackorderDecisionAction;
+    supplierQuoteBRL?: number;
+    supplierEtaDays?: number;
+    managerNote?: string;
+  },
+): Promise<{
+  backorder: BackorderApprovalRequest;
+  externalStock: ExternalStockConnectorConfig;
+  state: AppStateResponse;
+}> {
+  const res = await authFetch(
+    `/api/integrations/external-stock/backorders/${encodeURIComponent(backorderId)}`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    },
+  );
+  return parseJson(res);
+}
+
+export async function updateWhatsAppBotModeApi(
+  payload: WhatsAppBotModeUpdateInput,
+): Promise<{
+  whatsappBotMode: WhatsAppBotModeConfig;
+  state: AppStateResponse;
+}> {
+  const res = await authFetch('/api/whatsapp/bot-mode', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson(res);
+}
+
+export async function testBotCommanderCommandApi(payload: {
+  commanderPhone: string;
+  text: string;
+}): Promise<{
+  handled: boolean;
+  replyText: string;
+  logEntry: BotCommandLogEntry;
+  whatsappBotMode: WhatsAppBotModeConfig;
+  state: AppStateResponse;
+}> {
+  const res = await authFetch('/api/whatsapp/bot-mode/test-command', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson(res);
+}
+
+export async function deleteBotCommanderInstructionApi(index: number): Promise<{
+  whatsappBotMode: WhatsAppBotModeConfig;
+  state: AppStateResponse;
+}> {
+  const res = await authFetch(`/api/whatsapp/bot-mode/instructions/${index}`, {
+    method: 'DELETE',
+  });
+  return parseJson(res);
+}
+
 
 

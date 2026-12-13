@@ -15,6 +15,7 @@ import {
   Link2,
   MessageSquare,
   Mic,
+  Palette,
   Paperclip,
   Plus,
   Save,
@@ -42,8 +43,17 @@ import {
   type TenantPlatformConfig,
 } from '../../shared/agentPlatform';
 import type { SynthesizeAgentResult } from '../../shared/agentCreator';
+import {
+  pickNextAvailableMascotPreset,
+  resolveAgentMascot,
+} from '../../shared/agentMascots';
 import { AgentQuickCreator } from './AgentQuickCreator';
-import { GreenMascot, MascotDuo, OrangeMascot } from './BrandMascots';
+import { AgentMascotCustomizerModal } from './AgentMascotCustomizerModal';
+import {
+  AgentMascot,
+  AgentMascotPicker,
+  MascotTeamCluster,
+} from './BrandMascots';
 
 interface AgentStudioViewProps {
   companyName: string;
@@ -175,6 +185,7 @@ export function AgentStudioView({
   const [sandboxLoading, setSandboxLoading] = useState(false);
   const [mascotMood, setMascotMood] = useState<'happy' | 'thinking' | 'speaking' | 'alert'>('happy');
   const [sandboxMessages, setSandboxMessages] = useState<SandboxMessage[]>([]);
+  const [customizingAgentId, setCustomizingAgentId] = useState<string | null>(null);
 
   useEffect(() => {
     const el = sandboxScrollRef.current;
@@ -359,15 +370,21 @@ export function AgentStudioView({
   };
 
   const handleAddTeamMember = () => {
+    const nextMascot = pickNextAvailableMascotPreset(
+      draftConfig.agentTeam,
+      `agent-${draftConfig.agentTeam.length + 1}`,
+    );
     const newMember: AgentTeamMember = {
       id: `agent_${Date.now()}`,
-      name: 'Novo Especialista',
+      name: `Novo Especialista ${draftConfig.agentTeam.length + 1}`,
       role: 'Atendimento Especializado',
       objective: 'Responder dúvidas específicas e conduzir o cliente para o próximo passo.',
       prompt: `Você é um especialista da ${companyName}. Responda de forma objetiva e clara.`,
       handoffTriggers: ['duvida', 'especialista'],
       isEntryAgent: draftConfig.agentTeam.length === 0,
       enabled: true,
+      mascotId: nextMascot.id,
+      mascotFaceSpec: nextMascot.faceSpec,
     };
     updateDraft((prev) => ({ ...prev, agentTeam: [...prev.agentTeam, newMember] }));
   };
@@ -525,7 +542,12 @@ export function AgentStudioView({
       {/* Compact Header + 3-Mode Switcher + MascotDuo */}
       <header className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
-          <MascotDuo size={34} status="respondendo" className="hidden sm:inline-flex shrink-0" />
+          <MascotTeamCluster
+            agents={draftConfig.agentTeam}
+            size={34}
+            maxVisible={4}
+            className="hidden sm:inline-flex shrink-0"
+          />
           <div className="min-w-0">
             <h1 className="text-lg font-bold tracking-tight text-slate-900 leading-tight">
               Agentes &amp; Estúdio IA
@@ -671,92 +693,143 @@ export function AgentStudioView({
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {draftConfig.agentTeam.map((agent, index) => (
-              <div
-                key={agent.id}
-                data-testid={`agent-card-${index}`}
-                className={`rounded-2xl border p-4 flex flex-col justify-between transition shadow-sm ${
-                  agent.isEntryAgent
-                    ? 'border-[#00bc7d] bg-emerald-50/20'
-                    : 'border-slate-200 bg-white'
-                }`}
-              >
-                <div>
-                  <div className="flex items-center justify-between gap-2 mb-3">
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      {agent.isEntryAgent || index % 2 === 0 ? (
-                        <OrangeMascot size={40} status={agent.enabled ? 'respondendo' : 'semnumero'} />
-                      ) : (
-                        <GreenMascot size={40} status={agent.enabled ? 'respondendo' : 'semnumero'} />
-                      )}
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5">
+            {draftConfig.agentTeam.map((agent, index) => {
+              const mascotPreset = resolveAgentMascot(agent, index);
+              const otherUsedIds = draftConfig.agentTeam
+                .filter((a) => a.id !== agent.id)
+                .map((a, idx) => resolveAgentMascot(a, idx).id);
+
+              return (
+                <div
+                  key={agent.id}
+                  data-testid={`agent-card-${index}`}
+                  data-mascot-id={mascotPreset.id}
+                  className={`rounded-2xl border p-4 flex flex-col justify-between transition shadow-sm ${
+                    agent.isEntryAgent
+                      ? 'border-emerald-400 bg-emerald-50/15'
+                      : 'border-slate-200 bg-white'
+                  }`}
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-2 mb-3">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div
+                          className="h-12 w-12 rounded-2xl flex items-center justify-center shrink-0 border"
+                          style={{
+                            backgroundColor: mascotPreset.softBgHex,
+                            borderColor: mascotPreset.borderHex,
+                          }}
+                        >
+                          <AgentMascot
+                            agent={agent}
+                            fallbackIndex={index}
+                            size={44}
+                            status={agent.enabled ? 'respondendo' : 'semnumero'}
+                          />
+                        </div>
+                        <div className="min-w-0">
                           <h3 className="text-sm font-bold text-slate-900 truncate">
                             {agent.name}
                           </h3>
-                          <span
-                            className={`w-2 h-2 rounded-full shrink-0 ${
-                              agent.enabled ? 'bg-[#00bc7d]' : 'bg-slate-300'
-                            }`}
-                          />
+                          <p className="text-[11px] font-medium text-slate-500 truncate">
+                            {agent.role}
+                          </p>
+                          <p className="text-[11px] text-slate-500 mt-0.5 flex items-center gap-1.5">
+                            <span
+                              className="font-semibold"
+                              style={{ color: mascotPreset.textHex }}
+                            >
+                              {mascotPreset.name}
+                            </span>
+                            <span aria-hidden="true">·</span>
+                            <span>{agent.enabled ? 'Ativo' : 'Pausado'}</span>
+                            {agent.isEntryAgent && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span className="font-semibold text-emerald-700">Principal</span>
+                              </>
+                            )}
+                          </p>
                         </div>
-                        <p className="text-[11px] font-medium text-slate-500 truncate">
-                          {agent.role}
-                        </p>
                       </div>
                     </div>
-                    {agent.isEntryAgent && (
-                      <span className="shrink-0 text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#00bc7d]/15 text-emerald-800 border border-[#00bc7d]/30">
-                        Principal
-                      </span>
-                    )}
+
+                    <p className="text-xs text-slate-600 line-clamp-2 mb-3">
+                      {agent.objective}
+                    </p>
+
+                    <div className="mb-3 pt-2.5 border-t border-slate-100">
+                      <div className="flex items-center justify-between gap-2 mb-1.5">
+                        <span className="text-[11px] font-medium text-slate-500">
+                          Mascote · {mascotPreset.colorLabel}
+                        </span>
+                        <button
+                          type="button"
+                          data-testid={`customize-mascot-card-btn-${index}`}
+                          onClick={() => setCustomizingAgentId(agent.id)}
+                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 hover:text-emerald-900 cursor-pointer"
+                        >
+                          <Palette className="w-3 h-3" />
+                          Personalizar
+                        </button>
+                      </div>
+                      <AgentMascotPicker
+                        selectedMascotId={mascotPreset.id}
+                        usedMascotIds={otherUsedIds}
+                        compact={true}
+                        ariaPrefix={`Trocar mascote de ${agent.name} para`}
+                        onSelect={(preset) =>
+                          updateDraft((prev) => ({
+                            ...prev,
+                            agentTeam: prev.agentTeam.map((a) =>
+                              a.id === agent.id
+                                ? { ...a, mascotId: preset.id, mascotFaceSpec: preset.faceSpec }
+                                : a,
+                            ),
+                          }))
+                        }
+                      />
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-slate-500 mb-3">
+                      <span>ZapSaaSPro IA</span>
+                      <span aria-hidden="true">·</span>
+                      <span>WhatsApp 24/7</span>
+                      {draftConfig.calendar?.connected && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span>Google Calendar</span>
+                        </>
+                      )}
+                    </div>
                   </div>
 
-                  <p className="text-xs text-slate-600 line-clamp-2 mb-3">
-                    {agent.objective}
-                  </p>
-
-                  <div className="flex flex-wrap items-center gap-1.5 mb-4">
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 text-[10px] font-semibold">
-                      <span className="w-1.5 h-1.5 rounded-full bg-[#00bc7d]" />
-                      ZapSaaSPro IA
-                    </span>
-                    <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[10px] font-medium">
-                      WhatsApp 24/7
-                    </span>
-                    {draftConfig.calendar?.connected && (
-                      <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 text-[10px] font-medium">
-                        Google Calendar
-                      </span>
-                    )}
+                  <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setStudioMode('advanced_editor');
+                        setActiveTab(agent.isEntryAgent ? 'prompt_models' : 'team');
+                      }}
+                      className="flex-1 py-1.5 px-3 rounded-lg bg-[#00bc7d]/15 hover:bg-[#00bc7d]/25 text-emerald-900 font-semibold text-xs transition cursor-pointer"
+                    >
+                      Editar Agente
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void handleSendSandbox(`Olá, gostaria de falar com ${agent.name}`);
+                        const sandboxEl = document.getElementById('live-agent-sandbox');
+                        sandboxEl?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                      }}
+                      className="py-1.5 px-3 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-700 font-semibold text-xs transition cursor-pointer"
+                    >
+                      Testar
+                    </button>
                   </div>
                 </div>
-
-                <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setStudioMode('advanced_editor');
-                      setActiveTab(agent.isEntryAgent ? 'prompt_models' : 'team');
-                    }}
-                    className="flex-1 py-1.5 px-3 rounded-lg bg-[#00bc7d]/15 hover:bg-[#00bc7d]/25 text-emerald-900 font-semibold text-xs transition cursor-pointer"
-                  >
-                    Editar Agente
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      void handleSendSandbox(`Olá, gostaria de falar com ${agent.name}`);
-                      const sandboxEl = document.getElementById('live-agent-sandbox');
-                      sandboxEl?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                    }}
-                    className="py-1.5 px-3 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-700 font-semibold text-xs transition cursor-pointer"
-                  >
-                    Testar
-                  </button>
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </section>
       )}
@@ -769,7 +842,13 @@ export function AgentStudioView({
         {/* Top Agent Identity Bar */}
         <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 border-b border-slate-200/80 bg-white">
           <div className="flex items-center gap-3 min-w-0">
-            <OrangeMascot size={40} status={sandboxMascotStatus} className="shrink-0" />
+            <AgentMascot
+              agent={entryAgent}
+              fallbackIndex={0}
+              size={42}
+              status={sandboxMascotStatus}
+              className="shrink-0"
+            />
             <div className="min-w-0">
               <h2 className="text-[15px] font-bold tracking-tight text-slate-900 truncate">
                 {entryAgentTitle}
@@ -1304,10 +1383,21 @@ export function AgentStudioView({
               </div>
 
               <div className="space-y-4">
-                {draftConfig.agentTeam.map((member) => (
-                  <div key={member.id} className="border border-slate-200 rounded-lg p-4 space-y-3 bg-slate-50/50">
+                {draftConfig.agentTeam.map((member, memberIdx) => {
+                  const memberMascot = resolveAgentMascot(member, memberIdx);
+                  const otherUsedIds = draftConfig.agentTeam
+                    .filter((a) => a.id !== member.id)
+                    .map((a, idx) => resolveAgentMascot(a, idx).id);
+
+                  return (
+                  <div
+                    key={member.id}
+                    data-testid={`team-member-row-${memberIdx}`}
+                    data-mascot-id={memberMascot.id}
+                    className="border border-slate-200 rounded-lg p-4 space-y-3 bg-slate-50/50"
+                  >
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2.5">
                         <input
                           type="checkbox"
                           checked={member.enabled}
@@ -1322,6 +1412,20 @@ export function AgentStudioView({
                           }
                           className="rounded border-slate-300 text-emerald-700"
                         />
+                        <div
+                          className="h-10 w-10 rounded-xl flex items-center justify-center shrink-0 border"
+                          style={{
+                            backgroundColor: memberMascot.softBgHex,
+                            borderColor: memberMascot.borderHex,
+                          }}
+                        >
+                          <AgentMascot
+                            agent={member}
+                            fallbackIndex={memberIdx}
+                            size={36}
+                            status={member.enabled ? 'respondendo' : 'pausado'}
+                          />
+                        </div>
                         <input
                           type="text"
                           value={member.name}
@@ -1336,6 +1440,12 @@ export function AgentStudioView({
                           }
                           className="px-2.5 py-1 text-xs font-semibold text-slate-900 bg-white border border-slate-200 rounded-md"
                         />
+                        <span
+                          className="text-[11px] font-semibold"
+                          style={{ color: memberMascot.textHex }}
+                        >
+                          {memberMascot.name}
+                        </span>
                         {member.isEntryAgent && (
                           <span className="text-[11px] font-semibold text-emerald-700">
                             · Recepção Principal
@@ -1376,6 +1486,39 @@ export function AgentStudioView({
                           </button>
                         )}
                       </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white border border-slate-200/80 px-3 py-2">
+                      <div className="flex items-center gap-2.5">
+                        <span className="text-[11px] font-medium text-slate-600">
+                          Mascote exclusivo ({memberMascot.colorLabel})
+                        </span>
+                        <button
+                          type="button"
+                          data-testid={`customize-mascot-team-btn-${memberIdx}`}
+                          onClick={() => setCustomizingAgentId(member.id)}
+                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 hover:text-emerald-900 cursor-pointer"
+                        >
+                          <Palette className="w-3 h-3" />
+                          Personalizar rosto
+                        </button>
+                      </div>
+                      <AgentMascotPicker
+                        selectedMascotId={memberMascot.id}
+                        usedMascotIds={otherUsedIds}
+                        compact={true}
+                        ariaPrefix={`Definir mascote de ${member.name} como`}
+                        onSelect={(preset) =>
+                          updateDraft((prev) => ({
+                            ...prev,
+                            agentTeam: prev.agentTeam.map((a) =>
+                              a.id === member.id
+                                ? { ...a, mascotId: preset.id, mascotFaceSpec: preset.faceSpec }
+                                : a,
+                            ),
+                          }))
+                        }
+                      />
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1473,7 +1616,8 @@ export function AgentStudioView({
                       />
                     </div>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             </section>
           )}
@@ -2042,7 +2186,13 @@ export function AgentStudioView({
           <aside className="lg:col-span-4 lg:sticky lg:top-6 border-t lg:border-t-0 lg:border-l border-slate-200/80 bg-white flex flex-col min-h-[540px]">
             <div className="px-4 py-3.5 border-b border-slate-200/80 flex items-center justify-between gap-3">
               <div className="flex items-center gap-2.5 min-w-0">
-                <OrangeMascot size={36} status={sandboxMascotStatus} className="shrink-0" />
+                <AgentMascot
+                  agent={entryAgent}
+                  fallbackIndex={0}
+                  size={38}
+                  status={sandboxMascotStatus}
+                  className="shrink-0"
+                />
                 <div className="min-w-0">
                   <p className="text-sm font-bold text-slate-900 leading-tight">Testar</p>
                   <p
@@ -2100,11 +2250,27 @@ export function AgentStudioView({
                             : 'bg-slate-50 border border-slate-200 text-slate-800'
                       }`}
                     >
-                      {msg.activeAgentName && msg.sender === 'bot' && (
-                        <p className="text-[11px] font-semibold text-[#009966] mb-1">
-                          {msg.activeAgentName}
-                        </p>
-                      )}
+                      {msg.activeAgentName && msg.sender === 'bot' && (() => {
+                        const matchedIdx = draftConfig.agentTeam.findIndex(
+                          (a) => a.name === msg.activeAgentName,
+                        );
+                        const matchedAgent = matchedIdx >= 0 ? draftConfig.agentTeam[matchedIdx] : entryAgent;
+                        return (
+                          <div className="flex items-center gap-1.5 mb-1">
+                            <AgentMascot
+                              agent={matchedAgent}
+                              fallbackIndex={matchedIdx >= 0 ? matchedIdx : 0}
+                              size={20}
+                              interactive={false}
+                              showFeet={true}
+                              hideGroundShadow={true}
+                            />
+                            <p className="text-[11px] font-semibold text-[#009966]">
+                              {msg.activeAgentName}
+                            </p>
+                          </div>
+                        );
+                      })()}
                       <p>{msg.text}</p>
                       {msg.suggestedStage && (
                         <p className="mt-2 pt-1.5 border-t border-slate-200/80 text-[11px] text-slate-600 flex items-center gap-1">
@@ -2190,6 +2356,45 @@ export function AgentStudioView({
           </aside>
         </div>
       </section>
+
+      {(() => {
+        if (!customizingAgentId) return null;
+        const targetIndex = draftConfig.agentTeam.findIndex((a) => a.id === customizingAgentId);
+        if (targetIndex < 0) return null;
+        const targetAgent = draftConfig.agentTeam[targetIndex];
+        return (
+          <AgentMascotCustomizerModal
+            agent={targetAgent}
+            fallbackIndex={targetIndex}
+            onClose={() => setCustomizingAgentId(null)}
+            onApply={({ mascotId, mascotFaceSpec }) => {
+              const nextTeam = draftConfig.agentTeam.map((a) =>
+                a.id === targetAgent.id ? { ...a, mascotId, mascotFaceSpec } : a,
+              );
+              setDraftConfig((prev) => ({ ...prev, agentTeam: nextTeam }));
+              setCustomizingAgentId(null);
+              void onSavePlatformConfig({ agentTeam: nextTeam })
+                .then(() => {
+                  setDirty(false);
+                  setFeedback({
+                    type: 'ok',
+                    text: `Mascote exclusivo de "${targetAgent.name}" salvo com sucesso.`,
+                  });
+                })
+                .catch((err) => {
+                  setDirty(true);
+                  setFeedback({
+                    type: 'err',
+                    text:
+                      err instanceof Error
+                        ? err.message
+                        : 'Mascote aplicado localmente; clique em Salvar para persistir.',
+                  });
+                });
+            }}
+          />
+        );
+      })()}
     </div>
   );
 }

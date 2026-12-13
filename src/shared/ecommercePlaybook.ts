@@ -387,7 +387,443 @@ export const ECOMMERCE_FAQS = [
     answer:
       'Com 1 clique no painel você alterna do Modo IA para o Modo Manual, ou define regras para transferir automaticamente casos de avaria/chargeback diretamente para um atendente humano com todo o histórico resumido.',
   },
+  {
+    question: 'Consigo conectar o estoque de outra plataforma ou do servidor próprio da minha empresa?',
+    answer:
+      'Sim. Com os add-ons de Estoque Externo, Similares e Sob Encomenda, a IA consulta em tempo real sua API, ERP ou banco de dados próprio: primeiro oferece o que está em estoque, sugere similares se o item zerar e só libera venda sob encomenda após aprovação do orçamento de fornecedor ou aval do gerente.',
+  },
+  {
+    question: 'E quando o cliente manda apenas uma foto ou print perguntando se temos o produto?',
+    answer:
+      'Com o add-on de Busca Visual por Foto com IA, o agente analisa a imagem recebida no WhatsApp (lendo formato, cor, material e até código/etiqueta por OCR), consulta seu estoque externo e responde em segundos: confirma pronta entrega se tiver igual, sugere similares visuais se zerou, ou dispara cotação com fornecedor/aval do gerente para sob encomenda.',
+  },
 ];
+
+export type EcommerceAddonId =
+  | 'external-stock-connector'
+  | 'visual-photo-search'
+  | 'smart-similars-engine'
+  | 'supplier-backorder-quote'
+  | 'manager-approval-gate'
+  | 'multi-warehouse-sync';
+
+export interface EcommerceAddonItem {
+  id: EcommerceAddonId;
+  category: string;
+  name: string;
+  tagline: string;
+  description: string;
+  monthlyPriceBRL: number;
+  capabilities: string[];
+  recommendedFor: string;
+}
+
+export interface ExternalStockConnectorOption {
+  id: 'custom-server' | 'erp-sync' | 'external-storefront';
+  label: string;
+  subtitle: string;
+  protocol: string;
+  sampleEndpoint: string;
+  authMethod: string;
+  syncCadence: string;
+  supportedSystems: string[];
+  flowHighlight: string;
+}
+
+export interface SimilarProductOption {
+  sku: string;
+  name: string;
+  matchReason: string;
+  inStockQty: number;
+  priceBRL: number;
+  deliveryEta: string;
+}
+
+export interface StockFallbackDemoItem {
+  id: string;
+  sku: string;
+  name: string;
+  customerRequest: string;
+  category: string;
+  inStockQty: number;
+  warehouseLabel: string;
+  priceBRL: number;
+  deliveryEta: string;
+  similars: SimilarProductOption[];
+  supplierQuote: {
+    supplierName: string;
+    costBRL: number;
+    customerPriceBRL: number;
+    leadTimeDays: number;
+    depositPercent: number;
+  };
+  managerRuleLabel: string;
+}
+
+export type ApprovalDecisionStatus = 'pending' | 'approved' | 'rejected';
+
+export interface SpecialOrderApprovalState {
+  supplierQuoteStatus: ApprovalDecisionStatus;
+  managerApprovalStatus: ApprovalDecisionStatus;
+}
+
+export interface SpecialOrderDecision {
+  stage: 'in_stock' | 'similars_and_pending_quote' | 'backorder_approved' | 'backorder_blocked';
+  canOfferInStock: boolean;
+  canOfferSimilars: boolean;
+  canOfferBackorder: boolean;
+  approvedBy: 'none' | 'supplier' | 'manager' | 'both';
+  headline: string;
+  aiReplyPreview: string;
+  auditSummary: string;
+}
+
+export const ECOMMERCE_ADDONS: EcommerceAddonItem[] = [
+  {
+    id: 'external-stock-connector',
+    category: 'Infraestrutura & Estoque',
+    name: 'Conector de Estoque Externo & Servidor Próprio',
+    tagline: 'Consulta saldo real no seu ERP, servidor interno ou outra plataforma',
+    description:
+      'Integra o agente de WhatsApp diretamente à API REST/GraphQL, webhook ou ponte segura do servidor da sua empresa (ERP próprio, TOTVS, SAP, Sankhya, Bling, Tiny ou site em outra plataforma) para responder somente com estoque verdadeiro.',
+    monthlyPriceBRL: 149,
+    capabilities: [
+      'Consulta em tempo real por SKU, variação, cor, voltagem ou lote',
+      'Compatível com servidor próprio da empresa (API/VPN) e sites externos',
+      'Bloqueia promessa de pronta entrega quando o saldo zera no ERP',
+    ],
+    recommendedFor: 'Empresas com ERP estruturado, banco próprio ou site legado',
+  },
+  {
+    id: 'visual-photo-search',
+    category: 'Visão IA & Catálogo',
+    name: 'Busca Visual por Foto com IA + OCR de Etiqueta',
+    tagline: 'Identifica o produto pela foto enviada pelo cliente no WhatsApp',
+    description:
+      'Quando o visitante manda foto do celular, print do Instagram ou etiqueta de peça perguntando "vocês têm esse?", a IA extrai categoria, cor, acabamento e código OCR, cruza com seu estoque real e responde com o item exato, similares visuais ou pedido sob encomenda.',
+    monthlyPriceBRL: 139,
+    capabilities: [
+      'Lê fotos de produto, prints de referência e códigos/placas via OCR',
+      'Ranqueia item exato em estoque ou similares visuais em segundos',
+      'Trava antialucinação: pede foto mais clara se a imagem vier escura/tremida',
+    ],
+    recommendedFor: 'Moda, calçados, móveis, decoração, autopeças e materiais técnicos',
+  },
+  {
+    id: 'smart-similars-engine',
+    category: 'Conversão & Catálogo',
+    name: 'Motor de Similares & Substituição Inteligente',
+    tagline: 'Não perde a venda quando o item pedido está indisponível',
+    description:
+      'Ao detectar saldo zero no SKU solicitado, a IA cruza atributos técnicos, categoria, compatibilidade e faixa de preço no seu estoque disponível e oferece alternativas prontas para envio imediato.',
+    monthlyPriceBRL: 97,
+    capabilities: [
+      'Sugere até 3 similares em estoque com comparativo claro no WhatsApp',
+      'Prioriza itens de pronta entrega com melhor margem e prazo curto',
+      'Converte indecisos sem exigir pesquisa manual do vendedor',
+    ],
+    recommendedFor: 'Autopeças, materiais elétricos, moda, distribuidoras e atacarejos',
+  },
+  {
+    id: 'supplier-backorder-quote',
+    category: 'Compras & Sob Encomenda',
+    name: 'Orçamento Sob Encomenda & Cotação com Fornecedores',
+    tagline: 'Dispara cotação e só libera sob encomenda com orçamento aprovado',
+    description:
+      'Se o cliente preferir exatamente o item esgotado ou sob medida, a IA aciona fornecedores homologados, consolida preço + prazo de entrega e apresenta o pedido sob encomenda apenas quando o orçamento é aprovado.',
+    monthlyPriceBRL: 179,
+    capabilities: [
+      'Disparo automático de cotação para fornecedores cadastrados',
+      'Cálculo automático de prazo real, sinal de reserva e margem mínima',
+      'Trava comercial: sem orçamento aprovado, a IA não promete entrega',
+    ],
+    recommendedFor: 'Lojas técnicas, móveis planejados, B2B e catálogos extensos',
+  },
+  {
+    id: 'manager-approval-gate',
+    category: 'Governança Comercial',
+    name: 'Alçada & Aval do Gerente no WhatsApp',
+    tagline: 'Aprovação em 1 toque antes de liberar exceções ou encomendas',
+    description:
+      'Permite que o gerente comercial ou comprador receba um cartão de aprovação imediata no painel ou WhatsApp para liberar uma venda sob encomenda, condição especial ou liberação de margem fora da tabela.',
+    monthlyPriceBRL: 129,
+    capabilities: [
+      'Fluxo de alçada em 1 clique: Aprovar ou Recusar direto pelo gerente',
+      'Registro auditável de quem aprovou, data, valor e prazo informado',
+      'Resposta automática ao cliente assim que o aval é confirmado',
+    ],
+    recommendedFor: 'Operações com tabela negociada, alto ticket ou aprovação de compras',
+  },
+  {
+    id: 'multi-warehouse-sync',
+    category: 'Omnichannel & Filiais',
+    name: 'Sincronização Multi-CD, Filiais & Retira Loja',
+    tagline: 'Enxerga o estoque de todas as unidades e canais simultaneamente',
+    description:
+      'Unifica saldo entre matriz, centros de distribuição, lojas físicas e plataformas externas (VTEX, Magento, Shopify, WooCommerce ou Nuvemshop), oferecendo retirada rápida ou envio pela unidade mais próxima.',
+    monthlyPriceBRL: 119,
+    capabilities: [
+      'Consulta saldo distribuído por CD e loja física por CEP do cliente',
+      'Reserva temporária de SKU enquanto o cliente conclui o PIX',
+      'Evita ruptura e venda duplicada entre loja física e site externo',
+    ],
+    recommendedFor: 'Redes com múltiplas filiais, CDs regionais ou vendas híbridas',
+  },
+];
+
+export const EXTERNAL_STOCK_CONNECTORS: ExternalStockConnectorOption[] = [
+  {
+    id: 'custom-server',
+    label: 'Servidor Próprio / API',
+    subtitle: 'Banco ou ERP interno da empresa',
+    protocol: 'REST / GraphQL · TLS 1.3 + HMAC',
+    sampleEndpoint: 'POST https://erp.suaempresa.com.br/api/v2/estoque/consulta',
+    authMethod: 'Token Bearer rotativo + IP Allowlist da VPS',
+    syncCadence: 'Tempo real por consulta + cache inteligente de 30s',
+    supportedSystems: ['API própria (Node/Python/PHP/.NET)', 'PostgreSQL / SQL Server Bridge', 'TOTVS Protheus', 'Sankhya', 'SAP B1'],
+    flowHighlight: 'Consulta direto no seu servidor sem migrar seu banco nem duplicar catálogo.',
+  },
+  {
+    id: 'erp-sync',
+    label: 'ERP de Mercado',
+    subtitle: 'Bling, Tiny, Omie e similares',
+    protocol: 'API Oficial + Webhooks de Saldo',
+    sampleEndpoint: 'GET https://api.erp-conectado.com/v3/produtos/{sku}/saldos',
+    authMethod: 'OAuth 2.0 / Chave API isolada por tenant',
+    syncCadence: 'Webhook instantâneo na movimentação + leitura sob demanda',
+    supportedSystems: ['Bling ERP', 'Tiny ERP', 'Omie', 'Conta Azul', 'Eccossys'],
+    flowHighlight: 'Lê saldo disponível por depósito, preço atualizado e emissão de NF-e no mesmo fluxo.',
+  },
+  {
+    id: 'external-storefront',
+    label: 'Site em Outra Plataforma',
+    subtitle: 'Loja já estruturada no ar',
+    protocol: 'Webhook + Catálogo Federado',
+    sampleEndpoint: 'GET https://sualoja.com.br/wp-json/wc/v3/products?sku={sku}',
+    authMethod: 'Chave de leitura + Webhook assinado',
+    syncCadence: 'Sincronização incremental a cada alteração de estoque',
+    supportedSystems: ['VTEX', 'Magento / Adobe Commerce', 'WooCommerce', 'Shopify', 'Nuvemshop', 'Tray / Wake'],
+    flowHighlight: 'Mantém seu site atual intacto enquanto a IA vende no WhatsApp usando o mesmo estoque.',
+  },
+];
+
+export const STOCK_FALLBACK_CATALOG: StockFallbackDemoItem[] = [
+  {
+    id: 'inversor-5kw',
+    sku: 'IND-INV-5000',
+    name: 'Inversor de Frequência Vetorial 5kW Trifásico',
+    customerRequest: 'Vocês têm o Inversor Vetorial 5kW Trifásico 380V para envio hoje?',
+    category: 'Automação Industrial · Estoque Zerado',
+    inStockQty: 0,
+    warehouseLabel: 'CD Matriz (Saldo 0 · Última saída há 2h)',
+    priceBRL: 2890,
+    deliveryEta: 'Sob consulta',
+    similars: [
+      {
+        sku: 'IND-INV-5500-PRO',
+        name: 'Inversor Vetorial 5.5kW Trifásico 380V (Série Pro)',
+        matchReason: 'Mesma tensão 380V, torque superior e mesmo padrão de fixação',
+        inStockQty: 4,
+        priceBRL: 3090,
+        deliveryEta: 'Pronta entrega · Despacho hoje',
+      },
+      {
+        sku: 'IND-INV-5000-ECO',
+        name: 'Inversor Modular 5kW Trifásico 380V (Linha Compact)',
+        matchReason: 'Mesma potência 5kW e compatibilidade direta com painel existente',
+        inStockQty: 7,
+        priceBRL: 2690,
+        deliveryEta: 'Pronta entrega · Retira ou envio em 24h',
+      },
+    ],
+    supplierQuote: {
+      supplierName: 'Distribuidora SulMotores (Fornecedor Homologado)',
+      costBRL: 2240,
+      customerPriceBRL: 2940,
+      leadTimeDays: 5,
+      depositPercent: 30,
+    },
+    managerRuleLabel: 'Ticket > R$ 2.500 sem saldo local exige orçamento aprovado ou aval do gerente',
+  },
+  {
+    id: 'poltrona-boucle',
+    sku: 'MOV-PLT-088',
+    name: 'Poltrona Escultural Bouclé Off-White (Base Carvalho)',
+    customerRequest: 'Quero 2 unidades da Poltrona Bouclé Off-White com base em carvalho natural.',
+    category: 'Design & Mobiliário · Sob Encomenda',
+    inStockQty: 0,
+    warehouseLabel: 'Showroom & CD (Saldo 0 · Lote esgotado)',
+    priceBRL: 1890,
+    deliveryEta: 'Sob consulta',
+    similars: [
+      {
+        sku: 'MOV-PLT-089',
+        name: 'Poltrona Escultural Linho Cru (Base Carvalho Natural)',
+        matchReason: 'Mesmo desenho e madeira, tecido linho natural pronto no CD',
+        inStockQty: 3,
+        priceBRL: 1790,
+        deliveryEta: 'Pronta entrega · Entrega em 3 dias úteis',
+      },
+      {
+        sku: 'MOV-PLT-091',
+        name: 'Poltrona Curva Bouclé Areia (Base Freijó)',
+        matchReason: 'Mesmo toque bouclé claro com acabamento quente equivalente',
+        inStockQty: 2,
+        priceBRL: 1940,
+        deliveryEta: 'Pronta entrega · Despacho em 48h',
+      },
+    ],
+    supplierQuote: {
+      supplierName: 'Marcenaria Serra & Tecelagem Prime',
+      costBRL: 1280,
+      customerPriceBRL: 1920,
+      leadTimeDays: 12,
+      depositPercent: 40,
+    },
+    managerRuleLabel: 'Produção sob encomenda liberada após validação da fábrica ou aval do gerente',
+  },
+  {
+    id: 'jaqueta-linho-m',
+    sku: 'ATL-JQT-042',
+    name: 'Jaqueta Estruturada Linho Areia (Tam. M)',
+    customerRequest: 'Tem a Jaqueta Linho Areia tamanho M disponível pra enviar amanhã?',
+    category: 'Vestuário · Pronta Entrega',
+    inStockQty: 6,
+    warehouseLabel: 'CD São Paulo (6 un. disponíveis em tempo real)',
+    priceBRL: 389,
+    deliveryEta: 'Pronta entrega · Despacho em 24h',
+    similars: [],
+    supplierQuote: {
+      supplierName: 'Confecção Atelier Sul',
+      costBRL: 185,
+      customerPriceBRL: 389,
+      leadTimeDays: 7,
+      depositPercent: 0,
+    },
+    managerRuleLabel: 'Saldo positivo no servidor externo — liberação imediata sem intervenção',
+  },
+];
+
+/**
+ * Computes monthly and effective (annual -20% or monthly) total for selected
+ * E-commerce add-ons.
+ */
+export function computeEcommerceAddonsTotal(
+  selectedIds: EcommerceAddonId[],
+  billingCycle: 'monthly' | 'annual',
+): { monthlyTotal: number; effectiveTotal: number; count: number } {
+  const uniqueIds = new Set(selectedIds);
+  let monthlyTotal = 0;
+  let count = 0;
+
+  for (const addon of ECOMMERCE_ADDONS) {
+    if (uniqueIds.has(addon.id)) {
+      monthlyTotal += addon.monthlyPriceBRL;
+      count += 1;
+    }
+  }
+
+  const effectiveTotal =
+    billingCycle === 'annual' ? Math.round(monthlyTotal * 0.8) : monthlyTotal;
+
+  return { monthlyTotal, effectiveTotal, count };
+}
+
+/**
+ * Deterministic decision engine for external stock lookups:
+ * 1) Offer in-stock item directly when available on the company server/platform.
+ * 2) When out of stock, proactively offer available similar items from stock.
+ * 3) Unlock special-order (sob encomenda) ONLY when a supplier quote is approved
+ *    OR the manager explicitly grants approval.
+ */
+export function evaluateStockFulfillmentFlow(
+  item: StockFallbackDemoItem,
+  approval: SpecialOrderApprovalState,
+): SpecialOrderDecision {
+  if (item.inStockQty > 0) {
+    return {
+      stage: 'in_stock',
+      canOfferInStock: true,
+      canOfferSimilars: false,
+      canOfferBackorder: false,
+      approvedBy: 'none',
+      headline: `Disponível no estoque externo (${item.inStockQty} un.)`,
+      aiReplyPreview: `Consultei agora no nosso estoque e temos ${item.inStockQty} unidades de ${item.name} prontas para envio (${item.deliveryEta}) por R$ ${item.priceBRL.toLocaleString('pt-BR')}. Quer que eu já gere seu link ou PIX com reserva imediata?`,
+      auditSummary: `Saldo confirmado via conector externo (${item.warehouseLabel}). Venda direta autorizada.`,
+    };
+  }
+
+  const supplierApproved = approval.supplierQuoteStatus === 'approved';
+  const managerApproved = approval.managerApprovalStatus === 'approved';
+  const bothRejected =
+    approval.supplierQuoteStatus === 'rejected' &&
+    approval.managerApprovalStatus === 'rejected';
+
+  if (supplierApproved || managerApproved) {
+    const approvedBy: SpecialOrderDecision['approvedBy'] =
+      supplierApproved && managerApproved
+        ? 'both'
+        : supplierApproved
+          ? 'supplier'
+          : 'manager';
+
+    const approvalSourceText =
+      approvedBy === 'both'
+        ? 'orçamento do fornecedor + aval do gerente'
+        : approvedBy === 'supplier'
+          ? `orçamento aprovado com ${item.supplierQuote.supplierName}`
+          : 'aval direto da gerência comercial';
+
+    const depositText =
+      item.supplierQuote.depositPercent > 0
+        ? ` com sinal de ${item.supplierQuote.depositPercent}% na confirmação`
+        : '';
+
+    return {
+      stage: 'backorder_approved',
+      canOfferInStock: false,
+      canOfferSimilars: item.similars.length > 0,
+      canOfferBackorder: true,
+      approvedBy,
+      headline: 'Sob encomenda liberado para oferta ao cliente',
+      aiReplyPreview: `Boa notícia! Acabei de confirmar a liberação sob encomenda de ${item.name} (${approvalSourceText}). Conseguimos fechar por R$ ${item.supplierQuote.customerPriceBRL.toLocaleString('pt-BR')} com prazo garantido de ${item.supplierQuote.leadTimeDays} dias úteis${depositText}. Prefere reservar agora por PIX ou escolher um dos similares de pronta entrega?`,
+      auditSummary: `Pedido sob encomenda autorizado via ${approvalSourceText}. Prazo travado em ${item.supplierQuote.leadTimeDays} dias úteis.`,
+    };
+  }
+
+  if (bothRejected) {
+    const firstSimilar = item.similars[0];
+    return {
+      stage: 'backorder_blocked',
+      canOfferInStock: false,
+      canOfferSimilars: item.similars.length > 0,
+      canOfferBackorder: false,
+      approvedBy: 'none',
+      headline: 'Sob encomenda bloqueado — IA mantém foco nos similares em estoque',
+      aiReplyPreview: firstSimilar
+        ? `No momento não conseguimos abrir encomenda para ${item.name} sem previsão confirmada do fornecedor. Para você não ficar parado, tenho ${firstSimilar.inStockQty} unidades de ${firstSimilar.name} (${firstSimilar.matchReason}) prontas para envio hoje por R$ ${firstSimilar.priceBRL.toLocaleString('pt-BR')}. Posso separar para você?`
+        : `No momento ${item.name} está indisponível para encomenda. Posso te avisar assim que o próximo lote entrar no estoque.`,
+      auditSummary:
+        'Orçamento e aval negados: IA bloqueou promessa sob encomenda e manteve a venda nas opções em estoque.',
+    };
+  }
+
+  const similarNames = item.similars
+    .slice(0, 2)
+    .map((s) => `${s.name} (R$ ${s.priceBRL.toLocaleString('pt-BR')}, ${s.inStockQty} un.)`)
+    .join(' ou ');
+
+  return {
+    stage: 'similars_and_pending_quote',
+    canOfferInStock: false,
+    canOfferSimilars: item.similars.length > 0,
+    canOfferBackorder: false,
+    approvedBy: 'none',
+    headline: 'Estoque zerado — oferecendo similares enquanto aguarda orçamento/aval',
+    aiReplyPreview: `Consultei nosso estoque agora e o ${item.name} acabou de zerar. Para envio imediato, tenho estes similares disponíveis: ${similarNames}. Se você fizer questão exatamente desse modelo sob encomenda, já acionei nosso fornecedor e a gerência — assim que aprovarem o orçamento e o prazo, eu te confirmo aqui na hora!`,
+    auditSummary: `Similares em estoque oferecidos automaticamente. Sob encomenda bloqueado até aprovação do fornecedor ou aval do gerente.`,
+  };
+}
 
 /**
  * Deterministic calculator for E-commerce cart recovery, extra monthly GMV,

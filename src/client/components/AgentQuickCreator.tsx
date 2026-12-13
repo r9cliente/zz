@@ -35,8 +35,14 @@ import {
   SynthesizeAgentResult,
 } from '../../shared/agentCreator';
 import type { TenantPlatformConfig } from '../../shared/agentPlatform';
+import {
+  getAgentMascotPreset,
+  pickNextAvailableMascotPreset,
+  resolveAgentMascot,
+  type AgentMascotId,
+} from '../../shared/agentMascots';
 import { QrMatrix } from './QrMatrix';
-import { GreenMascot, MascotDuo, OrangeMascot } from './BrandMascots';
+import { AgentMascot, AgentMascotPicker } from './BrandMascots';
 
 export interface AgentQuickCreatorProps {
   companyName: string;
@@ -108,8 +114,13 @@ export const AgentQuickCreator: React.FC<AgentQuickCreatorProps> = ({
   };
 
   const initialPreset = findInitialPreset();
+  const initialMascot = pickNextAvailableMascotPreset(
+    platformConfig.agentTeam,
+    initialPreset.agentName,
+  );
 
   const [selectedPresetId, setSelectedPresetId] = useState<string>(initialPreset.id);
+  const [selectedMascotId, setSelectedMascotId] = useState<AgentMascotId>(initialMascot.id);
   const [agentName, setAgentName] = useState<string>(initialPreset.agentName);
   const [agentRole, setAgentRole] = useState<string>(initialPreset.role);
   const [promptText, setPromptText] = useState<string>(initialPreset.promptText);
@@ -219,6 +230,13 @@ export const AgentQuickCreator: React.FC<AgentQuickCreatorProps> = ({
     }
   };
 
+  const usedTeamMascotIds = platformConfig.agentTeam.map((ag, idx) =>
+    resolveAgentMascot(ag, idx).id,
+  );
+  const activeMascotPreset =
+    getAgentMascotPreset(selectedMascotId) ??
+    pickNextAvailableMascotPreset(platformConfig.agentTeam, agentName);
+
   const handleFinalActivate = async () => {
     setIsActivating(true);
     try {
@@ -229,6 +247,7 @@ export const AgentQuickCreator: React.FC<AgentQuickCreatorProps> = ({
         promptText,
         websiteUrl,
         instagramHandle,
+        mascotId: selectedMascotId,
         selectedOptionByCategory,
         connectMercadoPago: mpStatus === 'connected',
         connectGoogleCalendar: gcalStatus === 'connected',
@@ -385,6 +404,43 @@ export const AgentQuickCreator: React.FC<AgentQuickCreatorProps> = ({
                 >
                   {syncingSources ? '...' : sourcesSynced ? '✓ Fontes' : 'Conectar'}
                 </button>
+              </div>
+            </div>
+
+            {/* 1b. Mascot Identity Picker (Unique color per created agent) */}
+            <div
+              data-testid="creator-mascot-picker"
+              className="mb-4 rounded-2xl bg-[#151c28] border border-white/10 p-3.5 sm:p-4 flex flex-col md:flex-row md:items-center gap-4"
+            >
+              <div className="flex items-center gap-3 shrink-0">
+                <div
+                  className="w-14 h-14 rounded-2xl flex items-center justify-center border border-white/10"
+                  style={{ backgroundColor: `${activeMascotPreset.colorHex}20` }}
+                >
+                  <AgentMascot
+                    mascotId={activeMascotPreset.id}
+                    size={50}
+                    status="respondendo"
+                    showFeet={true}
+                  />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-xs font-bold text-white flex items-center gap-1.5">
+                    <span>Mascote: {activeMascotPreset.name}</span>
+                  </div>
+                  <p className="text-[11px] text-white/55">
+                    {activeMascotPreset.colorLabel} · {activeMascotPreset.personality}
+                  </p>
+                </div>
+              </div>
+              <div className="flex-1 min-w-0">
+                <AgentMascotPicker
+                  selectedMascotId={activeMascotPreset.id}
+                  usedMascotIds={usedTeamMascotIds}
+                  variant="dark"
+                  ariaPrefix="Selecionar mascote"
+                  onSelect={(preset) => setSelectedMascotId(preset.id)}
+                />
               </div>
             </div>
 
@@ -708,8 +764,11 @@ export const AgentQuickCreator: React.FC<AgentQuickCreatorProps> = ({
                 data-testid="wizard-step-1"
                 className="max-w-lg mx-auto text-center py-12 px-6 rounded-2xl bg-[#161c28] border border-white/10"
               >
-                <div className="mx-auto mb-5 w-16 h-16 rounded-2xl bg-[#00bc7d]/15 border border-[#00bc7d]/30 flex items-center justify-center">
-                  <OrangeMascot size={46} status="digitando" />
+                <div
+                  className="mx-auto mb-5 w-16 h-16 rounded-2xl border border-white/15 flex items-center justify-center"
+                  style={{ backgroundColor: `${activeMascotPreset.colorHex}22` }}
+                >
+                  <AgentMascot mascotId={activeMascotPreset.id} size={50} status="digitando" />
                 </div>
                 <h3 className="text-lg font-bold text-white">
                   Construindo {agentName}...
@@ -962,12 +1021,19 @@ export const AgentQuickCreator: React.FC<AgentQuickCreatorProps> = ({
                   </div>
 
                   {/* Summary of role + connected tools */}
-                  <div className="mb-6 text-left rounded-2xl bg-[#0d1117]/90 border border-white/10 p-4 space-y-1.5">
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="text-white/50">Agente & Papel:</span>
-                      <span className="font-bold text-white">
-                        {agentName} • {agentRole}
+                  <div className="mb-6 text-left rounded-2xl bg-[#0d1117]/90 border border-white/10 p-4 space-y-2">
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="text-white/50">Agente &amp; Mascote:</span>
+                      <span className="inline-flex items-center gap-2 font-bold text-white">
+                        <AgentMascot mascotId={activeMascotPreset.id} size={26} status="respondendo" />
+                        <span>
+                          {agentName} · {activeMascotPreset.name}
+                        </span>
                       </span>
+                    </div>
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="text-white/50">Papel:</span>
+                      <span className="font-semibold text-white/90">{agentRole}</span>
                     </div>
                     <div className="flex items-center justify-between text-xs">
                       <span className="text-white/50">Ferramentas ativas:</span>

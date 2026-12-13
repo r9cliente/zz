@@ -75,7 +75,7 @@ export function InvoicesView({
   onSimulatePixWebhook,
 }: InvoicesViewProps) {
   const [customerName, setCustomerName] = useState(leads[0]?.name ?? '');
-  const [description, setDescription] = useState('Adesão Consórcio — 1ª Parcela');
+  const [description, setDescription] = useState('Pedido / Contratação — Pagamento PIX');
   const [amount, setAmount] = useState('1490');
   const [dueDate, setDueDate] = useState('2026-12-20');
   const [submitting, setSubmitting] = useState(false);
@@ -117,7 +117,7 @@ export function InvoicesView({
         amount: numericAmount,
         dueDate,
       });
-      setDescription('Adesão Consórcio — 1ª Parcela');
+      setDescription('Pedido / Contratação — Pagamento PIX');
     } catch (err) {
       setFormError(err instanceof Error ? err.message : 'Não foi possível criar a fatura.');
     } finally {

@@ -1,21 +1,37 @@
 services:
-  consorciobot:
+  zapsaaspro:
     build: .
-    container_name: consorciobot-pro
+    container_name: zapsaaspro-app
     restart: unless-stopped
     ports:
       - "3000:3000"
     environment:
+      - NODE_ENV=production
       - PORT=3000
       - AI_SELECTED=${AI_SELECTED:-GEMINI}
-      - GEMINI_KEY=${GEMINI_KEY:-}
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+      - GEMINI_MODEL=${GEMINI_MODEL:-gemini-4-hydrogen}
       - OPENAI_KEY=${OPENAI_KEY:-}
-      - LICENSE_REQUIRED=${LICENSE_REQUIRED:-false}
+      - FIREBASE_PROJECT_ID=${FIREBASE_PROJECT_ID:-}
       - SUPER_ADMIN_ENABLED=${SUPER_ADMIN_ENABLED:-true}
+      - SUPER_ADMIN_EMAILS=${SUPER_ADMIN_EMAILS:-r9cliente@gmail.com}
+      - SUPER_ADMIN_URL=${SUPER_ADMIN_URL:-}
+      - LICENSE_REQUIRED=${LICENSE_REQUIRED:-false}
+      - TENANT_KEY_ENCRYPTION_SECRET=${TENANT_KEY_ENCRYPTION_SECRET:-}
+      - STRIPE_SECRET_KEY=${STRIPE_SECRET_KEY:-}
+      - STRIPE_WEBHOOK_SECRET=${STRIPE_WEBHOOK_SECRET:-}
+      - MERCADOPAGO_ACCESS_TOKEN=${MERCADOPAGO_ACCESS_TOKEN:-}
+      - MERCADOPAGO_WEBHOOK_SECRET=${MERCADOPAGO_WEBHOOK_SECRET:-}
+      - PIX_WEBHOOK_SECRET=${PIX_WEBHOOK_SECRET:-}
+      - SUPABASE_URL=${SUPABASE_URL:-}
+      - SUPABASE_ANON_KEY=${SUPABASE_ANON_KEY:-}
+      - SUPABASE_SERVICE_ROLE_KEY=${SUPABASE_SERVICE_ROLE_KEY:-}
+      - GITHUB_TOKEN=${GITHUB_TOKEN:-}
       - CHROME_PATH=/usr/bin/chromium
       - PUPPETEER_EXECUTABLE_PATH=/usr/bin/chromium
     volumes:
       - ./data:/app/data
+      - ./.data:/app/.data
       - ./tokens:/app/tokens
     shm_size: "1gb"
 
@@ -31,7 +47,7 @@ services:
   #     - caddy_data:/data
   #     - caddy_config:/config
   #   depends_on:
-  #     - consorciobot
+  #     - zapsaaspro
 
 # volumes:
 #   caddy_data:

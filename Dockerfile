@@ -1,8 +1,9 @@
 FROM node:20-bookworm-slim
 
-# Dependências Chromium / Puppeteer + fontes para PDFs, Cards e QR Code WPPConnect
+# Dependências Chromium + FFmpeg + fontes para áudios PTT WhatsApp, cards e PDFs
 RUN apt-get update && apt-get install -y --no-install-recommends \
     chromium \
+    ffmpeg \
     ca-certificates \
     fonts-liberation \
     fonts-noto-color-emoji \
@@ -48,21 +49,23 @@ ENV PUPPETEER_SKIP_CHROMIUM_DOWNLOAD=true \
 
 WORKDIR /app
 
-COPY package*.json ./
-RUN npm ci
+COPY package.json ./
+RUN npm install --no-audit --no-fund
 
-COPY tsconfig.json ./
+COPY tsconfig.json vite.config.ts index.html firebase-applet-config.json ./
 COPY src ./src
 COPY public ./public
-COPY installer ./installer
 
 RUN npm run build && npm prune --omit=dev
 
-RUN mkdir -p /app/data /app/tokens
+RUN mkdir -p /app/data /app/.data /app/tokens \
+  && chown -R node:node /app
+
+USER node
 
 EXPOSE 3000
 
 HEALTHCHECK --interval=30s --timeout=8s --start-period=25s --retries=3 \
   CMD node -e "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 
-CMD ["node", "dist/index.cjs"]
+CMD ["node", "dist/index.js"]

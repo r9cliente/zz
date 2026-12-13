@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent 
 import { MascotDuo } from './BrandMascots';
 import {
   Bot,
+  ChevronDown,
   ImagePlus,
   Lock,
   Mic,
@@ -32,10 +33,13 @@ import type { RankedCatalogProduct } from '../../shared/catalog';
 import {
   COLLABORATOR_SNIPPETS,
   computeInboxQueueCounts,
+  computeNewMessageEntrances,
   filterInboxLeads,
   interpolateCollaboratorTemplate,
   isLeadWaitingReply,
+  isThreadNearBottom,
   type InboxQueueFilter,
+  type MessageEntranceSpec,
 } from '../../shared/inbox';
 import { CollaboratorSidePanel } from './CollaboratorSidePanel';
 
@@ -156,7 +160,16 @@ export function ConversationsView({
   const [copilotBusy, setCopilotBusy] = useState<'suggest' | 'improve' | null>(null);
   const [feedbackError, setFeedbackError] = useState<string | null>(null);
 
+  const [recentEntrances, setRecentEntrances] = useState<Record<string, MessageEntranceSpec>>({});
+  const [unreadBelowCount, setUnreadBelowCount] = useState(0);
+
   const messagesContainerRef = useRef<HTMLDivElement | null>(null);
+  const prevLeadIdRef = useRef<string | null>(activeLead?.id ?? null);
+  const prevMessageIdsRef = useRef<string[]>(activeLead ? activeLead.messages.map((m) => m.id) : []);
+  const isNearBottomRef = useRef<boolean>(true);
+  const forceScrollNextRef = useRef<boolean>(false);
+  const entranceCleanupTimerRef = useRef<number | null>(null);
+
   const imageInputRef = useRef<HTMLInputElement | null>(null);
   const audioInputRef = useRef<HTMLInputElement | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
@@ -168,12 +181,98 @@ export function ConversationsView({
     return map;
   }, [activeNiche]);
 
-  useEffect(() => {
+  const scrollThreadToBottom = (smooth: boolean) => {
     const el = messagesContainerRef.current;
-    if (el) {
-      el.scrollTop = el.scrollHeight;
+    if (!el) return;
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    el.scrollTo({
+      top: el.scrollHeight,
+      behavior: smooth && !prefersReducedMotion ? 'smooth' : 'auto',
+    });
+    isNearBottomRef.current = true;
+    setUnreadBelowCount(0);
+  };
+
+  const handleThreadScroll = () => {
+    const el = messagesContainerRef.current;
+    if (!el) return;
+    const nearBottom = isThreadNearBottom({
+      scrollTop: el.scrollTop,
+      scrollHeight: el.scrollHeight,
+      clientHeight: el.clientHeight,
+    });
+    isNearBottomRef.current = nearBottom;
+    if (nearBottom) {
+      setUnreadBelowCount(0);
     }
-  }, [activeLead?.id, activeLead?.messages.length]);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (entranceCleanupTimerRef.current !== null) {
+        window.clearTimeout(entranceCleanupTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    const currentLeadId = activeLead?.id ?? null;
+    const currentMessages = activeLead?.messages ?? [];
+    const switchedLead = prevLeadIdRef.current !== currentLeadId;
+
+    if (switchedLead) {
+      prevLeadIdRef.current = currentLeadId;
+      prevMessageIdsRef.current = currentMessages.map((m) => m.id);
+      setRecentEntrances({});
+      setUnreadBelowCount(0);
+      isNearBottomRef.current = true;
+      forceScrollNextRef.current = false;
+      requestAnimationFrame(() => scrollThreadToBottom(false));
+      return;
+    }
+
+    const arrivals = computeNewMessageEntrances({
+      previousLeadId: prevLeadIdRef.current,
+      currentLeadId,
+      previousMessageIds: prevMessageIdsRef.current,
+      currentMessages,
+    });
+
+    prevMessageIdsRef.current = currentMessages.map((m) => m.id);
+
+    if (arrivals.length > 0) {
+      setRecentEntrances((prev) => {
+        const next = { ...prev };
+        for (const item of arrivals) {
+          next[item.messageId] = item;
+        }
+        return next;
+      });
+
+      if (entranceCleanupTimerRef.current !== null) {
+        window.clearTimeout(entranceCleanupTimerRef.current);
+      }
+      entranceCleanupTimerRef.current = window.setTimeout(() => {
+        setRecentEntrances({});
+        entranceCleanupTimerRef.current = null;
+      }, 750);
+
+      if (isNearBottomRef.current || forceScrollNextRef.current) {
+        forceScrollNextRef.current = false;
+        requestAnimationFrame(() => scrollThreadToBottom(true));
+      } else {
+        setUnreadBelowCount((count) => count + arrivals.length);
+      }
+    }
+  }, [activeLead?.id, activeLead?.messages]);
+
+  useEffect(() => {
+    if (sending && isNearBottomRef.current) {
+      requestAnimationFrame(() => scrollThreadToBottom(true));
+    }
+  }, [sending]);
 
   const clearAttachment = () => {
     if (attachment?.previewUrl.startsWith('blob:')) {
@@ -298,6 +397,7 @@ export function ConversationsView({
     }
 
     setSending(true);
+    forceScrollNextRef.current = true;
     setFeedbackError(null);
     try {
       const aiErr = await onSendMessage(activeLead.id, {
@@ -584,114 +684,201 @@ export function ConversationsView({
         </header>
 
         {/* Thread messages */}
-        <div
-          ref={messagesContainerRef}
-          className="flex-1 p-4 sm:p-5 space-y-3.5 overflow-y-auto max-h-[380px] bg-slate-50/50"
-        >
-          {activeLead.messages.map((msg) => {
-            if (msg.isInternalNote) {
-              return (
-                <div key={msg.id} className="flex justify-center">
-                  <div className="w-full max-w-[92%] rounded-md px-3.5 py-2.5 bg-amber-50/90 border border-amber-200 text-xs text-amber-950 space-y-1">
-                    <div className="flex items-center justify-between gap-2 text-[11px] text-amber-800">
-                      <span className="inline-flex items-center gap-1.5 font-semibold">
-                        <Lock className="w-3 h-3" />
-                        Nota interna · {msg.authorName ?? 'Equipe'} (não enviada ao cliente)
-                      </span>
-                      <span className="font-mono tabular-nums">{msg.timestamp}</span>
-                    </div>
-                    <p className="whitespace-pre-wrap leading-relaxed">{msg.text}</p>
-                  </div>
-                </div>
-              );
-            }
+        <div className="relative flex-1 flex flex-col min-h-0">
+          <div
+            ref={messagesContainerRef}
+            onScroll={handleThreadScroll}
+            role="log"
+            aria-live="polite"
+            aria-relevant="additions"
+            aria-label={`Mensagens da conversa com ${activeLead.name}`}
+            className="flex-1 p-4 sm:p-5 overflow-y-auto max-h-[380px] bg-slate-50/50 scroll-smooth"
+          >
+            <div key={activeLead.id} className="crm-thread-switch space-y-3.5">
+              {activeLead.messages.map((msg) => {
+                const entrance = recentEntrances[msg.id];
+                const staggerClass = entrance
+                  ? entrance.delayMs >= 240
+                    ? 'crm-stagger-3'
+                    : entrance.delayMs >= 170
+                      ? 'crm-stagger-2'
+                      : entrance.delayMs >= 85
+                        ? 'crm-stagger-1'
+                        : 'crm-stagger-0'
+                  : '';
+                const entranceClass = entrance
+                  ? entrance.variant === 'incoming'
+                    ? `crm-msg-enter-incoming ${staggerClass}`
+                    : entrance.variant === 'internal'
+                      ? `crm-msg-enter-internal ${staggerClass}`
+                      : `crm-msg-enter-outgoing ${staggerClass}`
+                  : '';
 
-            const isIncoming = msg.sender === 'cliente';
-            return (
-              <div
-                key={msg.id}
-                className={`flex flex-col ${isIncoming ? 'items-start' : 'items-end'}`}
-              >
-                <div
-                  className={`max-w-[85%] rounded-lg px-4 py-3 text-sm leading-relaxed border space-y-2 ${
-                    isIncoming
-                      ? 'bg-white border-slate-200 text-slate-800'
-                      : msg.sender === 'ia'
-                        ? 'bg-emerald-50 border-emerald-200 text-slate-900'
-                        : 'bg-slate-900 border-slate-900 text-white'
-                  }`}
-                >
-                  <div
-                    className={`flex items-center gap-1.5 text-xs ${
-                      msg.sender === 'corretor' ? 'text-slate-300' : 'text-slate-500'
-                    }`}
-                  >
-                    {msg.sender === 'ia' ? (
-                      <Bot className="w-3.5 h-3.5 text-emerald-700" />
-                    ) : (
-                      <User className="w-3.5 h-3.5" />
-                    )}
-                    <span>
-                      {msg.sender === 'cliente'
-                        ? activeLead.name
-                        : msg.sender === 'ia'
-                          ? 'Assistente IA'
-                          : 'Atendente'}
-                    </span>
-                    <span aria-hidden="true">·</span>
-                    <span className="font-mono tabular-nums">{msg.timestamp}</span>
-                    {msg.whatsappDelivered && (
-                      <>
-                        <span aria-hidden="true">·</span>
-                        <span
-                          className={
-                            msg.sender === 'corretor' ? 'text-emerald-300' : 'text-emerald-700'
-                          }
-                        >
-                          Entregue WhatsApp
-                        </span>
-                      </>
-                    )}
-                  </div>
-
-                  {msg.mediaType === 'image' && msg.mediaUrl && (
-                    <a
-                      href={msg.mediaUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="block overflow-hidden rounded-md border border-slate-200/80"
+                if (msg.isInternalNote) {
+                  return (
+                    <div
+                      key={msg.id}
+                      data-chat-message-id={msg.id}
+                      data-chat-entrance={entrance?.variant ?? 'settled'}
+                      className={`flex justify-center ${entranceClass}`}
                     >
-                      <img
-                        src={msg.mediaUrl}
-                        alt={msg.text || 'Imagem da conversa'}
-                        referrerPolicy="no-referrer"
-                        className="max-h-60 w-auto object-contain bg-white"
-                      />
-                    </a>
-                  )}
+                      <div className="w-full max-w-[92%] rounded-md px-3.5 py-2.5 bg-amber-50/90 border border-amber-200 text-xs text-amber-950 space-y-1">
+                        <div className="flex items-center justify-between gap-2 text-[11px] text-amber-800">
+                          <span className="inline-flex items-center gap-1.5 font-semibold">
+                            <Lock className="w-3 h-3" />
+                            Nota interna · {msg.authorName ?? 'Equipe'} (não enviada ao cliente)
+                          </span>
+                          <span className="font-mono tabular-nums">{msg.timestamp}</span>
+                        </div>
+                        <p className="whitespace-pre-wrap leading-relaxed">{msg.text}</p>
+                      </div>
+                    </div>
+                  );
+                }
 
-                  {msg.mediaType === 'audio' && msg.mediaUrl && (
-                    <div className="space-y-1.5">
-                      <audio controls src={msg.mediaUrl} className="max-w-full h-9" />
-                      {msg.transcript && (
-                        <p
-                          className={`text-xs ${
-                            msg.sender === 'corretor' ? 'text-slate-300' : 'text-slate-600'
-                          }`}
+                const isIncoming = msg.sender === 'cliente';
+                return (
+                  <div
+                    key={msg.id}
+                    data-chat-message-id={msg.id}
+                    data-chat-entrance={entrance?.variant ?? 'settled'}
+                    className={`flex flex-col ${isIncoming ? 'items-start' : 'items-end'} ${entranceClass}`}
+                  >
+                    <div
+                      className={`max-w-[85%] rounded-lg px-4 py-3 text-sm leading-relaxed border space-y-2 transition-colors duration-150 ${
+                        isIncoming
+                          ? 'bg-white border-slate-200 text-slate-800'
+                          : msg.sender === 'ia'
+                            ? 'bg-emerald-50 border-emerald-200 text-slate-900'
+                            : 'bg-slate-900 border-slate-900 text-white'
+                      }`}
+                    >
+                      <div
+                        className={`flex items-center gap-1.5 text-xs ${
+                          msg.sender === 'corretor' ? 'text-slate-300' : 'text-slate-500'
+                        }`}
+                      >
+                        {msg.sender === 'ia' ? (
+                          <Bot className="w-3.5 h-3.5 text-emerald-700" />
+                        ) : (
+                          <User className="w-3.5 h-3.5" />
+                        )}
+                        <span>
+                          {msg.sender === 'cliente'
+                            ? activeLead.name
+                            : msg.sender === 'ia'
+                              ? 'Assistente IA'
+                              : 'Atendente'}
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <span className="font-mono tabular-nums">{msg.timestamp}</span>
+                        {msg.whatsappDelivered && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span
+                              className={
+                                msg.sender === 'corretor' ? 'text-emerald-300' : 'text-emerald-700'
+                              }
+                            >
+                              Entregue WhatsApp
+                            </span>
+                          </>
+                        )}
+                      </div>
+
+                      {msg.mediaType === 'image' && msg.mediaUrl && (
+                        <a
+                          href={msg.mediaUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="block overflow-hidden rounded-md border border-slate-200/80"
                         >
-                          Transcrição: {msg.transcript}
-                        </p>
+                          <img
+                            src={msg.mediaUrl}
+                            alt={msg.text || 'Imagem da conversa'}
+                            referrerPolicy="no-referrer"
+                            className="max-h-60 w-auto object-contain bg-white"
+                          />
+                        </a>
+                      )}
+
+                      {msg.mediaType === 'audio' && msg.mediaUrl && (
+                        <div className="space-y-1.5">
+                          <audio controls src={msg.mediaUrl} className="max-w-full h-9" />
+                          {msg.transcript && (
+                            <p
+                              className={`text-xs ${
+                                msg.sender === 'corretor' ? 'text-slate-300' : 'text-slate-600'
+                              }`}
+                            >
+                              Transcrição: {msg.transcript}
+                            </p>
+                          )}
+                        </div>
+                      )}
+
+                      {msg.text && (!msg.transcript || msg.text !== msg.transcript) && (
+                        <p className="whitespace-pre-wrap">{msg.text}</p>
                       )}
                     </div>
-                  )}
+                  </div>
+                );
+              })}
 
-                  {msg.text && (!msg.transcript || msg.text !== msg.transcript) && (
-                    <p className="whitespace-pre-wrap">{msg.text}</p>
-                  )}
+              {sending && (
+                <div
+                  data-chat-typing="true"
+                  className={`flex flex-col ${
+                    composerMode === 'nota_interna' ? 'items-center' : 'items-end'
+                  } crm-msg-enter-outgoing`}
+                >
+                  <div
+                    className={`inline-flex items-center gap-2.5 rounded-lg px-3.5 py-2.5 text-xs border ${
+                      composerMode === 'cliente' && !activeLead.aiPaused
+                        ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                        : composerMode === 'nota_interna'
+                          ? 'bg-amber-50 border-amber-200 text-amber-900'
+                          : 'bg-slate-900 border-slate-900 text-slate-200'
+                    }`}
+                  >
+                    {composerMode === 'cliente' && !activeLead.aiPaused ? (
+                      <Bot className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                    ) : composerMode === 'nota_interna' ? (
+                      <Lock className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                    ) : (
+                      <User className="w-3.5 h-3.5 text-slate-300 shrink-0" />
+                    )}
+                    <span>
+                      {composerMode === 'cliente' && !activeLead.aiPaused
+                        ? 'Assistente IA respondendo'
+                        : composerMode === 'nota_interna'
+                          ? 'Salvando nota interna'
+                          : 'Enviando mensagem'}
+                    </span>
+                    <span className="inline-flex items-center gap-1" aria-hidden="true">
+                      <span className="w-1.5 h-1.5 rounded-full bg-current crm-typing-dot" />
+                      <span className="w-1.5 h-1.5 rounded-full bg-current crm-typing-dot crm-typing-dot-2" />
+                      <span className="w-1.5 h-1.5 rounded-full bg-current crm-typing-dot crm-typing-dot-3" />
+                    </span>
+                  </div>
                 </div>
-              </div>
-            );
-          })}
+              )}
+            </div>
+          </div>
+
+          {unreadBelowCount > 0 && (
+            <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center">
+              <button
+                type="button"
+                onClick={() => scrollThreadToBottom(true)}
+                className="pointer-events-auto crm-jump-enter inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 border border-slate-700 rounded-md shadow-sm transition-colors duration-150 cursor-pointer whitespace-nowrap"
+              >
+                <ChevronDown className="w-3.5 h-3.5" />
+                <span className="font-mono tabular-nums">{unreadBelowCount}</span>
+                <span>{unreadBelowCount === 1 ? 'nova mensagem' : 'novas mensagens'}</span>
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Collaborator Composer */}

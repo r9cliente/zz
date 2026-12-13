@@ -21,12 +21,17 @@ import {
 import type { NicheCatalogItem } from '../api';
 import { formatBRL } from '../../shared/consortium';
 import {
+  ECOMMERCE_ADDONS,
   ECOMMERCE_FAQS,
   ECOMMERCE_INTEGRATIONS,
   ECOMMERCE_METRICS,
   ECOMMERCE_SCENARIOS,
   ECOMMERCE_STOREFRONT_DEMO_ITEMS,
+  EXTERNAL_STOCK_CONNECTORS,
+  computeEcommerceAddonsTotal,
   computeEcommerceRecoveryImpact,
+  type EcommerceAddonId,
+  type ExternalStockConnectorOption,
 } from '../../shared/ecommercePlaybook';
 import { PLAN_LIST, PLAN_SPECS, type PlanId } from '../../shared/tenants';
 import type { TenantKnowledgeInput } from '../../shared/tenantKnowledge';
@@ -41,9 +46,12 @@ import {
   draftToCompanyProfileInput,
 } from './CompanyIntelligenceFields';
 import { LandingHowToConnectExact } from './LandingHowToConnectExact';
+import { EcommerceVisualSearchSection } from './EcommerceVisualSearchSection';
+import { EcommerceAddonsSection } from './EcommerceAddonsSection';
 import { CookieConsentBanner } from './CookieConsentBanner';
 import { MascotCursorGuide, type MascotArrivalInfo } from './MascotCursorGuide';
 import { OnboardingModalPopover } from './OnboardingModalPopover';
+import type { WhatsAppBotModeUpdateInput } from '../../shared/whatsappBotMode';
 import ecommerceStudioPhoto from '../../assets/images/ecommerce_studio_commerce_1797079892687.jpg';
 
 interface EcommerceSalesPageProps {
@@ -58,10 +66,10 @@ interface EcommerceSalesPageProps {
     planId: PlanId;
     companyProfile?: TenantKnowledgeInput;
     runInitialScan?: boolean;
+    whatsappBotMode?: WhatsAppBotModeUpdateInput;
   }) => Promise<void>;
   onOpenSignup?: () => void;
   onOpenWorkspace: () => void;
-  onOpenSuperAdmin: () => void;
   onNavigateHome: () => void;
 }
 
@@ -71,7 +79,6 @@ export function EcommerceSalesPage({
   onProvisionTenant,
   onOpenSignup,
   onOpenWorkspace,
-  onOpenSuperAdmin,
   onNavigateHome,
 }: EcommerceSalesPageProps) {
   const { consent, updateConsent } = useSiteAnalyticsTracker('/ecommerce', true);
@@ -107,9 +114,15 @@ export function EcommerceSalesPage({
   // Hero visual error fallback
   const [heroImgFailed, setHeroImgFailed] = useState(false);
 
-  // Signup form & pricing state
+  // Signup form, add-ons & pricing state
   const [planId, setPlanId] = useState<PlanId>('pro');
   const [billingCycle, setBillingCycle] = useState<'annual' | 'monthly'>('annual');
+  const [selectedAddons, setSelectedAddons] = useState<EcommerceAddonId[]>([
+    'external-stock-connector',
+    'smart-similars-engine',
+  ]);
+  const [selectedConnectorId, setSelectedConnectorId] =
+    useState<ExternalStockConnectorOption['id']>('custom-server');
   const [companyName, setCompanyName] = useState('');
   const [ownerName, setOwnerName] = useState('');
   const [ownerEmail, setOwnerEmail] = useState('');
@@ -121,6 +134,17 @@ export function EcommerceSalesPage({
   const [openFaqIdx, setOpenFaqIdx] = useState<number | null>(0);
   const [onboardingOpen, setOnboardingOpen] = useState(false);
   const [onboardingTrigger, setOnboardingTrigger] = useState<OnboardingTriggerContext | null>(null);
+
+  const toggleAddon = (id: EcommerceAddonId) => {
+    setSelectedAddons((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
+    );
+  };
+
+  const selectedAddonsSummary = useMemo(
+    () => computeEcommerceAddonsTotal(selectedAddons, billingCycle),
+    [selectedAddons, billingCycle],
+  );
 
   const bagItems = ECOMMERCE_STOREFRONT_DEMO_ITEMS.map((item) => ({
     item,
@@ -203,6 +227,17 @@ export function EcommerceSalesPage({
     setSubmitting(true);
     try {
       const profileInput = draftToCompanyProfileInput(companyDraft);
+      const selectedAddonNames = ECOMMERCE_ADDONS.filter((a) =>
+        selectedAddons.includes(a.id),
+      ).map((a) => a.name);
+      const activeConnectorLabel =
+        EXTERNAL_STOCK_CONNECTORS.find((c) => c.id === selectedConnectorId)?.label ??
+        'Servidor Próprio / API';
+      const addonsSuffix =
+        selectedAddonNames.length > 0
+          ? ` · Conexão de estoque: ${activeConnectorLabel} · Add-ons: ${selectedAddonNames.join(', ')}`
+          : ` · Conexão de estoque: ${activeConnectorLabel}`;
+
       await onProvisionTenant({
         companyName: companyName.trim(),
         ownerName: ownerName.trim(),
@@ -213,8 +248,8 @@ export function EcommerceSalesPage({
         companyProfile: {
           ...profileInput,
           productsServicesSummary: profileInput.productsServicesSummary
-            ? `${profileInput.productsServicesSummary} · Plataforma: ${storePlatform}`
-            : `Loja virtual integrada via ${storePlatform} com recuperação de carrinho, PIX e rastreio no WhatsApp.`,
+            ? `${profileInput.productsServicesSummary} · Plataforma: ${storePlatform}${addonsSuffix}`
+            : `Loja virtual integrada via ${storePlatform} com recuperação de carrinho, PIX e rastreio no WhatsApp${addonsSuffix}.`,
         },
         runInitialScan: companyDraft.runInitialScan,
       });
@@ -263,28 +298,22 @@ export function EcommerceSalesPage({
               Site Geral
             </a>
             <a
-              href="#ecommerce-conversas"
+              href="#ecommerce-busca-foto"
               className="hover:text-emerald-400 transition-colors whitespace-nowrap shrink-0"
             >
-              Recuperação IA
+              Busca por Foto
             </a>
             <a
-              href="#ecommerce-vitrine"
+              href="#ecommerce-addons"
               className="hover:text-emerald-400 transition-colors whitespace-nowrap shrink-0"
             >
-              Vitrine WhatsApp
+              Add-ons
             </a>
             <a
               href="#ecommerce-roi"
               className="hover:text-emerald-400 transition-colors whitespace-nowrap shrink-0"
             >
               Calculadora GMV
-            </a>
-            <a
-              href="#ecommerce-integracoes"
-              className="hover:text-emerald-400 transition-colors whitespace-nowrap shrink-0"
-            >
-              Integrações
             </a>
             <a
               href="#ecommerce-pricing"
@@ -961,6 +990,24 @@ export function EcommerceSalesPage({
           </div>
         </section>
 
+        {/* 5A. Intelligent Visual Product Search by Customer Photo (Gemini Vision + OCR + Stock/Similars/Backorder) */}
+        <EcommerceVisualSearchSection
+          isAddonSelected={selectedAddons.includes('visual-photo-search')}
+          onToggleVisualAddon={toggleAddon}
+          billingCycle={billingCycle}
+          onProceedToSignup={() => scrollToSection('ecommerce-signup')}
+        />
+
+        {/* 5B. E-commerce Add-ons: External Stock/Server, Similars & Supplier/Manager Backorder Approval */}
+        <EcommerceAddonsSection
+          selectedAddons={selectedAddons}
+          onToggleAddon={toggleAddon}
+          selectedConnectorId={selectedConnectorId}
+          onSelectConnector={setSelectedConnectorId}
+          billingCycle={billingCycle}
+          onProceedToSignup={() => scrollToSection('ecommerce-signup')}
+        />
+
         {/* 6. Exact 5-Step Connection Experience */}
         <LandingHowToConnectExact
           onStartNow={() => scrollToSection('ecommerce-signup', 'pro')}
@@ -1116,6 +1163,66 @@ export function EcommerceSalesPage({
                       </option>
                     </select>
                   </div>
+                </div>
+
+                <div className="space-y-3 pt-2 border-t border-slate-200">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
+                    <div className="space-y-1">
+                      <label
+                        htmlFor="ecom-signup-stock-origin"
+                        className="block text-xs font-medium text-slate-700"
+                      >
+                        Origem do estoque externo
+                      </label>
+                      <select
+                        id="ecom-signup-stock-origin"
+                        value={selectedConnectorId}
+                        onChange={(e) =>
+                          setSelectedConnectorId(
+                            e.target.value as ExternalStockConnectorOption['id'],
+                          )
+                        }
+                        className="w-full px-3 py-2.5 text-sm bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                      >
+                        {EXTERNAL_STOCK_CONNECTORS.map((connector) => (
+                          <option key={connector.id} value={connector.id}>
+                            {connector.label} — {connector.subtitle}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="flex items-center justify-between sm:justify-end gap-3 text-xs pb-2">
+                      <span className="text-slate-600">
+                        Add-ons incluídos ({selectedAddonsSummary.count}):
+                      </span>
+                      <span
+                        data-testid="signup-addons-summary-total"
+                        className="font-mono tabular-nums font-bold text-emerald-700"
+                      >
+                        +{formatBRL(selectedAddonsSummary.effectiveTotal)}/mês
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => scrollToSection('ecommerce-addons')}
+                        className="text-slate-600 hover:text-slate-900 underline cursor-pointer whitespace-nowrap"
+                      >
+                        Ajustar
+                      </button>
+                    </div>
+                  </div>
+
+                  {selectedAddons.length > 0 && (
+                    <p
+                      data-testid="signup-selected-addons-list"
+                      className="text-xs text-slate-600 leading-relaxed"
+                    >
+                      Módulos ativos:{' '}
+                      {ECOMMERCE_ADDONS.filter((a) => selectedAddons.includes(a.id))
+                        .map((a) => a.name)
+                        .join(' · ')}
+                    </p>
+                  )}
                 </div>
 
                 <CompanyIntelligenceFields
@@ -1381,14 +1488,7 @@ export function EcommerceSalesPage({
               onClick={onOpenWorkspace}
               className="text-emerald-700 hover:text-emerald-800 transition-colors cursor-pointer"
             >
-              Painel do Tenant
-            </button>
-            <button
-              type="button"
-              onClick={onOpenSuperAdmin}
-              className="hover:text-slate-900 transition-colors cursor-pointer"
-            >
-              Super Admin
+              Acessar meu Painel
             </button>
           </div>
         </div>

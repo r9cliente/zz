@@ -1,2174 +1,100 @@
 {
   "tenants": [
     {
-      "id": "tenant-andrade-imoveis-0829",
-      "slug": "andrade-imoveis-0829",
-      "companyName": "Andrade Imóveis",
-      "ownerName": "Lucas Andrade",
-      "ownerEmail": "lucas@andradeimoveis.com.br",
-      "ownerPhone": "11999990000",
-      "nicheId": "consorcio",
-      "planId": "trial",
-      "licenseKey": "ZAP-UF9N-NYTR-VQHP",
-      "licenseStatus": "trial",
-      "graceHours": 72,
-      "createdAt": "2026-12-12T12:47:50.829Z",
-      "expiresAt": "2026-12-26T12:47:50.829Z",
-      "knowledgeBase": {
-        "profile": {
-          "communicationTone": "consultivo",
-          "socialLinks": {},
-          "referenceUrls": []
-        },
-        "sources": [],
-        "operationalBriefing": "Empresa: Andrade Imóveis.\nAtuação: Consórcios & Crédito.",
-        "leadHandlingGuidelines": [
-          "Adotar tom de voz \"Consultivo e especialista\": Faz perguntas de diagnóstico, educa o lead e conduz para fechamento seguro.",
-          "Representar fielmente a empresa Andrade Imóveis com base no portfólio, diferenciais e fontes oficiais varridas."
-        ],
-        "extractedKeywords": [],
-        "scanStatus": "nao_varrido"
-      },
-      "telemetry": {
-        "messagesText": 0,
-        "audiosProcessed": 0,
-        "imagesProcessed": 0,
-        "leadsTotal": 2,
-        "activeSessions": 0,
-        "aiRepliesCount": 0,
-        "avgLatencyMs": 420,
-        "uptimePercent": 100,
-        "lastHeartbeatAt": "2026-12-12T12:47:50.830Z",
-        "agentVersion": "2.5.0"
-      },
-      "aiKeys": [],
-      "catalogItems": [
-        {
-          "id": "cat-consorcio-1",
-          "externalProductId": "wab_consorcio_101",
-          "retailerId": "CONS-IMV-350",
-          "name": "Carta Imóvel R$ 350 mil · Meia Parcela",
-          "description": "Prazo de 180 meses com meia parcela até contemplação e uso liberado de FGTS no lance.",
-          "category": "Imóvel",
-          "priceBRL": 350000,
-          "currency": "BRL",
-          "availability": "in_stock",
-          "isHidden": false,
-          "source": "whatsapp_business_sync",
-          "manualPriority": 92,
-          "offersCount": 68,
-          "clicksCount": 44,
-          "salesCount": 19,
-          "revenueBRL": 6650000,
-          "syncedAt": "2026-12-12T12:47:50.832Z"
-        },
-        {
-          "id": "cat-consorcio-2",
-          "externalProductId": "wab_consorcio_102",
-          "retailerId": "CONS-AUTO-120",
-          "name": "Carta Automóvel R$ 120 mil · Sem Juros",
-          "description": "84 meses para carro zero ou seminovo até 5 anos, lance embutido de até 25%.",
-          "category": "Automóvel",
-          "priceBRL": 120000,
-          "currency": "BRL",
-          "availability": "in_stock",
-          "isHidden": false,
-          "source": "whatsapp_business_sync",
-          "manualPriority": 84,
-          "offersCount": 54,
-          "clicksCount": 38,
-          "salesCount": 15,
-          "revenueBRL": 1800000,
-          "syncedAt": "2026-12-12T12:47:50.832Z"
-        },
-        {
-          "id": "cat-consorcio-3",
-          "externalProductId": "wab_consorcio_103",
-          "retailerId": "CONS-PES-500",
-          "name": "Carta Pesados & Frota R$ 500 mil",
-          "description": "Ideal para caminhões, máquinas agrícolas e renovação de frota corporativa.",
-          "category": "Pesados",
-          "priceBRL": 500000,
-          "currency": "BRL",
-          "availability": "in_stock",
-          "isHidden": false,
-          "source": "whatsapp_business_sync",
-          "manualPriority": 74,
-          "offersCount": 28,
-          "clicksCount": 19,
-          "salesCount": 6,
-          "revenueBRL": 3000000,
-          "syncedAt": "2026-12-12T12:47:50.832Z"
-        },
-        {
-          "id": "cat-consorcio-4",
-          "externalProductId": "wab_consorcio_104",
-          "retailerId": "CONS-SRV-60",
-          "name": "Carta Serviços & Reformas R$ 60 mil",
-          "description": "48 meses para reformas, cirurgias, energia solar ou intercâmbio com taxa reduzida.",
-          "category": "Serviços",
-          "priceBRL": 60000,
-          "currency": "BRL",
-          "availability": "in_stock",
-          "isHidden": false,
-          "source": "whatsapp_business_sync",
-          "manualPriority": 65,
-          "offersCount": 31,
-          "clicksCount": 17,
-          "salesCount": 7,
-          "revenueBRL": 420000,
-          "syncedAt": "2026-12-12T12:47:50.832Z"
-        }
-      ],
-      "catalogConfig": {
-        "prioritizeBusinessCatalog": true,
-        "rankingStrategy": "score_hibrido",
-        "maxItemsInAiPrompt": 5,
-        "autoSyncOnConnect": true,
-        "autoDetectOfferMentions": true,
-        "onlyInStock": true
-      },
-      "pixWebhookConfig": {
-        "enabled": true,
-        "provider": "efi",
-        "maskedSecret": "pixwh_c6••••••••e480",
-        "secretConfigured": true,
-        "autoMarkInvoicePaid": true,
-        "autoMoveLeadToClosed": true,
-        "autoSendWhatsAppReceipt": true,
-        "strictAmountCheck": true,
-        "updatedAt": "2026-12-12T12:47:50.833Z"
-      }
-    },
-    {
-      "id": "tenant-andrade-imoveis-0109",
-      "slug": "andrade-imoveis-0109",
-      "companyName": "Andrade Imóveis",
-      "ownerName": "Lucas Andrade",
-      "ownerEmail": "lucas@andradeimoveis.com.br",
-      "ownerPhone": "11999990000",
-      "nicheId": "consorcio",
-      "planId": "trial",
-      "licenseKey": "ZAP-UD96-ZB6E-RBLW",
-      "licenseStatus": "trial",
-      "graceHours": 72,
-      "createdAt": "2026-12-12T12:46:10.109Z",
-      "expiresAt": "2026-12-26T12:46:10.109Z",
-      "knowledgeBase": {
-        "profile": {
-          "communicationTone": "consultivo",
-          "socialLinks": {},
-          "referenceUrls": []
-        },
-        "sources": [],
-        "operationalBriefing": "Empresa: Andrade Imóveis.\nAtuação: Consórcios & Crédito.",
-        "leadHandlingGuidelines": [
-          "Adotar tom de voz \"Consultivo e especialista\": Faz perguntas de diagnóstico, educa o lead e conduz para fechamento seguro.",
-          "Representar fielmente a empresa Andrade Imóveis com base no portfólio, diferenciais e fontes oficiais varridas."
-        ],
-        "extractedKeywords": [],
-        "scanStatus": "nao_varrido"
-      },
-      "telemetry": {
-        "messagesText": 0,
-        "audiosProcessed": 0,
-        "imagesProcessed": 0,
-        "leadsTotal": 2,
-        "activeSessions": 0,
-        "aiRepliesCount": 0,
-        "avgLatencyMs": 420,
-        "uptimePercent": 100,
-        "lastHeartbeatAt": "2026-12-12T12:46:10.110Z",
-        "agentVersion": "2.5.0"
-      },
-      "aiKeys": [],
-      "catalogItems": [
-        {
-          "id": "cat-consorcio-1",
-          "externalProductId": "wab_consorcio_101",
-          "retailerId": "CONS-IMV-350",
-          "name": "Carta Imóvel R$ 350 mil · Meia Parcela",
-          "description": "Prazo de 180 meses com meia parcela até contemplação e uso liberado de FGTS no lance.",
-          "category": "Imóvel",
-          "priceBRL": 350000,
-          "currency": "BRL",
-          "availability": "in_stock",
-          "isHidden": false,
-          "source": "whatsapp_business_sync",
-          "manualPriority": 92,
-          "offersCount": 68,
-          "clicksCount": 44,
-          "salesCount": 19,
-          "revenueBRL": 6650000,
-          "syncedAt": "2026-12-12T12:46:10.112Z"
-        },
-        {
-          "id": "cat-consorcio-2",
-          "externalProductId": "wab_consorcio_102",
-          "retailerId": "CONS-AUTO-120",
-          "name": "Carta Automóvel R$ 120 mil · Sem Juros",
-          "description": "84 meses para carro zero ou seminovo até 5 anos, lance embutido de até 25%.",
-          "category": "Automóvel",
-          "priceBRL": 120000,
-          "currency": "BRL",
-          "availability": "in_stock",
-          "isHidden": false,
-          "source": "whatsapp_business_sync",
-          "manualPriority": 84,
-          "offersCount": 54,
-          "clicksCount": 38,
-          "salesCount": 15,
-          "revenueBRL": 1800000,
-          "syncedAt": "2026-12-12T12:46:10.112Z"
-        },
-        {
-          "id": "cat-consorcio-3",
-          "externalProductId": "wab_consorcio_103",
-          "retailerId": "CONS-PES-500",
-          "name": "Carta Pesados & Frota R$ 500 mil",
-          "description": "Ideal para caminhões, máquinas agrícolas e renovação de frota corporativa.",
-          "category": "Pesados",
-          "priceBRL": 500000,
-          "currency": "BRL",
-          "availability": "in_stock",
-          "isHidden": false,
-          "source": "whatsapp_business_sync",
-          "manualPriority": 74,
-          "offersCount": 28,
-          "clicksCount": 19,
-          "salesCount": 6,
-          "revenueBRL": 3000000,
-          "syncedAt": "2026-12-12T12:46:10.112Z"
-        },
-        {
-          "id": "cat-consorcio-4",
-          "externalProductId": "wab_consorcio_104",
-          "retailerId": "CONS-SRV-60",
-          "name": "Carta Serviços & Reformas R$ 60 mil",
-          "description": "48 meses para reformas, cirurgias, energia solar ou intercâmbio com taxa reduzida.",
-          "category": "Serviços",
-          "priceBRL": 60000,
-          "currency": "BRL",
-          "availability": "in_stock",
-          "isHidden": false,
-          "source": "whatsapp_business_sync",
-          "manualPriority": 65,
-          "offersCount": 31,
-          "clicksCount": 17,
-          "salesCount": 7,
-          "revenueBRL": 420000,
-          "syncedAt": "2026-12-12T12:46:10.112Z"
-        }
-      ],
-      "catalogConfig": {
-        "prioritizeBusinessCatalog": true,
-        "rankingStrategy": "score_hibrido",
-        "maxItemsInAiPrompt": 5,
-        "autoSyncOnConnect": true,
-        "autoDetectOfferMentions": true,
-        "onlyInStock": true
-      },
-      "pixWebhookConfig": {
-        "enabled": true,
-        "provider": "efi",
-        "maskedSecret": "pixwh_de••••••••e7a6",
-        "secretConfigured": true,
-        "autoMarkInvoicePaid": true,
-        "autoMoveLeadToClosed": true,
-        "autoSendWhatsAppReceipt": true,
-        "strictAmountCheck": true,
-        "updatedAt": "2026-12-12T12:46:10.113Z"
-      },
-      "pixWebhookLogs": [],
-      "platformConfig": {
-        "trainingItems": [
-          {
-            "id": "qa-1",
-            "question": "Vocês enviam simulação personalizada de Consórcios & Crédito direto no WhatsApp?",
-            "suggestedAnswer": "Sim! Na Andrade Imóveis, preparamos sua simulação em card visual e já enviamos as melhores condições pelo WhatsApp em minutos.",
-            "category": "Atendimento",
-            "confidence": 92,
-            "status": "pending",
-            "sourceLeadName": "Lead Recente",
-            "createdAt": "2026-12-12T12:47:08.306Z"
-          },
-          {
-            "id": "qa-2",
-            "question": "Posso pagar a entrada ou contratação via PIX com confirmação na hora?",
-            "suggestedAnswer": "Sim, aceitamos PIX com confirmação instantânea por webhook e emissão imediata do comprovante.",
-            "category": "Pagamentos",
-            "confidence": 95,
-            "status": "pending",
-            "sourceLeadName": "Lead Recente",
-            "createdAt": "2026-12-12T12:47:08.306Z"
-          },
-          {
-            "id": "qa-3",
-            "question": "Vocês atendem fora do horário comercial ou por áudio?",
-            "suggestedAnswer": "Nosso assistente responde 24 horas por texto e áudio, e agenda retorno prioritário com especialista quando necessário.",
-            "category": "Horários",
-            "confidence": 89,
-            "status": "approved",
-            "createdAt": "2026-12-12T12:47:08.306Z"
-          }
-        ],
-        "agentTeam": [
-          {
-            "id": "agent-triagem",
-            "name": "Bia · Triagem & Boas-vindas",
-            "role": "Recepção e Qualificação",
-            "objective": "Receber novos contatos da Andrade Imóveis, identificar perfil e direcionar para o especialista ideal.",
-            "prompt": "Você é a recepcionista consultiva da Andrade Imóveis (Consórcios & Crédito). Cumprimente pelo nome, entenda a necessidade principal e transfira para Vendas quando houver interesse em valores ou para Agendamento quando o cliente pedir reunião.",
-            "handoffTriggers": [
-              "preço",
-              "valor",
-              "simulação",
-              "orçamento",
-              "catálogo",
-              "pix",
-              "comprar"
-            ],
-            "handoffTargetId": "agent-vendas",
-            "isEntryAgent": true,
-            "enabled": true
-          },
-          {
-            "id": "agent-vendas",
-            "name": "Lucas · Especialista Comercial",
-            "role": "Propostas, Catálogo e Fechamento",
-            "objective": "Apresentar itens ranqueados do catálogo, simular condições e enviar PIX.",
-            "prompt": "Você é especialista comercial da Andrade Imóveis. Apresente valores claros, destaque os itens mais vendidos do catálogo e conduza para fechamento ou reunião.",
-            "handoffTriggers": [
-              "agendar",
-              "reunião",
-              "horário",
-              "visita",
-              "calendar",
-              "call"
-            ],
-            "handoffTargetId": "agent-agenda",
-            "isEntryAgent": false,
-            "enabled": true
-          },
-          {
-            "id": "agent-agenda",
-            "name": "Clara · Agenda & Pós-venda",
-            "role": "Google Calendar e Suporte",
-            "objective": "Verificar horários livres, confirmar reuniões e enviar lembretes no WhatsApp.",
-            "prompt": "Você cuida da agenda e pós-venda da Andrade Imóveis. Confirme data, horário e envie lembrete com o link da chamada no WhatsApp.",
-            "handoffTriggers": [
-              "falar com humano",
-              "gerente",
-              "reclamação",
-              "cancelar"
-            ],
-            "isEntryAgent": false,
-            "enabled": true
-          }
-        ],
-        "customFunnel": [
-          {
-            "id": "novo",
-            "name": "Novo",
-            "color": "#64748b",
-            "aiHint": "Mover quando o contato iniciar a conversa ou pedir primeiras informações.",
-            "order": 0
-          },
-          {
-            "id": "qualificado",
-            "name": "Qualificado",
-            "color": "#0284c7",
-            "aiHint": "Mover quando o lead informar necessidade, orçamento ou categoria de interesse.",
-            "order": 1
-          },
-          {
-            "id": "simulacao",
-            "name": "Simulação",
-            "color": "#d97706",
-            "aiHint": "Mover após enviar simulação, orçamento ou item ranqueado do catálogo.",
-            "order": 2
-          },
-          {
-            "id": "proposta",
-            "name": "Proposta",
-            "color": "#7c3aed",
-            "aiHint": "Mover quando o lead pedir fechamento, card PNG, agendamento ou link PIX.",
-            "order": 3
-          },
-          {
-            "id": "fechado",
-            "name": "Fechado",
-            "color": "#059669",
-            "aiHint": "Mover após confirmação de pagamento PIX ou aprovação final do cliente.",
-            "order": 4
-          }
-        ],
-        "handoff": {
-          "pauseOnHumanRequest": true,
-          "pauseDuration": "24h",
-          "includeConversationSummary": true,
-          "alertWhatsAppNumber": "",
-          "alertOnCriticalErrors": true,
-          "customRules": "Transferir para atendimento humano quando o lead solicitar negociação de desconto acima da tabela, reclamar de cobrança ou pedir ligação imediata.",
-          "disableOnManualOutbound": false
-        },
-        "numberFilters": {
-          "mode": "all",
-          "onlyRespondList": [],
-          "neverRespondList": []
-        },
-        "groups": {
-          "respondOnMention": false,
-          "mentionKeywords": [
-            "@bot",
-            "@ia",
-            "andrade"
-          ],
-          "bypassOnlyRespondForMentions": true,
-          "scheduledPosts": [
-            {
-              "id": "gpost-1",
-              "groupName": "Grupo VIP Clientes",
-              "groupJid": "120363000000000000@g.us",
-              "message": "Bom dia! Condições atualizadas da Andrade Imóveis disponíveis hoje. Responda @bot para simular agora.",
-              "cronExpression": "0 9 * * 1-5",
-              "enabled": false
-            }
-          ]
-        },
-        "aiRuntime": {
-          "selectedModel": "gemini-4-hydrogen",
-          "gptVerbosity": "medium",
-          "gptReasoning": "minimal",
-          "geminiThinkingLevel": "medium",
-          "geminiMediaResolution": "medium",
-          "enableWebSearch": true,
-          "enableFileSearch": true,
-          "cancelOnNewMessage": true,
-          "singleMessageMode": false,
-          "markMessagesAsRead": true,
-          "includeContactName": true,
-          "audioAsTool": true,
-          "separateLinksFromAudio": true,
-          "responseDelaySec": 2,
-          "timezone": "America/Sao_Paulo"
-        },
-        "calendar": {
-          "connected": true,
-          "calendarEmail": "agenda@andradeimveis.com.br",
-          "customEventTitle": "Reunião Comercial — Andrade Imóveis",
-          "confirmationMessage": "Agendamento confirmado! Enviaremos um lembrete automático aqui no WhatsApp antes da reunião com o link da chamada.",
-          "requireCustomerEmail": false,
-          "whatsappReminderEnabled": true,
-          "reminderMinutesBefore": 30,
-          "workingHoursStart": "09:00",
-          "workingHoursEnd": "18:00",
-          "slotDurationMinutes": 30,
-          "events": [
-            {
-              "id": "cal-evt-1",
-              "customerName": "Mariana Costa",
-              "customerPhone": "+55 11 98765-4321",
-              "customerEmail": "mariana@exemplo.com.br",
-              "title": "Apresentação de Proposta — Andrade Imóveis",
-              "dateIso": "2026-12-12",
-              "timeSlot": "14:30",
-              "meetingLink": "https://meet.google.com/zap-demo-01",
-              "status": "agendada"
-            },
-            {
-              "id": "cal-evt-2",
-              "customerName": "Carlos Henrique",
-              "customerPhone": "+55 11 97123-8899",
-              "title": "Alinhamento Comercial — Andrade Imóveis",
-              "dateIso": "2026-12-12",
-              "timeSlot": "16:00",
-              "meetingLink": "https://meet.google.com/zap-demo-02",
-              "status": "lembrete_enviado",
-              "reminderSentAt": "2026-12-12T12:47:08.306Z"
-            }
-          ]
-        },
-        "externalTools": [
-          {
-            "id": "tool-1",
-            "name": "Consultar Disponibilidade / Tabela",
-            "description": "Consulta disponibilidade e preço atualizado no ERP externo da empresa.",
-            "method": "GET",
-            "url": "https://api.exemplo-erp.com.br/v1/catalogo/disponibilidade",
-            "enabled": false
-          }
-        ],
-        "mcp": {
-          "enabled": true,
-          "tokenMasked": "mcp_live••••c392",
-          "allowedTools": [
-            "list_conversations",
-            "read_messages",
-            "send_reply",
-            "toggle_ai_pause",
-            "update_agent_prompt"
-          ],
-          "callsCount": 0
-        },
-        "followUp": {
-          "enabled": true,
-          "stalledThresholdHours": 6,
-          "maxAttempts": 3,
-          "quietHoursStart": "21:00",
-          "quietHoursEnd": "08:00",
-          "strategyPrompt": "Retome conversas paradas de forma cordial, citando a última dúvida ou proposta enviada e oferecendo um próximo passo simples.",
-          "history": []
-        },
-        "broadcastCampaigns": [
-          {
-            "id": "camp-sched-1-consorcio",
-            "name": "Retomada de Simulação & Proposta",
-            "targetStages": [
-              "simulacao",
-              "proposta"
-            ],
-            "targetCategories": [],
-            "onlyActiveAiLeads": false,
-            "sessionId": "sess-1",
-            "messageTemplate": "Oi *{{primeiro_nome}}*! Passando para avisar que sua condição de *{{categoria}}* no valor de *{{valor}}* (prazo de {{prazo}} meses) na *{{empresa}}* continua reservada.\n\nConseguimos liberar uma condição especial para fechamento nesta semana. Quer que eu atualize sua proposta agora?",
-            "scheduledDateIso": "2026-12-13",
-            "scheduledTimeSlot": "10:00",
-            "scheduledAtIso": "2026-12-13T10:00:00",
-            "timezone": "America/Sao_Paulo",
-            "throttleDelaySec": 5,
-            "status": "agendada",
-            "createdAt": "2026-12-12T12:47:08.307Z",
-            "totalTargeted": 2,
-            "sentCount": 0,
-            "deliveredCount": 0,
-            "recipientLogs": []
-          },
-          {
-            "id": "camp-sched-2-consorcio",
-            "name": "Aquecimento — Novo e Qualificado",
-            "targetStages": [
-              "novo",
-              "qualificado"
-            ],
-            "targetCategories": [],
-            "onlyActiveAiLeads": true,
-            "sessionId": "sess-1",
-            "messageTemplate": "Olá *{{primeiro_nome}}*, tudo bem? Aqui é da equipe *{{empresa}}*.\n\nVi que você demonstrou interesse em *{{categoria}}* ({{valor}}). Separamos horários prioritários hoje para tirar suas dúvidas e montar seu planejamento personalizado.\n\nPrefere que eu te envie um resumo por aqui agora?",
-            "scheduledDateIso": "2026-12-14",
-            "scheduledTimeSlot": "14:30",
-            "scheduledAtIso": "2026-12-14T14:30:00",
-            "timezone": "America/Sao_Paulo",
-            "throttleDelaySec": 8,
-            "status": "agendada",
-            "createdAt": "2026-12-12T12:47:08.307Z",
-            "totalTargeted": 0,
-            "sentCount": 0,
-            "deliveredCount": 0,
-            "recipientLogs": []
-          },
-          {
-            "id": "camp-done-1-consorcio",
-            "name": "Plantão de Condições Especiais (Consórcios & Crédito)",
-            "targetStages": [
-              "simulacao",
-              "proposta"
-            ],
-            "targetCategories": [],
-            "onlyActiveAiLeads": false,
-            "sessionId": "sess-1",
-            "messageTemplate": "Oi *{{primeiro_nome}}*! Passando para avisar que sua condição de *{{categoria}}* no valor de *{{valor}}* (prazo de {{prazo}} meses) na *{{empresa}}* continua reservada.\n\nConseguimos liberar uma condição especial para fechamento nesta semana. Quer que eu atualize sua proposta agora?",
-            "scheduledDateIso": "2026-12-11",
-            "scheduledTimeSlot": "15:00",
-            "scheduledAtIso": "2026-12-11T15:00:00",
-            "timezone": "America/Sao_Paulo",
-            "throttleDelaySec": 5,
-            "status": "concluida",
-            "createdAt": "2026-12-11T12:47:08.307Z",
-            "dispatchedAt": "2026-12-11T12:47:08.307Z",
-            "totalTargeted": 2,
-            "sentCount": 2,
-            "deliveredCount": 2,
-            "recipientLogs": [
-              {
-                "leadId": "con-101",
-                "leadName": "Mariana Alencar",
-                "leadPhone": "+55 11 99812-4410",
-                "stage": "simulacao",
-                "renderedMessage": "Oi *Mariana*! Passando para avisar que sua condição de *Imóvel* no valor de *R$ 450.000,00* (prazo de 200 meses) na *Andrade Imóveis* continua reservada.\n\nConseguimos liberar uma condição especial para fechamento nesta semana. Quer que eu atualize sua proposta agora?",
-                "status": "sent",
-                "whatsappDelivered": true,
-                "sentAt": "2026-12-11T12:47:08.307Z"
-              },
-              {
-                "leadId": "con-102",
-                "leadName": "Rafael Mendes",
-                "leadPhone": "+55 51 98199-5600",
-                "stage": "proposta",
-                "renderedMessage": "Oi *Rafael*! Passando para avisar que sua condição de *Automóvel* no valor de *R$ 140.000,00* (prazo de 84 meses) na *Andrade Imóveis* continua reservada.\n\nConseguimos liberar uma condição especial para fechamento nesta semana. Quer que eu atualize sua proposta agora?",
-                "status": "sent",
-                "whatsappDelivered": true,
-                "sentAt": "2026-12-11T12:47:08.307Z"
-              }
-            ]
-          }
-        ]
-      }
-    },
-    {
-      "id": "tenant-ferreiraengenharia-4271",
-      "slug": "ferreiraengenharia-4271",
-      "companyName": "Ferreiraengenharia",
-      "ownerName": "Lucas Ferreira",
-      "ownerEmail": "lucas@ferreiraengenharia.com.br",
-      "ownerPhone": "11999990000",
-      "nicheId": "consorcio",
-      "planId": "trial",
-      "licenseKey": "ZAP-2XGL-B9YH-3TA5",
-      "licenseStatus": "trial",
-      "graceHours": 72,
-      "createdAt": "2026-12-12T11:36:24.271Z",
-      "expiresAt": "2026-12-26T11:36:24.271Z",
-      "knowledgeBase": {
-        "profile": {
-          "communicationTone": "consultivo",
-          "socialLinks": {},
-          "referenceUrls": []
-        },
-        "sources": [],
-        "operationalBriefing": "Empresa: Ferreiraengenharia.\nAtuação: Consórcios & Crédito.",
-        "leadHandlingGuidelines": [
-          "Adotar tom de voz \"Consultivo e especialista\": Faz perguntas de diagnóstico, educa o lead e conduz para fechamento seguro.",
-          "Representar fielmente a empresa Ferreiraengenharia com base no portfólio, diferenciais e fontes oficiais varridas."
-        ],
-        "extractedKeywords": [],
-        "scanStatus": "nao_varrido"
-      },
-      "telemetry": {
-        "messagesText": 0,
-        "audiosProcessed": 0,
-        "imagesProcessed": 0,
-        "leadsTotal": 2,
-        "activeSessions": 0,
-        "aiRepliesCount": 0,
-        "avgLatencyMs": 420,
-        "uptimePercent": 100,
-        "lastHeartbeatAt": "2026-12-12T11:36:24.272Z",
-        "agentVersion": "2.5.0"
-      },
-      "aiKeys": [],
-      "catalogItems": [
-        {
-          "id": "cat-consorcio-1",
-          "externalProductId": "wab_consorcio_101",
-          "retailerId": "CONS-IMV-350",
-          "name": "Carta Imóvel R$ 350 mil · Meia Parcela",
-          "description": "Prazo de 180 meses com meia parcela até contemplação e uso liberado de FGTS no lance.",
-          "category": "Imóvel",
-          "priceBRL": 350000,
-          "currency": "BRL",
-          "availability": "in_stock",
-          "isHidden": false,
-          "source": "whatsapp_business_sync",
-          "manualPriority": 92,
-          "offersCount": 68,
-          "clicksCount": 44,
-          "salesCount": 19,
-          "revenueBRL": 6650000,
-          "syncedAt": "2026-12-12T11:36:24.273Z"
-        },
-        {
-          "id": "cat-consorcio-2",
-          "externalProductId": "wab_consorcio_102",
-          "retailerId": "CONS-AUTO-120",
-          "name": "Carta Automóvel R$ 120 mil · Sem Juros",
-          "description": "84 meses para carro zero ou seminovo até 5 anos, lance embutido de até 25%.",
-          "category": "Automóvel",
-          "priceBRL": 120000,
-          "currency": "BRL",
-          "availability": "in_stock",
-          "isHidden": false,
-          "source": "whatsapp_business_sync",
-          "manualPriority": 84,
-          "offersCount": 54,
-          "clicksCount": 38,
-          "salesCount": 15,
-          "revenueBRL": 1800000,
-          "syncedAt": "2026-12-12T11:36:24.273Z"
-        },
-        {
-          "id": "cat-consorcio-3",
-          "externalProductId": "wab_consorcio_103",
-          "retailerId": "CONS-PES-500",
-          "name": "Carta Pesados & Frota R$ 500 mil",
-          "description": "Ideal para caminhões, máquinas agrícolas e renovação de frota corporativa.",
-          "category": "Pesados",
-          "priceBRL": 500000,
-          "currency": "BRL",
-          "availability": "in_stock",
-          "isHidden": false,
-          "source": "whatsapp_business_sync",
-          "manualPriority": 74,
-          "offersCount": 28,
-          "clicksCount": 19,
-          "salesCount": 6,
-          "revenueBRL": 3000000,
-          "syncedAt": "2026-12-12T11:36:24.273Z"
-        },
-        {
-          "id": "cat-consorcio-4",
-          "externalProductId": "wab_consorcio_104",
-          "retailerId": "CONS-SRV-60",
-          "name": "Carta Serviços & Reformas R$ 60 mil",
-          "description": "48 meses para reformas, cirurgias, energia solar ou intercâmbio com taxa reduzida.",
-          "category": "Serviços",
-          "priceBRL": 60000,
-          "currency": "BRL",
-          "availability": "in_stock",
-          "isHidden": false,
-          "source": "whatsapp_business_sync",
-          "manualPriority": 65,
-          "offersCount": 31,
-          "clicksCount": 17,
-          "salesCount": 7,
-          "revenueBRL": 420000,
-          "syncedAt": "2026-12-12T11:36:24.273Z"
-        }
-      ],
-      "catalogConfig": {
-        "prioritizeBusinessCatalog": true,
-        "rankingStrategy": "score_hibrido",
-        "maxItemsInAiPrompt": 5,
-        "autoSyncOnConnect": true,
-        "autoDetectOfferMentions": true,
-        "onlyInStock": true
-      },
-      "pixWebhookConfig": {
-        "enabled": true,
-        "provider": "efi",
-        "maskedSecret": "pixwh_8c••••••••682a",
-        "secretConfigured": true,
-        "autoMarkInvoicePaid": true,
-        "autoMoveLeadToClosed": true,
-        "autoSendWhatsAppReceipt": true,
-        "strictAmountCheck": true,
-        "updatedAt": "2026-12-12T11:36:24.274Z"
-      },
-      "pixWebhookLogs": [],
-      "platformConfig": {
-        "trainingItems": [
-          {
-            "id": "qa-1",
-            "question": "Vocês enviam simulação personalizada de Consórcios & Crédito direto no WhatsApp?",
-            "suggestedAnswer": "Sim! Na Ferreiraengenharia, preparamos sua simulação em card visual e já enviamos as melhores condições pelo WhatsApp em minutos.",
-            "category": "Atendimento",
-            "confidence": 92,
-            "status": "pending",
-            "sourceLeadName": "Lead Recente",
-            "createdAt": "2026-12-12T12:45:21.777Z"
-          },
-          {
-            "id": "qa-2",
-            "question": "Posso pagar a entrada ou contratação via PIX com confirmação na hora?",
-            "suggestedAnswer": "Sim, aceitamos PIX com confirmação instantânea por webhook e emissão imediata do comprovante.",
-            "category": "Pagamentos",
-            "confidence": 95,
-            "status": "pending",
-            "sourceLeadName": "Lead Recente",
-            "createdAt": "2026-12-12T12:45:21.777Z"
-          },
-          {
-            "id": "qa-3",
-            "question": "Vocês atendem fora do horário comercial ou por áudio?",
-            "suggestedAnswer": "Nosso assistente responde 24 horas por texto e áudio, e agenda retorno prioritário com especialista quando necessário.",
-            "category": "Horários",
-            "confidence": 89,
-            "status": "approved",
-            "createdAt": "2026-12-12T12:45:21.777Z"
-          }
-        ],
-        "agentTeam": [
-          {
-            "id": "agent-triagem",
-            "name": "Bia · Triagem & Boas-vindas",
-            "role": "Recepção e Qualificação",
-            "objective": "Receber novos contatos da Ferreiraengenharia, identificar perfil e direcionar para o especialista ideal.",
-            "prompt": "Você é a recepcionista consultiva da Ferreiraengenharia (Consórcios & Crédito). Cumprimente pelo nome, entenda a necessidade principal e transfira para Vendas quando houver interesse em valores ou para Agendamento quando o cliente pedir reunião.",
-            "handoffTriggers": [
-              "preço",
-              "valor",
-              "simulação",
-              "orçamento",
-              "catálogo",
-              "pix",
-              "comprar"
-            ],
-            "handoffTargetId": "agent-vendas",
-            "isEntryAgent": true,
-            "enabled": true
-          },
-          {
-            "id": "agent-vendas",
-            "name": "Lucas · Especialista Comercial",
-            "role": "Propostas, Catálogo e Fechamento",
-            "objective": "Apresentar itens ranqueados do catálogo, simular condições e enviar PIX.",
-            "prompt": "Você é especialista comercial da Ferreiraengenharia. Apresente valores claros, destaque os itens mais vendidos do catálogo e conduza para fechamento ou reunião.",
-            "handoffTriggers": [
-              "agendar",
-              "reunião",
-              "horário",
-              "visita",
-              "calendar",
-              "call"
-            ],
-            "handoffTargetId": "agent-agenda",
-            "isEntryAgent": false,
-            "enabled": true
-          },
-          {
-            "id": "agent-agenda",
-            "name": "Clara · Agenda & Pós-venda",
-            "role": "Google Calendar e Suporte",
-            "objective": "Verificar horários livres, confirmar reuniões e enviar lembretes no WhatsApp.",
-            "prompt": "Você cuida da agenda e pós-venda da Ferreiraengenharia. Confirme data, horário e envie lembrete com o link da chamada no WhatsApp.",
-            "handoffTriggers": [
-              "falar com humano",
-              "gerente",
-              "reclamação",
-              "cancelar"
-            ],
-            "isEntryAgent": false,
-            "enabled": true
-          }
-        ],
-        "customFunnel": [
-          {
-            "id": "novo",
-            "name": "Novo",
-            "color": "#64748b",
-            "aiHint": "Mover quando o contato iniciar a conversa ou pedir primeiras informações.",
-            "order": 0
-          },
-          {
-            "id": "qualificado",
-            "name": "Qualificado",
-            "color": "#0284c7",
-            "aiHint": "Mover quando o lead informar necessidade, orçamento ou categoria de interesse.",
-            "order": 1
-          },
-          {
-            "id": "simulacao",
-            "name": "Simulação",
-            "color": "#d97706",
-            "aiHint": "Mover após enviar simulação, orçamento ou item ranqueado do catálogo.",
-            "order": 2
-          },
-          {
-            "id": "proposta",
-            "name": "Proposta",
-            "color": "#7c3aed",
-            "aiHint": "Mover quando o lead pedir fechamento, card PNG, agendamento ou link PIX.",
-            "order": 3
-          },
-          {
-            "id": "fechado",
-            "name": "Fechado",
-            "color": "#059669",
-            "aiHint": "Mover após confirmação de pagamento PIX ou aprovação final do cliente.",
-            "order": 4
-          }
-        ],
-        "handoff": {
-          "pauseOnHumanRequest": true,
-          "pauseDuration": "24h",
-          "includeConversationSummary": true,
-          "alertWhatsAppNumber": "",
-          "alertOnCriticalErrors": true,
-          "customRules": "Transferir para atendimento humano quando o lead solicitar negociação de desconto acima da tabela, reclamar de cobrança ou pedir ligação imediata.",
-          "disableOnManualOutbound": false
-        },
-        "numberFilters": {
-          "mode": "all",
-          "onlyRespondList": [],
-          "neverRespondList": []
-        },
-        "groups": {
-          "respondOnMention": false,
-          "mentionKeywords": [
-            "@bot",
-            "@ia",
-            "ferreiraengenharia"
-          ],
-          "bypassOnlyRespondForMentions": true,
-          "scheduledPosts": [
-            {
-              "id": "gpost-1",
-              "groupName": "Grupo VIP Clientes",
-              "groupJid": "120363000000000000@g.us",
-              "message": "Bom dia! Condições atualizadas da Ferreiraengenharia disponíveis hoje. Responda @bot para simular agora.",
-              "cronExpression": "0 9 * * 1-5",
-              "enabled": false
-            }
-          ]
-        },
-        "aiRuntime": {
-          "selectedModel": "gemini-4-hydrogen",
-          "gptVerbosity": "medium",
-          "gptReasoning": "minimal",
-          "geminiThinkingLevel": "medium",
-          "geminiMediaResolution": "medium",
-          "enableWebSearch": true,
-          "enableFileSearch": true,
-          "cancelOnNewMessage": true,
-          "singleMessageMode": false,
-          "markMessagesAsRead": true,
-          "includeContactName": true,
-          "audioAsTool": true,
-          "separateLinksFromAudio": true,
-          "responseDelaySec": 2,
-          "timezone": "America/Sao_Paulo"
-        },
-        "calendar": {
-          "connected": true,
-          "calendarEmail": "agenda@ferreiraengenharia.com.br",
-          "customEventTitle": "Reunião Comercial — Ferreiraengenharia",
-          "confirmationMessage": "Agendamento confirmado! Enviaremos um lembrete automático aqui no WhatsApp antes da reunião com o link da chamada.",
-          "requireCustomerEmail": false,
-          "whatsappReminderEnabled": true,
-          "reminderMinutesBefore": 30,
-          "workingHoursStart": "09:00",
-          "workingHoursEnd": "18:00",
-          "slotDurationMinutes": 30,
-          "events": [
-            {
-              "id": "cal-evt-1",
-              "customerName": "Mariana Costa",
-              "customerPhone": "+55 11 98765-4321",
-              "customerEmail": "mariana@exemplo.com.br",
-              "title": "Apresentação de Proposta — Ferreiraengenharia",
-              "dateIso": "2026-12-12",
-              "timeSlot": "14:30",
-              "meetingLink": "https://meet.google.com/zap-demo-01",
-              "status": "agendada"
-            },
-            {
-              "id": "cal-evt-2",
-              "customerName": "Carlos Henrique",
-              "customerPhone": "+55 11 97123-8899",
-              "title": "Alinhamento Comercial — Ferreiraengenharia",
-              "dateIso": "2026-12-12",
-              "timeSlot": "16:00",
-              "meetingLink": "https://meet.google.com/zap-demo-02",
-              "status": "lembrete_enviado",
-              "reminderSentAt": "2026-12-12T12:45:21.778Z"
-            }
-          ]
-        },
-        "externalTools": [
-          {
-            "id": "tool-1",
-            "name": "Consultar Disponibilidade / Tabela",
-            "description": "Consulta disponibilidade e preço atualizado no ERP externo da empresa.",
-            "method": "GET",
-            "url": "https://api.exemplo-erp.com.br/v1/catalogo/disponibilidade",
-            "enabled": false
-          }
-        ],
-        "mcp": {
-          "enabled": true,
-          "tokenMasked": "mcp_live••••b23d",
-          "allowedTools": [
-            "list_conversations",
-            "read_messages",
-            "send_reply",
-            "toggle_ai_pause",
-            "update_agent_prompt"
-          ],
-          "callsCount": 0
-        },
-        "followUp": {
-          "enabled": true,
-          "stalledThresholdHours": 6,
-          "maxAttempts": 3,
-          "quietHoursStart": "21:00",
-          "quietHoursEnd": "08:00",
-          "strategyPrompt": "Retome conversas paradas de forma cordial, citando a última dúvida ou proposta enviada e oferecendo um próximo passo simples.",
-          "history": []
-        },
-        "broadcastCampaigns": [
-          {
-            "id": "camp-sched-1-consorcio",
-            "name": "Retomada de Simulação & Proposta",
-            "targetStages": [
-              "simulacao",
-              "proposta"
-            ],
-            "targetCategories": [],
-            "onlyActiveAiLeads": false,
-            "sessionId": "sess-1",
-            "messageTemplate": "Oi *{{primeiro_nome}}*! Passando para avisar que sua condição de *{{categoria}}* no valor de *{{valor}}* (prazo de {{prazo}} meses) na *{{empresa}}* continua reservada.\n\nConseguimos liberar uma condição especial para fechamento nesta semana. Quer que eu atualize sua proposta agora?",
-            "scheduledDateIso": "2026-12-13",
-            "scheduledTimeSlot": "10:00",
-            "scheduledAtIso": "2026-12-13T10:00:00",
-            "timezone": "America/Sao_Paulo",
-            "throttleDelaySec": 5,
-            "status": "agendada",
-            "createdAt": "2026-12-12T12:45:21.778Z",
-            "totalTargeted": 2,
-            "sentCount": 0,
-            "deliveredCount": 0,
-            "recipientLogs": []
-          },
-          {
-            "id": "camp-sched-2-consorcio",
-            "name": "Aquecimento — Novo e Qualificado",
-            "targetStages": [
-              "novo",
-              "qualificado"
-            ],
-            "targetCategories": [],
-            "onlyActiveAiLeads": true,
-            "sessionId": "sess-1",
-            "messageTemplate": "Olá *{{primeiro_nome}}*, tudo bem? Aqui é da equipe *{{empresa}}*.\n\nVi que você demonstrou interesse em *{{categoria}}* ({{valor}}). Separamos horários prioritários hoje para tirar suas dúvidas e montar seu planejamento personalizado.\n\nPrefere que eu te envie um resumo por aqui agora?",
-            "scheduledDateIso": "2026-12-14",
-            "scheduledTimeSlot": "14:30",
-            "scheduledAtIso": "2026-12-14T14:30:00",
-            "timezone": "America/Sao_Paulo",
-            "throttleDelaySec": 8,
-            "status": "agendada",
-            "createdAt": "2026-12-12T12:45:21.778Z",
-            "totalTargeted": 0,
-            "sentCount": 0,
-            "deliveredCount": 0,
-            "recipientLogs": []
-          },
-          {
-            "id": "camp-done-1-consorcio",
-            "name": "Plantão de Condições Especiais (Consórcios & Crédito)",
-            "targetStages": [
-              "simulacao",
-              "proposta"
-            ],
-            "targetCategories": [],
-            "onlyActiveAiLeads": false,
-            "sessionId": "sess-1",
-            "messageTemplate": "Oi *{{primeiro_nome}}*! Passando para avisar que sua condição de *{{categoria}}* no valor de *{{valor}}* (prazo de {{prazo}} meses) na *{{empresa}}* continua reservada.\n\nConseguimos liberar uma condição especial para fechamento nesta semana. Quer que eu atualize sua proposta agora?",
-            "scheduledDateIso": "2026-12-11",
-            "scheduledTimeSlot": "15:00",
-            "scheduledAtIso": "2026-12-11T15:00:00",
-            "timezone": "America/Sao_Paulo",
-            "throttleDelaySec": 5,
-            "status": "concluida",
-            "createdAt": "2026-12-11T12:45:21.778Z",
-            "dispatchedAt": "2026-12-11T12:45:21.778Z",
-            "totalTargeted": 2,
-            "sentCount": 2,
-            "deliveredCount": 2,
-            "recipientLogs": [
-              {
-                "leadId": "con-101",
-                "leadName": "Mariana Alencar",
-                "leadPhone": "+55 11 99812-4410",
-                "stage": "simulacao",
-                "renderedMessage": "Oi *Mariana*! Passando para avisar que sua condição de *Imóvel* no valor de *R$ 450.000,00* (prazo de 200 meses) na *Ferreiraengenharia* continua reservada.\n\nConseguimos liberar uma condição especial para fechamento nesta semana. Quer que eu atualize sua proposta agora?",
-                "status": "sent",
-                "whatsappDelivered": true,
-                "sentAt": "2026-12-11T12:45:21.778Z"
-              },
-              {
-                "leadId": "con-102",
-                "leadName": "Rafael Mendes",
-                "leadPhone": "+55 51 98199-5600",
-                "stage": "proposta",
-                "renderedMessage": "Oi *Rafael*! Passando para avisar que sua condição de *Automóvel* no valor de *R$ 140.000,00* (prazo de 84 meses) na *Ferreiraengenharia* continua reservada.\n\nConseguimos liberar uma condição especial para fechamento nesta semana. Quer que eu atualize sua proposta agora?",
-                "status": "sent",
-                "whatsappDelivered": true,
-                "sentAt": "2026-12-11T12:45:21.778Z"
-              }
-            ]
-          }
-        ]
-      }
-    },
-    {
-      "id": "tenant-clinica-sorriso-prime-7811",
-      "slug": "clinica-sorriso-prime-7811",
-      "companyName": "Advocacia & Escritórios Jurídicos",
-      "ownerName": "Dra. Helena Rocha",
-      "ownerEmail": "helena@sorrisoprime.com.br",
-      "ownerPhone": "(11) 98765-4321",
-      "nicheId": "advocacia",
-      "planId": "trial",
-      "licenseKey": "ZAP-2NW9-DZNF-E55T",
-      "licenseStatus": "trial",
-      "graceHours": 72,
-      "createdAt": "2026-12-10T11:11:37.811Z",
-      "expiresAt": "2026-12-24T11:11:37.811Z",
-      "knowledgeBase": {
-        "profile": {
-          "cityRegion": "Campinas - SP",
-          "differentials": "Scanner 3D próprio e parcelamento facilitado no PIX",
-          "productsServicesSummary": "Implantes dentários, lentes de contato e harmonização facial",
-          "businessHours": "Seg a Sab, 08h às 19h",
-          "communicationTone": "consultivo",
-          "websiteUrl": "https://example.com/",
-          "socialLinks": {
-            "instagram": "https://www.instagram.com/sorrisoprime"
-          },
-          "referenceUrls": [
-            "https://example.org/"
-          ]
-        },
-        "sources": [
-          {
-            "id": "src-1796901097827-0",
-            "url": "https://example.com/",
-            "sourceType": "website",
-            "label": "Site oficial",
-            "status": "varrido",
-            "httpStatus": 200,
-            "title": "Example Domain",
-            "headings": [],
-            "excerpt": "Example Domain This domain is for use in documentation examples without needing permission. This is not a service; avoid relying on it for testing and monitoring purposes.",
-            "keywords": [
-              "domain",
-              "example",
-              "avoid",
-              "documentation",
-              "examples",
-              "monitoring",
-              "needing",
-              "permission",
-              "purposes",
-              "relying"
-            ],
-            "scannedAt": "2026-12-10T11:11:37.827Z"
-          },
-          {
-            "id": "src-1796901097829-1",
-            "url": "https://www.instagram.com/sorrisoprime",
-            "sourceType": "instagram",
-            "label": "Instagram",
-            "status": "parcial",
-            "httpStatus": 200,
-            "title": "Perfil oficial Instagram",
-            "description": "Rede social exigiu login na leitura automática; canal oficial indexado na identidade da empresa.",
-            "headings": [],
-            "keywords": [],
-            "scannedAt": "2026-12-10T11:11:37.829Z"
-          },
-          {
-            "id": "src-1796901097829-2",
-            "url": "https://example.org/",
-            "sourceType": "pagina_relacionada",
-            "label": "Página relacionada",
-            "status": "varrido",
-            "httpStatus": 200,
-            "title": "Example Domain",
-            "headings": [],
-            "excerpt": "Example Domain This domain is for use in documentation examples without needing permission. This is not a service; avoid relying on it for testing and monitoring purposes.",
-            "keywords": [
-              "domain",
-              "example",
-              "avoid",
-              "documentation",
-              "examples",
-              "monitoring",
-              "needing",
-              "permission",
-              "purposes",
-              "relying"
-            ],
-            "scannedAt": "2026-12-10T11:11:37.829Z"
-          }
-        ],
-        "operationalBriefing": "Empresa: Clinica Sorriso Prime · Região: Campinas - SP.\nAtuação: Consórcios & Crédito. Horário: Seg a Sab, 08h às 19h.\nOferta principal: Implantes dentários, lentes de contato e harmonização facial\nDiferenciais competitivos: Scanner 3D próprio e parcelamento facilitado no PIX\nSite oficial: https://example.com/\nPresença social mapeada: instagram: https://www.instagram.com/sorrisoprime\nFonte [Site oficial]: \"Example Domain\" — Example Domain This domain is for use in documentation examples without needing permission. This is not a service; avoid relying on it for testing and monitoring purposes.\nFonte [Instagram]: \"Perfil oficial Instagram\" — Rede social exigiu login na leitura automática; canal oficial indexado na identidade da empresa.\nFonte [Página relacionada]: \"Example Domain\" — Example Domain This domain is for use in documentation examples without needing permission. This is not a service; avoid relying on it for testing and monitoring purposes.",
-        "leadHandlingGuidelines": [
-          "Adotar tom de voz \"Consultivo e especialista\": Faz perguntas de diagnóstico, educa o lead e conduz para fechamento seguro.",
-          "Representar fielmente a empresa Clinica Sorriso Prime com base no portfólio, diferenciais e fontes oficiais varridas.",
-          "Reforçar diferenciais reais ao contornar objeções: Scanner 3D próprio e parcelamento facilitado no PIX.",
-          "Contextualizar atendimento e disponibilidade para a praça/região: Campinas - SP.",
-          "Informar corretamente o horário de atendimento (Seg a Sab, 08h às 19h) quando solicitado.",
-          "Utilizar argumentos, termos e referências coletadas de 3 fonte(s) pública(s) da empresa e páginas relacionadas sem inventar preços ou condições não confirmadas."
-        ],
-        "extractedKeywords": [
-          "domain",
-          "example",
-          "avoid",
-          "documentation",
-          "examples",
-          "monitoring",
-          "needing",
-          "oficial",
-          "permission",
-          "purposes",
-          "relying",
-          "automatica",
-          "canal",
-          "dentarios"
-        ],
-        "scanStatus": "parcial",
-        "lastScannedAt": "2026-12-10T11:11:37.827Z",
-        "lastScanSummary": "Varredura concluída: 2 página(s) varrida(s) · 1 perfil(is) indexado(s). Inteligência operacional atualizada."
-      },
-      "telemetry": {
-        "messagesText": 2,
-        "audiosProcessed": 0,
-        "imagesProcessed": 0,
-        "leadsTotal": 2,
-        "activeSessions": 0,
-        "aiRepliesCount": 0,
-        "avgLatencyMs": 420,
-        "uptimePercent": 100,
-        "lastHeartbeatAt": "2026-12-10T22:15:22.988Z",
-        "agentVersion": "2.5.0"
-      },
-      "aiKeys": [],
-      "catalogItems": [
-        {
-          "id": "cat-advocacia-1",
-          "externalProductId": "wab_advocacia_101",
-          "retailerId": "ADV-PREV-01",
-          "name": "Planejamento Previdenciário Completo + Cálculo INSS",
-          "description": "Análise de CNIS, simulação de melhor regra de aposentadoria e parecer jurídico.",
-          "category": "Previdenciário",
-          "priceBRL": 2800,
-          "currency": "BRL",
-          "availability": "in_stock",
-          "isHidden": false,
-          "source": "whatsapp_business_sync",
-          "manualPriority": 92,
-          "offersCount": 54,
-          "clicksCount": 40,
-          "salesCount": 18,
-          "revenueBRL": 50400,
-          "syncedAt": "2026-12-10T21:55:59.928Z"
-        },
-        {
-          "id": "cat-advocacia-2",
-          "externalProductId": "wab_advocacia_102",
-          "retailerId": "ADV-EMP-02",
-          "name": "Assessoria Jurídica Empresarial Mensal",
-          "description": "Contratos, preventivo trabalhista, revisão societária e suporte direto no WhatsApp.",
-          "category": "Empresarial",
-          "priceBRL": 3900,
-          "currency": "BRL",
-          "availability": "in_stock",
-          "isHidden": false,
-          "source": "whatsapp_business_sync",
-          "manualPriority": 86,
-          "offersCount": 38,
-          "clicksCount": 25,
-          "salesCount": 11,
-          "revenueBRL": 42900,
-          "syncedAt": "2026-12-10T21:55:59.928Z"
-        },
-        {
-          "id": "cat-advocacia-3",
-          "externalProductId": "wab_advocacia_103",
-          "retailerId": "ADV-TRAB-03",
-          "name": "Diagnóstico e Defesa Trabalhista Estratégica",
-          "description": "Auditoria de passivo, cálculos rescisórios e representação em audiência.",
-          "category": "Trabalhista",
-          "priceBRL": 4500,
-          "currency": "BRL",
-          "availability": "in_stock",
-          "isHidden": false,
-          "source": "whatsapp_business_sync",
-          "manualPriority": 75,
-          "offersCount": 27,
-          "clicksCount": 19,
-          "salesCount": 7,
-          "revenueBRL": 31500,
-          "syncedAt": "2026-12-10T21:55:59.928Z"
-        },
-        {
-          "id": "cat-advocacia-4",
-          "externalProductId": "wab_advocacia_104",
-          "retailerId": "ADV-CONS-04",
-          "name": "Consulta Jurídica Especializada (60 min)",
-          "description": "Atendimento online ou presencial com diagnóstico imediato do caso.",
-          "category": "Consulta",
-          "priceBRL": 550,
-          "currency": "BRL",
-          "availability": "in_stock",
-          "isHidden": false,
-          "source": "whatsapp_business_sync",
-          "manualPriority": 64,
-          "offersCount": 49,
-          "clicksCount": 33,
-          "salesCount": 16,
-          "revenueBRL": 8800,
-          "syncedAt": "2026-12-10T21:55:59.928Z"
-        }
-      ],
-      "catalogConfig": {
-        "prioritizeBusinessCatalog": true,
-        "rankingStrategy": "score_hibrido",
-        "maxItemsInAiPrompt": 5,
-        "autoSyncOnConnect": true,
-        "autoDetectOfferMentions": true,
-        "onlyInStock": true
-      },
-      "pixWebhookConfig": {
-        "enabled": true,
-        "provider": "efi",
-        "maskedSecret": "pixwh_ef••••••••90fa",
-        "secretConfigured": true,
-        "autoMarkInvoicePaid": true,
-        "autoMoveLeadToClosed": true,
-        "autoSendWhatsAppReceipt": true,
-        "strictAmountCheck": true,
-        "updatedAt": "2026-12-10T11:11:37.824Z"
-      },
-      "pixWebhookLogs": [],
-      "platformConfig": {
-        "trainingItems": [
-          {
-            "id": "qa-adv-1",
-            "question": "Posso enviar áudio e foto do meu CNIS ou rescisão para análise inicial?",
-            "suggestedAnswer": "Sim! Na Advocacia & Escritórios Jurídicos, recebemos seu áudio e documentos com total sigilo profissional (OAB), organizamos os fatos principais e já reservamos sua consulta com o advogado especialista.",
-            "category": "Triagem Jurídica",
-            "confidence": 96,
-            "status": "pending",
-            "sourceLeadName": "Cláudia Peixoto",
-            "createdAt": "2026-12-10T21:55:59.929Z"
-          },
-          {
-            "id": "qa-adv-2",
-            "question": "Quanto custa a consulta jurídica e posso pagar via PIX?",
-            "suggestedAnswer": "Os honorários da consulta de diagnóstico são informados com transparência antes do agendamento e podem ser pagos via PIX com confirmação instantânea e envio imediato do link da reunião.",
-            "category": "Honorários & PIX",
-            "confidence": 94,
-            "status": "pending",
-            "sourceLeadName": "Lead Recente",
-            "createdAt": "2026-12-10T21:55:59.929Z"
-          },
-          {
-            "id": "qa-adv-3",
-            "question": "Vocês atendem clientes de outras cidades por videochamada?",
-            "suggestedAnswer": "Sim, realizamos consultas online em todo o Brasil via Google Meet com lembrete automático no WhatsApp antes da reunião.",
-            "category": "Atendimento Online",
-            "confidence": 93,
-            "status": "approved",
-            "createdAt": "2026-12-10T21:55:59.929Z"
-          }
-        ],
-        "agentTeam": [
-          {
-            "id": "agent-adv-triagem",
-            "name": "Dra. Sofia · Triagem Jurídica OAB",
-            "role": "Recepção Ética e Qualificação de Casos",
-            "objective": "Acolher novos clientes da Advocacia & Escritórios Jurídicos com sobriedade e sigilo, identificar a área jurídica e coletar fatos iniciais.",
-            "prompt": "Você é a assistente de triagem jurídica da Advocacia & Escritórios Jurídicos. Responda com empatia, clareza e rigor ético (Provimento OAB 205/2021), sem prometer resultado de causa. Ouça áudios, identifique se o caso é Trabalhista, Previdenciário, Família/Cível ou Empresarial e conduza para envio de documentos ou consulta.",
-            "handoffTriggers": [
-              "cnis",
-              "ctps",
-              "documento",
-              "rescisão",
-              "intimação",
-              "contrato",
-              "pdf",
-              "foto"
-            ],
-            "handoffTargetId": "agent-adv-docs",
-            "isEntryAgent": true,
-            "enabled": true
-          },
-          {
-            "id": "agent-adv-docs",
-            "name": "Dr. Rafael · Documentos & Viabilidade",
-            "role": "Análise de CNIS, CTPS e Prints",
-            "objective": "Receber documentos e fotos, listar comprovantes faltantes e preparar o dossiê para o advogado.",
-            "prompt": "Você organiza a documentação inicial na Advocacia & Escritórios Jurídicos. Interprete fotos de CNIS, CTPS, TRCT, contratos ou intimações, confirme recebimento com sigilo, solicite eventuais documentos faltantes e encaminhe para agendamento da consulta.",
-            "handoffTriggers": [
-              "agendar",
-              "consulta",
-              "reunião",
-              "horário",
-              "pix",
-              "honorários",
-              "valor"
-            ],
-            "handoffTargetId": "agent-adv-agenda",
-            "isEntryAgent": false,
-            "enabled": true
-          },
-          {
-            "id": "agent-adv-agenda",
-            "name": "Clara · Agenda & Honorários PIX",
-            "role": "Google Calendar e Cobrança de Consultas",
-            "objective": "Agendar consultas online/presenciais, enviar lembrete no WhatsApp e cobrar consulta/sinal via PIX.",
-            "prompt": "Você gerencia a agenda de consultas e honorários iniciais da Advocacia & Escritórios Jurídicos. Confirme data e horário disponíveis, emita link PIX quando aplicável e garanta lembrete no WhatsApp antes da reunião.",
-            "handoffTriggers": [
-              "falar com advogado",
-              "urgência",
-              "audiência hoje",
-              "reclamação"
-            ],
-            "isEntryAgent": false,
-            "enabled": true
-          }
-        ],
-        "customFunnel": [
-          {
-            "id": "novo",
-            "name": "Novo Caso",
-            "color": "#64748b",
-            "aiHint": "Mover quando o contato iniciar a conversa ou pedir primeiras informações.",
-            "order": 0
-          },
-          {
-            "id": "qualificado",
-            "name": "Triagem Docs",
-            "color": "#0284c7",
-            "aiHint": "Mover quando o lead informar necessidade, orçamento ou categoria de interesse.",
-            "order": 1
-          },
-          {
-            "id": "simulacao",
-            "name": "Reunião",
-            "color": "#d97706",
-            "aiHint": "Mover após enviar simulação, orçamento ou item ranqueado do catálogo.",
-            "order": 2
-          },
-          {
-            "id": "proposta",
-            "name": "Contrato",
-            "color": "#7c3aed",
-            "aiHint": "Mover quando o lead pedir fechamento, card PNG, agendamento ou link PIX.",
-            "order": 3
-          },
-          {
-            "id": "fechado",
-            "name": "Cliente Ativo",
-            "color": "#059669",
-            "aiHint": "Mover após confirmação de pagamento PIX ou aprovação final do cliente.",
-            "order": 4
-          }
-        ],
-        "handoff": {
-          "pauseOnHumanRequest": true,
-          "pauseDuration": "24h",
-          "includeConversationSummary": true,
-          "alertWhatsAppNumber": "",
-          "alertOnCriticalErrors": true,
-          "customRules": "Transferir para atendimento humano quando o lead solicitar negociação de desconto acima da tabela, reclamar de cobrança ou pedir ligação imediata.",
-          "disableOnManualOutbound": false
-        },
-        "numberFilters": {
-          "mode": "all",
-          "onlyRespondList": [],
-          "neverRespondList": []
-        },
-        "groups": {
-          "respondOnMention": false,
-          "mentionKeywords": [
-            "@bot",
-            "@ia",
-            "advocacia"
-          ],
-          "bypassOnlyRespondForMentions": true,
-          "scheduledPosts": [
-            {
-              "id": "gpost-1",
-              "groupName": "Grupo VIP Clientes",
-              "groupJid": "120363000000000000@g.us",
-              "message": "Bom dia! Condições atualizadas da Advocacia & Escritórios Jurídicos disponíveis hoje. Responda @bot para simular agora.",
-              "cronExpression": "0 9 * * 1-5",
-              "enabled": false
-            }
-          ]
-        },
-        "aiRuntime": {
-          "selectedModel": "gemini-4-hydrogen",
-          "gptVerbosity": "medium",
-          "gptReasoning": "minimal",
-          "geminiThinkingLevel": "medium",
-          "geminiMediaResolution": "medium",
-          "enableWebSearch": true,
-          "enableFileSearch": true,
-          "cancelOnNewMessage": true,
-          "singleMessageMode": false,
-          "markMessagesAsRead": true,
-          "includeContactName": true,
-          "audioAsTool": true,
-          "separateLinksFromAudio": true,
-          "responseDelaySec": 2,
-          "timezone": "America/Sao_Paulo"
-        },
-        "calendar": {
-          "connected": true,
-          "calendarEmail": "agenda@advocaciaescritriosjurdicos.com.br",
-          "customEventTitle": "Reunião Comercial — Advocacia & Escritórios Jurídicos",
-          "confirmationMessage": "Agendamento confirmado! Enviaremos um lembrete automático aqui no WhatsApp antes da reunião com o link da chamada.",
-          "requireCustomerEmail": false,
-          "whatsappReminderEnabled": true,
-          "reminderMinutesBefore": 30,
-          "workingHoursStart": "09:00",
-          "workingHoursEnd": "18:00",
-          "slotDurationMinutes": 30,
-          "events": [
-            {
-              "id": "cal-evt-1",
-              "customerName": "Mariana Costa",
-              "customerPhone": "+55 11 98765-4321",
-              "customerEmail": "mariana@exemplo.com.br",
-              "title": "Apresentação de Proposta — Advocacia & Escritórios Jurídicos",
-              "dateIso": "2026-12-10",
-              "timeSlot": "14:30",
-              "meetingLink": "https://meet.google.com/zap-demo-01",
-              "status": "agendada"
-            },
-            {
-              "id": "cal-evt-2",
-              "customerName": "Carlos Henrique",
-              "customerPhone": "+55 11 97123-8899",
-              "title": "Alinhamento Comercial — Advocacia & Escritórios Jurídicos",
-              "dateIso": "2026-12-10",
-              "timeSlot": "16:00",
-              "meetingLink": "https://meet.google.com/zap-demo-02",
-              "status": "lembrete_enviado",
-              "reminderSentAt": "2026-12-10T21:55:59.929Z"
-            }
-          ]
-        },
-        "externalTools": [
-          {
-            "id": "tool-1",
-            "name": "Consultar Disponibilidade / Tabela",
-            "description": "Consulta disponibilidade e preço atualizado no ERP externo da empresa.",
-            "method": "GET",
-            "url": "https://api.exemplo-erp.com.br/v1/catalogo/disponibilidade",
-            "enabled": false
-          }
-        ],
-        "mcp": {
-          "enabled": true,
-          "tokenMasked": "mcp_live••••dd8a",
-          "allowedTools": [
-            "list_conversations",
-            "read_messages",
-            "send_reply",
-            "toggle_ai_pause",
-            "update_agent_prompt"
-          ],
-          "callsCount": 0
-        },
-        "followUp": {
-          "enabled": true,
-          "stalledThresholdHours": 6,
-          "maxAttempts": 3,
-          "quietHoursStart": "21:00",
-          "quietHoursEnd": "08:00",
-          "strategyPrompt": "Retome conversas paradas de forma cordial, citando a última dúvida ou proposta enviada e oferecendo um próximo passo simples.",
-          "history": []
-        },
-        "customMessageTemplates": []
-      },
-      "webhooks": []
-    },
-    {
-      "id": "tenant-solar-horizonte-engenharia-8869",
-      "slug": "solar-horizonte-engenharia-8869",
-      "companyName": "Solar Horizonte Engenharia",
-      "ownerName": "Marcos Lima",
-      "ownerEmail": "marcos@solarhorizonte.com.br",
-      "ownerPhone": "(41) 99888-7766",
-      "nicheId": "energia_solar",
-      "planId": "trial",
-      "licenseKey": "ZAP-EW7F-KRFC-6X6P",
-      "licenseStatus": "trial",
-      "graceHours": 72,
-      "createdAt": "2026-12-10T11:09:58.869Z",
-      "expiresAt": "2026-12-24T11:09:58.869Z",
-      "knowledgeBase": {
-        "profile": {
-          "cityRegion": "Curitiba - PR",
-          "differentials": "25 anos de garantia nos módulos e homologação Copel inclusa",
-          "productsServicesSummary": "Projetos fotovoltaicos residenciais e industriais chave na mão",
-          "businessHours": "Seg a Sex, 08h às 18h",
-          "communicationTone": "consultivo",
-          "websiteUrl": "https://example.com/",
-          "socialLinks": {
-            "instagram": "https://www.instagram.com/solarhorizonte",
-            "linkedin": "https://www.linkedin.com/company/solar-horizonte"
-          },
-          "referenceUrls": [
-            "https://example.org/"
-          ]
-        },
-        "sources": [
-          {
-            "id": "src-1796900998879-0",
-            "url": "https://example.com/",
-            "sourceType": "website",
-            "label": "Site oficial",
-            "status": "varrido",
-            "httpStatus": 200,
-            "title": "Example Domain",
-            "headings": [],
-            "excerpt": "Example Domain This domain is for use in documentation examples without needing permission. This is not a service; avoid relying on it for testing and monitoring purposes.",
-            "keywords": [
-              "domain",
-              "example",
-              "avoid",
-              "documentation",
-              "examples",
-              "monitoring",
-              "needing",
-              "permission",
-              "purposes",
-              "relying"
-            ],
-            "scannedAt": "2026-12-10T11:09:58.879Z"
-          },
-          {
-            "id": "src-1796900998882-1",
-            "url": "https://www.instagram.com/accounts/login/?next=https%3A%2F%2Fwww.instagram.com%2Fsolarhorizonte&is_from_rle",
-            "sourceType": "instagram",
-            "label": "Instagram",
-            "status": "varrido",
-            "httpStatus": 200,
-            "title": "Entrar • Instagram",
-            "description": "Bem-vindo novamente ao Instagram. Cadastre-se para conferir o que seus amigos, familiares e interesses est&#xe3;o capturando e compartilhando pelo mundo.",
-            "headings": [],
-            "excerpt": "Entrar • Instagram {\"require\":[[\"Bootloader\",\"handlePayload\",null,[{\"consistency\":{\"rev\":1058321747},\"rsrcMap\":{\"BFfXYK1\":{\"type\":\"js\",\"src\":\"https:\\/\\/static.cdninstagram.com\\/rsrc.php\\/v4\\/ys\\/r\\/OqWWP7XTFej.js\",\"c\":1,\"p\":\":276\",\"m\":\"1058321747_main\"},\"v2VZEqW\":{\"type\":\"js\",\"src\":\"https:\\/\\/static.cdninstagram.com\\/rsrc.php\\/v4\\/yM\\/r\\/nXQEAduGdjq.js\",\"c\":1,\"p\":\":307\",\"m\":\"1058321747_main\"},\"3lfhYpG\":{\"type\":\"js\",\"src\":\"https:\\/\\/static.cdninstagram.com\\/rsrc.php\\/v4\\/yI\\/r\\/rS-cRdYAzjt.js\",\"c\":1,\"p\":\":112\",\"m\":\"",
-            "keywords": [
-              "cdninstagram",
-              "static",
-              "type",
-              "main",
-              "rsrc",
-              "instagram",
-              "cross",
-              "10ezz81",
-              "1rceo5agphz",
-              "3kmiohn2t2"
-            ],
-            "scannedAt": "2026-12-10T11:09:58.882Z"
-          },
-          {
-            "id": "src-1796900998882-2",
-            "url": "https://www.linkedin.com/company/solar-horizonte",
-            "sourceType": "linkedin",
-            "label": "LinkedIn",
-            "status": "parcial",
-            "httpStatus": 429,
-            "title": "Perfil oficial LinkedIn",
-            "description": "Rede social protegida contra leitura direta (HTTP 429); canal oficial indexado para referência da IA.",
-            "headings": [],
-            "keywords": [],
-            "scannedAt": "2026-12-10T11:09:58.882Z"
-          },
-          {
-            "id": "src-1796900998883-3",
-            "url": "https://example.org/",
-            "sourceType": "pagina_relacionada",
-            "label": "Página relacionada",
-            "status": "varrido",
-            "httpStatus": 200,
-            "title": "Example Domain",
-            "headings": [],
-            "excerpt": "Example Domain This domain is for use in documentation examples without needing permission. This is not a service; avoid relying on it for testing and monitoring purposes.",
-            "keywords": [
-              "domain",
-              "example",
-              "avoid",
-              "documentation",
-              "examples",
-              "monitoring",
-              "needing",
-              "permission",
-              "purposes",
-              "relying"
-            ],
-            "scannedAt": "2026-12-10T11:09:58.883Z"
-          }
-        ],
-        "operationalBriefing": "Empresa: Solar Horizonte Engenharia · Região: Curitiba - PR.\nAtuação: Consórcios & Crédito. Horário: Seg a Sex, 08h às 18h.\nOferta principal: Projetos fotovoltaicos residenciais e industriais chave na mão\nDiferenciais competitivos: 25 anos de garantia nos módulos e homologação Copel inclusa\nSite oficial: https://example.com/\nPresença social mapeada: instagram: https://www.instagram.com/solarhorizonte | linkedin: https://www.linkedin.com/company/solar-horizonte\nFonte [Site oficial]: \"Example Domain\" — Example Domain This domain is for use in documentation examples without needing permission. This is not a service; avoid relying on it for testing and monitoring purposes.\nFonte [Instagram]: \"Entrar • Instagram\" — Bem-vindo novamente ao Instagram. Cadastre-se para conferir o que seus amigos, familiares e interesses est&#xe3;o capturando e compartilhando pelo mundo.\nFonte [LinkedIn]: \"Perfil oficial LinkedIn\" — Rede social protegida contra leitura direta (HTTP 429); canal oficial indexado para referência da IA.\nFonte [Página relacionada]: \"Example Domain\" — Example Domain This domain is for use in documentation examples without needing permission. This is not a service; avoid relying on it for testing and monitoring purposes.",
-        "leadHandlingGuidelines": [
-          "Adotar tom de voz \"Consultivo e especialista\": Faz perguntas de diagnóstico, educa o lead e conduz para fechamento seguro.",
-          "Representar fielmente a empresa Solar Horizonte Engenharia com base no portfólio, diferenciais e fontes oficiais varridas.",
-          "Reforçar diferenciais reais ao contornar objeções: 25 anos de garantia nos módulos e homologação Copel inclusa.",
-          "Contextualizar atendimento e disponibilidade para a praça/região: Curitiba - PR.",
-          "Informar corretamente o horário de atendimento (Seg a Sex, 08h às 18h) quando solicitado.",
-          "Utilizar argumentos, termos e referências coletadas de 4 fonte(s) pública(s) da empresa e páginas relacionadas sem inventar preços ou condições não confirmadas."
-        ],
-        "extractedKeywords": [
-          "domain",
-          "example",
-          "instagram",
-          "avoid",
-          "documentation",
-          "examples",
-          "monitoring",
-          "needing",
-          "oficial",
-          "permission",
-          "purposes",
-          "relying",
-          "10ezz81",
-          "1rceo5agphz"
-        ],
-        "scanStatus": "parcial",
-        "lastScannedAt": "2026-12-10T11:09:58.878Z",
-        "lastScanSummary": "Varredura concluída: 3 página(s) varrida(s) · 1 perfil(is) indexado(s). Inteligência operacional atualizada."
-      },
-      "telemetry": {
-        "messagesText": 4,
-        "audiosProcessed": 0,
-        "imagesProcessed": 0,
-        "leadsTotal": 2,
-        "activeSessions": 0,
-        "aiRepliesCount": 0,
-        "avgLatencyMs": 420,
-        "uptimePercent": 100,
-        "lastHeartbeatAt": "2026-12-11T22:50:31.096Z",
-        "agentVersion": "2.5.0"
-      },
-      "aiKeys": [],
-      "catalogItems": [
-        {
-          "id": "cat-energia_solar-1",
-          "externalProductId": "wab_energia_solar_101",
-          "retailerId": "SOL-RES-6K",
-          "name": "Kit Solar Residencial 6,4 kWp (Economia até R$ 750/mês)",
-          "description": "Inversor híbrido, 12 módulos N-Type 550W, homologação e garantia de 25 anos.",
-          "category": "Residencial",
-          "priceBRL": 24900,
-          "currency": "BRL",
-          "availability": "in_stock",
-          "isHidden": false,
-          "source": "whatsapp_business_sync",
-          "manualPriority": 94,
-          "offersCount": 62,
-          "clicksCount": 48,
-          "salesCount": 17,
-          "revenueBRL": 423300,
-          "syncedAt": "2026-12-11T23:02:29.484Z"
-        },
-        {
-          "id": "cat-energia_solar-2",
-          "externalProductId": "wab_energia_solar_102",
-          "retailerId": "SOL-COM-15K",
-          "name": "Usina Solar Comercial 15 kWp · Payback 32 Meses",
-          "description": "Projeto completo turnkey com financiamento de 120 dias de carência.",
-          "category": "Comercial",
-          "priceBRL": 54800,
-          "currency": "BRL",
-          "availability": "in_stock",
-          "isHidden": false,
-          "source": "whatsapp_business_sync",
-          "manualPriority": 87,
-          "offersCount": 34,
-          "clicksCount": 24,
-          "salesCount": 8,
-          "revenueBRL": 438400,
-          "syncedAt": "2026-12-11T23:02:29.484Z"
-        },
-        {
-          "id": "cat-energia_solar-3",
-          "externalProductId": "wab_energia_solar_103",
-          "retailerId": "SOL-RUR-30K",
-          "name": "Sistema Agro / Rural 30 kWp Trifásico",
-          "description": "Dimensionado para irrigação, ordenha e resfriadores com monitoramento via app.",
-          "category": "Rural",
-          "priceBRL": 108000,
-          "currency": "BRL",
-          "availability": "in_stock",
-          "isHidden": false,
-          "source": "whatsapp_business_sync",
-          "manualPriority": 76,
-          "offersCount": 18,
-          "clicksCount": 12,
-          "salesCount": 4,
-          "revenueBRL": 432000,
-          "syncedAt": "2026-12-11T23:02:29.484Z"
-        },
-        {
-          "id": "cat-energia_solar-4",
-          "externalProductId": "wab_energia_solar_104",
-          "retailerId": "SOL-WALL-7K",
-          "name": "Carregador Veicular Wallbox 7,4 kW Instalado",
-          "description": "Integração direta com energia solar excedente e controle por aplicativo.",
-          "category": "Mobilidade",
-          "priceBRL": 5900,
-          "currency": "BRL",
-          "availability": "in_stock",
-          "isHidden": false,
-          "source": "whatsapp_business_sync",
-          "manualPriority": 68,
-          "offersCount": 29,
-          "clicksCount": 21,
-          "salesCount": 7,
-          "revenueBRL": 41300,
-          "syncedAt": "2026-12-11T23:02:29.484Z"
-        }
-      ],
-      "catalogConfig": {
-        "prioritizeBusinessCatalog": true,
-        "rankingStrategy": "score_hibrido",
-        "maxItemsInAiPrompt": 5,
-        "autoSyncOnConnect": true,
-        "autoDetectOfferMentions": true,
-        "onlyInStock": true
-      },
-      "pixWebhookConfig": {
-        "enabled": true,
-        "provider": "efi",
-        "maskedSecret": "pixwh_4b••••••••9764",
-        "secretConfigured": true,
-        "autoMarkInvoicePaid": true,
-        "autoMoveLeadToClosed": true,
-        "autoSendWhatsAppReceipt": true,
-        "strictAmountCheck": true,
-        "updatedAt": "2026-12-10T11:09:58.874Z"
-      },
-      "pixWebhookLogs": [],
-      "platformConfig": {
-        "trainingItems": [
-          {
-            "id": "qa-1",
-            "question": "Vocês enviam simulação personalizada de Energia Solar & Engenharia direto no WhatsApp?",
-            "suggestedAnswer": "Sim! Na Solar Horizonte Engenharia, preparamos sua simulação em card visual e já enviamos as melhores condições pelo WhatsApp em minutos.",
-            "category": "Atendimento",
-            "confidence": 92,
-            "status": "pending",
-            "sourceLeadName": "Lead Recente",
-            "createdAt": "2026-12-11T23:02:29.485Z"
-          },
-          {
-            "id": "qa-2",
-            "question": "Posso pagar a entrada ou contratação via PIX com confirmação na hora?",
-            "suggestedAnswer": "Sim, aceitamos PIX com confirmação instantânea por webhook e emissão imediata do comprovante.",
-            "category": "Pagamentos",
-            "confidence": 95,
-            "status": "pending",
-            "sourceLeadName": "Lead Recente",
-            "createdAt": "2026-12-11T23:02:29.485Z"
-          },
-          {
-            "id": "qa-3",
-            "question": "Vocês atendem fora do horário comercial ou por áudio?",
-            "suggestedAnswer": "Nosso assistente responde 24 horas por texto e áudio, e agenda retorno prioritário com especialista quando necessário.",
-            "category": "Horários",
-            "confidence": 89,
-            "status": "approved",
-            "createdAt": "2026-12-11T23:02:29.485Z"
-          }
-        ],
-        "agentTeam": [
-          {
-            "id": "agent-triagem",
-            "name": "Bia · Triagem & Boas-vindas",
-            "role": "Recepção e Qualificação",
-            "objective": "Receber novos contatos da Solar Horizonte Engenharia, identificar perfil e direcionar para o especialista ideal.",
-            "prompt": "Você é a recepcionista consultiva da Solar Horizonte Engenharia (Energia Solar & Engenharia). Cumprimente pelo nome, entenda a necessidade principal e transfira para Vendas quando houver interesse em valores ou para Agendamento quando o cliente pedir reunião.",
-            "handoffTriggers": [
-              "preço",
-              "valor",
-              "simulação",
-              "orçamento",
-              "catálogo",
-              "pix",
-              "comprar"
-            ],
-            "handoffTargetId": "agent-vendas",
-            "isEntryAgent": true,
-            "enabled": true
-          },
-          {
-            "id": "agent-vendas",
-            "name": "Lucas · Especialista Comercial",
-            "role": "Propostas, Catálogo e Fechamento",
-            "objective": "Apresentar itens ranqueados do catálogo, simular condições e enviar PIX.",
-            "prompt": "Você é especialista comercial da Solar Horizonte Engenharia. Apresente valores claros, destaque os itens mais vendidos do catálogo e conduza para fechamento ou reunião.",
-            "handoffTriggers": [
-              "agendar",
-              "reunião",
-              "horário",
-              "visita",
-              "calendar",
-              "call"
-            ],
-            "handoffTargetId": "agent-agenda",
-            "isEntryAgent": false,
-            "enabled": true
-          },
-          {
-            "id": "agent-agenda",
-            "name": "Clara · Agenda & Pós-venda",
-            "role": "Google Calendar e Suporte",
-            "objective": "Verificar horários livres, confirmar reuniões e enviar lembretes no WhatsApp.",
-            "prompt": "Você cuida da agenda e pós-venda da Solar Horizonte Engenharia. Confirme data, horário e envie lembrete com o link da chamada no WhatsApp.",
-            "handoffTriggers": [
-              "falar com humano",
-              "gerente",
-              "reclamação",
-              "cancelar"
-            ],
-            "isEntryAgent": false,
-            "enabled": true
-          }
-        ],
-        "customFunnel": [
-          {
-            "id": "novo",
-            "name": "Novo Lead",
-            "color": "#64748b",
-            "aiHint": "Mover quando o contato iniciar a conversa ou pedir primeiras informações.",
-            "order": 0
-          },
-          {
-            "id": "qualificado",
-            "name": "Conta Recebida",
-            "color": "#0284c7",
-            "aiHint": "Mover quando o lead informar necessidade, orçamento ou categoria de interesse.",
-            "order": 1
-          },
-          {
-            "id": "simulacao",
-            "name": "Dimensionado",
-            "color": "#d97706",
-            "aiHint": "Mover após enviar simulação, orçamento ou item ranqueado do catálogo.",
-            "order": 2
-          },
-          {
-            "id": "proposta",
-            "name": "Proposta Enviada",
-            "color": "#7c3aed",
-            "aiHint": "Mover quando o lead pedir fechamento, card PNG, agendamento ou link PIX.",
-            "order": 3
-          },
-          {
-            "id": "fechado",
-            "name": "Projeto Fechado",
-            "color": "#059669",
-            "aiHint": "Mover após confirmação de pagamento PIX ou aprovação final do cliente.",
-            "order": 4
-          }
-        ],
-        "handoff": {
-          "pauseOnHumanRequest": true,
-          "pauseDuration": "24h",
-          "includeConversationSummary": true,
-          "alertWhatsAppNumber": "",
-          "alertOnCriticalErrors": true,
-          "customRules": "Transferir para atendimento humano quando o lead solicitar negociação de desconto acima da tabela, reclamar de cobrança ou pedir ligação imediata.",
-          "disableOnManualOutbound": false
-        },
-        "numberFilters": {
-          "mode": "all",
-          "onlyRespondList": [],
-          "neverRespondList": []
-        },
-        "groups": {
-          "respondOnMention": false,
-          "mentionKeywords": [
-            "@bot",
-            "@ia",
-            "solar"
-          ],
-          "bypassOnlyRespondForMentions": true,
-          "scheduledPosts": [
-            {
-              "id": "gpost-1",
-              "groupName": "Grupo VIP Clientes",
-              "groupJid": "120363000000000000@g.us",
-              "message": "Bom dia! Condições atualizadas da Solar Horizonte Engenharia disponíveis hoje. Responda @bot para simular agora.",
-              "cronExpression": "0 9 * * 1-5",
-              "enabled": false
-            }
-          ]
-        },
-        "aiRuntime": {
-          "selectedModel": "gemini-4-hydrogen",
-          "gptVerbosity": "medium",
-          "gptReasoning": "minimal",
-          "geminiThinkingLevel": "medium",
-          "geminiMediaResolution": "medium",
-          "enableWebSearch": true,
-          "enableFileSearch": true,
-          "cancelOnNewMessage": true,
-          "singleMessageMode": false,
-          "markMessagesAsRead": true,
-          "includeContactName": true,
-          "audioAsTool": true,
-          "separateLinksFromAudio": true,
-          "responseDelaySec": 2,
-          "timezone": "America/Sao_Paulo"
-        },
-        "calendar": {
-          "connected": true,
-          "calendarEmail": "agenda@solarhorizonteengenharia.com.br",
-          "customEventTitle": "Reunião Comercial — Solar Horizonte Engenharia",
-          "confirmationMessage": "Agendamento confirmado! Enviaremos um lembrete automático aqui no WhatsApp antes da reunião com o link da chamada.",
-          "requireCustomerEmail": false,
-          "whatsappReminderEnabled": true,
-          "reminderMinutesBefore": 30,
-          "workingHoursStart": "09:00",
-          "workingHoursEnd": "18:00",
-          "slotDurationMinutes": 30,
-          "events": [
-            {
-              "id": "cal-evt-1",
-              "customerName": "Mariana Costa",
-              "customerPhone": "+55 11 98765-4321",
-              "customerEmail": "mariana@exemplo.com.br",
-              "title": "Apresentação de Proposta — Solar Horizonte Engenharia",
-              "dateIso": "2026-12-11",
-              "timeSlot": "14:30",
-              "meetingLink": "https://meet.google.com/zap-demo-01",
-              "status": "agendada"
-            },
-            {
-              "id": "cal-evt-2",
-              "customerName": "Carlos Henrique",
-              "customerPhone": "+55 11 97123-8899",
-              "title": "Alinhamento Comercial — Solar Horizonte Engenharia",
-              "dateIso": "2026-12-11",
-              "timeSlot": "16:00",
-              "meetingLink": "https://meet.google.com/zap-demo-02",
-              "status": "lembrete_enviado",
-              "reminderSentAt": "2026-12-11T23:02:29.485Z"
-            }
-          ]
-        },
-        "externalTools": [
-          {
-            "id": "tool-1",
-            "name": "Consultar Disponibilidade / Tabela",
-            "description": "Consulta disponibilidade e preço atualizado no ERP externo da empresa.",
-            "method": "GET",
-            "url": "https://api.exemplo-erp.com.br/v1/catalogo/disponibilidade",
-            "enabled": false
-          }
-        ],
-        "mcp": {
-          "enabled": true,
-          "tokenMasked": "mcp_live••••bf6f",
-          "allowedTools": [
-            "list_conversations",
-            "read_messages",
-            "send_reply",
-            "toggle_ai_pause",
-            "update_agent_prompt"
-          ],
-          "callsCount": 0
-        },
-        "followUp": {
-          "enabled": true,
-          "stalledThresholdHours": 6,
-          "maxAttempts": 3,
-          "quietHoursStart": "21:00",
-          "quietHoursEnd": "08:00",
-          "strategyPrompt": "Retome conversas paradas de forma cordial, citando a última dúvida ou proposta enviada e oferecendo um próximo passo simples.",
-          "history": []
-        },
-        "broadcastCampaigns": [
-          {
-            "id": "camp-sched-1-energia_solar",
-            "name": "Retomada de Dimensionado & Proposta Enviada",
-            "targetStages": [
-              "simulacao",
-              "proposta"
-            ],
-            "targetCategories": [],
-            "onlyActiveAiLeads": false,
-            "sessionId": "sess-1",
-            "messageTemplate": "Oi *{{primeiro_nome}}*! Passando para avisar que sua condição de *{{categoria}}* no valor de *{{valor}}* (prazo de {{prazo}} meses) na *{{empresa}}* continua reservada.\n\nConseguimos liberar uma condição especial para fechamento nesta semana. Quer que eu atualize sua proposta agora?",
-            "scheduledDateIso": "2026-12-12",
-            "scheduledTimeSlot": "10:00",
-            "scheduledAtIso": "2026-12-12T10:00:00",
-            "timezone": "America/Sao_Paulo",
-            "throttleDelaySec": 5,
-            "status": "concluida",
-            "createdAt": "2026-12-11T23:02:29.486Z",
-            "totalTargeted": 0,
-            "sentCount": 0,
-            "deliveredCount": 0,
-            "recipientLogs": [],
-            "dispatchedAt": "2026-12-12T10:51:46.001Z"
-          },
-          {
-            "id": "camp-sched-2-energia_solar",
-            "name": "Aquecimento — Novo Lead e Conta Recebida",
-            "targetStages": [
-              "novo",
-              "qualificado"
-            ],
-            "targetCategories": [],
-            "onlyActiveAiLeads": true,
-            "sessionId": "sess-1",
-            "messageTemplate": "Olá *{{primeiro_nome}}*, tudo bem? Aqui é da equipe *{{empresa}}*.\n\nVi que você demonstrou interesse em *{{categoria}}* ({{valor}}). Separamos horários prioritários hoje para tirar suas dúvidas e montar seu planejamento personalizado.\n\nPrefere que eu te envie um resumo por aqui agora?",
-            "scheduledDateIso": "2026-12-13",
-            "scheduledTimeSlot": "14:30",
-            "scheduledAtIso": "2026-12-13T14:30:00",
-            "timezone": "America/Sao_Paulo",
-            "throttleDelaySec": 8,
-            "status": "agendada",
-            "createdAt": "2026-12-11T23:02:29.486Z",
-            "totalTargeted": 1,
-            "sentCount": 0,
-            "deliveredCount": 0,
-            "recipientLogs": []
-          },
-          {
-            "id": "camp-done-1-energia_solar",
-            "name": "Plantão de Condições Especiais (Energia Solar & Engenharia)",
-            "targetStages": [
-              "simulacao",
-              "proposta"
-            ],
-            "targetCategories": [],
-            "onlyActiveAiLeads": false,
-            "sessionId": "sess-1",
-            "messageTemplate": "Oi *{{primeiro_nome}}*! Passando para avisar que sua condição de *{{categoria}}* no valor de *{{valor}}* (prazo de {{prazo}} meses) na *{{empresa}}* continua reservada.\n\nConseguimos liberar uma condição especial para fechamento nesta semana. Quer que eu atualize sua proposta agora?",
-            "scheduledDateIso": "2026-12-10",
-            "scheduledTimeSlot": "15:00",
-            "scheduledAtIso": "2026-12-10T15:00:00",
-            "timezone": "America/Sao_Paulo",
-            "throttleDelaySec": 5,
-            "status": "concluida",
-            "createdAt": "2026-12-10T23:02:29.486Z",
-            "dispatchedAt": "2026-12-10T23:02:29.486Z",
-            "totalTargeted": 0,
-            "sentCount": 0,
-            "deliveredCount": 0,
-            "recipientLogs": []
-          }
-        ]
-      }
-    },
-    {
-      "id": "tenant-prime-consorcio",
-      "slug": "prime-credito-consorcios",
-      "companyName": "E-commerce & Varejo",
-      "ownerName": "Eduardo Nogueira",
-      "ownerEmail": "eduardo@primecredito.com.br",
-      "ownerPhone": "+55 11 98410-9901",
-      "partnerCode": "AGENCIA20",
-      "billingGateway": "stripe",
+      "id": "tenant-loja-bot-principal-teste-0852",
+      "slug": "loja-bot-principal-teste-0852",
+      "companyName": "Loja Bot Principal Teste",
+      "ownerName": "Marcos Silva",
+      "ownerEmail": "marcos.bot.1797170999505@exemplo.com",
+      "ownerPhone": "(11) 98888-1111",
       "nicheId": "ecommerce",
-      "planId": "pro",
-      "licenseKey": "ZAP-FT3B-AFU2-ZWS8",
-      "licenseStatus": "ativa",
+      "planId": "trial",
+      "licenseKey": "ZAP-KZEP-KBHE-EWJ9",
+      "licenseStatus": "trial",
       "graceHours": 72,
-      "createdAt": "2026-10-29T10:11:53.794Z",
-      "expiresAt": "2027-01-05T10:11:53.794Z",
+      "createdAt": "2026-12-13T14:10:00.851Z",
+      "expiresAt": "2026-12-27T14:10:00.851Z",
+      "knowledgeBase": {
+        "profile": {
+          "communicationTone": "consultivo",
+          "socialLinks": {},
+          "referenceUrls": []
+        },
+        "sources": [],
+        "operationalBriefing": "Empresa: Loja Bot Principal Teste.\nAtuação: E-commerce & Varejo.",
+        "leadHandlingGuidelines": [
+          "Adotar tom de voz \"Consultivo e especialista\": Faz perguntas de diagnóstico, educa o lead e conduz para fechamento seguro.",
+          "Representar fielmente a empresa Loja Bot Principal Teste com base no portfólio, diferenciais e fontes oficiais varridas."
+        ],
+        "extractedKeywords": [],
+        "scanStatus": "nao_varrido"
+      },
+      "whatsappBotMode": {
+        "mode": "dedicated_bot",
+        "isPrimaryAccount": true,
+        "commanderNumbers": [
+          {
+            "id": "cmd-881111-1",
+            "label": "Gestor Principal",
+            "phone": "+55 (11) 98888-1111",
+            "normalizedDigits": "5511988881111",
+            "role": "admin",
+            "addedAt": "2026-12-13T14:10:00.851Z"
+          },
+          {
+            "id": "cmd-772222-2",
+            "label": "Sócio / Gerente",
+            "phone": "+55 (11) 97777-2222",
+            "normalizedDigits": "5511977772222",
+            "role": "gestor",
+            "addedAt": "2026-12-13T14:10:00.851Z"
+          },
+          {
+            "id": "cmd-663333-3",
+            "label": "Operação",
+            "phone": "+55 (21) 96666-3333",
+            "normalizedDigits": "5521966663333",
+            "role": "operacao",
+            "addedAt": "2026-12-13T14:10:00.851Z"
+          }
+        ],
+        "commanderInstructions": [
+          "Hoje temos frete grátis acima de R$ 199 para todo Brasil (por Gestor Principal)"
+        ],
+        "commandHistory": [
+          {
+            "id": "cmdlog-1797171002601-f07f",
+            "commanderPhone": "+55 (11) 98888-1111",
+            "commanderLabel": "Gestor Principal",
+            "commandType": "status",
+            "rawText": "/status",
+            "appliedSummary": "Consulta de status operacional do bot",
+            "createdAt": "2026-12-13T14:10:02.601Z"
+          },
+          {
+            "id": "cmdlog-1797171002106-2d6a",
+            "commanderPhone": "+55 (11) 98888-1111",
+            "commanderLabel": "Gestor Principal",
+            "commandType": "instrucao",
+            "rawText": "Hoje temos frete grátis acima de R$ 199 para todo Brasil",
+            "appliedSummary": "Instrução direta registrada: \"Hoje temos frete grátis acima de R$ 199 para todo Brasil\"",
+            "createdAt": "2026-12-13T14:10:02.106Z"
+          }
+        ]
+      },
       "telemetry": {
-        "messagesText": 4820,
-        "audiosProcessed": 615,
-        "imagesProcessed": 240,
-        "leadsTotal": 164,
-        "activeSessions": 2,
-        "aiRepliesCount": 3490,
-        "avgLatencyMs": 580,
-        "uptimePercent": 99.9,
-        "lastHeartbeatAt": "2026-12-10T10:09:53.794Z",
+        "messagesText": 0,
+        "audiosProcessed": 0,
+        "imagesProcessed": 0,
+        "leadsTotal": 2,
+        "activeSessions": 0,
+        "aiRepliesCount": 0,
+        "avgLatencyMs": 420,
+        "uptimePercent": 100,
+        "lastHeartbeatAt": "2026-12-13T14:10:00.859Z",
         "agentVersion": "2.5.0"
       },
+      "aiKeys": [],
       "catalogItems": [
         {
           "id": "cat-ecommerce-1",
@@ -2187,7 +113,7 @@
           "clicksCount": 112,
           "salesCount": 49,
           "revenueBRL": 17145.1,
-          "syncedAt": "2026-12-10T11:02:41.670Z"
+          "syncedAt": "2026-12-13T14:10:00.861Z"
         },
         {
           "id": "cat-ecommerce-2",
@@ -2206,7 +132,7 @@
           "clicksCount": 71,
           "salesCount": 28,
           "revenueBRL": 6437.2,
-          "syncedAt": "2026-12-10T11:02:41.670Z"
+          "syncedAt": "2026-12-13T14:10:00.861Z"
         },
         {
           "id": "cat-ecommerce-3",
@@ -2225,7 +151,7 @@
           "clicksCount": 45,
           "salesCount": 19,
           "revenueBRL": 9481,
-          "syncedAt": "2026-12-10T11:02:41.670Z"
+          "syncedAt": "2026-12-13T14:10:00.861Z"
         },
         {
           "id": "cat-ecommerce-4",
@@ -2244,7 +170,7 @@
           "clicksCount": 50,
           "salesCount": 21,
           "revenueBRL": 1887.9,
-          "syncedAt": "2026-12-10T11:02:41.670Z"
+          "syncedAt": "2026-12-13T14:10:00.861Z"
         }
       ],
       "catalogConfig": {
@@ -2255,59 +181,466 @@
         "autoDetectOfferMentions": true,
         "onlyInStock": true
       },
-      "aiKeys": [],
       "pixWebhookConfig": {
         "enabled": true,
         "provider": "efi",
-        "maskedSecret": "pixwh_fa••••••••e5e0",
+        "maskedSecret": "pixwh_81••••••••0dfe",
         "secretConfigured": true,
         "autoMarkInvoicePaid": true,
         "autoMoveLeadToClosed": true,
         "autoSendWhatsAppReceipt": true,
         "strictAmountCheck": true,
-        "updatedAt": "2026-12-10T10:29:37.815Z"
+        "updatedAt": "2026-12-13T14:10:00.862Z"
       },
-      "pixWebhookLogs": [
-        {
-          "id": "pixlog-1796898577875-27",
-          "receivedAt": "2026-12-10T10:29:37.875Z",
-          "provider": "efi",
-          "status": "idempotent",
-          "invoiceId": "FAT-2026-086",
-          "txid": "FAT2026086",
-          "endToEndId": "E18236120202612101500sTEST998877",
-          "amountBRL": 750,
-          "payerName": "Mariana Alencar",
-          "simulated": false,
-          "message": "PIX E18236120202612101500sTEST998877 já foi processado anteriormente (idempotente)."
+      "pixWebhookLogs": [],
+      "platformConfig": {
+        "trainingItems": [
+          {
+            "id": "qa-1",
+            "question": "Vocês enviam orçamento e catálogo de E-commerce & Varejo direto no WhatsApp?",
+            "suggestedAnswer": "Sim! Na Loja Bot Principal Teste, enviamos catálogo, valores e condições atualizadas em card visual direto pelo WhatsApp em minutos.",
+            "category": "Atendimento",
+            "confidence": 92,
+            "status": "pending",
+            "sourceLeadName": "Lead Recente",
+            "createdAt": "2026-12-13T14:10:00.865Z"
+          },
+          {
+            "id": "qa-2",
+            "question": "Posso pagar a entrada ou contratação via PIX com confirmação na hora?",
+            "suggestedAnswer": "Sim, aceitamos PIX com confirmação instantânea por webhook e emissão imediata do comprovante.",
+            "category": "Pagamentos",
+            "confidence": 95,
+            "status": "pending",
+            "sourceLeadName": "Lead Recente",
+            "createdAt": "2026-12-13T14:10:00.865Z"
+          },
+          {
+            "id": "qa-3",
+            "question": "Vocês atendem fora do horário comercial ou por áudio?",
+            "suggestedAnswer": "Nosso assistente responde 24 horas por texto e áudio, e agenda retorno prioritário com especialista quando necessário.",
+            "category": "Horários",
+            "confidence": 89,
+            "status": "approved",
+            "createdAt": "2026-12-13T14:10:00.865Z"
+          }
+        ],
+        "agentTeam": [
+          {
+            "id": "agent-triagem",
+            "name": "Bia · Triagem & Boas-vindas",
+            "role": "Recepção e Qualificação",
+            "objective": "Receber novos contatos da Loja Bot Principal Teste, identificar perfil e direcionar para o especialista ideal.",
+            "prompt": "Você é a recepcionista consultiva da Loja Bot Principal Teste (E-commerce & Varejo). Cumprimente pelo nome, entenda a necessidade principal e transfira para Vendas quando houver interesse em valores ou para Agendamento quando o cliente pedir reunião.",
+            "handoffTriggers": [
+              "preço",
+              "valor",
+              "simulação",
+              "orçamento",
+              "catálogo",
+              "pix",
+              "comprar"
+            ],
+            "handoffTargetId": "agent-vendas",
+            "isEntryAgent": true,
+            "enabled": true,
+            "mascotId": "emerald",
+            "mascotFaceSpec": "rosto:circulo.34d399.redondos.sorriso.fone.liso.1"
+          },
+          {
+            "id": "agent-vendas",
+            "name": "Lucas · Especialista Comercial",
+            "role": "Propostas, Catálogo e Fechamento",
+            "objective": "Apresentar itens ranqueados do catálogo, simular condições e enviar PIX.",
+            "prompt": "Você é especialista comercial da Loja Bot Principal Teste. Apresente valores claros, destaque os itens mais vendidos do catálogo e conduza para fechamento ou reunião.",
+            "handoffTriggers": [
+              "agendar",
+              "reunião",
+              "horário",
+              "visita",
+              "calendar",
+              "call"
+            ],
+            "handoffTargetId": "agent-agenda",
+            "isEntryAgent": false,
+            "enabled": true,
+            "mascotId": "sky",
+            "mascotFaceSpec": "rosto:gota.38bdf8.grandes.sorriso.antena.liso.1"
+          },
+          {
+            "id": "agent-agenda",
+            "name": "Clara · Agenda & Pós-venda",
+            "role": "Google Calendar e Suporte",
+            "objective": "Verificar horários livres, confirmar reuniões e enviar lembretes no WhatsApp.",
+            "prompt": "Você cuida da agenda e pós-venda da Loja Bot Principal Teste. Confirme data, horário e envie lembrete com o link da chamada no WhatsApp.",
+            "handoffTriggers": [
+              "falar com humano",
+              "gerente",
+              "reclamação",
+              "cancelar"
+            ],
+            "isEntryAgent": false,
+            "enabled": true,
+            "mascotId": "violet",
+            "mascotFaceSpec": "rosto:capsula.a78bfa.piscando.aberta.coroa.liso.1"
+          }
+        ],
+        "customFunnel": [
+          {
+            "id": "novo",
+            "name": "Novo Contato",
+            "color": "#64748b",
+            "aiHint": "Mover quando o contato iniciar a conversa ou pedir primeiras informações.",
+            "order": 0
+          },
+          {
+            "id": "qualificado",
+            "name": "Escolha Produto",
+            "color": "#0284c7",
+            "aiHint": "Mover quando o lead informar necessidade, orçamento ou categoria de interesse.",
+            "order": 1
+          },
+          {
+            "id": "simulacao",
+            "name": "Carrinho",
+            "color": "#d97706",
+            "aiHint": "Mover após enviar simulação, orçamento ou item ranqueado do catálogo.",
+            "order": 2
+          },
+          {
+            "id": "proposta",
+            "name": "Aguardando PIX",
+            "color": "#7c3aed",
+            "aiHint": "Mover quando o lead pedir fechamento, card PNG, agendamento ou link PIX.",
+            "order": 3
+          },
+          {
+            "id": "fechado",
+            "name": "Pedido Pago",
+            "color": "#059669",
+            "aiHint": "Mover após confirmação de pagamento PIX ou aprovação final do cliente.",
+            "order": 4
+          }
+        ],
+        "handoff": {
+          "pauseOnHumanRequest": true,
+          "pauseDuration": "24h",
+          "includeConversationSummary": true,
+          "alertWhatsAppNumber": "",
+          "alertOnCriticalErrors": true,
+          "customRules": "Transferir para atendimento humano quando o lead solicitar negociação de desconto acima da tabela, reclamar de cobrança ou pedir ligação imediata.",
+          "disableOnManualOutbound": false
         },
-        {
-          "id": "pixlog-1796898577869-575",
-          "receivedAt": "2026-12-10T10:29:37.869Z",
-          "provider": "efi",
-          "status": "confirmed",
-          "invoiceId": "FAT-2026-086",
-          "txid": "FAT2026086",
-          "endToEndId": "E18236120202612101500sTEST998877",
-          "amountBRL": 750,
-          "payerName": "Mariana Alencar",
-          "simulated": false,
-          "whatsappReceiptSent": false,
-          "message": "PIX confirmado instantaneamente para FAT-2026-086 (Mariana Alencar)."
+        "numberFilters": {
+          "mode": "all",
+          "onlyRespondList": [],
+          "neverRespondList": []
         },
-        {
-          "id": "pixlog-1796898577636-150",
-          "receivedAt": "2026-12-10T10:29:37.636Z",
-          "provider": "efi",
-          "status": "rejected_signature",
-          "simulated": false,
-          "message": "Cabeçalho de assinatura (X-Pix-Signature) ou token (X-Pix-Token) ausente."
+        "groups": {
+          "respondOnMention": false,
+          "mentionKeywords": [
+            "@bot",
+            "@ia",
+            "loja"
+          ],
+          "bypassOnlyRespondForMentions": true,
+          "scheduledPosts": [
+            {
+              "id": "gpost-1",
+              "groupName": "Grupo VIP Clientes",
+              "groupJid": "120363000000000000@g.us",
+              "message": "Bom dia! Condições atualizadas da Loja Bot Principal Teste disponíveis hoje. Responda @bot para simular agora.",
+              "cronExpression": "0 9 * * 1-5",
+              "enabled": false
+            }
+          ]
+        },
+        "aiRuntime": {
+          "selectedModel": "gemini-4-hydrogen",
+          "gptVerbosity": "medium",
+          "gptReasoning": "minimal",
+          "geminiThinkingLevel": "medium",
+          "geminiMediaResolution": "medium",
+          "enableWebSearch": true,
+          "enableFileSearch": true,
+          "cancelOnNewMessage": true,
+          "singleMessageMode": false,
+          "markMessagesAsRead": true,
+          "includeContactName": true,
+          "audioAsTool": true,
+          "separateLinksFromAudio": true,
+          "responseDelaySec": 2,
+          "timezone": "America/Sao_Paulo"
+        },
+        "calendar": {
+          "connected": true,
+          "calendarEmail": "agenda@lojabotprincipalteste.com.br",
+          "customEventTitle": "Reunião Comercial — Loja Bot Principal Teste",
+          "confirmationMessage": "Agendamento confirmado! Enviaremos um lembrete automático aqui no WhatsApp antes da reunião com o link da chamada.",
+          "requireCustomerEmail": false,
+          "whatsappReminderEnabled": true,
+          "reminderMinutesBefore": 30,
+          "workingHoursStart": "09:00",
+          "workingHoursEnd": "18:00",
+          "slotDurationMinutes": 30,
+          "events": [
+            {
+              "id": "cal-evt-1",
+              "customerName": "Mariana Costa",
+              "customerPhone": "+55 11 98765-4321",
+              "customerEmail": "mariana@exemplo.com.br",
+              "title": "Apresentação de Proposta — Loja Bot Principal Teste",
+              "dateIso": "2026-12-13",
+              "timeSlot": "14:30",
+              "meetingLink": "https://meet.google.com/zap-demo-01",
+              "status": "agendada"
+            },
+            {
+              "id": "cal-evt-2",
+              "customerName": "Carlos Henrique",
+              "customerPhone": "+55 11 97123-8899",
+              "title": "Alinhamento Comercial — Loja Bot Principal Teste",
+              "dateIso": "2026-12-13",
+              "timeSlot": "16:00",
+              "meetingLink": "https://meet.google.com/zap-demo-02",
+              "status": "lembrete_enviado",
+              "reminderSentAt": "2026-12-13T14:10:00.866Z"
+            }
+          ]
+        },
+        "externalTools": [
+          {
+            "id": "tool-1",
+            "name": "Consultar Disponibilidade / Tabela",
+            "description": "Consulta disponibilidade e preço atualizado no ERP externo da empresa.",
+            "method": "GET",
+            "url": "https://api.exemplo-erp.com.br/v1/catalogo/disponibilidade",
+            "enabled": false
+          }
+        ],
+        "mcp": {
+          "enabled": true,
+          "tokenMasked": "mcp_live••••517c",
+          "allowedTools": [
+            "list_conversations",
+            "read_messages",
+            "send_reply",
+            "toggle_ai_pause",
+            "update_agent_prompt"
+          ],
+          "callsCount": 0
+        },
+        "followUp": {
+          "enabled": true,
+          "stalledThresholdHours": 6,
+          "maxAttempts": 3,
+          "quietHoursStart": "21:00",
+          "quietHoursEnd": "08:00",
+          "strategyPrompt": "Retome conversas paradas de forma cordial, citando a última dúvida ou proposta enviada e oferecendo um próximo passo simples.",
+          "history": []
+        },
+        "broadcastCampaigns": [
+          {
+            "id": "camp-sched-1-ecommerce",
+            "name": "Retomada de Carrinho & Aguardando PIX",
+            "targetStages": [
+              "simulacao",
+              "proposta"
+            ],
+            "targetCategories": [],
+            "onlyActiveAiLeads": false,
+            "sessionId": "sess-1",
+            "messageTemplate": "Oi *{{primeiro_nome}}*! Passando para avisar que sua condição de *{{categoria}}* no valor de *{{valor}}* (prazo de {{prazo}} meses) na *{{empresa}}* continua reservada.\n\nConseguimos liberar uma condição especial para fechamento nesta semana. Quer que eu atualize sua proposta agora?",
+            "scheduledDateIso": "2026-12-14",
+            "scheduledTimeSlot": "10:00",
+            "scheduledAtIso": "2026-12-14T10:00:00",
+            "timezone": "America/Sao_Paulo",
+            "throttleDelaySec": 5,
+            "status": "agendada",
+            "createdAt": "2026-12-13T14:10:00.866Z",
+            "totalTargeted": 2,
+            "sentCount": 0,
+            "deliveredCount": 0,
+            "recipientLogs": []
+          },
+          {
+            "id": "camp-sched-2-ecommerce",
+            "name": "Aquecimento — Novo Contato e Escolha Produto",
+            "targetStages": [
+              "novo",
+              "qualificado"
+            ],
+            "targetCategories": [],
+            "onlyActiveAiLeads": true,
+            "sessionId": "sess-1",
+            "messageTemplate": "Olá *{{primeiro_nome}}*, tudo bem? Aqui é da equipe *{{empresa}}*.\n\nVi que você demonstrou interesse em *{{categoria}}* ({{valor}}). Separamos horários prioritários hoje para tirar suas dúvidas e montar seu planejamento personalizado.\n\nPrefere que eu te envie um resumo por aqui agora?",
+            "scheduledDateIso": "2026-12-15",
+            "scheduledTimeSlot": "14:30",
+            "scheduledAtIso": "2026-12-15T14:30:00",
+            "timezone": "America/Sao_Paulo",
+            "throttleDelaySec": 8,
+            "status": "agendada",
+            "createdAt": "2026-12-13T14:10:00.866Z",
+            "totalTargeted": 0,
+            "sentCount": 0,
+            "deliveredCount": 0,
+            "recipientLogs": []
+          },
+          {
+            "id": "camp-done-1-ecommerce",
+            "name": "Plantão de Condições Especiais (E-commerce & Varejo)",
+            "targetStages": [
+              "simulacao",
+              "proposta"
+            ],
+            "targetCategories": [],
+            "onlyActiveAiLeads": false,
+            "sessionId": "sess-1",
+            "messageTemplate": "Oi *{{primeiro_nome}}*! Passando para avisar que sua condição de *{{categoria}}* no valor de *{{valor}}* (prazo de {{prazo}} meses) na *{{empresa}}* continua reservada.\n\nConseguimos liberar uma condição especial para fechamento nesta semana. Quer que eu atualize sua proposta agora?",
+            "scheduledDateIso": "2026-12-12",
+            "scheduledTimeSlot": "15:00",
+            "scheduledAtIso": "2026-12-12T15:00:00",
+            "timezone": "America/Sao_Paulo",
+            "throttleDelaySec": 5,
+            "status": "concluida",
+            "createdAt": "2026-12-12T14:10:00.866Z",
+            "dispatchedAt": "2026-12-12T14:10:00.866Z",
+            "totalTargeted": 2,
+            "sentCount": 2,
+            "deliveredCount": 2,
+            "recipientLogs": [
+              {
+                "leadId": "eco-101",
+                "leadName": "Larissa Gomes",
+                "leadPhone": "+55 11 96610-3320",
+                "stage": "proposta",
+                "renderedMessage": "Oi *Larissa*! Passando para avisar que sua condição de *Pedidos Atacado* no valor de *R$ 3.800,00* (prazo de 3 meses) na *Loja Bot Principal Teste* continua reservada.\n\nConseguimos liberar uma condição especial para fechamento nesta semana. Quer que eu atualize sua proposta agora?",
+                "status": "sent",
+                "whatsappDelivered": true,
+                "sentAt": "2026-12-12T14:10:00.866Z"
+              },
+              {
+                "leadId": "eco-102",
+                "leadName": "Bruno Carvalho",
+                "leadPhone": "+55 11 98211-4409",
+                "stage": "simulacao",
+                "renderedMessage": "Oi *Bruno*! Passando para avisar que sua condição de *Eletrônicos* no valor de *R$ 1.890,00* (prazo de 6 meses) na *Loja Bot Principal Teste* continua reservada.\n\nConseguimos liberar uma condição especial para fechamento nesta semana. Quer que eu atualize sua proposta agora?",
+                "status": "sent",
+                "whatsappDelivered": true,
+                "sentAt": "2026-12-12T14:10:00.866Z"
+              }
+            ]
+          }
+        ],
+        "externalStock": {
+          "enabled": true,
+          "providerType": "erp_sync",
+          "apiUrl": "",
+          "method": "POST",
+          "authType": "bearer",
+          "authHeaderName": "X-Stock-API-Key",
+          "authTokenMasked": "",
+          "hasAuthToken": false,
+          "timeoutMs": 5000,
+          "cacheTtlSec": 60,
+          "allowSimilars": true,
+          "allowBackorder": true,
+          "managerApprovalThresholdBRL": 500,
+          "supplierName": "Fornecedor Homologado Loja Bot Principal Teste",
+          "supplierWebhookUrl": "",
+          "backorderRequests": [
+            {
+              "id": "bo-1797172732044-321",
+              "sku": "IND-INV-5000",
+              "productName": "Inversor de Frequência Vetorial 5kW Trifásico",
+              "customerName": "Mariana Costa",
+              "customerPhone": "5511999990000",
+              "quantity": 1,
+              "estimatedUnitPriceBRL": 2890,
+              "supplierName": "Distribuidora SulMotores (Fornecedor Homologado)",
+              "supplierEtaDays": 5,
+              "requiresManagerApproval": true,
+              "supplierApproved": false,
+              "managerApproved": false,
+              "status": "aguardando_fornecedor",
+              "createdAt": "2026-12-13T14:38:52.044Z",
+              "updatedAt": "2026-12-13T14:38:52.044Z",
+              "whatsappReplyPreview": "Olá Mariana! Como Inversor de Frequência Vetorial 5kW Trifásico (SKU IND-INV-5000) zerou no estoque local, já abrimos cotação sob encomenda com Distribuidora SulMotores (Fornecedor Homologado) (estimativa 5 dias úteis). Assim que o orçamento for confirmado, te aviso aqui no WhatsApp."
+            },
+            {
+              "id": "bo-seed-1",
+              "sku": "TEN-COR-42-PTO",
+              "productName": "Tênis Runner Pro 42 Preto",
+              "customerName": "Lucas Ferreira",
+              "customerPhone": "5511994321188",
+              "quantity": 2,
+              "estimatedUnitPriceBRL": 389.9,
+              "supplierName": "Distribuidora Atlética Sul",
+              "supplierQuoteBRL": 369.9,
+              "supplierEtaDays": 4,
+              "requiresManagerApproval": true,
+              "supplierApproved": true,
+              "managerApproved": false,
+              "status": "aguardando_gerente",
+              "createdAt": "2026-12-13T13:28:00.868Z",
+              "updatedAt": "2026-12-13T13:28:00.868Z",
+              "whatsappReplyPreview": "Olá Lucas! Já recebemos a cotação do fornecedor Distribuidora Atlética Sul para 2x Tênis Runner Pro 42 Preto (R$ 739,80, prazo 4 dias úteis). Está apenas aguardando o aval final da gerência para liberarmos seu link de reserva."
+            },
+            {
+              "id": "bo-seed-2",
+              "sku": "JAQ-IMP-G-AZL",
+              "productName": "Jaqueta Corta-Vento Impermeável G Azul",
+              "customerName": "Camila Duarte",
+              "customerPhone": "5521988120045",
+              "quantity": 1,
+              "estimatedUnitPriceBRL": 299,
+              "supplierName": "Malharia & Têxtil Express",
+              "supplierEtaDays": 5,
+              "requiresManagerApproval": false,
+              "supplierApproved": false,
+              "managerApproved": false,
+              "status": "aguardando_fornecedor",
+              "createdAt": "2026-12-13T14:10:00.868Z",
+              "updatedAt": "2026-12-13T14:10:00.868Z",
+              "whatsappReplyPreview": "Olá Camila! Como Jaqueta Corta-Vento Impermeável G Azul (SKU JAQ-IMP-G-AZL) zerou no estoque local, já abrimos cotação sob encomenda com Malharia & Têxtil Express (estimativa 5 dias úteis). Assim que o orçamento for confirmado, te aviso aqui no WhatsApp."
+            }
+          ],
+          "storefrontUrl": "https://www.minhalojavirtual.com.br/",
+          "enableAxiosStorefrontFallback": true,
+          "lastTestedAt": "2026-12-13T14:38:51.803Z",
+          "lastTestOk": true,
+          "lastTestMessage": "Consulta em tempo real concluída (12ms · catálogo + fornecedores)."
         }
-      ],
-      "webhooks": [],
-      "processedPixEndToEndIds": [
-        "E18236120202612101500sTEST998877"
-      ],
+      }
+    },
+    {
+      "id": "tenant-loja-viva",
+      "slug": "loja-viva-digital",
+      "companyName": "Loja Viva Digital",
+      "ownerName": "Eduardo Nogueira",
+      "ownerEmail": "eduardo@lojaviva.com.br",
+      "ownerPhone": "+55 11 98410-9901",
+      "partnerCode": "AGENCIA20",
+      "billingGateway": "stripe",
+      "nicheId": "ecommerce",
+      "planId": "pro",
+      "licenseKey": "ZAP-NKZL-X4SF-N27Q",
+      "licenseStatus": "ativa",
+      "graceHours": 72,
+      "createdAt": "2026-11-01T13:44:17.282Z",
+      "expiresAt": "2027-01-08T13:44:17.282Z",
+      "telemetry": {
+        "messagesText": 4822,
+        "audiosProcessed": 615,
+        "imagesProcessed": 240,
+        "leadsTotal": 164,
+        "activeSessions": 2,
+        "aiRepliesCount": 3490,
+        "avgLatencyMs": 580,
+        "uptimePercent": 99.9,
+        "lastHeartbeatAt": "2026-12-13T13:50:24.480Z",
+        "agentVersion": "2.5.0"
+      },
       "knowledgeBase": {
         "profile": {
           "segmentDetails": "Atendimento de catálogo, reconhecimento de produto por foto, rastreio e fechamento PIX.",
@@ -2316,10 +649,10 @@
           "referenceUrls": []
         },
         "sources": [],
-        "operationalBriefing": "Empresa: E-commerce & Varejo.\nAtuação: Atendimento de catálogo, reconhecimento de produto por foto, rastreio e fechamento PIX..",
+        "operationalBriefing": "Empresa: Loja Viva Digital.\nAtuação: Atendimento de catálogo, reconhecimento de produto por foto, rastreio e fechamento PIX..",
         "leadHandlingGuidelines": [
           "Adotar tom de voz \"Consultivo e especialista\": Faz perguntas de diagnóstico, educa o lead e conduz para fechamento seguro.",
-          "Representar fielmente a empresa E-commerce & Varejo com base no portfólio, diferenciais e fontes oficiais varridas."
+          "Representar fielmente a empresa Loja Viva Digital com base no portfólio, diferenciais e fontes oficiais varridas."
         ],
         "extractedKeywords": [
           "atendimento",
@@ -2331,6 +664,509 @@
           "reconhecimento"
         ],
         "scanStatus": "nao_varrido"
+      },
+      "aiKeys": [],
+      "catalogItems": [
+        {
+          "id": "cat-ecommerce-1",
+          "externalProductId": "wab_ecommerce_101",
+          "retailerId": "ECO-KIT-01",
+          "name": "Kit Best-Seller Premium (3 Peças + Frete Grátis)",
+          "description": "Campeão de recompra na loja com desconto progressivo no PIX e envio hoje.",
+          "category": "Kits",
+          "priceBRL": 349.9,
+          "currency": "BRL",
+          "availability": "in_stock",
+          "isHidden": false,
+          "source": "whatsapp_business_sync",
+          "manualPriority": 95,
+          "offersCount": 142,
+          "clicksCount": 112,
+          "salesCount": 49,
+          "revenueBRL": 17145.1,
+          "syncedAt": "2026-12-13T13:44:21.059Z"
+        },
+        {
+          "id": "cat-ecommerce-2",
+          "externalProductId": "wab_ecommerce_102",
+          "retailerId": "ECO-LAN-02",
+          "name": "Lançamento Coleção Exclusiva Edição Limitada",
+          "description": "Estoque reduzido com embalagem presenteável e garantia estendida de troca.",
+          "category": "Lançamentos",
+          "priceBRL": 229.9,
+          "currency": "BRL",
+          "availability": "in_stock",
+          "isHidden": false,
+          "source": "whatsapp_business_sync",
+          "manualPriority": 86,
+          "offersCount": 96,
+          "clicksCount": 71,
+          "salesCount": 28,
+          "revenueBRL": 6437.2,
+          "syncedAt": "2026-12-13T13:44:21.059Z"
+        },
+        {
+          "id": "cat-ecommerce-3",
+          "externalProductId": "wab_ecommerce_103",
+          "retailerId": "ECO-CMB-03",
+          "name": "Combo Família 5 Unidades (Leve 5 Pague 4)",
+          "description": "Maior economia por unidade com cupom automático no checkout PIX.",
+          "category": "Combos",
+          "priceBRL": 499,
+          "currency": "BRL",
+          "availability": "in_stock",
+          "isHidden": false,
+          "source": "whatsapp_business_sync",
+          "manualPriority": 80,
+          "offersCount": 64,
+          "clicksCount": 45,
+          "salesCount": 19,
+          "revenueBRL": 9481,
+          "syncedAt": "2026-12-13T13:44:21.059Z"
+        },
+        {
+          "id": "cat-ecommerce-4",
+          "externalProductId": "wab_ecommerce_104",
+          "retailerId": "ECO-ACE-04",
+          "name": "Acessório Complementar Order-Bump",
+          "description": "Ideal para adicionar ao pedido sem custo extra de frete.",
+          "category": "Acessórios",
+          "priceBRL": 89.9,
+          "currency": "BRL",
+          "availability": "in_stock",
+          "isHidden": false,
+          "source": "whatsapp_business_sync",
+          "manualPriority": 62,
+          "offersCount": 84,
+          "clicksCount": 50,
+          "salesCount": 21,
+          "revenueBRL": 1887.9,
+          "syncedAt": "2026-12-13T13:44:21.059Z"
+        }
+      ],
+      "catalogConfig": {
+        "prioritizeBusinessCatalog": true,
+        "rankingStrategy": "score_hibrido",
+        "maxItemsInAiPrompt": 5,
+        "autoSyncOnConnect": true,
+        "autoDetectOfferMentions": true,
+        "onlyInStock": true
+      },
+      "pixWebhookConfig": {
+        "enabled": true,
+        "provider": "efi",
+        "maskedSecret": "pixwh_d1••••••••587d",
+        "secretConfigured": true,
+        "autoMarkInvoicePaid": true,
+        "autoMoveLeadToClosed": true,
+        "autoSendWhatsAppReceipt": true,
+        "strictAmountCheck": true,
+        "updatedAt": "2026-12-13T13:44:21.061Z"
+      },
+      "pixWebhookLogs": [],
+      "platformConfig": {
+        "trainingItems": [
+          {
+            "id": "qa-1",
+            "question": "Vocês enviam orçamento e catálogo de E-commerce & Varejo direto no WhatsApp?",
+            "suggestedAnswer": "Sim! Na Loja Viva Digital, enviamos catálogo, valores e condições atualizadas em card visual direto pelo WhatsApp em minutos.",
+            "category": "Atendimento",
+            "confidence": 92,
+            "status": "pending",
+            "sourceLeadName": "Lead Recente",
+            "createdAt": "2026-12-13T13:50:01.192Z"
+          },
+          {
+            "id": "qa-2",
+            "question": "Posso pagar a entrada ou contratação via PIX com confirmação na hora?",
+            "suggestedAnswer": "Sim, aceitamos PIX com confirmação instantânea por webhook e emissão imediata do comprovante.",
+            "category": "Pagamentos",
+            "confidence": 95,
+            "status": "pending",
+            "sourceLeadName": "Lead Recente",
+            "createdAt": "2026-12-13T13:50:01.192Z"
+          },
+          {
+            "id": "qa-3",
+            "question": "Vocês atendem fora do horário comercial ou por áudio?",
+            "suggestedAnswer": "Nosso assistente responde 24 horas por texto e áudio, e agenda retorno prioritário com especialista quando necessário.",
+            "category": "Horários",
+            "confidence": 89,
+            "status": "approved",
+            "createdAt": "2026-12-13T13:50:01.192Z"
+          }
+        ],
+        "agentTeam": [
+          {
+            "id": "agent-triagem",
+            "name": "Bia · Triagem & Boas-vindas",
+            "role": "Recepção e Qualificação",
+            "objective": "Receber novos contatos da Loja Viva Digital, identificar perfil e direcionar para o especialista ideal.",
+            "prompt": "Você é a recepcionista consultiva da Loja Viva Digital (E-commerce & Varejo). Cumprimente pelo nome, entenda a necessidade principal e transfira para Vendas quando houver interesse em valores ou para Agendamento quando o cliente pedir reunião.",
+            "handoffTriggers": [
+              "preço",
+              "valor",
+              "simulação",
+              "orçamento",
+              "catálogo",
+              "pix",
+              "comprar"
+            ],
+            "handoffTargetId": "agent-vendas",
+            "isEntryAgent": true,
+            "enabled": true,
+            "mascotId": "emerald",
+            "mascotFaceSpec": "rosto:circulo.34d399.redondos.sorriso.fone.liso.1"
+          },
+          {
+            "id": "agent-vendas",
+            "name": "Lucas · Especialista Comercial",
+            "role": "Propostas, Catálogo e Fechamento",
+            "objective": "Apresentar itens ranqueados do catálogo, simular condições e enviar PIX.",
+            "prompt": "Você é especialista comercial da Loja Viva Digital. Apresente valores claros, destaque os itens mais vendidos do catálogo e conduza para fechamento ou reunião.",
+            "handoffTriggers": [
+              "agendar",
+              "reunião",
+              "horário",
+              "visita",
+              "calendar",
+              "call"
+            ],
+            "handoffTargetId": "agent-agenda",
+            "isEntryAgent": false,
+            "enabled": true,
+            "mascotId": "sky",
+            "mascotFaceSpec": "rosto:gota.38bdf8.grandes.sorriso.antena.liso.1"
+          },
+          {
+            "id": "agent-agenda",
+            "name": "Clara · Agenda & Pós-venda",
+            "role": "Google Calendar e Suporte",
+            "objective": "Verificar horários livres, confirmar reuniões e enviar lembretes no WhatsApp.",
+            "prompt": "Você cuida da agenda e pós-venda da Loja Viva Digital. Confirme data, horário e envie lembrete com o link da chamada no WhatsApp.",
+            "handoffTriggers": [
+              "falar com humano",
+              "gerente",
+              "reclamação",
+              "cancelar"
+            ],
+            "isEntryAgent": false,
+            "enabled": true,
+            "mascotId": "violet",
+            "mascotFaceSpec": "rosto:quadrado.a78bfa.piscando.gatinho.óculos.bolinhas.1"
+          }
+        ],
+        "customFunnel": [
+          {
+            "id": "novo",
+            "name": "Novo Contato",
+            "color": "#64748b",
+            "aiHint": "Mover quando o contato iniciar a conversa ou pedir primeiras informações.",
+            "order": 0
+          },
+          {
+            "id": "qualificado",
+            "name": "Escolha Produto",
+            "color": "#0284c7",
+            "aiHint": "Mover quando o lead informar necessidade, orçamento ou categoria de interesse.",
+            "order": 1
+          },
+          {
+            "id": "simulacao",
+            "name": "Carrinho",
+            "color": "#d97706",
+            "aiHint": "Mover após enviar simulação, orçamento ou item ranqueado do catálogo.",
+            "order": 2
+          },
+          {
+            "id": "proposta",
+            "name": "Aguardando PIX",
+            "color": "#7c3aed",
+            "aiHint": "Mover quando o lead pedir fechamento, card PNG, agendamento ou link PIX.",
+            "order": 3
+          },
+          {
+            "id": "fechado",
+            "name": "Pedido Pago",
+            "color": "#059669",
+            "aiHint": "Mover após confirmação de pagamento PIX ou aprovação final do cliente.",
+            "order": 4
+          }
+        ],
+        "handoff": {
+          "pauseOnHumanRequest": true,
+          "pauseDuration": "24h",
+          "includeConversationSummary": true,
+          "alertWhatsAppNumber": "",
+          "alertOnCriticalErrors": true,
+          "customRules": "Transferir para atendimento humano quando o lead solicitar negociação de desconto acima da tabela, reclamar de cobrança ou pedir ligação imediata.",
+          "disableOnManualOutbound": false
+        },
+        "numberFilters": {
+          "mode": "all",
+          "onlyRespondList": [],
+          "neverRespondList": []
+        },
+        "groups": {
+          "respondOnMention": false,
+          "mentionKeywords": [
+            "@bot",
+            "@ia",
+            "loja"
+          ],
+          "bypassOnlyRespondForMentions": true,
+          "scheduledPosts": [
+            {
+              "id": "gpost-1",
+              "groupName": "Grupo VIP Clientes",
+              "groupJid": "120363000000000000@g.us",
+              "message": "Bom dia! Condições atualizadas da Loja Viva Digital disponíveis hoje. Responda @bot para simular agora.",
+              "cronExpression": "0 9 * * 1-5",
+              "enabled": false
+            }
+          ]
+        },
+        "aiRuntime": {
+          "selectedModel": "gemini-4-hydrogen",
+          "gptVerbosity": "medium",
+          "gptReasoning": "minimal",
+          "geminiThinkingLevel": "medium",
+          "geminiMediaResolution": "medium",
+          "enableWebSearch": true,
+          "enableFileSearch": true,
+          "cancelOnNewMessage": true,
+          "singleMessageMode": false,
+          "markMessagesAsRead": true,
+          "includeContactName": true,
+          "audioAsTool": true,
+          "separateLinksFromAudio": true,
+          "responseDelaySec": 2,
+          "timezone": "America/Sao_Paulo"
+        },
+        "calendar": {
+          "connected": true,
+          "calendarEmail": "agenda@lojavivadigital.com.br",
+          "customEventTitle": "Reunião Comercial — Loja Viva Digital",
+          "confirmationMessage": "Agendamento confirmado! Enviaremos um lembrete automático aqui no WhatsApp antes da reunião com o link da chamada.",
+          "requireCustomerEmail": false,
+          "whatsappReminderEnabled": true,
+          "reminderMinutesBefore": 30,
+          "workingHoursStart": "09:00",
+          "workingHoursEnd": "18:00",
+          "slotDurationMinutes": 30,
+          "events": [
+            {
+              "id": "cal-evt-1",
+              "customerName": "Mariana Costa",
+              "customerPhone": "+55 11 98765-4321",
+              "customerEmail": "mariana@exemplo.com.br",
+              "title": "Apresentação de Proposta — Loja Viva Digital",
+              "dateIso": "2026-12-13",
+              "timeSlot": "14:30",
+              "meetingLink": "https://meet.google.com/zap-demo-01",
+              "status": "agendada"
+            },
+            {
+              "id": "cal-evt-2",
+              "customerName": "Carlos Henrique",
+              "customerPhone": "+55 11 97123-8899",
+              "title": "Alinhamento Comercial — Loja Viva Digital",
+              "dateIso": "2026-12-13",
+              "timeSlot": "16:00",
+              "meetingLink": "https://meet.google.com/zap-demo-02",
+              "status": "lembrete_enviado",
+              "reminderSentAt": "2026-12-13T13:50:01.192Z"
+            }
+          ]
+        },
+        "externalTools": [
+          {
+            "id": "tool-1",
+            "name": "Consultar Disponibilidade / Tabela",
+            "description": "Consulta disponibilidade e preço atualizado no ERP externo da empresa.",
+            "method": "GET",
+            "url": "https://api.exemplo-erp.com.br/v1/catalogo/disponibilidade",
+            "enabled": false
+          }
+        ],
+        "mcp": {
+          "enabled": true,
+          "tokenMasked": "mcp_live••••3872",
+          "allowedTools": [
+            "list_conversations",
+            "read_messages",
+            "send_reply",
+            "toggle_ai_pause",
+            "update_agent_prompt"
+          ],
+          "callsCount": 0
+        },
+        "followUp": {
+          "enabled": true,
+          "stalledThresholdHours": 6,
+          "maxAttempts": 3,
+          "quietHoursStart": "21:00",
+          "quietHoursEnd": "08:00",
+          "strategyPrompt": "Retome conversas paradas de forma cordial, citando a última dúvida ou proposta enviada e oferecendo um próximo passo simples.",
+          "history": []
+        },
+        "broadcastCampaigns": [
+          {
+            "id": "camp-sched-1-ecommerce",
+            "name": "Retomada de Carrinho & Aguardando PIX",
+            "targetStages": [
+              "simulacao",
+              "proposta"
+            ],
+            "targetCategories": [],
+            "onlyActiveAiLeads": false,
+            "sessionId": "sess-1",
+            "messageTemplate": "Oi *{{primeiro_nome}}*! Passando para avisar que sua condição de *{{categoria}}* no valor de *{{valor}}* (prazo de {{prazo}} meses) na *{{empresa}}* continua reservada.\n\nConseguimos liberar uma condição especial para fechamento nesta semana. Quer que eu atualize sua proposta agora?",
+            "scheduledDateIso": "2026-12-14",
+            "scheduledTimeSlot": "10:00",
+            "scheduledAtIso": "2026-12-14T10:00:00",
+            "timezone": "America/Sao_Paulo",
+            "throttleDelaySec": 5,
+            "status": "agendada",
+            "createdAt": "2026-12-13T13:50:01.192Z",
+            "totalTargeted": 2,
+            "sentCount": 0,
+            "deliveredCount": 0,
+            "recipientLogs": []
+          },
+          {
+            "id": "camp-sched-2-ecommerce",
+            "name": "Aquecimento — Novo Contato e Escolha Produto",
+            "targetStages": [
+              "novo",
+              "qualificado"
+            ],
+            "targetCategories": [],
+            "onlyActiveAiLeads": true,
+            "sessionId": "sess-1",
+            "messageTemplate": "Olá *{{primeiro_nome}}*, tudo bem? Aqui é da equipe *{{empresa}}*.\n\nVi que você demonstrou interesse em *{{categoria}}* ({{valor}}). Separamos horários prioritários hoje para tirar suas dúvidas e montar seu planejamento personalizado.\n\nPrefere que eu te envie um resumo por aqui agora?",
+            "scheduledDateIso": "2026-12-15",
+            "scheduledTimeSlot": "14:30",
+            "scheduledAtIso": "2026-12-15T14:30:00",
+            "timezone": "America/Sao_Paulo",
+            "throttleDelaySec": 8,
+            "status": "agendada",
+            "createdAt": "2026-12-13T13:50:01.192Z",
+            "totalTargeted": 0,
+            "sentCount": 0,
+            "deliveredCount": 0,
+            "recipientLogs": []
+          },
+          {
+            "id": "camp-done-1-ecommerce",
+            "name": "Plantão de Condições Especiais (E-commerce & Varejo)",
+            "targetStages": [
+              "simulacao",
+              "proposta"
+            ],
+            "targetCategories": [],
+            "onlyActiveAiLeads": false,
+            "sessionId": "sess-1",
+            "messageTemplate": "Oi *{{primeiro_nome}}*! Passando para avisar que sua condição de *{{categoria}}* no valor de *{{valor}}* (prazo de {{prazo}} meses) na *{{empresa}}* continua reservada.\n\nConseguimos liberar uma condição especial para fechamento nesta semana. Quer que eu atualize sua proposta agora?",
+            "scheduledDateIso": "2026-12-12",
+            "scheduledTimeSlot": "15:00",
+            "scheduledAtIso": "2026-12-12T15:00:00",
+            "timezone": "America/Sao_Paulo",
+            "throttleDelaySec": 5,
+            "status": "concluida",
+            "createdAt": "2026-12-12T13:50:01.192Z",
+            "dispatchedAt": "2026-12-12T13:50:01.192Z",
+            "totalTargeted": 2,
+            "sentCount": 2,
+            "deliveredCount": 2,
+            "recipientLogs": [
+              {
+                "leadId": "eco-101",
+                "leadName": "Larissa Gomes",
+                "leadPhone": "+55 11 96610-3320",
+                "stage": "proposta",
+                "renderedMessage": "Oi *Larissa*! Passando para avisar que sua condição de *Pedidos Atacado* no valor de *R$ 3.800,00* (prazo de 3 meses) na *Loja Viva Digital* continua reservada.\n\nConseguimos liberar uma condição especial para fechamento nesta semana. Quer que eu atualize sua proposta agora?",
+                "status": "sent",
+                "whatsappDelivered": true,
+                "sentAt": "2026-12-12T13:50:01.192Z"
+              },
+              {
+                "leadId": "eco-102",
+                "leadName": "Bruno Carvalho",
+                "leadPhone": "+55 11 98211-4409",
+                "stage": "simulacao",
+                "renderedMessage": "Oi *Bruno*! Passando para avisar que sua condição de *Eletrônicos* no valor de *R$ 1.890,00* (prazo de 6 meses) na *Loja Viva Digital* continua reservada.\n\nConseguimos liberar uma condição especial para fechamento nesta semana. Quer que eu atualize sua proposta agora?",
+                "status": "sent",
+                "whatsappDelivered": true,
+                "sentAt": "2026-12-12T13:50:01.192Z"
+              }
+            ]
+          }
+        ],
+        "externalStock": {
+          "enabled": true,
+          "providerType": "erp_sync",
+          "apiUrl": "",
+          "method": "POST",
+          "authType": "bearer",
+          "authHeaderName": "X-Stock-API-Key",
+          "authTokenMasked": "",
+          "hasAuthToken": false,
+          "timeoutMs": 5000,
+          "cacheTtlSec": 60,
+          "allowSimilars": true,
+          "allowBackorder": true,
+          "managerApprovalThresholdBRL": 500,
+          "supplierName": "Fornecedor Homologado Loja Viva Digital",
+          "supplierWebhookUrl": "",
+          "backorderRequests": [
+            {
+              "id": "bo-seed-1",
+              "sku": "TEN-COR-42-PTO",
+              "productName": "Tênis Runner Pro 42 Preto",
+              "customerName": "Lucas Ferreira",
+              "customerPhone": "5511994321188",
+              "quantity": 2,
+              "estimatedUnitPriceBRL": 389.9,
+              "supplierName": "Distribuidora Atlética Sul",
+              "supplierQuoteBRL": 369.9,
+              "supplierEtaDays": 4,
+              "requiresManagerApproval": true,
+              "supplierApproved": true,
+              "managerApproved": false,
+              "status": "aguardando_gerente",
+              "createdAt": "2026-12-13T13:08:01.193Z",
+              "updatedAt": "2026-12-13T13:08:01.193Z",
+              "whatsappReplyPreview": "Olá Lucas! Já recebemos a cotação do fornecedor Distribuidora Atlética Sul para 2x Tênis Runner Pro 42 Preto (R$ 739,80, prazo 4 dias úteis). Está apenas aguardando o aval final da gerência para liberarmos seu link de reserva."
+            },
+            {
+              "id": "bo-seed-2",
+              "sku": "JAQ-IMP-G-AZL",
+              "productName": "Jaqueta Corta-Vento Impermeável G Azul",
+              "customerName": "Camila Duarte",
+              "customerPhone": "5521988120045",
+              "quantity": 1,
+              "estimatedUnitPriceBRL": 299,
+              "supplierName": "Malharia & Têxtil Express",
+              "supplierEtaDays": 5,
+              "requiresManagerApproval": false,
+              "supplierApproved": false,
+              "managerApproved": false,
+              "status": "aguardando_fornecedor",
+              "createdAt": "2026-12-13T13:50:01.193Z",
+              "updatedAt": "2026-12-13T13:50:01.193Z",
+              "whatsappReplyPreview": "Olá Camila! Como Jaqueta Corta-Vento Impermeável G Azul (SKU JAQ-IMP-G-AZL) zerou no estoque local, já abrimos cotação sob encomenda com Malharia & Têxtil Express (estimativa 5 dias úteis). Assim que o orçamento for confirmado, te aviso aqui no WhatsApp."
+            }
+          ]
+        }
+      },
+      "webhooks": [],
+      "whatsappBotMode": {
+        "mode": "own_number",
+        "isPrimaryAccount": false,
+        "commanderNumbers": [],
+        "commanderInstructions": [],
+        "commandHistory": []
       }
     },
     {
@@ -2347,8 +1183,8 @@
       "licenseKey": "ZAP-3SSS-NZV9-62NG",
       "licenseStatus": "ativa",
       "graceHours": 72,
-      "createdAt": "2026-11-09T10:11:53.794Z",
-      "expiresAt": "2026-12-29T10:11:53.794Z",
+      "createdAt": "2026-11-12T13:44:17.282Z",
+      "expiresAt": "2027-01-01T13:44:17.282Z",
       "telemetry": {
         "messagesText": 6140,
         "audiosProcessed": 980,
@@ -2358,7 +1194,7 @@
         "aiRepliesCount": 4510,
         "avgLatencyMs": 510,
         "uptimePercent": 99.8,
-        "lastHeartbeatAt": "2026-12-10T10:07:53.794Z",
+        "lastHeartbeatAt": "2026-12-13T13:40:17.282Z",
         "agentVersion": "2.5.0"
       }
     },
@@ -2376,8 +1212,8 @@
       "licenseKey": "ZAP-RXYW-KQP3-JJM8",
       "licenseStatus": "ativa",
       "graceHours": 120,
-      "createdAt": "2026-09-16T10:11:53.794Z",
-      "expiresAt": "2027-01-31T10:11:53.794Z",
+      "createdAt": "2026-09-19T13:44:17.282Z",
+      "expiresAt": "2027-02-03T13:44:17.282Z",
       "telemetry": {
         "messagesText": 18420,
         "audiosProcessed": 2310,
@@ -2387,7 +1223,7 @@
         "aiRepliesCount": 14120,
         "avgLatencyMs": 495,
         "uptimePercent": 99.95,
-        "lastHeartbeatAt": "2026-12-10T10:10:53.794Z",
+        "lastHeartbeatAt": "2026-12-13T13:43:17.282Z",
         "agentVersion": "2.5.0"
       }
     },
@@ -2403,8 +1239,8 @@
       "licenseKey": "ZAP-2M7J-UYBB-DAX6",
       "licenseStatus": "ativa",
       "graceHours": 72,
-      "createdAt": "2026-11-07T10:11:53.794Z",
-      "expiresAt": "2026-12-09T16:11:53.794Z",
+      "createdAt": "2026-11-10T13:44:17.282Z",
+      "expiresAt": "2026-12-12T19:44:17.282Z",
       "telemetry": {
         "messagesText": 1890,
         "audiosProcessed": 275,
@@ -2414,7 +1250,7 @@
         "aiRepliesCount": 1320,
         "avgLatencyMs": 645,
         "uptimePercent": 99.2,
-        "lastHeartbeatAt": "2026-12-10T09:57:53.794Z",
+        "lastHeartbeatAt": "2026-12-13T13:30:17.282Z",
         "agentVersion": "2.4.8"
       }
     },
@@ -2430,8 +1266,8 @@
       "licenseKey": "ZAP-RD7J-2CC5-524T",
       "licenseStatus": "trial",
       "graceHours": 48,
-      "createdAt": "2026-12-06T10:11:53.794Z",
-      "expiresAt": "2026-12-20T10:11:53.794Z",
+      "createdAt": "2026-12-09T13:44:17.282Z",
+      "expiresAt": "2026-12-23T13:44:17.282Z",
       "telemetry": {
         "messagesText": 185,
         "audiosProcessed": 42,
@@ -2441,7 +1277,7 @@
         "aiRepliesCount": 144,
         "avgLatencyMs": 530,
         "uptimePercent": 100,
-        "lastHeartbeatAt": "2026-12-10T10:05:53.794Z",
+        "lastHeartbeatAt": "2026-12-13T13:38:17.282Z",
         "agentVersion": "2.5.0"
       }
     },
@@ -2457,8 +1293,8 @@
       "licenseKey": "ZAP-RV43-R4XJ-JHX7",
       "licenseStatus": "suspensa",
       "graceHours": 72,
-      "createdAt": "2026-10-11T10:11:53.794Z",
-      "expiresAt": "2026-12-22T10:11:53.794Z",
+      "createdAt": "2026-10-14T13:44:17.282Z",
+      "expiresAt": "2026-12-25T13:44:17.282Z",
       "telemetry": {
         "messagesText": 940,
         "audiosProcessed": 190,
@@ -2468,100 +1304,36 @@
         "aiRepliesCount": 710,
         "avgLatencyMs": 690,
         "uptimePercent": 97.4,
-        "lastHeartbeatAt": "2026-12-09T06:11:53.794Z",
+        "lastHeartbeatAt": "2026-12-12T09:44:17.282Z",
         "agentVersion": "2.4.5"
       }
     }
   ],
-  "activeTenantId": "tenant-andrade-imoveis-0829",
+  "activeTenantId": "tenant-loja-bot-principal-teste-0852",
   "telemetryEvents": [
     {
-      "id": "evt-1797079670830-597",
-      "tenantId": "tenant-andrade-imoveis-0829",
-      "companyName": "Andrade Imóveis",
+      "id": "evt-1797171000859-49",
+      "tenantId": "tenant-loja-bot-principal-teste-0852",
+      "companyName": "Loja Bot Principal Teste",
       "type": "tenant_created",
-      "summary": "Novo tenant provisionado no nicho Consórcios & Crédito (TRIAL) · Licença ZAP-UF9N-NYTR-VQHP",
-      "timestamp": "2026-12-12T12:47:50.830Z"
+      "summary": "Novo tenant provisionado no nicho E-commerce & Varejo (TRIAL) · Modo Bot Exclusivo (3 comandantes) · Licença ZAP-KZEP-KBHE-EWJ9",
+      "timestamp": "2026-12-13T14:10:00.859Z"
     },
     {
-      "id": "evt-1797079570110-261",
-      "tenantId": "tenant-andrade-imoveis-0109",
-      "companyName": "Andrade Imóveis",
-      "type": "tenant_created",
-      "summary": "Novo tenant provisionado no nicho Consórcios & Crédito (TRIAL) · Licença ZAP-UD96-ZB6E-RBLW",
-      "timestamp": "2026-12-12T12:46:10.110Z"
-    },
-    {
-      "id": "evt-1797075384272-343",
-      "tenantId": "tenant-ferreiraengenharia-4271",
-      "companyName": "Ferreiraengenharia",
-      "type": "tenant_created",
-      "summary": "Novo tenant provisionado no nicho Consórcios & Crédito (TRIAL) · Licença ZAP-2XGL-B9YH-3TA5",
-      "timestamp": "2026-12-12T11:36:24.272Z"
-    },
-    {
-      "id": "evt-1797029431096-745",
-      "tenantId": "tenant-solar-horizonte-engenharia-8869",
-      "companyName": "Solar Horizonte Engenharia",
+      "id": "evt-1797169824480-571",
+      "tenantId": "tenant-loja-viva",
+      "companyName": "Loja Viva Digital",
       "type": "message_text",
-      "summary": "Campanha \"Retomada de Simulação & Proposta\" transmitida para 2 lead(s) do funil",
-      "timestamp": "2026-12-11T22:50:31.096Z"
+      "summary": "Mensagem trocada com Larissa Gomes",
+      "timestamp": "2026-12-13T13:50:24.480Z"
     },
     {
-      "id": "evt-1796945687172-33",
-      "tenantId": "tenant-solar-horizonte-engenharia-8869",
-      "companyName": "Solar Horizonte Engenharia",
-      "type": "message_in",
-      "summary": "Campanha \"Campanha VIP de Fechamento Semanal\" transmitida para 2 lead(s) do funil",
-      "timestamp": "2026-12-10T23:34:47.172Z"
-    },
-    {
-      "id": "evt-1796940922988-731",
-      "tenantId": "tenant-clinica-sorriso-prime-7811",
-      "companyName": "Advocacia & Escritórios Jurídicos",
+      "id": "evt-1797169821621-982",
+      "tenantId": "tenant-loja-viva",
+      "companyName": "Loja Viva Digital",
       "type": "message_text",
-      "summary": "Mensagem trocada com Cláudia Peixoto",
-      "timestamp": "2026-12-10T22:15:22.988Z"
-    },
-    {
-      "id": "evt-1796940777591-391",
-      "tenantId": "tenant-clinica-sorriso-prime-7811",
-      "companyName": "Advocacia & Escritórios Jurídicos",
-      "type": "message_text",
-      "summary": "Mensagem trocada com Cláudia Peixoto",
-      "timestamp": "2026-12-10T22:12:57.591Z"
-    },
-    {
-      "id": "evt-1796901098194-745",
-      "tenantId": "tenant-clinica-sorriso-prime-7811",
-      "companyName": "Clinica Sorriso Prime",
-      "type": "knowledge_scan",
-      "summary": "Varredura concluída: 2 página(s) varrida(s) · 1 perfil(is) indexado(s). Inteligência operacional atualizada.",
-      "timestamp": "2026-12-10T11:11:38.194Z"
-    },
-    {
-      "id": "evt-1796901097823-615",
-      "tenantId": "tenant-clinica-sorriso-prime-7811",
-      "companyName": "Clinica Sorriso Prime",
-      "type": "tenant_created",
-      "summary": "Novo tenant provisionado no nicho Consórcios & Crédito (TRIAL) · Licença ZAP-2NW9-DZNF-E55T",
-      "timestamp": "2026-12-10T11:11:37.823Z"
-    },
-    {
-      "id": "evt-1796900999263-816",
-      "tenantId": "tenant-solar-horizonte-engenharia-8869",
-      "companyName": "Solar Horizonte Engenharia",
-      "type": "knowledge_scan",
-      "summary": "Varredura concluída: 3 página(s) varrida(s) · 1 perfil(is) indexado(s). Inteligência operacional atualizada.",
-      "timestamp": "2026-12-10T11:09:59.263Z"
-    },
-    {
-      "id": "evt-1796900998871-404",
-      "tenantId": "tenant-solar-horizonte-engenharia-8869",
-      "companyName": "Solar Horizonte Engenharia",
-      "type": "tenant_created",
-      "summary": "Novo tenant provisionado no nicho Consórcios & Crédito (TRIAL) · Licença ZAP-EW7F-KRFC-6X6P",
-      "timestamp": "2026-12-10T11:09:58.871Z"
+      "summary": "Mensagem trocada com Larissa Gomes",
+      "timestamp": "2026-12-13T13:50:21.621Z"
     },
     {
       "id": "evt-1",
@@ -2569,15 +1341,15 @@
       "companyName": "Horizonte Imóveis SP",
       "type": "heartbeat",
       "summary": "Heartbeat recebido · 7 sessões Baileys ativas · latência média 495 ms",
-      "timestamp": "2026-12-10T10:10:53.794Z"
+      "timestamp": "2026-12-13T13:43:17.282Z"
     },
     {
       "id": "evt-2",
-      "tenantId": "tenant-prime-consorcio",
-      "companyName": "Prime Crédito & Consórcios",
+      "tenantId": "tenant-loja-viva",
+      "companyName": "Loja Viva Digital",
       "type": "image_card",
-      "summary": "Card PNG de proposta comercial enviado para lead qualificado via WhatsApp",
-      "timestamp": "2026-12-10T10:06:53.794Z"
+      "summary": "Card PNG de proposta comercial enviado para cliente qualificado via WhatsApp",
+      "timestamp": "2026-12-13T13:39:17.282Z"
     },
     {
       "id": "evt-3",
@@ -2585,7 +1357,7 @@
       "companyName": "OdontoPrime Clínicas",
       "type": "audio_ptt",
       "summary": "Áudio de paciente transcrito e respondido com voz PTT (Gemini TTS)",
-      "timestamp": "2026-12-10T10:00:53.794Z"
+      "timestamp": "2026-12-13T13:33:17.282Z"
     },
     {
       "id": "evt-4",
@@ -2593,7 +1365,7 @@
       "companyName": "Solar Sul Engenharia",
       "type": "license_updated",
       "summary": "Licença entrou em período de carência (72h) aguardando renovação mensal",
-      "timestamp": "2026-12-10T08:11:53.794Z"
+      "timestamp": "2026-12-13T11:44:17.282Z"
     }
   ],
   "billingTransactions": [
@@ -2616,8 +1388,8 @@
     },
     {
       "id": "tx-2026-12-02",
-      "tenantId": "tenant-prime-consorcio",
-      "companyName": "Prime Crédito & Consórcios",
+      "tenantId": "tenant-loja-viva",
+      "companyName": "Loja Viva Digital",
       "planId": "pro",
       "gateway": "stripe",
       "status": "pago",
@@ -2682,8 +1454,8 @@
     },
     {
       "id": "tx-2026-11-02",
-      "tenantId": "tenant-prime-consorcio",
-      "companyName": "Prime Crédito & Consórcios",
+      "tenantId": "tenant-loja-viva",
+      "companyName": "Loja Viva Digital",
       "planId": "pro",
       "gateway": "stripe",
       "status": "pago",
@@ -2716,8 +1488,8 @@
     },
     {
       "id": "tx-2026-10-02",
-      "tenantId": "tenant-prime-consorcio",
-      "companyName": "Prime Crédito & Consórcios",
+      "tenantId": "tenant-loja-viva",
+      "companyName": "Loja Viva Digital",
       "planId": "pro",
       "gateway": "stripe",
       "status": "pago",
@@ -2868,8 +1640,8 @@
       "partnerName": "Agência Escala Digital",
       "referralCode": "AGENCIA20",
       "transactionId": "tx-2026-12-02",
-      "tenantId": "tenant-prime-consorcio",
-      "companyName": "Prime Crédito & Consórcios",
+      "tenantId": "tenant-loja-viva",
+      "companyName": "Loja Viva Digital",
       "baseAmountBRL": 497,
       "ratePercent": 20,
       "commissionAmountBRL": 99.4,
@@ -2911,8 +1683,8 @@
       "partnerName": "Agência Escala Digital",
       "referralCode": "AGENCIA20",
       "transactionId": "tx-2026-11-02",
-      "tenantId": "tenant-prime-consorcio",
-      "companyName": "Prime Crédito & Consórcios",
+      "tenantId": "tenant-loja-viva",
+      "companyName": "Loja Viva Digital",
       "baseAmountBRL": 497,
       "ratePercent": 20,
       "commissionAmountBRL": 99.4,
@@ -2939,8 +1711,8 @@
       "partnerName": "Agência Escala Digital",
       "referralCode": "AGENCIA20",
       "transactionId": "tx-2026-10-02",
-      "tenantId": "tenant-prime-consorcio",
-      "companyName": "Prime Crédito & Consórcios",
+      "tenantId": "tenant-loja-viva",
+      "companyName": "Loja Viva Digital",
       "baseAmountBRL": 497,
       "ratePercent": 20,
       "commissionAmountBRL": 99.4,
@@ -3126,6 +1898,17 @@
         "thresholdLabel": "Dias após expiração",
         "thresholdValue": 2,
         "executionsCount": 0
+      },
+      {
+        "id": "fleet_ota_rollout",
+        "title": "Auto-Update OTA da Frota VPS (Canary → Produção)",
+        "description": "Distribui correções e novas versões para todas as VPS de tenants e afiliados em ondas automáticas, validando Canary antes de promover e pausando em caso de rollback.",
+        "category": "stability",
+        "enabled": true,
+        "autoExecuteInHybrid": true,
+        "thresholdLabel": "Falhas Canary p/ pausar",
+        "thresholdValue": 1,
+        "executionsCount": 0
       }
     ],
     "actions": [
@@ -3145,169 +1928,25 @@
         "executionKind": "extend_grace",
         "requiresApproval": false,
         "status": "pendente",
-        "createdAt": "2026-12-12T12:47:04.452Z"
+        "createdAt": "2026-12-13T14:38:37.823Z"
       },
       {
-        "id": "act_watchdog_tenant_andrade_imoveis_0109_off",
-        "fingerprint": "watchdog:tenant-andrade-imoveis-0109:off",
+        "id": "act_watchdog_tenant_loja_bot_principal_teste_0852_off",
+        "fingerprint": "watchdog:tenant-loja-bot-principal-teste-0852:off",
         "category": "stability",
         "severity": "critico",
-        "title": "Diagnóstico de estabilidade — Andrade Imóveis",
-        "rationale": "Andrade Imóveis está com licença ativa mas 0 sessões WhatsApp online. Executar verificação imediata de heartbeat e reconexão.",
+        "title": "Diagnóstico de estabilidade — Loja Bot Principal Teste",
+        "rationale": "Loja Bot Principal Teste está com licença ativa mas 0 sessões WhatsApp online. Executar verificação imediata de heartbeat e reconexão.",
         "suggestedNextStep": "Executar pulso de diagnóstico & telemetria no agente.",
         "impactBRL": 0,
         "confidencePercent": 93,
-        "tenantId": "tenant-andrade-imoveis-0109",
-        "tenantName": "Andrade Imóveis",
+        "tenantId": "tenant-loja-bot-principal-teste-0852",
+        "tenantName": "Loja Bot Principal Teste",
         "mandateId": "health_heartbeat_watchdog",
         "executionKind": "send_heartbeat_check",
         "requiresApproval": false,
         "status": "pendente",
-        "createdAt": "2026-12-12T12:47:04.452Z"
-      },
-      {
-        "id": "act_watchdog_tenant_ferreiraengenharia_4271_off",
-        "fingerprint": "watchdog:tenant-ferreiraengenharia-4271:off",
-        "category": "stability",
-        "severity": "critico",
-        "title": "Diagnóstico de estabilidade — Ferreiraengenharia",
-        "rationale": "Ferreiraengenharia está com licença ativa mas 0 sessões WhatsApp online. Executar verificação imediata de heartbeat e reconexão.",
-        "suggestedNextStep": "Executar pulso de diagnóstico & telemetria no agente.",
-        "impactBRL": 0,
-        "confidencePercent": 93,
-        "tenantId": "tenant-ferreiraengenharia-4271",
-        "tenantName": "Ferreiraengenharia",
-        "mandateId": "health_heartbeat_watchdog",
-        "executionKind": "send_heartbeat_check",
-        "requiresApproval": false,
-        "status": "pendente",
-        "createdAt": "2026-12-12T12:47:04.452Z"
-      },
-      {
-        "id": "act_watchdog_tenant_clinica_sorriso_prime_7811_off",
-        "fingerprint": "watchdog:tenant-clinica-sorriso-prime-7811:off",
-        "category": "stability",
-        "severity": "critico",
-        "title": "Diagnóstico de estabilidade — Advocacia & Escritórios Jurídicos",
-        "rationale": "Advocacia & Escritórios Jurídicos está com licença ativa mas 0 sessões WhatsApp online. Executar verificação imediata de heartbeat e reconexão.",
-        "suggestedNextStep": "Executar pulso de diagnóstico & telemetria no agente.",
-        "impactBRL": 0,
-        "confidencePercent": 93,
-        "tenantId": "tenant-clinica-sorriso-prime-7811",
-        "tenantName": "Advocacia & Escritórios Jurídicos",
-        "mandateId": "health_heartbeat_watchdog",
-        "executionKind": "send_heartbeat_check",
-        "requiresApproval": false,
-        "status": "pendente",
-        "createdAt": "2026-12-12T12:47:04.452Z"
-      },
-      {
-        "id": "act_watchdog_tenant_solar_horizonte_engenharia_8869_off",
-        "fingerprint": "watchdog:tenant-solar-horizonte-engenharia-8869:off",
-        "category": "stability",
-        "severity": "critico",
-        "title": "Diagnóstico de estabilidade — Solar Horizonte Engenharia",
-        "rationale": "Solar Horizonte Engenharia está com licença ativa mas 0 sessões WhatsApp online. Executar verificação imediata de heartbeat e reconexão.",
-        "suggestedNextStep": "Executar pulso de diagnóstico & telemetria no agente.",
-        "impactBRL": 0,
-        "confidencePercent": 93,
-        "tenantId": "tenant-solar-horizonte-engenharia-8869",
-        "tenantName": "Solar Horizonte Engenharia",
-        "mandateId": "health_heartbeat_watchdog",
-        "executionKind": "send_heartbeat_check",
-        "requiresApproval": false,
-        "status": "pendente",
-        "createdAt": "2026-12-12T12:47:04.452Z"
-      },
-      {
-        "id": "act_watchdog_tenant_horizonte_imoveis_hb",
-        "fingerprint": "watchdog:tenant-horizonte-imoveis:hb",
-        "category": "stability",
-        "severity": "atencao",
-        "title": "Diagnóstico de estabilidade — Horizonte Imóveis SP",
-        "rationale": "Horizonte Imóveis SP não envia heartbeat há mais de 24h.",
-        "suggestedNextStep": "Executar pulso de diagnóstico & telemetria no agente.",
-        "impactBRL": 1290,
-        "confidencePercent": 93,
-        "tenantId": "tenant-horizonte-imoveis",
-        "tenantName": "Horizonte Imóveis SP",
-        "mandateId": "health_heartbeat_watchdog",
-        "executionKind": "send_heartbeat_check",
-        "requiresApproval": false,
-        "status": "pendente",
-        "createdAt": "2026-12-12T12:47:04.452Z"
-      },
-      {
-        "id": "act_watchdog_tenant_prime_consorcio_hb",
-        "fingerprint": "watchdog:tenant-prime-consorcio:hb",
-        "category": "stability",
-        "severity": "atencao",
-        "title": "Diagnóstico de estabilidade — E-commerce & Varejo",
-        "rationale": "E-commerce & Varejo não envia heartbeat há mais de 24h.",
-        "suggestedNextStep": "Executar pulso de diagnóstico & telemetria no agente.",
-        "impactBRL": 497,
-        "confidencePercent": 93,
-        "tenantId": "tenant-prime-consorcio",
-        "tenantName": "E-commerce & Varejo",
-        "mandateId": "health_heartbeat_watchdog",
-        "executionKind": "send_heartbeat_check",
-        "requiresApproval": false,
-        "status": "pendente",
-        "createdAt": "2026-12-12T12:47:04.452Z"
-      },
-      {
-        "id": "act_watchdog_tenant_odonto_prime_hb",
-        "fingerprint": "watchdog:tenant-odonto-prime:hb",
-        "category": "stability",
-        "severity": "atencao",
-        "title": "Diagnóstico de estabilidade — OdontoPrime Clínicas",
-        "rationale": "OdontoPrime Clínicas não envia heartbeat há mais de 24h.",
-        "suggestedNextStep": "Executar pulso de diagnóstico & telemetria no agente.",
-        "impactBRL": 497,
-        "confidencePercent": 93,
-        "tenantId": "tenant-odonto-prime",
-        "tenantName": "OdontoPrime Clínicas",
-        "mandateId": "health_heartbeat_watchdog",
-        "executionKind": "send_heartbeat_check",
-        "requiresApproval": false,
-        "status": "pendente",
-        "createdAt": "2026-12-12T12:47:04.452Z"
-      },
-      {
-        "id": "act_watchdog_tenant_solar_sul_hb",
-        "fingerprint": "watchdog:tenant-solar-sul:hb",
-        "category": "stability",
-        "severity": "atencao",
-        "title": "Diagnóstico de estabilidade — Solar Sul Engenharia",
-        "rationale": "Solar Sul Engenharia não envia heartbeat há mais de 24h.",
-        "suggestedNextStep": "Executar pulso de diagnóstico & telemetria no agente.",
-        "impactBRL": 197,
-        "confidencePercent": 93,
-        "tenantId": "tenant-solar-sul",
-        "tenantName": "Solar Sul Engenharia",
-        "mandateId": "health_heartbeat_watchdog",
-        "executionKind": "send_heartbeat_check",
-        "requiresApproval": false,
-        "status": "pendente",
-        "createdAt": "2026-12-12T12:47:04.452Z"
-      },
-      {
-        "id": "act_watchdog_tenant_autoveloce_hb",
-        "fingerprint": "watchdog:tenant-autoveloce:hb",
-        "category": "stability",
-        "severity": "atencao",
-        "title": "Diagnóstico de estabilidade — AutoVeloce Multimarcas",
-        "rationale": "AutoVeloce Multimarcas não envia heartbeat há mais de 24h.",
-        "suggestedNextStep": "Executar pulso de diagnóstico & telemetria no agente.",
-        "impactBRL": 0,
-        "confidencePercent": 93,
-        "tenantId": "tenant-autoveloce",
-        "tenantName": "AutoVeloce Multimarcas",
-        "mandateId": "health_heartbeat_watchdog",
-        "executionKind": "send_heartbeat_check",
-        "requiresApproval": false,
-        "status": "pendente",
-        "createdAt": "2026-12-12T12:47:04.452Z"
+        "createdAt": "2026-12-13T14:38:37.823Z"
       },
       {
         "id": "act_trial_convert_tenant_autoveloce",
@@ -3315,7 +1954,7 @@
         "category": "upsell",
         "severity": "oportunidade",
         "title": "Converter Trial quente — AutoVeloce Multimarcas",
-        "rationale": "AutoVeloce Multimarcas já processou 185 mensagens e 27 leads no trial (8d restantes). Alta propensão para ativar o plano Pro.",
+        "rationale": "AutoVeloce Multimarcas já processou 185 mensagens e 27 leads no trial (10d restantes). Alta propensão para ativar o plano Pro.",
         "suggestedNextStep": "Ativar assinatura Pro (R$ 497,00/mês) com 30 dias.",
         "impactBRL": 497,
         "confidencePercent": 88,
@@ -3326,7 +1965,7 @@
         "executionKind": "upgrade_plan",
         "requiresApproval": true,
         "status": "pendente",
-        "createdAt": "2026-12-12T12:47:04.452Z"
+        "createdAt": "2026-12-13T14:38:37.823Z"
       },
       {
         "id": "act_upsell_tenant_solar_sul_pro",
@@ -3345,7 +1984,7 @@
         "executionKind": "upgrade_plan",
         "requiresApproval": true,
         "status": "pendente",
-        "createdAt": "2026-12-12T12:47:04.452Z"
+        "createdAt": "2026-12-13T14:38:37.823Z"
       },
       {
         "id": "act_commission_comm_tx_2026_12_01",
@@ -3363,7 +2002,7 @@
         "executionKind": "approve_commission",
         "requiresApproval": false,
         "status": "pendente",
-        "createdAt": "2026-12-12T12:47:04.452Z"
+        "createdAt": "2026-12-13T14:38:37.823Z"
       },
       {
         "id": "act_commission_comm_tx_2026_12_02",
@@ -3371,17 +2010,17 @@
         "category": "commission",
         "severity": "oportunidade",
         "title": "Aprovar comissão de Agência Escala Digital (R$ 99,40)",
-        "rationale": "Comissão referente à venda de Prime Crédito & Consórcios está dentro do teto de confiança (R$ 500,00) para parceiro ativo.",
+        "rationale": "Comissão referente à venda de Loja Viva Digital está dentro do teto de confiança (R$ 500,00) para parceiro ativo.",
         "suggestedNextStep": "Aprovar comissão para liberação no próximo repasse PIX.",
         "impactBRL": 99.4,
         "confidencePercent": 98,
-        "tenantName": "Prime Crédito & Consórcios",
+        "tenantName": "Loja Viva Digital",
         "commissionId": "comm-tx-2026-12-02",
         "mandateId": "auto_approve_commissions",
         "executionKind": "approve_commission",
         "requiresApproval": false,
         "status": "pendente",
-        "createdAt": "2026-12-12T12:47:04.452Z"
+        "createdAt": "2026-12-13T14:38:37.823Z"
       },
       {
         "id": "act_commission_comm_tx_2026_12_03",
@@ -3399,23 +2038,23 @@
         "executionKind": "approve_commission",
         "requiresApproval": false,
         "status": "pendente",
-        "createdAt": "2026-12-12T12:47:04.452Z"
+        "createdAt": "2026-12-13T14:38:37.823Z"
       }
     ],
     "auditLog": [],
     "latestBriefing": {
-      "generatedAt": "2026-12-11T22:50:00.894Z",
+      "generatedAt": "2026-12-13T13:44:17.309Z",
       "source": "analise_estruturada",
-      "headline": "3 alerta(s) crítico(s) detectado(s) — R$ 394,00 de MRR sob proteção ativa",
-      "executiveSummary": "MRR atual consolidado em R$ 2.481,00 (4 pagantes ativos). Identifiquei R$ 394,00 em risco de churn/vencimento e preparei ações imediatas de contenção. Mapeadas oportunidades de upgrade/conversão de até +R$ 797,00/mês. No modo \"hibrido\", 11 ação(ões) podem ser executadas automaticamente pelo seu Funcionário de IA e 2 aguardam sua aprovação em 1 clique.",
+      "headline": "1 alerta(s) crítico(s) detectado(s) — R$ 394,00 de MRR sob proteção ativa",
+      "executiveSummary": "MRR atual consolidado em R$ 2.481,00 (4 pagantes ativos). Identifiquei R$ 394,00 em risco de churn/vencimento e preparei ações imediatas de contenção. Mapeadas oportunidades de upgrade/conversão de até +R$ 797,00/mês. No modo \"hibrido\", 4 ação(ões) podem ser executadas automaticamente pelo seu Funcionário de IA e 2 aguardam sua aprovação em 1 clique.",
       "topPriorities": [
         "Proteger MRR de Solar Sul Engenharia (R$ 197,00/mês) — Estender carência segura (+48h) e registrar alerta preventivo.",
-        "Diagnóstico de estabilidade — Advocacia & Escritórios Jurídicos — Executar pulso de diagnóstico & telemetria no agente.",
-        "Diagnóstico de estabilidade — Solar Horizonte Engenharia — Executar pulso de diagnóstico & telemetria no agente."
+        "Converter Trial quente — AutoVeloce Multimarcas — Ativar assinatura Pro (R$ 497,00/mês) com 30 dias.",
+        "Upgrade sugerido: Solar Sul Engenharia → Pro — Promover plano para Pro (+R$ 300,00/mês)."
       ],
-      "trustScorePercent": 97,
-      "fleetHealthScore": 74
+      "trustScorePercent": 99,
+      "fleetHealthScore": 88
     },
-    "lastAuditAt": "2026-12-11T22:50:00.894Z"
+    "lastAuditAt": "2026-12-13T13:44:17.309Z"
   }
 }

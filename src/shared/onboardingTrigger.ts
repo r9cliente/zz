@@ -149,7 +149,7 @@ export function validateQuickOnboardingInput(
   const rawCompany = input.companyName.trim();
   const ownerEmail = input.ownerEmail.trim().toLowerCase();
   const password = input.password;
-  const nicheId = input.nicheId.trim() || 'consorcio';
+  const nicheId = input.nicheId.trim() || 'ecommerce';
 
   if (ownerName.length < 2) {
     return {

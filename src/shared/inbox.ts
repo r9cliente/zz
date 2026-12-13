@@ -167,3 +167,89 @@ export function formatStageTransitionNote(
 ): string {
   return `${leadName} movido para "${stageLabels[stage] ?? stage}".`;
 }
+
+export type ChatEntranceVariant = 'incoming' | 'outgoing' | 'internal';
+
+export interface MessageEntranceSpec {
+  messageId: string;
+  variant: ChatEntranceVariant;
+  delayMs: number;
+}
+
+export interface ChatScrollMetrics {
+  scrollTop: number;
+  scrollHeight: number;
+  clientHeight: number;
+}
+
+/**
+ * Classifies which directional entrance animation a CRM chat message should play.
+ */
+export function getMessageEntranceVariant(msg: {
+  sender: 'cliente' | 'ia' | 'corretor';
+  isInternalNote?: boolean;
+}): ChatEntranceVariant {
+  if (msg.isInternalNote) return 'internal';
+  return msg.sender === 'cliente' ? 'incoming' : 'outgoing';
+}
+
+/**
+ * Diffs the active lead's current message IDs against previously seen IDs for
+ * the same lead so only genuinely newly appended messages receive entrance
+ * animations (never replaying animations when switching leads or on unrelated re-renders).
+ */
+export function computeNewMessageEntrances(params: {
+  previousLeadId: string | null;
+  currentLeadId: string | null;
+  previousMessageIds: readonly string[];
+  currentMessages: ReadonlyArray<{
+    id: string;
+    sender: 'cliente' | 'ia' | 'corretor';
+    isInternalNote?: boolean;
+  }>;
+  staggerStepMs?: number;
+  maxDelayMs?: number;
+}): MessageEntranceSpec[] {
+  const {
+    previousLeadId,
+    currentLeadId,
+    previousMessageIds,
+    currentMessages,
+    staggerStepMs = 85,
+    maxDelayMs = 240,
+  } = params;
+
+  if (!currentLeadId || previousLeadId !== currentLeadId) {
+    return [];
+  }
+
+  const seen = new Set(previousMessageIds);
+  const arrivals: MessageEntranceSpec[] = [];
+
+  for (const msg of currentMessages) {
+    if (!seen.has(msg.id)) {
+      const index = arrivals.length;
+      arrivals.push({
+        messageId: msg.id,
+        variant: getMessageEntranceVariant(msg),
+        delayMs: Math.min(index * staggerStepMs, maxDelayMs),
+      });
+    }
+  }
+
+  return arrivals;
+}
+
+/**
+ * Determines whether the chat viewport is close enough to the bottom to
+ * smoothly auto-scroll when a new message arrives, avoiding yanking an
+ * operator who scrolled up to read earlier conversation context.
+ */
+export function isThreadNearBottom(
+  metrics: ChatScrollMetrics,
+  thresholdPx = 120,
+): boolean {
+  const distanceFromBottom = metrics.scrollHeight - metrics.scrollTop - metrics.clientHeight;
+  return distanceFromBottom <= Math.max(0, thresholdPx);
+}
+

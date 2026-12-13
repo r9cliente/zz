@@ -17,13 +17,27 @@ import type {
   TenantKnowledgeBase,
   TenantKnowledgeInput,
 } from '../../shared/tenantKnowledge';
+import {
+  createDefaultWhatsAppBotModeConfig,
+  type BotCommandLogEntry,
+  type WhatsAppBotModeConfig,
+  type WhatsAppBotModeUpdateInput,
+} from '../../shared/whatsappBotMode';
 import { TenantIntelligencePanel } from './TenantIntelligencePanel';
+import { WhatsAppBotModePanel } from './WhatsAppBotModePanel';
 
 interface WhatsAppSettingsViewProps {
   sessions: WhatsAppSession[];
   settings: BotSettings;
   activeTenant?: TenantRecord;
+  whatsappBotMode?: WhatsAppBotModeConfig;
   geminiConfigured: boolean;
+  onSaveBotMode?: (payload: WhatsAppBotModeUpdateInput) => Promise<WhatsAppBotModeConfig>;
+  onTestBotCommanderCommand?: (payload: {
+    commanderPhone: string;
+    text: string;
+  }) => Promise<{ replyText: string; logEntry: BotCommandLogEntry }>;
+  onDeleteCommanderInstruction?: (index: number) => Promise<void>;
   onCreateSession: (payload: { name: string; phone: string }) => Promise<void>;
   onUpdateSession: (
     id: string,
@@ -58,7 +72,11 @@ export function WhatsAppSettingsView({
   sessions,
   settings,
   activeTenant,
+  whatsappBotMode,
   geminiConfigured,
+  onSaveBotMode,
+  onTestBotCommanderCommand,
+  onDeleteCommanderInstruction,
   onCreateSession,
   onUpdateSession,
   onSaveSettings,
@@ -68,6 +86,8 @@ export function WhatsAppSettingsView({
   onOpenApiKeys,
   onOpenCatalog,
 }: WhatsAppSettingsViewProps) {
+  const effectiveBotMode =
+    whatsappBotMode ?? activeTenant?.whatsappBotMode ?? createDefaultWhatsAppBotModeConfig('own_number');
   const [newName, setNewName] = useState('');
   const [newPhone, setNewPhone] = useState('');
   const [pairingInputs, setPairingInputs] = useState<Record<string, string>>({});
@@ -186,14 +206,27 @@ export function WhatsAppSettingsView({
 
   return (
     <div className="space-y-6">
+      {onSaveBotMode && onTestBotCommanderCommand && onDeleteCommanderInstruction && (
+        <WhatsAppBotModePanel
+          config={effectiveBotMode}
+          onSaveBotMode={onSaveBotMode}
+          onTestBotCommanderCommand={onTestBotCommanderCommand}
+          onDeleteCommanderInstruction={onDeleteCommanderInstruction}
+        />
+      )}
+
       <section className="bg-white border border-slate-200 rounded-lg p-6 space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
           <div>
             <h2 className="text-base font-semibold text-slate-900">
-              Conexão WhatsApp Real (Baileys Multi-Device)
+              {effectiveBotMode.mode === 'dedicated_bot'
+                ? 'Login do Número Exclusivo do Bot (Conta Principal · Baileys)'
+                : 'Conexão WhatsApp Real (Baileys Multi-Device)'}
             </h2>
             <p className="text-xs text-slate-500">
-              Conecte seu número via QR Code oficial ou Código de Pareamento de 8 dígitos para receber e enviar textos, áudios PTT e imagens em tempo real.
+              {effectiveBotMode.mode === 'dedicated_bot'
+                ? 'Escaneie o QR Code com o chip exclusivo do bot para conectá-lo como conta principal. Os até 3 números comandantes cadastrados acima passarão instruções direto pelo WhatsApp.'
+                : 'Conecte seu número via QR Code oficial ou Código de Pareamento de 8 dígitos para receber e enviar textos, áudios PTT e imagens em tempo real.'}
             </p>
           </div>
           <span className="text-xs text-slate-500 font-mono tabular-nums">
@@ -202,10 +235,11 @@ export function WhatsAppSettingsView({
         </div>
 
         <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
-          {sessions.map((session) => {
+          {sessions.map((session, sessionIdx) => {
             const meta = STATUS_LABELS[session.status];
             const isBusy = busySessionId === session.id;
             const pairingPhone = pairingInputs[session.id] ?? session.phone ?? '';
+            const isPrimaryBotSession = effectiveBotMode.mode === 'dedicated_bot' && sessionIdx === 0;
             return (
               <div
                 key={session.id}
@@ -213,7 +247,14 @@ export function WhatsAppSettingsView({
               >
                 <div className="space-y-3 flex-1 min-w-0">
                   <div>
-                    <h3 className="text-sm font-semibold text-slate-900">{session.name}</h3>
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="text-sm font-semibold text-slate-900">{session.name}</h3>
+                      {isPrimaryBotSession && (
+                        <span className="text-[11px] font-semibold text-emerald-700">
+                          Conta principal do bot
+                        </span>
+                      )}
+                    </div>
                     <p className="text-xs text-slate-500 font-mono tabular-nums">
                       {session.connectedPhone || session.phone || 'Número aguardando pareamento'} · Motor Baileys
                     </p>

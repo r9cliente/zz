@@ -27,6 +27,7 @@ import {
 import { convertAudioToOggOpus, saveMediaBuffer } from './media.js';
 import { evaluateTenantQuotaGate } from '../shared/billing.js';
 import {
+  applyBotCommanderMessage,
   findOrCreateLeadFromWhatsApp,
   getActiveTenant,
   getTenantAiKeys,
@@ -34,6 +35,7 @@ import {
   getTenantCatalogItems,
   getTenantKnowledgeBase,
   getTenantPlatformConfig,
+  getTenantWhatsAppBotMode,
   getTimeStampShort,
   getWhatsAppBusinessStatus,
   notifyStoreChanged,
@@ -41,6 +43,11 @@ import {
   store,
   upsertSyncedWhatsAppCatalogItems,
 } from './store.js';
+import {
+  buildCommanderInstructionsPromptBlock,
+  matchAuthorizedCommander,
+} from '../shared/whatsappBotMode.js';
+import { buildExternalStockPromptBlock } from '../shared/externalStockApi.js';
 import {
   evaluateNumberFilter,
   extractLinksFromText,
@@ -111,7 +118,7 @@ class WhatsAppManager {
       auth: state,
       version,
       logger: silentLogger,
-      browser: Browsers.ubuntu('ConsorcioBot Pro'),
+      browser: Browsers.ubuntu('ZapSaaSPro'),
       syncFullHistory: false,
       markOnlineOnConnect: false,
     });
@@ -507,6 +514,52 @@ class WhatsAppManager {
     );
     if (!senderFilterCheck.allowed) return;
 
+    const botModeConfig = getTenantWhatsAppBotMode(store.activeTenantId);
+    const authorizedCommander = !isGroup
+      ? matchAuthorizedCommander(msg.key.participant || jid, botModeConfig)
+      : null;
+
+    if (authorizedCommander) {
+      let commandText = rawTextPreview.trim();
+      const commanderAudioMsg = content.audioMessage;
+      if (!commandText && commanderAudioMsg) {
+        try {
+          const audioMime = commanderAudioMsg.mimetype || 'audio/ogg; codecs=opus';
+          const audioBuffer = (await downloadMediaMessage(
+            msg,
+            'buffer',
+            {},
+            {
+              logger: silentLogger,
+              reuploadRequest: sock.updateMediaMessage,
+            },
+          )) as Buffer;
+          const tenantKeys = getTenantAiKeys(store.activeTenantId);
+          if (hasAnyAiConfiguredForTenant(tenantKeys)) {
+            commandText = (await transcribeWithTenantOrEnv(tenantKeys, audioBuffer, audioMime)).trim();
+          }
+        } catch {
+          commandText = '';
+        }
+      }
+
+      if (commandText) {
+        const result = applyBotCommanderMessage(
+          store.activeTenantId,
+          msg.key.participant || jid,
+          commandText,
+        );
+        if (result.handled && result.replyText) {
+          session.messagesToday += 1;
+          session.lastSync = `Comando de ${authorizedCommander.label} às ${getTimeStampShort()}`;
+          await sock.sendMessage(jid, { text: result.replyText }).catch(() => undefined);
+          notifyStoreChanged();
+          return;
+        }
+      }
+      return;
+    }
+
     const lead = findOrCreateLeadFromWhatsApp(jid, msg.pushName ?? undefined);
     const time = getTimeStampShort();
     session.messagesToday += 1;
@@ -645,6 +698,12 @@ class WhatsAppManager {
           config: getTenantCatalogConfig(store.activeTenantId),
         },
         tenantKnowledge: getTenantKnowledgeBase(store.activeTenantId),
+        commanderInstructionsBlock: [
+          buildCommanderInstructionsPromptBlock(botModeConfig),
+          buildExternalStockPromptBlock(platformCfg.externalStock),
+        ]
+          .filter(Boolean)
+          .join('\n\n'),
       });
       const cleanReply = sanitizeWhatsAppMarkdownLinks(replyText);
       recordCatalogMentionsFromText(store.activeTenantId, cleanReply);

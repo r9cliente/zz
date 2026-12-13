@@ -54,6 +54,7 @@ import { AdminMrrPanel } from './AdminMrrPanel';
 import { AdminGatewaysPanel } from './AdminGatewaysPanel';
 import { AdminCommissionsPanel } from './AdminCommissionsPanel';
 import { AdminInstallerSupabasePanel } from './AdminInstallerSupabasePanel';
+import type { TenantInstallerExeMetadata } from '../../shared/tenantInstaller';
 import { AdminAiCommandCenter } from './AdminAiCommandCenter';
 import { AdminSiteAnalyticsPanel } from './AdminSiteAnalyticsPanel';
 import { AdminStudioSuite } from './AdminStudioSuite';
@@ -184,11 +185,20 @@ interface AdminLicensesViewProps {
     autoSyncTenants?: boolean;
   }) => Promise<void>;
   onTestSupabase: () => Promise<{ ok: boolean; message: string }>;
+  onDownloadInstallerExe: (
+    tenantId: string,
+    slug: string,
+    options?: { superAdminUrl?: string; supabaseUrl?: string; port?: number },
+  ) => Promise<{ filename: string; installSerial: string; sha256: string }>;
   onDownloadInstallerZip: (
     tenantId: string,
     slug: string,
     options?: { superAdminUrl?: string; supabaseUrl?: string; port?: number },
   ) => Promise<void>;
+  onFetchInstallerMetadata: (
+    tenantId: string,
+    options?: { superAdminUrl?: string; supabaseUrl?: string; port?: number },
+  ) => Promise<TenantInstallerExeMetadata>;
   onFetchSupabaseSql: () => Promise<string>;
   onUpdateSuperAdminAiConfig: (patch: {
     employeeName?: string;
@@ -422,7 +432,9 @@ export function AdminLicensesView({
   onUpdateCommissionStatus,
   onSaveSupabaseConfig,
   onTestSupabase,
+  onDownloadInstallerExe,
   onDownloadInstallerZip,
+  onFetchInstallerMetadata,
   onFetchSupabaseSql,
   onScanTenantKnowledge,
   onUpdateSuperAdminAiConfig,
@@ -509,7 +521,7 @@ export function AdminLicensesView({
   const [newOwner, setNewOwner] = useState('');
   const [newEmail, setNewEmail] = useState('');
   const [newPhone, setNewPhone] = useState('');
-  const [newNicheId, setNewNicheId] = useState<string>(niches[0]?.id ?? 'consorcio');
+  const [newNicheId, setNewNicheId] = useState<string>(niches[0]?.id ?? 'ecommerce');
   const [newPlanId, setNewPlanId] = useState<PlanId>('pro');
   const [companyDraft, setCompanyDraft] = useState(() => createEmptyCompanyIntelligenceDraft());
   const [creatingTenant, setCreatingTenant] = useState(false);
@@ -906,7 +918,9 @@ export function AdminLicensesView({
           supabaseConfig={supabaseConfig}
           onSaveSupabaseConfig={onSaveSupabaseConfig}
           onTestSupabase={onTestSupabase}
+          onDownloadInstallerExe={onDownloadInstallerExe}
           onDownloadInstallerZip={onDownloadInstallerZip}
+          onFetchInstallerMetadata={onFetchInstallerMetadata}
           onFetchSupabaseSql={onFetchSupabaseSql}
         />
       )}
@@ -1623,7 +1637,20 @@ export function AdminLicensesView({
                     Sessões Baileys: {inspectedEntry.tenant.telemetry.activeSessions}/
                     {PLAN_SPECS[inspectedEntry.tenant.planId].maxSessions}
                   </span>
-                  <div className="flex items-center gap-3">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void onDownloadInstallerExe(
+                          inspectedEntry.tenant.id,
+                          inspectedEntry.tenant.slug,
+                        )
+                      }
+                      className="inline-flex items-center gap-1 font-semibold text-emerald-700 hover:underline cursor-pointer"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      Instalador (.exe)
+                    </button>
                     <button
                       type="button"
                       onClick={() =>
@@ -1632,10 +1659,10 @@ export function AdminLicensesView({
                           inspectedEntry.tenant.slug,
                         )
                       }
-                      className="inline-flex items-center gap-1 font-medium text-emerald-700 hover:underline cursor-pointer"
+                      className="inline-flex items-center gap-1 font-medium text-slate-600 hover:underline cursor-pointer"
                     >
                       <Download className="w-3.5 h-3.5" />
-                      Instalador (.zip)
+                      Pacote (.zip)
                     </button>
                     {tenants.length > 1 && (
                       <button

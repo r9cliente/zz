@@ -36,6 +36,7 @@ import {
   getTenantKeySecret,
   storeTenantKeySecret,
 } from './keyVault.js';
+import { assertPublicHttpsEndpoint } from './networkGuard.js';
 
 const DATA_DIR = path.resolve(process.cwd(), 'data');
 const STUDIO_FILE = path.join(DATA_DIR, 'super-admin-studio.json');
@@ -413,8 +414,12 @@ export async function triggerGitHubCommitDeploy(
 
   if (studioState.github.deployWebhookUrl) {
     try {
-      const resp = await fetch(studioState.github.deployWebhookUrl, {
+      const safeWebhookUrl = await assertPublicHttpsEndpoint(studioState.github.deployWebhookUrl, {
+        label: 'Webhook de deploy',
+      });
+      const resp = await fetch(safeWebhookUrl.toString(), {
         method: 'POST',
+        redirect: 'manual',
         headers: {
           'Content-Type': 'application/json',
           'User-Agent': 'ZapSaaSPro-Deploy-Orchestrator',
@@ -431,7 +436,10 @@ export async function triggerGitHubCommitDeploy(
         signal: AbortSignal.timeout(8000),
       });
       webhookDispatched = true;
-      if (resp.ok) {
+      if (resp.status >= 300 && resp.status < 400) {
+        deployStatus = 'falha';
+        webhookMessage = `Webhook de deploy bloqueado por redirecionamento não permitido (HTTP ${resp.status}).`;
+      } else if (resp.ok) {
         webhookMessage = `Webhook de deploy disparado com sucesso (HTTP ${resp.status}).`;
       } else {
         deployStatus = 'falha';

@@ -31,6 +31,7 @@ import {
 } from './gemini.js';
 import { getTenantKeySecret } from './keyVault.js';
 import { adjustWavSpeed, convertAudioToWav, extensionFromMime } from './media.js';
+import { assertPublicHttpsEndpoint } from './networkGuard.js';
 
 export interface BusinessCatalogPromptInput {
   isBusinessAccount: boolean;
@@ -48,6 +49,7 @@ function buildConversationPrompt(
     audioTranscript?: string;
     businessCatalog?: BusinessCatalogPromptInput;
     tenantKnowledge?: TenantKnowledgeBase;
+    commanderInstructionsBlock?: string;
   },
 ): string {
   const historyLines = lead.messages
@@ -98,6 +100,7 @@ function buildConversationPrompt(
     lead.notes ? `Observações: ${lead.notes}` : '',
     intelligenceBlock,
     catalogBlock,
+    input.commanderInstructionsBlock || '',
     'Histórico recente:',
     historyLines || '(início da conversa)',
     incomingSummary || 'Nova interação do cliente.',
@@ -107,13 +110,16 @@ function buildConversationPrompt(
     .join('\n');
 }
 
-function resolveOpenAiCompatibleBaseUrl(keyMeta: TenantAiKeyPublic): string {
+async function resolveOpenAiCompatibleBaseUrl(keyMeta: TenantAiKeyPublic): Promise<string> {
   const spec = AI_PROVIDER_MAP[keyMeta.providerId];
   if (keyMeta.providerId === 'custom' || keyMeta.baseUrl) {
     const check = validateCustomProviderUrl(keyMeta.baseUrl || spec.defaultBaseUrl || '');
     if (!check.valid) {
       throw new Error(check.error);
     }
+    await assertPublicHttpsEndpoint(check.normalizedUrl, {
+      label: 'URL do provedor de IA',
+    });
     return check.normalizedUrl;
   }
   return spec.defaultBaseUrl || 'https://api.openai.com/v1';
@@ -131,6 +137,7 @@ async function callSingleProviderForReply(
     audioTranscript?: string;
     businessCatalog?: BusinessCatalogPromptInput;
     tenantKnowledge?: TenantKnowledgeBase;
+    commanderInstructionsBlock?: string;
   },
 ): Promise<string> {
   const promptText = buildConversationPrompt(lead, settings, {
@@ -139,6 +146,7 @@ async function callSingleProviderForReply(
     audioTranscript: input.audioTranscript,
     businessCatalog: input.businessCatalog,
     tenantKnowledge: input.tenantKnowledge,
+    commanderInstructionsBlock: input.commanderInstructionsBlock,
   });
 
   if (keyMeta.providerId === 'gemini') {
@@ -215,7 +223,7 @@ async function callSingleProviderForReply(
   }
 
   // OpenAI & OpenAI-compatible providers (openai, groq, openrouter, deepseek, mistral, xai, custom)
-  const baseURL = resolveOpenAiCompatibleBaseUrl(keyMeta);
+  const baseURL = await resolveOpenAiCompatibleBaseUrl(keyMeta);
   const client = new OpenAI({
     apiKey,
     baseURL,
@@ -267,6 +275,7 @@ export async function generateTenantAwareReply(
     audioTranscript?: string;
     businessCatalog?: BusinessCatalogPromptInput;
     tenantKnowledge?: TenantKnowledgeBase;
+    commanderInstructionsBlock?: string;
   },
 ): Promise<{ text: string; providerUsed: string }> {
   const ordered = sortKeysForFailover(tenantKeys, 'chat_visao');
@@ -303,6 +312,7 @@ export async function generateTenantAwareReply(
       ...input,
       catalogPromptBlock,
       tenantIntelligenceBlock: tenantIntelligenceBlock || undefined,
+      commanderInstructionsBlock: input.commanderInstructionsBlock || undefined,
     });
     return { text, providerUsed: 'Google Gemini (servidor)' };
   }
@@ -485,7 +495,7 @@ export async function testTenantAiKey(
       }
     }
 
-    const baseURL = resolveOpenAiCompatibleBaseUrl(keyMeta);
+    const baseURL = await resolveOpenAiCompatibleBaseUrl(keyMeta);
     const client = new OpenAI({
       apiKey: rawSecret,
       baseURL,

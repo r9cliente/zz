@@ -1,4 +1,4 @@
-import { GoogleGenAI, Type } from '@google/genai';
+import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 import type { BotSettings, Lead, TtsVoiceName, TtsVoiceTone } from '../shared/consortium.js';
 import { buildTtsSpeechStyle, formatBRL } from '../shared/consortium.js';
 import {
@@ -11,6 +11,10 @@ import {
   type WhatsAppMessageTemplate,
 } from '../shared/messageTemplates.js';
 import type { NicheId } from '../shared/niches.js';
+import type {
+  ExtractedVisualProduct,
+  VisualImageQuality,
+} from '../shared/visualProductMatch.js';
 import { adjustWavSpeed, convertAudioToWav, extensionFromMime } from './media.js';
 
 function getApiKey(): string | undefined {
@@ -105,6 +109,7 @@ export async function generateMultimodalConsortiumReply(
     audioTranscript?: string;
     catalogPromptBlock?: string;
     tenantIntelligenceBlock?: string;
+    commanderInstructionsBlock?: string;
   },
 ): Promise<string> {
   const ai = getAiClient();
@@ -136,10 +141,11 @@ export async function generateMultimodalConsortiumReply(
 
   const promptText = [
     `Nicho: ${settings.botNiche}`,
-    `Dados do lead: ${lead.name}, categoria ${lead.category}, valor estimado ${formatBRL(lead.creditAmount)} em ${lead.termMonths} meses, estágio ${lead.stage}.`,
+    `Dados do lead: ${lead.name}, categoria ${lead.category}, valor estimado ${formatBRL(lead.creditAmount)} em ${lead.termMonths}x, estágio ${lead.stage}.`,
     lead.notes ? `Observações: ${lead.notes}` : '',
     input.tenantIntelligenceBlock || '',
     input.catalogPromptBlock || '',
+    input.commanderInstructionsBlock || '',
     'Histórico recente:',
     historyLines || '(início da conversa)',
     incomingSummary || 'Nova interação do cliente.',
@@ -483,4 +489,159 @@ export async function generateWhatsAppTemplateWithAi(params: {
     modelUsed,
   };
 }
+
+export async function analyzeEcommerceProductPhoto(params: {
+  imageBase64: string;
+  mimeType: string;
+  customerNote?: string;
+}): Promise<{ extracted: ExtractedVisualProduct; modelUsed: string }> {
+  const ai = getAiClient();
+  const modelUsed = 'gemini-4-hydrogen';
+
+  const promptLines = [
+    'Analise esta imagem enviada por um cliente de e-commerce no WhatsApp perguntando se a loja tem o produto.',
+    params.customerNote
+      ? `Mensagem/legenda enviada pelo cliente junto com a foto: "${params.customerNote}"`
+      : 'O cliente enviou apenas a foto perguntando se há o produto em estoque.',
+    'Extraia os atributos visuais e técnicos reais observados na foto para cruzar com um catálogo de estoque externo.',
+    'Se houver etiqueta, placa técnica, SKU ou código legível na imagem, transcreva exatamente em ocrTextOrCode.',
+    'Se a foto estiver muito escura, borrada, cortada ou sem produto identificável, marque imageQuality como "blurry" e confidence abaixo de 40 — NUNCA invente detalhes que não estejam visíveis.',
+  ];
+
+  const response = await ai.models.generateContent({
+    model: modelUsed,
+    contents: {
+      parts: [
+        {
+          inlineData: {
+            mimeType: params.mimeType,
+            data: params.imageBase64,
+          },
+        },
+        {
+          text: promptLines.join('\n'),
+        },
+      ],
+    },
+    config: {
+      thinkingConfig: {
+        thinkingLevel: ThinkingLevel.LOW,
+      },
+      systemInstruction:
+        'Você é um motor de visão computacional para e-commerce brasileiro (WhatsApp Commerce). Analise fotos de produtos, prints de inspiração e etiquetas técnicas com precisão, em português do Brasil. Retorne estritamente JSON no schema especificado, sem inventar marcas ou códigos que não estejam na imagem.',
+      responseMimeType: 'application/json',
+      responseSchema: {
+        type: Type.OBJECT,
+        properties: {
+          productName: {
+            type: Type.STRING,
+            description: 'Descrição objetiva do produto visto na foto em português do Brasil.',
+          },
+          category: {
+            type: Type.STRING,
+            description:
+              'Categoria principal do produto (ex: Vestuário, Couro & Acessórios, Mobiliário & Decoração, Automação Industrial, Calçados, Eletrônicos, Casa).',
+          },
+          brandOrStyle: {
+            type: Type.STRING,
+            description: 'Estilo visual ou marca visível na foto (vazio se não houver).',
+          },
+          dominantColors: {
+            type: Type.ARRAY,
+            items: { type: Type.STRING },
+            description: 'Lista de 1 a 4 cores predominantes em português.',
+          },
+          materialOrFinish: {
+            type: Type.STRING,
+            description: 'Material ou acabamento perceptível (ex: linho, couro, bouclé, madeira carvalho, metal).',
+          },
+          technicalSpecs: {
+            type: Type.ARRAY,
+            items: { type: Type.STRING },
+            description: 'Detalhes estruturais ou especificações técnicas visíveis (ex: 380V, 5kW, alça ajustável, encosto curvo).',
+          },
+          ocrTextOrCode: {
+            type: Type.STRING,
+            description: 'Código SKU, referência ou texto de etiqueta/placa lido na foto via OCR (vazio se não existir).',
+          },
+          keywords: {
+            type: Type.ARRAY,
+            items: { type: Type.STRING },
+            description: 'De 3 a 8 palavras-chave curtas em português para busca no estoque.',
+          },
+          confidence: {
+            type: Type.INTEGER,
+            description: 'Nível de confiança visual de 0 a 100.',
+          },
+          imageQuality: {
+            type: Type.STRING,
+            description: 'Qualidade da foto: "clear", "partial" ou "blurry".',
+          },
+          imageQualityNote: {
+            type: Type.STRING,
+            description: 'Observação breve de 1 frase sobre nitidez, iluminação e o que foi identificado.',
+          },
+        },
+        required: [
+          'productName',
+          'category',
+          'brandOrStyle',
+          'dominantColors',
+          'materialOrFinish',
+          'technicalSpecs',
+          'ocrTextOrCode',
+          'keywords',
+          'confidence',
+          'imageQuality',
+          'imageQualityNote',
+        ],
+      },
+    },
+  });
+
+  const raw = (response.text ?? '').trim();
+  if (!raw) {
+    throw new Error('O modelo Gemini Vision retornou uma resposta vazia.');
+  }
+
+  let parsed: Partial<ExtractedVisualProduct>;
+  try {
+    parsed = JSON.parse(raw) as Partial<ExtractedVisualProduct>;
+  } catch {
+    throw new Error('Não foi possível interpretar o retorno estruturado da análise visual.');
+  }
+
+  const rawQuality = String(parsed.imageQuality || 'partial').toLowerCase();
+  const imageQuality: VisualImageQuality =
+    rawQuality === 'clear' || rawQuality === 'blurry' || rawQuality === 'partial'
+      ? rawQuality
+      : 'partial';
+
+  const extracted: ExtractedVisualProduct = {
+    productName: String(parsed.productName || 'Produto enviado por foto').trim().slice(0, 140),
+    category: String(parsed.category || 'Geral').trim().slice(0, 80),
+    brandOrStyle: String(parsed.brandOrStyle || '').trim().slice(0, 80),
+    dominantColors: Array.isArray(parsed.dominantColors)
+      ? parsed.dominantColors.map((c) => String(c).trim()).filter(Boolean).slice(0, 5)
+      : [],
+    materialOrFinish: String(parsed.materialOrFinish || '').trim().slice(0, 120),
+    technicalSpecs: Array.isArray(parsed.technicalSpecs)
+      ? parsed.technicalSpecs.map((s) => String(s).trim()).filter(Boolean).slice(0, 6)
+      : [],
+    ocrTextOrCode: String(parsed.ocrTextOrCode || '').trim().slice(0, 80),
+    keywords: Array.isArray(parsed.keywords)
+      ? parsed.keywords.map((k) => String(k).trim()).filter(Boolean).slice(0, 10)
+      : [],
+    confidence: Math.max(0, Math.min(100, Math.round(Number(parsed.confidence) || 0))),
+    imageQuality,
+    imageQualityNote: String(
+      parsed.imageQualityNote || 'Imagem analisada via visão computacional multimodal.',
+    )
+      .trim()
+      .slice(0, 220),
+  };
+
+  return { extracted, modelUsed };
+}
+
 

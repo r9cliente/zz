@@ -2,20 +2,26 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   Check,
   Copy,
+  Cpu,
   Database,
   Download,
-  Laptop,
+  FileArchive,
+  KeyRound,
+  Lock,
   RefreshCw,
   Save,
+  ShieldCheck,
   Terminal,
 } from 'lucide-react';
-import { PLAN_SPECS, type TenantRecord } from '../../shared/tenants';
+import { PLAN_SPECS, resolveTenantInstallSerial, type TenantRecord } from '../../shared/tenants';
 import {
   buildTenantEnvTemplate,
   buildUnixShellInstaller,
   buildWindowsPowerShellInstaller,
   type SupabasePublicConfig,
+  type TenantInstallerExeMetadata,
 } from '../../shared/tenantInstaller';
+import { MascotDuo } from './BrandMascots';
 
 interface AdminInstallerSupabasePanelProps {
   tenants: TenantRecord[];
@@ -25,11 +31,20 @@ interface AdminInstallerSupabasePanelProps {
     autoSyncTenants?: boolean;
   }) => Promise<void>;
   onTestSupabase: () => Promise<{ ok: boolean; message: string }>;
+  onDownloadInstallerExe: (
+    tenantId: string,
+    slug: string,
+    options: { superAdminUrl?: string; supabaseUrl?: string; port?: number },
+  ) => Promise<{ filename: string; installSerial: string; sha256: string }>;
   onDownloadInstallerZip: (
     tenantId: string,
     slug: string,
     options: { superAdminUrl?: string; supabaseUrl?: string; port?: number },
   ) => Promise<void>;
+  onFetchInstallerMetadata: (
+    tenantId: string,
+    options?: { superAdminUrl?: string; supabaseUrl?: string; port?: number },
+  ) => Promise<TenantInstallerExeMetadata>;
   onFetchSupabaseSql: () => Promise<string>;
 }
 
@@ -38,7 +53,9 @@ export function AdminInstallerSupabasePanel({
   supabaseConfig,
   onSaveSupabaseConfig,
   onTestSupabase,
+  onDownloadInstallerExe,
   onDownloadInstallerZip,
+  onFetchInstallerMetadata,
   onFetchSupabaseSql,
 }: AdminInstallerSupabasePanelProps) {
   const defaultOrigin =
@@ -47,9 +64,12 @@ export function AdminInstallerSupabasePanel({
   // Installer state
   const [selectedTenantId, setSelectedTenantId] = useState<string>(tenants[0]?.id ?? '');
   const [superAdminUrl, setSuperAdminUrl] = useState<string>(defaultOrigin);
-  const [localPort, setLocalPort] = useState<number>(3000);
+  const [localPort, setLocalPort] = useState<number>(3845);
   const [previewTab, setPreviewTab] = useState<'env' | 'windows' | 'unix'>('env');
-  const [downloading, setDownloading] = useState(false);
+  const [downloadingExe, setDownloadingExe] = useState(false);
+  const [downloadingZip, setDownloadingZip] = useState(false);
+  const [exeMeta, setExeMeta] = useState<TenantInstallerExeMetadata | null>(null);
+  const [loadingMeta, setLoadingMeta] = useState(false);
 
   // Supabase state
   const [projectUrl, setProjectUrl] = useState<string>(supabaseConfig.projectUrl || '');
@@ -66,6 +86,34 @@ export function AdminInstallerSupabasePanel({
     () => tenants.find((t) => t.id === selectedTenantId) ?? tenants[0],
     [tenants, selectedTenantId],
   );
+
+  const resolvedSerial = useMemo(
+    () => (selectedTenant ? resolveTenantInstallSerial(selectedTenant) : ''),
+    [selectedTenant],
+  );
+
+  useEffect(() => {
+    if (!selectedTenant) return;
+    let cancelled = false;
+    setLoadingMeta(true);
+    void onFetchInstallerMetadata(selectedTenant.id, {
+      superAdminUrl,
+      supabaseUrl: projectUrl,
+      port: localPort,
+    })
+      .then((meta) => {
+        if (!cancelled) setExeMeta(meta);
+      })
+      .catch(() => {
+        if (!cancelled) setExeMeta(null);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingMeta(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedTenant, superAdminUrl, projectUrl, localPort, onFetchInstallerMetadata]);
 
   useEffect(() => {
     if (showSql && !schemaSql) {
@@ -93,9 +141,33 @@ export function AdminInstallerSupabasePanel({
     setTimeout(() => setCopiedId(null), 1800);
   };
 
+  const handleDownloadExe = async () => {
+    if (!selectedTenant) return;
+    setDownloadingExe(true);
+    setFeedback(null);
+    try {
+      const res = await onDownloadInstallerExe(selectedTenant.id, selectedTenant.slug, {
+        superAdminUrl,
+        supabaseUrl: projectUrl,
+        port: localPort,
+      });
+      setFeedback({
+        kind: 'ok',
+        text: `Executável compilado e ofuscado gerado: ${res.filename} · Serial ${res.installSerial || resolvedSerial} · SHA-256 ${res.sha256 ? res.sha256.slice(0, 16) + '...' : 'verificado'}.`,
+      });
+    } catch (err) {
+      setFeedback({
+        kind: 'err',
+        text: err instanceof Error ? err.message : 'Erro ao compilar o instalador .exe.',
+      });
+    } finally {
+      setDownloadingExe(false);
+    }
+  };
+
   const handleDownloadZip = async () => {
     if (!selectedTenant) return;
-    setDownloading(true);
+    setDownloadingZip(true);
     setFeedback(null);
     try {
       await onDownloadInstallerZip(selectedTenant.id, selectedTenant.slug, {
@@ -105,7 +177,7 @@ export function AdminInstallerSupabasePanel({
       });
       setFeedback({
         kind: 'ok',
-        text: `Pacote instalador gerado para ${selectedTenant.companyName} (Windows .bat/.ps1, macOS/Linux .sh, .env.tenant, supabase-schema.sql e LEIA-ME).`,
+        text: `Pacote completo (.zip) gerado para ${selectedTenant.companyName} contendo o executável .exe ofuscado + scripts macOS/Linux + schema SQL.`,
       });
     } catch (err) {
       setFeedback({
@@ -113,7 +185,7 @@ export function AdminInstallerSupabasePanel({
         text: err instanceof Error ? err.message : 'Erro ao gerar pacote .zip do instalador.',
       });
     } finally {
-      setDownloading(false);
+      setDownloadingZip(false);
     }
   };
 
@@ -128,7 +200,7 @@ export function AdminInstallerSupabasePanel({
       });
       setFeedback({
         kind: 'ok',
-        text: 'Configuração pública do Supabase salva e vinculada aos novos pacotes instaladores.',
+        text: 'Configuração pública do Supabase salva e vinculada aos novos instaladores compilados.',
       });
     } catch (err) {
       setFeedback({
@@ -170,38 +242,62 @@ export function AdminInstallerSupabasePanel({
         </div>
       )}
 
-      {/* 1. Per-Tenant Desktop Installer Generator */}
+      {/* 1. Per-Tenant Compiled & Obfuscated Windows .exe Installer */}
       <section className="bg-white border border-slate-200 rounded-lg p-5 space-y-5">
         <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-4">
-          <div>
-            <h3 className="text-base font-semibold text-slate-900 flex items-center gap-2">
-              <Laptop className="w-4 h-4 text-emerald-700" />
-              Gerador de Instalador Local por Tenant (.zip)
-            </h3>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Gere um pacote pronto para cada cliente instalar e rodar sua própria licença no Windows, macOS ou Linux com validação automática no Super Admin
-            </p>
+          <div className="flex items-center gap-3">
+            <div
+              className="w-11 h-11 rounded-xl bg-gradient-to-br from-emerald-500 to-emerald-800 border border-emerald-400/50 shadow-sm flex items-center justify-center shrink-0 overflow-hidden"
+              title="Ícone dos mascotes embutido no .exe e na bandeja do Windows"
+            >
+              <MascotDuo size={40} />
+            </div>
+            <div>
+              <h3 className="text-base font-semibold text-slate-900 flex items-center gap-2">
+                <Cpu className="w-4 h-4 text-emerald-700" />
+                Compilador de Instalador Desktop (.exe GUI + Bandeja Windows)
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Compila um executável Windows x64 com ícone dos mascotes, janela animada de instalação, motor WhatsApp local em segundo plano e bandeja do sistema
+              </p>
+            </div>
           </div>
 
           {selectedTenant && (
-            <button
-              type="button"
-              disabled={downloading}
-              onClick={() => void handleDownloadZip()}
-              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-md disabled:opacity-50 cursor-pointer"
-            >
-              <Download className="w-4 h-4" />
-              {downloading
-                ? 'Gerando pacote .zip...'
-                : `Baixar Instalador (${selectedTenant.slug}.zip)`}
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                data-testid="admin-download-exe-btn"
+                disabled={downloadingExe}
+                onClick={() => void handleDownloadExe()}
+                className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-md disabled:opacity-50 cursor-pointer"
+              >
+                <Download className="w-4 h-4" />
+                {downloadingExe
+                  ? 'Compilando .exe...'
+                  : `Baixar Instalador (.exe Ofuscado)`}
+              </button>
+              <button
+                type="button"
+                data-testid="admin-download-zip-btn"
+                disabled={downloadingZip}
+                onClick={() => void handleDownloadZip()}
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md disabled:opacity-50 cursor-pointer"
+              >
+                <FileArchive className="w-3.5 h-3.5" />
+                {downloadingZip ? 'Empacotando...' : 'Pacote .zip (Linux/macOS)'}
+              </button>
+            </div>
           )}
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
           <div>
-            <label className="block font-medium text-slate-700 mb-1">Tenant Selecionado</label>
+            <label htmlFor="installer-tenant-select" className="block font-medium text-slate-700 mb-1">
+              Tenant Selecionado
+            </label>
             <select
+              id="installer-tenant-select"
               value={selectedTenant?.id ?? ''}
               onChange={(e) => setSelectedTenantId(e.target.value)}
               className="w-full px-3 py-2 bg-white border border-slate-300 rounded-md text-xs"
@@ -215,10 +311,11 @@ export function AdminInstallerSupabasePanel({
           </div>
 
           <div>
-            <label className="block font-medium text-slate-700 mb-1">
+            <label htmlFor="installer-superadmin-url" className="block font-medium text-slate-700 mb-1">
               URL do Servidor de Licenças (SUPER_ADMIN_URL)
             </label>
             <input
+              id="installer-superadmin-url"
               type="url"
               value={superAdminUrl}
               onChange={(e) => setSuperAdminUrl(e.target.value)}
@@ -227,8 +324,11 @@ export function AdminInstallerSupabasePanel({
           </div>
 
           <div>
-            <label className="block font-medium text-slate-700 mb-1">Porta Local no PC do Cliente</label>
+            <label htmlFor="installer-local-port" className="block font-medium text-slate-700 mb-1">
+              Porta Local no PC do Cliente
+            </label>
             <input
+              id="installer-local-port"
               type="number"
               min={1024}
               max={65535}
@@ -238,6 +338,127 @@ export function AdminInstallerSupabasePanel({
             />
           </div>
         </div>
+
+        {/* Pre-configured Serial, License & Compiled PE32+ .exe Specification */}
+        {selectedTenant && (
+          <div className="border border-slate-200 rounded-lg bg-slate-50/70 p-4 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/80 pb-3">
+              <div className="flex items-center gap-2">
+                <ShieldCheck className="w-4 h-4 text-emerald-700" />
+                <span className="text-xs font-semibold text-slate-900">
+                  Credenciais Pré-Configuradas &amp; Assinatura do Binário (.exe)
+                </span>
+              </div>
+              <span className="text-[11px] font-mono text-slate-600 tabular-nums">
+                {loadingMeta
+                  ? 'Calculando assinatura PE32+...'
+                  : exeMeta
+                    ? `${exeMeta.exeFilename} · ${exeMeta.architecture} · ${(exeMeta.exeSizeBytes / 1024).toFixed(1)} KB`
+                    : `ZapSaaSPro-Setup-${selectedTenant.slug}.exe · Windows x64 (PE32+)`}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+              <div className="bg-white border border-slate-200 rounded-md p-3 space-y-1">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-medium text-slate-500 flex items-center gap-1">
+                    <Lock className="w-3 h-3 text-emerald-700" />
+                    Serial de Instalação
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => copyText('install-serial', exeMeta?.installSerial || resolvedSerial)}
+                    className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700 hover:underline cursor-pointer"
+                  >
+                    {copiedId === 'install-serial' ? (
+                      <Check className="w-3 h-3" />
+                    ) : (
+                      <Copy className="w-3 h-3" />
+                    )}
+                    {copiedId === 'install-serial' ? 'Copiada' : 'Copiar'}
+                  </button>
+                </div>
+                <p
+                  data-testid="installer-serial-value"
+                  className="font-mono font-semibold text-slate-900 tabular-nums text-xs"
+                >
+                  {exeMeta?.installSerial || resolvedSerial}
+                </p>
+              </div>
+
+              <div className="bg-white border border-slate-200 rounded-md p-3 space-y-1">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-medium text-slate-500 flex items-center gap-1">
+                    <KeyRound className="w-3 h-3 text-emerald-700" />
+                    Licença Pré-Configurada
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => copyText('license-key', selectedTenant.licenseKey)}
+                    className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700 hover:underline cursor-pointer"
+                  >
+                    {copiedId === 'license-key' ? (
+                      <Check className="w-3 h-3" />
+                    ) : (
+                      <Copy className="w-3 h-3" />
+                    )}
+                    {copiedId === 'license-key' ? 'Copiada' : 'Copiar'}
+                  </button>
+                </div>
+                <p
+                  data-testid="installer-license-value"
+                  className="font-mono font-semibold text-slate-900 tabular-nums text-xs"
+                >
+                  {selectedTenant.licenseKey}
+                </p>
+              </div>
+
+              <div className="bg-white border border-slate-200 rounded-md p-3 space-y-1">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-medium text-slate-500">Integridade SHA-256 (.exe)</span>
+                  {exeMeta?.sha256 && (
+                    <button
+                      type="button"
+                      onClick={() => copyText('exe-sha256', exeMeta.sha256)}
+                      className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700 hover:underline cursor-pointer"
+                    >
+                      {copiedId === 'exe-sha256' ? (
+                        <Check className="w-3 h-3" />
+                      ) : (
+                        <Copy className="w-3 h-3" />
+                      )}
+                      {copiedId === 'exe-sha256' ? 'Copiado' : 'Copiar'}
+                    </button>
+                  )}
+                </div>
+                <p
+                  data-testid="installer-sha256-value"
+                  className="font-mono text-[11px] text-slate-700 truncate"
+                  title={exeMeta?.sha256 || ''}
+                >
+                  {exeMeta?.sha256 ? `${exeMeta.sha256.slice(0, 28)}...` : 'Aguardando compilação...'}
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-[11px] text-slate-600">
+              {(exeMeta?.obfuscationLayers ?? [
+                'Compilação nativa Windows PE32+ x64 (.exe)',
+                'Camada 1: Stub x86-64 com decodificação XOR rotativa em memória (.data)',
+                'Camada 2: Payload Deflate + XOR 24 bytes + identificadores PowerShell ofuscados',
+                'Integridade binária: PE CheckSum + assinatura SHA-256 (ZSPX)',
+              ]).map((layer) => (
+                <div
+                  key={layer}
+                  className="bg-white border border-slate-200/90 rounded-md px-3 py-2 flex items-start gap-2"
+                >
+                  <Check className="w-3.5 h-3.5 text-emerald-700 shrink-0 mt-0.5" />
+                  <span className="leading-snug">{layer}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
         {selectedTenant && (
           <div className="space-y-3">
@@ -250,7 +471,7 @@ export function AdminInstallerSupabasePanel({
                     previewTab === 'env' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
                   }`}
                 >
-                  .env.tenant
+                  .env embutido
                 </button>
                 <button
                   type="button"
@@ -259,7 +480,7 @@ export function AdminInstallerSupabasePanel({
                     previewTab === 'windows' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
                   }`}
                 >
-                  Windows (.ps1 + .bat)
+                  Fluxo Windows (Ofuscado no .exe)
                 </button>
                 <button
                   type="button"
@@ -282,33 +503,35 @@ export function AdminInstallerSupabasePanel({
                 ) : (
                   <Copy className="w-3.5 h-3.5" />
                 )}
-                {copiedId === 'installer-preview' ? 'Copiado' : 'Copiar arquivo'}
+                {copiedId === 'installer-preview' ? 'Copiado' : 'Copiar modelo'}
               </button>
             </div>
 
-            <pre className="bg-slate-950 text-slate-100 rounded-lg p-4 text-[11px] font-mono overflow-x-auto max-h-64 leading-relaxed">
+            <pre className="bg-slate-950 text-slate-100 rounded-lg p-4 text-[11px] font-mono overflow-x-auto max-h-60 leading-relaxed">
               {previewContent}
             </pre>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs text-slate-600">
               <div className="border border-slate-200 rounded-md p-3">
-                <p className="font-semibold text-slate-900">1. Validação online obrigatória</p>
+                <p className="font-semibold text-slate-900">1. Instalador Animado com Mascotes</p>
                 <p className="mt-1">
-                  O instalador consulta <span className="font-mono">/api/licenses/validate</span> com a chave{' '}
-                  <span className="font-mono font-semibold">{selectedTenant.licenseKey}</span> antes de ativar.
+                  Abre janela Windows GUI (sem tela preta CMD) com Verdinho &amp; Laranjinha validando{' '}
+                  <span className="font-mono font-semibold">{resolvedSerial}</span> e{' '}
+                  <span className="font-mono font-semibold">{selectedTenant.licenseKey}</span>.
                 </p>
               </div>
               <div className="border border-slate-200 rounded-md p-3">
-                <p className="font-semibold text-slate-900">2. Dependências automáticas</p>
+                <p className="font-semibold text-slate-900">2. Motor WhatsApp Local Real</p>
                 <p className="mt-1">
-                  Verifica e instala Node.js 20+ e FFmpeg (para áudios PTT do WhatsApp) via WinGet no Windows e cria atalho na Área de Trabalho.
+                  Descompacta em memória o <span className="font-mono">package.json</span> +{' '}
+                  <span className="font-mono">agent.mjs</span> (Baileys Multi-Device + QR Code local na porta{' '}
+                  <span className="font-mono">{localPort}</span>) com Zero erro de <span className="font-mono">npm start</span>.
                 </p>
               </div>
               <div className="border border-slate-200 rounded-md p-3">
-                <p className="font-semibold text-slate-900">3. Heartbeat &amp; Telemetria</p>
+                <p className="font-semibold text-slate-900">3. Segundo Plano &amp; Bandeja Windows</p>
                 <p className="mt-1">
-                  Envia heartbeat ao Super Admin com status de licença, carência de {selectedTenant.graceHours}h e nicho{' '}
-                  <span className="font-mono">{selectedTenant.nicheId}</span> pré-carregado.
+                  Cria atalho com o ícone dos mascotes, inicia silenciosamente na bandeja ao lado do relógio e envia heartbeats com carência de {selectedTenant.graceHours}h.
                 </p>
               </div>
             </div>
@@ -388,10 +611,11 @@ export function AdminInstallerSupabasePanel({
           className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end text-xs"
         >
           <div className="sm:col-span-6">
-            <label className="block font-medium text-slate-700 mb-1">
+            <label htmlFor="supabase-project-url" className="block font-medium text-slate-700 mb-1">
               URL do Projeto Supabase (HTTPS)
             </label>
             <input
+              id="supabase-project-url"
               type="url"
               placeholder="https://seu-projeto.supabase.co"
               value={projectUrl}

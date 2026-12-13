@@ -212,3 +212,208 @@
   60% { transform: scale(0.92, 1.1); }
   100% { transform: scale(1); }
 }
+
+/* Grounded mascot feet (pezinhos) & locomotion poses */
+.agent-face_face__VtBD_[data-feet="true"] .agent-face_float__JbbDt {
+  animation: agent-face_grounded-breathe 2.8s ease-in-out infinite;
+  animation-delay: var(--face-phase, 0s);
+}
+.agent-face_face__VtBD_ .agent-face_foot__left,
+.agent-face_face__VtBD_ .agent-face_foot__right {
+  transform-box: fill-box;
+  transform-origin: 50% 15%;
+  will-change: transform;
+}
+.agent-face_face__VtBD_[data-locomotion="idle"] .agent-face_foot__left {
+  animation: agent-face_foot-idle 2.8s ease-in-out infinite;
+  animation-delay: var(--face-phase, 0s);
+}
+.agent-face_face__VtBD_[data-locomotion="idle"] .agent-face_foot__right {
+  animation: agent-face_foot-idle 2.8s ease-in-out infinite;
+  animation-delay: calc(var(--face-phase, 0s) - 1.4s);
+}
+
+/* Energetic alternating sprint stride */
+.agent-face_face__VtBD_[data-locomotion="running"] .agent-face_float__JbbDt {
+  animation: agent-face_body-sprint 0.24s ease-in-out infinite;
+}
+.agent-face_face__VtBD_[data-locomotion="running"] .agent-face_foot__left {
+  animation: agent-face_foot-run-left 0.24s linear infinite;
+}
+.agent-face_face__VtBD_[data-locomotion="running"] .agent-face_foot__right {
+  animation: agent-face_foot-run-right 0.24s linear infinite;
+}
+
+/* Mid-air vault pose over obstacles */
+.agent-face_face__VtBD_[data-locomotion="jumping"] .agent-face_float__JbbDt {
+  animation: none;
+  transform: translateY(-2px);
+}
+.agent-face_face__VtBD_[data-locomotion="jumping"] .agent-face_foot__left {
+  animation: none;
+  transform: translate(-5px, -8px) rotate(26deg);
+}
+.agent-face_face__VtBD_[data-locomotion="jumping"] .agent-face_foot__right {
+  animation: none;
+  transform: translate(5px, -10px) rotate(-22deg);
+}
+
+/* Springy touchdown stance */
+.agent-face_face__VtBD_[data-locomotion="landing"] .agent-face_float__JbbDt {
+  animation: none;
+  transform: translateY(2px);
+}
+.agent-face_face__VtBD_[data-locomotion="landing"] .agent-face_foot__left {
+  animation: none;
+  transform: translate(-3px, 2px) rotate(-8deg) scaleX(1.08);
+}
+.agent-face_face__VtBD_[data-locomotion="landing"] .agent-face_foot__right {
+  animation: none;
+  transform: translate(3px, 2px) rotate(8deg) scaleX(1.08);
+}
+
+@keyframes agent-face_grounded-breathe {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-1.8px); }
+}
+@keyframes agent-face_foot-idle {
+  0%, 72%, 100% { transform: translateY(0px) rotate(0deg); }
+  84% { transform: translateY(-1.6px) rotate(-4deg); }
+}
+@keyframes agent-face_body-sprint {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-2.8px); }
+}
+@keyframes agent-face_foot-run-left {
+  0%   { transform: translate(-7px, 1px) rotate(20deg); }
+  25%  { transform: translate(0px, -7px) rotate(-6deg); }
+  50%  { transform: translate(8px, -1px) rotate(-22deg); }
+  75%  { transform: translate(0px, 2.5px) rotate(6deg); }
+  100% { transform: translate(-7px, 1px) rotate(20deg); }
+}
+@keyframes agent-face_foot-run-right {
+  0%   { transform: translate(8px, -1px) rotate(-22deg); }
+  25%  { transform: translate(0px, 2.5px) rotate(6deg); }
+  50%  { transform: translate(-7px, 1px) rotate(20deg); }
+  75%  { transform: translate(0px, -7px) rotate(-6deg); }
+  100% { transform: translate(8px, -1px) rotate(-22deg); }
+}
+
+@keyframes mascot-charge-progress {
+  0% { stroke-dashoffset: 113.1; }
+  100% { stroke-dashoffset: 0; }
+}
+.mascot-charge-ring-progress {
+  stroke-dasharray: 113.1;
+  stroke-dashoffset: 113.1;
+  animation: mascot-charge-progress 270ms linear forwards;
+}
+
+/* CRM chat message smooth directional entrances (compositor-only: transform + opacity) */
+@keyframes crm-msg-in-incoming {
+  0% {
+    opacity: 0;
+    transform: translate3d(-12px, 10px, 0) scale(0.975);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes crm-msg-in-outgoing {
+  0% {
+    opacity: 0;
+    transform: translate3d(12px, 10px, 0) scale(0.975);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes crm-msg-in-internal {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0) scale(0.985);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes crm-thread-fade {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 4px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes crm-typing-wave {
+  0%, 60%, 100% {
+    opacity: 0.4;
+    transform: translate3d(0, 0, 0);
+  }
+  30% {
+    opacity: 1;
+    transform: translate3d(0, -3px, 0);
+  }
+}
+
+.crm-msg-enter-incoming {
+  transform-origin: bottom left;
+  will-change: transform, opacity;
+  animation: crm-msg-in-incoming 280ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.crm-msg-enter-outgoing {
+  transform-origin: bottom right;
+  will-change: transform, opacity;
+  animation: crm-msg-in-outgoing 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.crm-msg-enter-internal {
+  transform-origin: center bottom;
+  will-change: transform, opacity;
+  animation: crm-msg-in-internal 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.crm-thread-switch {
+  animation: crm-thread-fade 160ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.crm-jump-enter {
+  animation: crm-msg-in-internal 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.crm-stagger-0 { animation-delay: 0ms; }
+.crm-stagger-1 { animation-delay: 85ms; }
+.crm-stagger-2 { animation-delay: 170ms; }
+.crm-stagger-3 { animation-delay: 240ms; }
+
+.crm-typing-dot {
+  animation: crm-typing-wave 1.15s ease-in-out infinite;
+}
+.crm-typing-dot-2 { animation-delay: 140ms; }
+.crm-typing-dot-3 { animation-delay: 280ms; }
+
+@media (prefers-reduced-motion: reduce) {
+  .agent-face_face__VtBD_[data-locomotion="running"] .agent-face_foot__left,
+  .agent-face_face__VtBD_[data-locomotion="running"] .agent-face_foot__right,
+  .agent-face_face__VtBD_[data-locomotion="running"] .agent-face_float__JbbDt,
+  .crm-msg-enter-incoming,
+  .crm-msg-enter-outgoing,
+  .crm-msg-enter-internal,
+  .crm-thread-switch,
+  .crm-jump-enter,
+  .crm-typing-dot {
+    animation: none;
+  }
+}
+
+

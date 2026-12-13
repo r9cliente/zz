@@ -60,6 +60,7 @@ import { CookieConsentBanner } from './CookieConsentBanner';
 import { MascotCursorGuide, type MascotArrivalInfo } from './MascotCursorGuide';
 import { LandingFollowUpExact } from './LandingFollowUpExact';
 import { OnboardingModalPopover } from './OnboardingModalPopover';
+import type { WhatsAppBotModeUpdateInput } from '../../shared/whatsappBotMode';
 
 interface LandingPageProps {
   niches: NicheCatalogItem[];
@@ -73,10 +74,10 @@ interface LandingPageProps {
     planId: PlanId;
     companyProfile?: TenantKnowledgeInput;
     runInitialScan?: boolean;
+    whatsappBotMode?: WhatsAppBotModeUpdateInput;
   }) => Promise<void>;
   onOpenSignup: () => void;
   onOpenWorkspace: () => void;
-  onOpenSuperAdmin: () => void;
   onNavigatePage: (path: PublicVerticalPath) => void;
 }
 
@@ -196,13 +197,12 @@ export function LandingPage({
   onProvisionTenant,
   onOpenSignup,
   onOpenWorkspace,
-  onOpenSuperAdmin,
   onNavigatePage,
 }: LandingPageProps) {
   const { consent, updateConsent } = useSiteAnalyticsTracker('/', true);
   const [siteContent, setSiteContent] = useState<SiteContentSpec>(DEFAULT_SITE_CONTENT);
   const [sectorFilter, setSectorFilter] = useState<string>('todos');
-  const [selectedNicheId, setSelectedNicheId] = useState<string>(niches[0]?.id ?? 'consorcio');
+  const [selectedNicheId, setSelectedNicheId] = useState<string>(niches[0]?.id ?? 'ecommerce');
 
   useEffect(() => {
     let cancelled = false;
@@ -371,7 +371,7 @@ export function LandingPage({
         ownerName: ownerName.trim(),
         ownerEmail: ownerEmail.trim(),
         ownerPhone: ownerPhone.trim(),
-        nicheId: selectedNiche?.id ?? 'consorcio',
+        nicheId: selectedNiche?.id ?? 'ecommerce',
         planId,
         companyProfile: draftToCompanyProfileInput(companyDraft),
         runInitialScan: companyDraft.runInitialScan,
@@ -1143,8 +1143,8 @@ export function LandingPage({
         </section>
         )}
 
-        {/* 12. Compact White Label / Super Admin Callout */}
-        {vis.whiteLabel && <LandingWhiteLabelStrip onOpenSuperAdmin={onOpenSuperAdmin} />}
+        {/* 12. Compact Desktop + Multi-Agent Callout */}
+        {vis.whiteLabel && <LandingWhiteLabelStrip onStartNow={onOpenSignup ?? onOpenWorkspace} />}
 
         {/* 13. Perguntas Frequentes (FAQ) */}
         {vis.faq && <LandingFaqSection />}
@@ -1260,14 +1260,7 @@ export function LandingPage({
               onClick={onOpenWorkspace}
               className="text-emerald-700 hover:text-emerald-800 transition-colors cursor-pointer"
             >
-              Painel do Tenant
-            </button>
-            <button
-              type="button"
-              onClick={onOpenSuperAdmin}
-              className="hover:text-slate-900 transition-colors cursor-pointer"
-            >
-              Super Admin
+              Acessar meu Painel
             </button>
           </div>
         </div>

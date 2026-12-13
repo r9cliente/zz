@@ -17,7 +17,7 @@ import {
   computeAiAutonomyMetrics,
   type TenantPlatformConfig,
 } from '../../shared/agentPlatform';
-import { GreenMascot, OrangeMascot } from './BrandMascots';
+import { AgentMascot, GreenMascot } from './BrandMascots';
 
 type DashboardPeriod = 'hoje' | '7d' | '30d';
 
@@ -445,8 +445,7 @@ export function DashboardIaView({
 
           <div className="flex items-center gap-3 text-xs">
             <span className="inline-flex items-center gap-1.5 text-slate-600 font-medium">
-              <OrangeMascot size={24} status="respondendo" />
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+              <AgentMascot agent={entryAgent} fallbackIndex={0} size={26} status="respondendo" />
               <span className="truncate max-w-[180px]">{entryAgent.name}</span>
             </span>
             <button
@@ -559,22 +558,17 @@ export function DashboardIaView({
                 </button>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                {platformConfig.agentTeam.slice(0, 2).map((ag, idx) => (
+                {platformConfig.agentTeam.slice(0, 4).map((ag, idx) => (
                   <div
                     key={ag.id}
                     className="flex min-w-0 items-center gap-2 rounded-lg bg-slate-50/80 px-2.5 py-1.5 border border-slate-100"
                   >
-                    {idx === 0 ? (
-                      <OrangeMascot
-                        size={24}
-                        status={ag.enabled ? 'respondendo' : 'pausado'}
-                      />
-                    ) : (
-                      <GreenMascot
-                        size={24}
-                        status={ag.enabled ? 'respondendo' : 'pausado'}
-                      />
-                    )}
+                    <AgentMascot
+                      agent={ag}
+                      fallbackIndex={idx}
+                      size={26}
+                      status={ag.enabled ? 'respondendo' : 'pausado'}
+                    />
                     <span className="truncate text-xs font-medium text-slate-700">
                       {ag.name}
                     </span>
@@ -583,7 +577,7 @@ export function DashboardIaView({
                         {Math.max(68, metrics.autonomyPercent - idx * 4)}%
                       </span>
                     ) : (
-                      <span className="ml-auto rounded bg-slate-200/70 px-1.5 py-0.5 text-[10px] font-medium text-slate-500">
+                      <span className="ml-auto text-[11px] font-medium text-slate-500">
                         pausado
                       </span>
                     )}

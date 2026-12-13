@@ -1005,7 +1005,7 @@ const NICHE_CATALOG_SEEDS: Record<NicheId, SeedCatalogTemplate[]> = {
 
 export function createSeedCatalogForNiche(nicheId: string): CatalogProduct[] {
   const templates =
-    NICHE_CATALOG_SEEDS[nicheId as NicheId] ?? NICHE_CATALOG_SEEDS.consorcio;
+    NICHE_CATALOG_SEEDS[nicheId as NicheId] ?? NICHE_CATALOG_SEEDS.ecommerce;
   const nowIso = new Date().toISOString();
 
   return templates.map((tpl, idx) => ({

@@ -426,7 +426,7 @@ export const LEAD_STAGE_ORDER: readonly LeadStage[] = [
 const DEFAULT_STAGE_LABELS: Record<LeadStage, string> = {
   novo: 'Novo',
   qualificado: 'Qualificado',
-  simulacao: 'Simulação',
+  simulacao: 'Orçamento',
   proposta: 'Proposta',
   fechado: 'Fechado',
 };

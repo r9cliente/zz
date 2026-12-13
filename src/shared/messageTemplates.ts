@@ -1113,7 +1113,7 @@ export function validateCustomTemplateInput(input: {
       ? input.audience
       : input.nicheId && VALID_AUDIENCES.has(input.nicheId)
         ? input.nicheId
-        : 'consorcio';
+        : 'ecommerce';
 
   const resolvedNicheId: NicheId =
     input.nicheId ??

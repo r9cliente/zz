@@ -58,10 +58,16 @@ test('calculates universal commercial proposal mode with down payment and PIX di
 
 test('provides 10 complete pre-configured SaaS niches with prompts, stages, and categories', () => {
   assert.equal(NICHE_PRESETS.length, 10);
+  assert.equal(NICHE_PRESETS[0]?.id, 'ecommerce');
+  assert.notEqual(NICHE_PRESETS[0]?.id, 'consorcio');
+  assert.equal(NICHE_PRESETS[NICHE_PRESETS.length - 1]?.id, 'consorcio');
   for (const niche of NICHE_PRESETS) {
     assert.ok(niche.categories.length >= 4);
     assert.ok(niche.systemPrompt.length > 40);
     assert.ok(niche.seedLeads.length >= 1);
+    for (const inv of niche.seedInvoices) {
+      assert.doesNotMatch(inv.pixCode, /consorciobot/i);
+    }
   }
   assert.equal(getNichePreset('clinica').name, 'Clínicas & Odontologia');
   assert.equal(getNichePreset('energia_solar').calculatorMode, 'orcamento');

@@ -259,9 +259,9 @@ export function LandingHowToConnectSection({ onStartNow }: SectionActionProps) {
                     </div>
                     <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs">
                       {[
+                        'E-commerce & Varejo',
                         'Advocacia & Jurídico',
                         'Odontologia & Saúde',
-                        'Consórcios & Veículos',
                         'Imobiliárias',
                         'Estética & Beleza',
                         'Energia Solar',
@@ -640,12 +640,12 @@ export function LandingControlAndFollowUpSection({ onStartNow }: SectionActionPr
 
 const TESTIMONIAL_BUBBLES = [
   {
-    name: 'Ricardo M.',
-    role: 'Corretora de Consórcios & Veículos',
+    name: 'Dra. Patrícia L.',
+    role: 'Clínica Odontológica & Estética',
     time: '14:22',
     quote:
-      'Em 10 minutos a IA leu nosso site, aprendeu as tabelas de consórcio e passou a enviar os cards PNG de simulação sozinha à noite. Fechamos 4 cotas no primeiro fim de semana.',
-    outcome: '+38% propostas fechadas fora do horário',
+      'Em 10 minutos a IA leu nosso site, aprendeu os protocolos da clínica e passou a fazer triagem e agendar avaliações sozinha à noite. Preenchemos 14 horários extras na primeira semana.',
+    outcome: '+38% avaliações agendadas fora do horário',
   },
   {
     name: 'Fernanda C.',
@@ -718,10 +718,10 @@ export function LandingTestimonialsSection() {
 }
 
 interface WhiteLabelBannerProps {
-  onOpenSuperAdmin: () => void;
+  onStartNow: () => void;
 }
 
-export function LandingWhiteLabelStrip({ onOpenSuperAdmin }: WhiteLabelBannerProps) {
+export function LandingWhiteLabelStrip({ onStartNow }: WhiteLabelBannerProps) {
   return (
     <section className="bg-white py-10 lg:py-14">
       <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -729,22 +729,22 @@ export function LandingWhiteLabelStrip({ onOpenSuperAdmin }: WhiteLabelBannerPro
           <div className="space-y-1.5 max-w-2xl">
             <p className="text-xs font-semibold text-emerald-400 inline-flex items-center gap-1.5">
               <ShieldCheck className="w-4 h-4" />
-              Operação Multi-Tenant & White Label
+              Aplicativo Desktop Windows &amp; Nuvem
             </p>
             <h2 className="text-xl sm:text-2xl font-bold tracking-tight">
-              Gerencie clientes, licenças, instaladores locais e receita no Super Admin
+              Conecte seu WhatsApp em minutos e deixe seus agentes vendendo 24h
             </h2>
             <p className="text-sm text-slate-300 leading-relaxed">
-              Controle assinaturas, gateways Stripe/MercadoPago, Supabase pré-configurado e
-              comissões em um único console.
+              Crie sua conta, baixe o instalador oficial com ícone na bandeja do Windows e acompanhe
+              atendimentos, CRM e vendas em tempo real.
             </p>
           </div>
           <button
             type="button"
-            onClick={onOpenSuperAdmin}
+            onClick={onStartNow}
             className="inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-semibold text-slate-950 bg-emerald-400 hover:bg-emerald-300 rounded-xl transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
-            Abrir Super Admin
+            Começar Agora
             <ArrowRight className="w-4 h-4" />
           </button>
         </div>

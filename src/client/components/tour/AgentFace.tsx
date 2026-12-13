@@ -11,7 +11,18 @@ export interface FaceTraits {
 }
 
 const VALID_SHAPES = ['circulo', 'quadrado', 'gota', 'capsula', 'estrela'];
-const VALID_COLORS = ['34d399', 'fb923c', 'a78bfa', '38bdf8', 'fb7185', 'facc15', '2dd4bf', 'a3e635'];
+const VALID_COLORS = [
+  '34d399',
+  'fb923c',
+  'a78bfa',
+  '38bdf8',
+  'fb7185',
+  'facc15',
+  '2dd4bf',
+  'a3e635',
+  '818cf8',
+  'f472b6',
+];
 const VALID_EYES = ['redondos', 'grandes', 'felizes', 'piscando', 'ciclope', 'oculos'];
 const VALID_MOUTHS = ['sorriso', 'aberta', 'gatinho', 'reta', 'uau'];
 const VALID_ACCESSORIES = ['nenhum', 'antena', 'topete', 'laço', 'boné', 'fone', 'coroa', 'óculos'];
@@ -26,6 +37,8 @@ const COLOR_MAP: Record<string, { base: string; hi: string; rim: string; cheek: 
   'facc15': { base: '#facc15', hi: '#fcde67', rim: '#9f8317', cheek: '#fb7185' },
   '2dd4bf': { base: '#2dd4bf', hi: '#77e3d5', rim: '#22877c', cheek: '#f472b6' },
   'a3e635': { base: '#a3e635', hi: '#c3ef7c', rim: '#69922b', cheek: '#fb7185' },
+  '818cf8': { base: '#818cf8', hi: '#b4bbfc', rim: '#4f46e5', cheek: '#f472b6' },
+  'f472b6': { base: '#f472b6', hi: '#f9a8d4', rim: '#be185d', cheek: '#fda4af' },
 };
 
 export function parseFaceTraits(spec: string): FaceTraits {
@@ -259,11 +272,16 @@ function renderAccessory(accessory: string, palette: { base: string; hi: string 
   }
 }
 
+export type AgentLocomotion = 'idle' | 'running' | 'jumping' | 'landing';
+
 export interface AgentFaceProps {
   traits?: FaceTraits;
   size?: number;
   status?: 'respondendo' | 'digitando' | 'assumiu' | 'semnumero' | 'semchave';
   interactive?: boolean;
+  showFeet?: boolean;
+  hideGroundShadow?: boolean;
+  locomotion?: AgentLocomotion;
   className?: string;
 }
 
@@ -276,6 +294,9 @@ export const AgentFace: React.FC<AgentFaceProps> = ({
   size = 44,
   status = 'respondendo',
   interactive = true,
+  showFeet = false,
+  hideGroundShadow = false,
+  locomotion = 'idle',
   className,
 }) => {
   const rawId = useId().replace(/:/g, '');
@@ -353,11 +374,13 @@ export const AgentFace: React.FC<AgentFaceProps> = ({
     <svg
       ref={svgRef}
       data-testid="agent-face"
-      viewBox="0 0 120 120"
+      viewBox={showFeet ? '0 0 120 132' : '0 0 120 120'}
       width={size}
       height={size}
       className={svgClasses}
       data-state={status}
+      data-feet={showFeet ? 'true' : 'false'}
+      data-locomotion={locomotion}
       style={{ '--face-phase': phase } as React.CSSProperties}
       aria-hidden="true"
       onPointerMove={interactive ? handlePointerMove : undefined}
@@ -372,8 +395,72 @@ export const AgentFace: React.FC<AgentFaceProps> = ({
         </radialGradient>
         <clipPath id={clipId}>{renderBodyShape(traits.shape, '#000')}</clipPath>
       </defs>
-      <ellipse className="agent-face_ground__dVjCi" cx={60} cy={108} rx={26} ry={4} fill="#0f172a" opacity={0.18} />
+      {!hideGroundShadow && (
+        <ellipse
+          className="agent-face_ground__dVjCi"
+          cx={60}
+          cy={showFeet ? 122 : 108}
+          rx={showFeet ? 28 : 26}
+          ry={4}
+          fill="#0f172a"
+          opacity={0.18}
+        />
+      )}
       <g className="agent-face_boopg__rifIj">
+        {showFeet && (
+          <g className="agent-face_feet__wrap">
+            <g className="agent-face_foot__left">
+              <rect x={42} y={91} width={8} height={15} rx={4} fill={palette.rim} />
+              <rect
+                x={29}
+                y={102}
+                width={24}
+                height={13}
+                rx={6.5}
+                fill={palette.rim}
+                stroke="#0f172a"
+                strokeOpacity={0.22}
+                strokeWidth={1.6}
+              />
+              <ellipse cx={39} cy={106} rx={6} ry={2.3} fill={palette.hi} opacity={0.68} />
+              <line
+                x1={34}
+                y1={112.4}
+                x2={49}
+                y2={112.4}
+                stroke="#fff"
+                strokeWidth={2}
+                strokeLinecap="round"
+                opacity={0.88}
+              />
+            </g>
+            <g className="agent-face_foot__right">
+              <rect x={70} y={91} width={8} height={15} rx={4} fill={palette.rim} />
+              <rect
+                x={67}
+                y={102}
+                width={24}
+                height={13}
+                rx={6.5}
+                fill={palette.rim}
+                stroke="#0f172a"
+                strokeOpacity={0.22}
+                strokeWidth={1.6}
+              />
+              <ellipse cx={77} cy={106} rx={6} ry={2.3} fill={palette.hi} opacity={0.68} />
+              <line
+                x1={71}
+                y1={112.4}
+                x2={86}
+                y2={112.4}
+                stroke="#fff"
+                strokeWidth={2}
+                strokeLinecap="round"
+                opacity={0.88}
+              />
+            </g>
+          </g>
+        )}
         <g className="agent-face_float__JbbDt">
           <g className="agent-face_bodyg__6ztoI">
             {renderBodyShape(traits.shape, `url(#${gradId})`)}

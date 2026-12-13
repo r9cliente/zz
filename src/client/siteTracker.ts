@@ -40,6 +40,8 @@ const SECTION_LABELS: Record<string, string> = {
   'ecommerce-vitrine': 'Vitrine Interativa & Checkout PIX Demo',
   'ecommerce-roi': 'Calculadora de Carrinho Abandonado & GMV',
   'ecommerce-integracoes': 'Integrações Nativas E-commerce',
+  'ecommerce-busca-foto': 'Busca Visual por Foto com IA & OCR',
+  'ecommerce-addons': 'Add-ons E-commerce: Estoque Externo, Similares & Sob Encomenda',
   'ecommerce-signup': 'Cadastro Exclusivo E-commerce',
   'ecommerce-pricing': 'Planos E-commerce',
   'niche-signup': 'Cadastro Exclusivo do Nicho',

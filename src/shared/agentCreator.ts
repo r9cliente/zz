@@ -1,4 +1,8 @@
 import type { AgentTeamMember, TenantPlatformConfig } from './agentPlatform';
+import {
+  getAgentMascotPreset,
+  pickNextAvailableMascotPreset,
+} from './agentMascots.js';
 
 export type CreatorToolCategoryId =
   | 'catalog'
@@ -539,6 +543,7 @@ export interface SynthesizeAgentInput {
   promptText: string;
   websiteUrl?: string;
   instagramHandle?: string;
+  mascotId?: string;
   selectedOptionByCategory?: Partial<Record<CreatorToolCategoryId, string>>;
   connectMercadoPago?: boolean;
   connectGoogleCalendar?: boolean;
@@ -600,6 +605,10 @@ export function synthesizeAgentFromCreator(
     '- Se o cliente solicitar atendimento humano urgente, acione a transferência mantendo o resumo da conversa.',
   ].join('\n');
 
+  const chosenMascot =
+    getAgentMascotPreset(input.mascotId) ??
+    pickNextAvailableMascotPreset(input.existingConfig.agentTeam, cleanAgentName);
+
   const newAgentMember: AgentTeamMember = {
     id: `agent_${Date.now()}`,
     name: cleanAgentName,
@@ -609,6 +618,8 @@ export function synthesizeAgentFromCreator(
     handoffTriggers: ['atendente', 'humano', 'gerente', 'urgente'],
     isEntryAgent: true,
     enabled: true,
+    mascotId: chosenMascot.id,
+    mascotFaceSpec: chosenMascot.faceSpec,
   };
 
   const existingTeam = input.existingConfig.agentTeam.map((member) => ({

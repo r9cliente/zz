@@ -36,6 +36,7 @@ import { DedicatedProfessionSpotlight } from './LandingProfessionsSpotlight';
 import { CookieConsentBanner } from './CookieConsentBanner';
 import { MascotCursorGuide, type MascotArrivalInfo } from './MascotCursorGuide';
 import { OnboardingModalPopover } from './OnboardingModalPopover';
+import type { WhatsAppBotModeUpdateInput } from '../../shared/whatsappBotMode';
 
 export type NicheSalesProfession = ProfessionKey;
 
@@ -52,10 +53,10 @@ interface NicheSalesPageProps {
     planId: PlanId;
     companyProfile?: TenantKnowledgeInput;
     runInitialScan?: boolean;
+    whatsappBotMode?: WhatsAppBotModeUpdateInput;
   }) => Promise<void>;
   onOpenSignup?: () => void;
   onOpenWorkspace: () => void;
-  onOpenSuperAdmin: () => void;
   onNavigateHome: () => void;
 }
 
@@ -260,7 +261,7 @@ const VERTICAL_COPY: Record<NicheSalesProfession, VerticalCopy> = {
   contadores: {
     pagePath: '/contadores',
     heroSectionId: 'contadores-hero',
-    nicheId: 'consorcio',
+    nicheId: 'advocacia',
     badgeLabel: 'ZapSaaSPro Contábil · Ética CFC / CRC (CEPC)',
     heroTitleStart: 'Atendimento contábil no',
     heroHighlight: 'WhatsApp',
@@ -416,7 +417,6 @@ export function NicheSalesPage({
   onProvisionTenant,
   onOpenSignup,
   onOpenWorkspace,
-  onOpenSuperAdmin,
   onNavigateHome,
 }: NicheSalesPageProps) {
   const copy = VERTICAL_COPY[profession];
@@ -1039,14 +1039,7 @@ export function NicheSalesPage({
               onClick={onOpenWorkspace}
               className="text-emerald-700 hover:text-emerald-800 transition-colors cursor-pointer"
             >
-              Painel do Tenant
-            </button>
-            <button
-              type="button"
-              onClick={onOpenSuperAdmin}
-              className="hover:text-slate-900 transition-colors cursor-pointer"
-            >
-              Super Admin
+              Acessar meu Painel
             </button>
           </div>
         </div>

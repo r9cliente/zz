@@ -213,7 +213,7 @@ export function CompanyIntelligenceFields({
             rows={2}
             value={value.productsServicesSummary}
             onChange={(e) => update('productsServicesSummary', e.target.value)}
-            placeholder="Ex: Cartas de consórcio imobiliário e pesado com lance embutido, atendimento consultivo..."
+            placeholder="Ex: Loja online com envio para todo o Brasil, clínica odontológica, consultoria empresarial ou serviços locais..."
             className={inputClass}
           />
         </div>

@@ -126,4 +126,14 @@ test('validateQuickOnboardingInput derives company name when blank and preserves
   });
   assert.equal(explicit.valid, true);
   assert.equal(explicit.data?.companyName, 'Solaris Engenharia');
+
+  const blankNiche = validateQuickOnboardingInput({
+    ownerName: 'Beatriz Lima',
+    companyName: 'Loja Bela',
+    ownerEmail: 'bia@lojabela.com.br',
+    password: 'securePassword1',
+    nicheId: '',
+  });
+  assert.equal(blankNiche.valid, true);
+  assert.equal(blankNiche.data?.nicheId, 'ecommerce');
 });

@@ -54,7 +54,7 @@ function GoogleLogoSvg() {
  */
 export function TenantSignupPage({
   initialMode = 'cadastro',
-  defaultNicheId = 'consorcio',
+  defaultNicheId = 'ecommerce',
   onProvisionTenant,
   onOpenWorkspace,
   onNavigateHome,

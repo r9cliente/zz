@@ -47,10 +47,12 @@ import {
   deleteTenantAiKeyApi,
   deleteTenantApi,
   deleteTenantWebhookApi,
+  downloadTenantInstallerExe,
   downloadTenantInstallerZip,
   fetchAppState,
   fetchInvoiceById,
   fetchSupabaseSchemaSql,
+  fetchTenantInstallerMetadataApi,
   generateSimulationCard,
   previewTtsVoiceApi,
   provisionTenantApi,
@@ -95,6 +97,14 @@ import {
   updateBroadcastCampaignApi,
   updatePlatformConfigApi,
   updateTenantWebhookApi,
+  saveExternalStockConfigApi,
+  scanExternalStorefrontApi,
+  lookupExternalStockApi,
+  createBackorderRequestApi,
+  decideBackorderRequestApi,
+  updateWhatsAppBotModeApi,
+  testBotCommanderCommandApi,
+  deleteBotCommanderInstructionApi,
   validateLicenseKeyApi,
   updateSuperAdminAiConfigApi,
   runSuperAdminAuditApi,
@@ -130,7 +140,8 @@ import {
   type AppStateResponse,
 } from './api';
 import { formatBRL, type Invoice, type LeadStage } from '../shared/consortium';
-import { PLAN_SPECS, type TenantRecord } from '../shared/tenants';
+import { PLAN_SPECS, resolveTenantInstallSerial, type TenantRecord } from '../shared/tenants';
+import type { TenantInstallerExeMetadata } from '../shared/tenantInstaller';
 import { useFirebaseAuth } from './components/FirebaseAuthProvider';
 import { DashboardIaView } from './components/DashboardIaView';
 import { GreenMascot, MascotDuo } from './components/BrandMascots';
@@ -446,7 +457,12 @@ export function App() {
   const [welcomeTenant, setWelcomeTenant] = useState<TenantRecord | null>(null);
   const [copiedWelcomeKey, setCopiedWelcomeKey] = useState(false);
   const [downloadingInstaller, setDownloadingInstaller] = useState(false);
+  const [downloadingZip, setDownloadingZip] = useState(false);
   const [installerError, setInstallerError] = useState<string | null>(null);
+  const [installerModalOpen, setInstallerModalOpen] = useState(false);
+  const [installerModalMeta, setInstallerModalMeta] = useState<TenantInstallerExeMetadata | null>(null);
+  const [loadingInstallerModalMeta, setLoadingInstallerModalMeta] = useState(false);
+  const [copiedInstallerField, setCopiedInstallerField] = useState<string | null>(null);
   const [syncingAdminState, setSyncingAdminState] = useState(false);
   const [changelogOpen, setChangelogOpen] = useState(false);
 
@@ -506,8 +522,24 @@ export function App() {
     }
   };
 
-  const handleDownloadActiveTenantInstaller = async (tenant: TenantRecord) => {
+  const handleDownloadActiveTenantExe = async (tenant: TenantRecord) => {
     setDownloadingInstaller(true);
+    setInstallerError(null);
+    try {
+      await downloadTenantInstallerExe(tenant.id, tenant.slug, {
+        superAdminUrl: typeof window !== 'undefined' ? window.location.origin : undefined,
+      });
+    } catch (err) {
+      setInstallerError(
+        err instanceof Error ? err.message : 'Não foi possível compilar o instalador (.exe).',
+      );
+    } finally {
+      setDownloadingInstaller(false);
+    }
+  };
+
+  const handleDownloadActiveTenantInstaller = async (tenant: TenantRecord) => {
+    setDownloadingZip(true);
     setInstallerError(null);
     try {
       await downloadTenantInstallerZip(tenant.id, tenant.slug, {
@@ -515,10 +547,26 @@ export function App() {
       });
     } catch (err) {
       setInstallerError(
-        err instanceof Error ? err.message : 'Não foi possível gerar o instalador local (.zip).',
+        err instanceof Error ? err.message : 'Não foi possível gerar o pacote local (.zip).',
       );
     } finally {
-      setDownloadingInstaller(false);
+      setDownloadingZip(false);
+    }
+  };
+
+  const handleOpenInstallerModal = async (tenant: TenantRecord) => {
+    setInstallerModalOpen(true);
+    setInstallerError(null);
+    setLoadingInstallerModalMeta(true);
+    try {
+      const meta = await fetchTenantInstallerMetadataApi(tenant.id, {
+        superAdminUrl: typeof window !== 'undefined' ? window.location.origin : undefined,
+      });
+      setInstallerModalMeta(meta);
+    } catch {
+      setInstallerModalMeta(null);
+    } finally {
+      setLoadingInstallerModalMeta(false);
     }
   };
 
@@ -582,6 +630,17 @@ export function App() {
     void reloadState().finally(() => setSyncingAdminState(false));
   }, [authReady, user?.uid, isSuperAdmin]);
 
+  // Strictly conceal Super Admin: if a non-admin tenant ever opens /admin, redirect silently to Dashboard
+  useEffect(() => {
+    if (!authReady) return;
+    if (section === 'admin' && user && !isSuperAdmin) {
+      setSection('dashboard_ia');
+      if (typeof window !== 'undefined' && window.location.pathname === '/admin') {
+        window.history.replaceState({}, '', '/dashboard');
+      }
+    }
+  }, [authReady, section, user, isSuperAdmin]);
+
   if (
     surface === 'landing' ||
     surface === 'niche_advogados' ||
@@ -611,6 +670,7 @@ export function App() {
       planId: 'trial' | 'starter' | 'pro' | 'enterprise';
       companyProfile?: Parameters<typeof provisionTenantApi>[0]['companyProfile'];
       runInitialScan?: boolean;
+      whatsappBotMode?: Parameters<typeof provisionTenantApi>[0]['whatsappBotMode'];
     }) => {
       const res = await provisionTenantApi({
         ...payload,
@@ -620,14 +680,17 @@ export function App() {
       setState(res.state);
       setSelectedLeadId(res.state.leads[0]?.id ?? null);
       setWelcomeTenant(res.tenant);
-      navigateSurface('workspace', 'dashboard_ia');
+      navigateSurface(
+        'workspace',
+        payload.whatsappBotMode?.mode === 'dedicated_bot' ? 'configuracoes' : 'dashboard_ia',
+      );
     };
 
     if (surface === 'signup' || surface === 'login') {
       return (
         <TenantSignupPage
           initialMode={surface === 'login' ? 'login' : 'cadastro'}
-          defaultNicheId={state?.niches[0]?.id ?? 'consorcio'}
+          defaultNicheId={state?.niches[0]?.id ?? 'ecommerce'}
           onProvisionTenant={handlePublicProvision}
           onOpenWorkspace={() => navigateSurface('workspace', 'dashboard_ia')}
           onNavigateHome={() => navigatePublicPath('/')}
@@ -645,7 +708,6 @@ export function App() {
           onProvisionTenant={handlePublicProvision}
           onOpenSignup={() => navigateSurface('signup')}
           onOpenWorkspace={() => navigateSurface('workspace', 'dashboard_ia')}
-          onOpenSuperAdmin={() => navigateSurface('workspace', 'admin')}
           onNavigateHome={() => navigatePublicPath('/')}
         />
       );
@@ -661,7 +723,6 @@ export function App() {
           onProvisionTenant={handlePublicProvision}
           onOpenSignup={() => navigateSurface('signup')}
           onOpenWorkspace={() => navigateSurface('workspace', 'dashboard_ia')}
-          onOpenSuperAdmin={() => navigateSurface('workspace', 'admin')}
           onNavigateHome={() => navigatePublicPath('/')}
         />
       );
@@ -674,14 +735,14 @@ export function App() {
         onProvisionTenant={handlePublicProvision}
         onOpenSignup={() => navigateSurface('signup')}
         onOpenWorkspace={() => navigateSurface('workspace', 'dashboard_ia')}
-        onOpenSuperAdmin={() => navigateSurface('workspace', 'admin')}
         onNavigatePage={navigatePublicPath}
       />
     );
   }
 
+  // Super Admin menu item exists ONLY for the verified owner account — completely invisible to all tenants & visitors
   const visibleNavItems = NAV_ITEMS.filter((item) => {
-    if (item.key === 'admin' && user && !isSuperAdmin) {
+    if (item.key === 'admin' && !isSuperAdmin) {
       return false;
     }
     return true;
@@ -874,15 +935,28 @@ export function App() {
           </div>
 
           {state?.activeTenant && (
-            <button
-              type="button"
-              disabled={downloadingInstaller}
-              onClick={() => void handleDownloadActiveTenantInstaller(state.activeTenant)}
-              className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium text-emerald-800 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100/70 rounded-lg transition-colors cursor-pointer disabled:opacity-60"
-            >
-              <Download className="w-3.5 h-3.5 shrink-0" />
-              {downloadingInstaller ? 'Gerando .zip...' : 'Instalador Local (.zip)'}
-            </button>
+            <div className="space-y-1.5">
+              <div className="rounded-md bg-white border border-slate-200 px-2.5 py-1.5 space-y-0.5">
+                <p className="text-[10px] font-medium text-slate-500 uppercase tracking-wide">
+                  Serial de Instalação
+                </p>
+                <p
+                  data-testid="sidebar-install-serial"
+                  className="font-mono text-[11px] font-semibold text-slate-800 tabular-nums truncate"
+                >
+                  {resolveTenantInstallSerial(state.activeTenant)}
+                </p>
+              </div>
+              <button
+                type="button"
+                data-testid="sidebar-open-installer-btn"
+                onClick={() => void handleOpenInstallerModal(state.activeTenant)}
+                className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5 shrink-0" />
+                Instalador (.exe Ofuscado)
+              </button>
+            </div>
           )}
           {installerError && <p className="text-[11px] text-red-700">{installerError}</p>}
 
@@ -892,7 +966,7 @@ export function App() {
                 <div className="min-w-0">
                   <p className="font-medium text-slate-800 truncate">{user.email}</p>
                   <p className="text-[11px] text-slate-500">
-                    {isSuperAdmin ? 'Super Admin' : 'Conta Tenant'}
+                    {isSuperAdmin ? 'Super Admin' : 'Minha Conta'}
                   </p>
                 </div>
                 <button
@@ -1008,12 +1082,14 @@ export function App() {
               {state?.activeTenant && (
                 <button
                   type="button"
-                  disabled={downloadingInstaller}
-                  onClick={() => void handleDownloadActiveTenantInstaller(state.activeTenant)}
-                  className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    void handleOpenInstallerModal(state.activeTenant);
+                  }}
+                  className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-emerald-700 rounded-lg"
                 >
                   <Download className="w-3.5 h-3.5" />
-                  {downloadingInstaller ? 'Gerando .zip...' : 'Instalador Local (.zip)'}
+                  Instalador (.exe Ofuscado)
                 </button>
               )}
               {user ? (
@@ -1077,7 +1153,9 @@ export function App() {
               <span className="text-slate-300 hidden sm:inline" aria-hidden="true">
                 /
               </span>
-              <h1 className="font-semibold text-slate-900 truncate">{currentNav.label}</h1>
+              <h1 className="font-semibold text-slate-900 truncate">
+                {currentNav.key === 'admin' && !isSuperAdmin ? 'Área Restrita' : currentNav.label}
+              </h1>
             </div>
           </div>
 
@@ -1121,8 +1199,12 @@ export function App() {
                       Aprove dúvidas reais do WhatsApp direto no Dashboard.
                     </li>
                     <li className="p-2 rounded-lg bg-slate-50 border border-slate-100">
-                      <strong className="text-slate-900 block">Auto-Update OTA na Frota VPS</strong>
-                      Atualizações em onda Canary → Produção com rollback automático.
+                      <strong className="text-slate-900 block">
+                        {isSuperAdmin ? 'Auto-Update OTA na Frota VPS' : 'Agente Desktop na Bandeja Windows'}
+                      </strong>
+                      {isSuperAdmin
+                        ? 'Atualizações em onda Canary → Produção com rollback automático.'
+                        : 'Conecte seu WhatsApp em segundo plano com ícone dos mascotes ao lado do relógio.'}
                     </li>
                   </ul>
                 </div>
@@ -1158,32 +1240,37 @@ export function App() {
                   Tenant "{welcomeTenant.companyName}" iniciado com sucesso!
                 </p>
                 <p className="text-emerald-800">
-                  Chave de licença gerada:{' '}
-                  <span className="font-mono font-semibold">{welcomeTenant.licenseKey}</span> · Plano{' '}
-                  {PLAN_SPECS[welcomeTenant.planId].name}
+                  Licença:{' '}
+                  <span className="font-mono font-semibold">{welcomeTenant.licenseKey}</span> · Serial:{' '}
+                  <span className="font-mono font-semibold">
+                    {resolveTenantInstallSerial(welcomeTenant)}
+                  </span>{' '}
+                  · Plano {PLAN_SPECS[welcomeTenant.planId].name}
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2 shrink-0">
                 <button
                   type="button"
                   disabled={downloadingInstaller}
-                  onClick={() => void handleDownloadActiveTenantInstaller(welcomeTenant)}
-                  className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-white bg-emerald-700 hover:bg-emerald-800 rounded-md cursor-pointer disabled:opacity-60"
+                  onClick={() => void handleDownloadActiveTenantExe(welcomeTenant)}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-md cursor-pointer disabled:opacity-60"
                 >
                   <Download className="w-3.5 h-3.5" />
-                  Baixar Instalador (.zip)
+                  {downloadingInstaller ? 'Compilando .exe...' : 'Baixar Instalador (.exe)'}
                 </button>
                 <button
                   type="button"
                   onClick={() => {
-                    void navigator.clipboard.writeText(welcomeTenant.licenseKey);
+                    void navigator.clipboard.writeText(
+                      `${welcomeTenant.licenseKey} | ${resolveTenantInstallSerial(welcomeTenant)}`,
+                    );
                     setCopiedWelcomeKey(true);
                     setTimeout(() => setCopiedWelcomeKey(false), 1800);
                   }}
                   className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-emerald-900 bg-white border border-emerald-300 rounded-md hover:bg-emerald-100/50 cursor-pointer"
                 >
                   {copiedWelcomeKey ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                  {copiedWelcomeKey ? 'Copiada' : 'Copiar licença'}
+                  {copiedWelcomeKey ? 'Copiado' : 'Copiar licença e serial'}
                 </button>
                 <button
                   type="button"
@@ -1214,10 +1301,10 @@ export function App() {
               </div>
               <button
                 type="button"
-                onClick={() => setSection('admin')}
+                onClick={() => setSection(isSuperAdmin ? 'admin' : 'faturas')}
                 className="px-3.5 py-1.5 font-semibold text-white bg-red-700 hover:bg-red-800 rounded-md whitespace-nowrap cursor-pointer"
               >
-                Gerenciar licença
+                {isSuperAdmin ? 'Gerenciar licença' : 'Ver Faturas e Assinatura'}
               </button>
             </div>
           )}
@@ -1385,6 +1472,7 @@ export function App() {
 
               {section === 'integracoes' && (
                 <IntegrationsHubView
+                  companyName={state.activeTenant.companyName}
                   platformConfig={state.platformConfig}
                   onSavePlatformConfig={async (patch) => {
                     const res = await updatePlatformConfigApi(patch);
@@ -1406,6 +1494,36 @@ export function App() {
                     const res = await rotateMcpTokenApi();
                     setState(res.state);
                     return { token: res.token };
+                  }}
+                  onSaveExternalStockConfig={async (payload) => {
+                    const res = await saveExternalStockConfigApi(payload);
+                    setState(res.state);
+                  }}
+                  onScanExternalStorefront={async (payload) => {
+                    const res = await scanExternalStorefrontApi(payload);
+                    setState(res.state);
+                    return {
+                      items: res.items,
+                      methodUsed: res.methodUsed,
+                      latencyMs: res.latencyMs,
+                      finalUrl: res.finalUrl,
+                      warning: res.warning,
+                    };
+                  }}
+                  onLookupExternalStock={async (payload) => {
+                    const res = await lookupExternalStockApi(payload);
+                    setState(res.state);
+                    return res.result;
+                  }}
+                  onCreateBackorderRequest={async (payload) => {
+                    const res = await createBackorderRequestApi(payload);
+                    setState(res.state);
+                    return res.backorder;
+                  }}
+                  onDecideBackorderRequest={async (backorderId, payload) => {
+                    const res = await decideBackorderRequestApi(backorderId, payload);
+                    setState(res.state);
+                    return res.backorder;
                   }}
                 />
               )}
@@ -1725,7 +1843,22 @@ export function App() {
                   sessions={state.sessions}
                   settings={state.settings}
                   activeTenant={state.activeTenant}
+                  whatsappBotMode={state.whatsappBotMode}
                   geminiConfigured={state.geminiConfigured}
+                  onSaveBotMode={async (payload) => {
+                    const res = await updateWhatsAppBotModeApi(payload);
+                    setState(res.state);
+                    return res.whatsappBotMode;
+                  }}
+                  onTestBotCommanderCommand={async (payload) => {
+                    const res = await testBotCommanderCommandApi(payload);
+                    setState(res.state);
+                    return { replyText: res.replyText, logEntry: res.logEntry };
+                  }}
+                  onDeleteCommanderInstruction={async (index) => {
+                    const res = await deleteBotCommanderInstructionApi(index);
+                    setState(res.state);
+                  }}
                   onCreateSession={async (payload) => {
                     const created = await createSession(payload);
                     setState((prev) =>
@@ -1767,32 +1900,23 @@ export function App() {
                   {!authReady || (isSuperAdmin && !state.adminAuthorized && syncingAdminState) ? (
                     <div className="bg-white border border-slate-200 rounded-lg p-8 text-center space-y-2">
                       <p className="text-sm font-medium text-slate-900">
-                        Verificando credenciais Super Admin...
-                      </p>
-                      <p className="text-xs text-slate-500">
-                        Validando token Google no servidor para liberar receita, gateways e licenças.
+                        Verificando autenticação...
                       </p>
                     </div>
                   ) : !user ? (
-                    <section className="max-w-xl mx-auto bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 shadow-sm space-y-5">
-                      <div className="flex items-start justify-between gap-4">
-                        <div className="flex items-start gap-3">
-                          <div className="w-10 h-10 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-center shrink-0">
-                            <Lock className="w-5 h-5 text-emerald-700" />
-                          </div>
-                          <div className="space-y-1">
-                            <h2 className="text-base font-bold tracking-tight text-slate-900">
-                              Central Super Admin IA · ZapSaaSPro
-                            </h2>
-                            <p className="text-xs text-slate-600 leading-relaxed">
-                              O centro de comando com Funcionário de IA autônomo, auditoria da frota,
-                              Licenças, Faturamento Recorrente (MRR), Gateways (Stripe e Mercado
-                              Pago), Comissões de Parceiros e Supabase é protegido por autenticação
-                              Google verificada no servidor.
-                            </p>
-                          </div>
+                    <section className="max-w-md mx-auto bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 shadow-sm space-y-5">
+                      <div className="flex items-start gap-3">
+                        <div className="w-10 h-10 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-center shrink-0">
+                          <Lock className="w-5 h-5 text-emerald-700" />
                         </div>
-                        <MascotDuo size={36} status="respondendo" className="hidden sm:inline-flex shrink-0" />
+                        <div className="space-y-1">
+                          <h2 className="text-base font-bold tracking-tight text-slate-900">
+                            Área Restrita · Autenticação
+                          </h2>
+                          <p className="text-xs text-slate-600 leading-relaxed">
+                            Faça login com a conta autorizada para continuar.
+                          </p>
+                        </div>
                       </div>
 
                       {authError && (
@@ -1812,7 +1936,7 @@ export function App() {
                           className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors cursor-pointer disabled:opacity-60"
                         >
                           <LogIn className="w-4 h-4" />
-                          {signingIn ? 'Conectando ao Google...' : 'Entrar com Google (Super Admin)'}
+                          {signingIn ? 'Conectando ao Google...' : 'Entrar com Google'}
                         </button>
                         <button
                           type="button"
@@ -1823,49 +1947,7 @@ export function App() {
                         </button>
                       </div>
                     </section>
-                  ) : !isSuperAdmin || !state.adminAuthorized ? (
-                    <section className="max-w-xl mx-auto bg-white border border-slate-200 rounded-lg p-6 sm:p-8 space-y-5">
-                      <div className="flex items-start gap-3">
-                        <div className="w-10 h-10 rounded-lg bg-amber-50 border border-amber-200 flex items-center justify-center shrink-0">
-                          <ShieldAlert className="w-5 h-5 text-amber-700" />
-                        </div>
-                        <div className="space-y-1">
-                          <h2 className="text-base font-semibold text-slate-900">
-                            Acesso restrito ao Super Admin
-                          </h2>
-                          <p className="text-xs text-slate-600 leading-relaxed">
-                            Você está autenticado como{' '}
-                            <span className="font-mono font-medium text-slate-900">
-                              {user.email}
-                            </span>
-                            . Contas de tenant têm acesso isolado apenas ao próprio workspace e não
-                            visualizam receita global, licenças de outros clientes ou comissões.
-                          </p>
-                        </div>
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-3 pt-1">
-                        <button
-                          type="button"
-                          onClick={() => navigateSurface('workspace', 'crm')}
-                          className="px-4 py-2.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors cursor-pointer"
-                        >
-                          Voltar ao meu Painel CRM
-                        </button>
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            await signOut();
-                            await signInWithGoogle();
-                          }}
-                          className="inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer"
-                        >
-                          <LogIn className="w-3.5 h-3.5" />
-                          Trocar conta Google
-                        </button>
-                      </div>
-                    </section>
-                  ) : (
+                  ) : !isSuperAdmin || !state.adminAuthorized ? null : (
                     <AdminLicensesView
                       tenants={state.tenants}
                       activeTenantId={state.activeTenant.id}
@@ -1960,9 +2042,15 @@ export function App() {
                         );
                         return { ok: res.ok, message: res.message };
                       }}
+                      onDownloadInstallerExe={async (tenantId, slug, options) =>
+                        downloadTenantInstallerExe(tenantId, slug, options)
+                      }
                       onDownloadInstallerZip={async (tenantId, slug, options) => {
                         await downloadTenantInstallerZip(tenantId, slug, options);
                       }}
+                      onFetchInstallerMetadata={async (tenantId, options) =>
+                        fetchTenantInstallerMetadataApi(tenantId, options)
+                      }
                       onFetchSupabaseSql={async () => fetchSupabaseSchemaSql()}
                       onUpdateSuperAdminAiConfig={async (patch) => {
                         const res = await updateSuperAdminAiConfigApi(patch);
@@ -2118,6 +2206,206 @@ export function App() {
             setSection('crm');
           }}
         />
+      )}
+
+      {installerModalOpen && state?.activeTenant && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-xs flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="tenant-exe-modal-title"
+        >
+          <div className="bg-white border border-slate-200 rounded-xl shadow-xl max-w-xl w-full p-5 space-y-4">
+            <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
+              <div className="flex items-center gap-3">
+                <div
+                  data-testid="modal-mascot-app-icon"
+                  className="w-12 h-12 rounded-xl bg-gradient-to-br from-emerald-500 to-emerald-800 border border-emerald-400/50 shadow-sm flex items-center justify-center shrink-0 overflow-hidden"
+                  title="Ícone embutido no .exe e na bandeja do Windows"
+                >
+                  <MascotDuo size={44} />
+                </div>
+                <div>
+                  <h2
+                    id="tenant-exe-modal-title"
+                    className="text-base font-semibold text-slate-900 flex items-center gap-1.5"
+                  >
+                    <ShieldCheck className="w-4 h-4 text-emerald-700 shrink-0" />
+                    Instalador Desktop Windows (.exe com Mascotes)
+                  </h2>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Janela animada com Verdinho &amp; Laranjinha, conexão WhatsApp local e ícone na bandeja do Windows
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                aria-label="Fechar modal do instalador"
+                onClick={() => setInstallerModalOpen(false)}
+                className="p-1.5 text-slate-400 hover:text-slate-700 rounded-md cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Live Windows GUI & Tray Experience Preview Strip */}
+            <div className="bg-emerald-50/70 border border-emerald-200/80 rounded-lg p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="space-y-1">
+                <p className="text-xs font-semibold text-emerald-950">
+                  Zero tela preta CMD · Roda em segundo plano na bandeja do Windows
+                </p>
+                <p className="text-[11px] text-emerald-900/80 leading-relaxed">
+                  Ao abrir o <span className="font-mono font-medium">.exe</span>, os mascotes montam o motor WhatsApp local,
+                  criam o atalho com ícone próprio e deixam o QR Code pronto na bandeja ao lado do relógio.
+                </p>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0 bg-white border border-emerald-200 rounded-md px-2.5 py-1.5 text-[11px] font-medium text-emerald-900">
+                <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                Bandeja Ativa
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 space-y-1">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-medium text-slate-500 flex items-center gap-1">
+                    <Lock className="w-3 h-3 text-emerald-700" />
+                    Serial de Instalação
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const val =
+                        installerModalMeta?.installSerial ||
+                        resolveTenantInstallSerial(state.activeTenant);
+                      void navigator.clipboard.writeText(val);
+                      setCopiedInstallerField('serial');
+                      setTimeout(() => setCopiedInstallerField(null), 1600);
+                    }}
+                    className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700 hover:underline cursor-pointer"
+                  >
+                    {copiedInstallerField === 'serial' ? (
+                      <Check className="w-3 h-3" />
+                    ) : (
+                      <Copy className="w-3 h-3" />
+                    )}
+                    {copiedInstallerField === 'serial' ? 'Copiada' : 'Copiar'}
+                  </button>
+                </div>
+                <p
+                  data-testid="modal-install-serial"
+                  className="font-mono font-semibold text-slate-900 tabular-nums"
+                >
+                  {installerModalMeta?.installSerial ||
+                    resolveTenantInstallSerial(state.activeTenant)}
+                </p>
+              </div>
+
+              <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 space-y-1">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-medium text-slate-500 flex items-center gap-1">
+                    <KeyRound className="w-3 h-3 text-emerald-700" />
+                    Licença Pré-Configurada
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void navigator.clipboard.writeText(state.activeTenant.licenseKey);
+                      setCopiedInstallerField('license');
+                      setTimeout(() => setCopiedInstallerField(null), 1600);
+                    }}
+                    className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700 hover:underline cursor-pointer"
+                  >
+                    {copiedInstallerField === 'license' ? (
+                      <Check className="w-3 h-3" />
+                    ) : (
+                      <Copy className="w-3 h-3" />
+                    )}
+                    {copiedInstallerField === 'license' ? 'Copiada' : 'Copiar'}
+                  </button>
+                </div>
+                <p
+                  data-testid="modal-license-key"
+                  className="font-mono font-semibold text-slate-900 tabular-nums"
+                >
+                  {state.activeTenant.licenseKey}
+                </p>
+              </div>
+            </div>
+
+            <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 space-y-2 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-medium text-slate-700">
+                  {installerModalMeta?.exeFilename ||
+                    `ZapSaaSPro-Setup-${state.activeTenant.slug}.exe`}
+                </span>
+                <span className="font-mono text-[11px] text-slate-500 tabular-nums">
+                  {loadingInstallerModalMeta
+                    ? 'Compilando metadados PE32+...'
+                    : installerModalMeta
+                      ? `${installerModalMeta.architecture} · ${(installerModalMeta.exeSizeBytes / 1024).toFixed(1)} KB`
+                      : 'Windows x64 (PE32+)'}
+                </span>
+              </div>
+              {installerModalMeta?.sha256 && (
+                <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-200/80">
+                  <span className="text-[11px] text-slate-500 shrink-0">SHA-256:</span>
+                  <span
+                    data-testid="modal-exe-sha256"
+                    className="font-mono text-[11px] text-slate-700 truncate"
+                    title={installerModalMeta.sha256}
+                  >
+                    {installerModalMeta.sha256}
+                  </span>
+                </div>
+              )}
+              <ul className="pt-1.5 space-y-1 text-[11px] text-slate-600">
+                {(installerModalMeta?.obfuscationLayers ?? [
+                  'Instalador GUI Windows x64 (.exe) com ícone dos mascotes e sem tela preta',
+                  'Janela animada com Verdinho e Laranjinha trabalhando durante a instalação',
+                  'Agente WhatsApp local completo em segundo plano + ícone na bandeja do Windows',
+                  'Dupla ofuscação em memória (XOR x64 + Deflate ZSPB) com Serial & Licença',
+                ]).map((layer) => (
+                  <li key={layer} className="flex items-center gap-1.5">
+                    <Check className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                    <span>{layer}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            {installerError && (
+              <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-md px-3 py-2">
+                {installerError}
+              </p>
+            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <button
+                type="button"
+                data-testid="modal-download-zip-btn"
+                disabled={downloadingZip}
+                onClick={() => void handleDownloadActiveTenantInstaller(state.activeTenant)}
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg cursor-pointer disabled:opacity-60"
+              >
+                <Download className="w-3.5 h-3.5" />
+                {downloadingZip ? 'Empacotando .zip...' : 'Pacote .zip (Linux/macOS + .exe)'}
+              </button>
+              <button
+                type="button"
+                data-testid="modal-download-exe-btn"
+                disabled={downloadingInstaller}
+                onClick={() => void handleDownloadActiveTenantExe(state.activeTenant)}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg cursor-pointer disabled:opacity-60"
+              >
+                <Download className="w-3.5 h-3.5" />
+                {downloadingInstaller
+                  ? 'Compilando .exe...'
+                  : 'Baixar Instalador (.exe Ofuscado)'}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

@@ -404,7 +404,7 @@ export function LeadDetailDrawer({
                 rows={3}
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
-                placeholder="Ex: Interesse em lance embutido, prefere contato após 18h..."
+                placeholder="Ex: Interesse no produto/serviço principal, prefere contato após 18h..."
                 className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
               />
             </div>

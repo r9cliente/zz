@@ -1,5 +1,5 @@
 import 'dotenv/config';
-import express, { type Request, type Response } from 'express';
+import express, { type NextFunction, type Request, type Response } from 'express';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -53,7 +53,27 @@ import {
   deleteTenantKeySecret,
   getTenantKeySecret,
   hasPersistentVaultSecret,
+  storeTenantKeySecret,
 } from './server/keyVault.js';
+import {
+  applyBackorderDecision,
+  buildBackorderWhatsAppMessage,
+  buildExternalStockPromptBlock,
+  createDefaultExternalStockConfig,
+  lookupLocalCatalogWithFallback,
+  maskSecretToken,
+  matchStorefrontCatalogQuery,
+  normalizeExternalStockLookupResponse,
+  validateExternalStockConfig,
+  type BackorderApprovalRequest,
+  type BackorderDecisionAction,
+  type ExternalStockConnectorConfig,
+} from './shared/externalStockApi.js';
+import {
+  dispatchSupplierBackorderWebhookViaAxios,
+  queryExternalStockViaAxios,
+  scanStorefrontWithAxios,
+} from './server/storefrontScanner.js';
 import {
   ensureMediaDir,
   extensionFromMime,
@@ -61,6 +81,11 @@ import {
   renderProposalCardPng,
   saveMediaBuffer,
 } from './server/media.js';
+import { assertPublicHttpsEndpoint } from './server/networkGuard.js';
+import {
+  SlidingWindowRateLimiter,
+  resolveSafeMediaPath,
+} from './shared/securityGuards.js';
 import {
   activateTenantWorkspace,
   addPartnerAffiliate,
@@ -133,13 +158,30 @@ import {
   executeSuperAdminAiAction,
   dismissSuperAdminAiAction,
   runSuperAdminAutopilot,
+  getTenantWhatsAppBotMode,
+  updateTenantWhatsAppBotMode,
+  applyBotCommanderMessage,
+  removeCommanderInstruction,
 } from './server/store.js';
 import {
+  buildCommanderInstructionsPromptBlock,
+  isValidWhatsAppConnectionMode,
+  validateCommanderNumbersInput,
+  type BotCommanderNumberInput,
+  type WhatsAppBotModeUpdateInput,
+} from './shared/whatsappBotMode.js';
+import {
+  analyzeEcommerceProductPhoto,
   answerSuperAdminExecutiveQuestion,
   generateSuperAdminExecutiveBriefing,
   generateWhatsAppTemplateWithAi,
   hasGeminiKey,
 } from './server/gemini.js';
+import {
+  VISUAL_SEARCH_CATALOG,
+  buildVisualSearchOutcome,
+  validateVisualSearchPayload,
+} from './shared/visualProductMatch.js';
 import {
   buildSuperAdminExecutiveContext,
   type SuperAdminAutonomyMode,
@@ -246,6 +288,7 @@ import {
   PLAN_SPECS,
   calculateFleetTelemetrySummary,
   evaluateLicenseStatus,
+  resolveTenantInstallSerial,
   validateTenantSignupInput,
   type LicenseStatus,
   type PlanId,
@@ -264,6 +307,7 @@ import {
   buildTenantInstallerFiles,
   type SupabasePublicConfig,
 } from './shared/tenantInstaller.js';
+import { buildCompiledTenantInstallerExe } from './server/windowsPeExeBuilder.js';
 import {
   createGatewayCheckoutSession,
   verifyMercadoPagoWebhookSignature,
@@ -377,6 +421,7 @@ function buildStatePayload(options?: { isSuperAdmin?: boolean }) {
     settings: store.settings,
     activeNiche: getActiveNiche(),
     activeTenant,
+    whatsappBotMode: getTenantWhatsAppBotMode(activeTenant.id),
     platformConfig,
     activeTenantAiKeys,
     activeLicenseValidation: evaluateLicenseStatus(activeTenant),
@@ -428,6 +473,68 @@ function buildStatePayload(options?: { isSuperAdmin?: boolean }) {
 export async function createApp() {
   await ensureMediaDir();
   const app = express();
+  app.disable('x-powered-by');
+  app.set('trust proxy', 1);
+
+  // Production HTTP security headers (iframe-compatible for AI Studio preview)
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(self), geolocation=()');
+    const forwardedProto = String(req.headers['x-forwarded-proto'] || '')
+      .split(',')[0]
+      ?.trim()
+      .toLowerCase();
+    if (req.secure || forwardedProto === 'https') {
+      res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    }
+    next();
+  });
+
+  const createRateLimitMiddleware = (
+    limiter: SlidingWindowRateLimiter,
+    label: string,
+  ) => {
+    return (req: Request, res: Response, next: NextFunction) => {
+      const clientKey = req.ip || req.socket.remoteAddress || 'unknown';
+      const result = limiter.check(clientKey);
+      res.setHeader('X-RateLimit-Limit', String(result.limit));
+      res.setHeader('X-RateLimit-Remaining', String(result.remaining));
+      if (!result.allowed) {
+        res.setHeader('Retry-After', String(result.retryAfterSec));
+        res.status(429).json({
+          error: `Muitas requisições em ${label}. Aguarde ${result.retryAfterSec}s e tente novamente.`,
+        });
+        return;
+      }
+      next();
+    };
+  };
+
+  const visualSearchLimiter = new SlidingWindowRateLimiter({ maxRequests: 20, windowMs: 60_000 });
+  const tenantProvisionLimiter = new SlidingWindowRateLimiter({ maxRequests: 10, windowMs: 10 * 60_000 });
+  const analyticsCollectLimiter = new SlidingWindowRateLimiter({ maxRequests: 120, windowMs: 60_000 });
+  const licenseValidateLimiter = new SlidingWindowRateLimiter({ maxRequests: 40, windowMs: 60_000 });
+  const mcpRpcLimiter = new SlidingWindowRateLimiter({ maxRequests: 60, windowMs: 60_000 });
+  const externalStockLookupLimiter = new SlidingWindowRateLimiter({
+    maxRequests: 30,
+    windowMs: 60_000,
+  });
+
+  app.use('/api/ecommerce/visual-search', createRateLimitMiddleware(visualSearchLimiter, 'busca visual'));
+  app.use('/api/tenants/provision', createRateLimitMiddleware(tenantProvisionLimiter, 'cadastro de tenant'));
+  app.use('/api/analytics/collect', createRateLimitMiddleware(analyticsCollectLimiter, 'telemetria'));
+  app.use('/api/licenses/validate', createRateLimitMiddleware(licenseValidateLimiter, 'validação de licença'));
+  app.use('/api/mcp/rpc', createRateLimitMiddleware(mcpRpcLimiter, 'MCP RPC'));
+  app.use(
+    '/api/integrations/external-stock/lookup',
+    createRateLimitMiddleware(externalStockLookupLimiter, 'consulta de estoque externo'),
+  );
+  app.use(
+    '/api/integrations/external-stock/scan-storefront',
+    createRateLimitMiddleware(externalStockLookupLimiter, 'varredura de loja virtual'),
+  );
+
   app.use(
     express.json({
       limit: '25mb',
@@ -464,6 +571,46 @@ export async function createApp() {
       geminiConfigured: hasAnyAiConfiguredForTenant(getTenantAiKeys(store.activeTenantId)),
       whatsappConnected: whatsappManager.hasConnectedSession(),
     });
+  });
+
+  app.post('/api/ecommerce/visual-search', async (req: Request, res: Response) => {
+    const check = validateVisualSearchPayload(req.body);
+    if (!check.valid) {
+      res.status(400).json({ error: check.error });
+      return;
+    }
+
+    if (!hasGeminiKey()) {
+      res.status(503).json({
+        error:
+          'Serviço de Visão IA indisponível no servidor (chave GEMINI_API_KEY não configurada). Você ainda pode testar os cenários prontos abaixo ou configurar a chave no ambiente.',
+      });
+      return;
+    }
+
+    try {
+      const { extracted, modelUsed } = await analyzeEcommerceProductPhoto(check.data);
+      const outcome = buildVisualSearchOutcome(
+        extracted,
+        { supplierQuoteStatus: 'pending', managerApprovalStatus: 'pending' },
+        VISUAL_SEARCH_CATALOG,
+      );
+      res.json({
+        ok: true,
+        analyzedWithGemini: true,
+        modelUsed,
+        extracted,
+        outcome,
+      });
+    } catch (error) {
+      const message =
+        error instanceof Error
+          ? error.message
+          : 'Erro ao analisar a foto do produto com a IA.';
+      res.status(502).json({
+        error: `Falha na análise visual da foto: ${message}`,
+      });
+    }
   });
 
   app.get('/api/state', (req: Request, res: Response) => {
@@ -509,17 +656,24 @@ export async function createApp() {
     const rawParam = Array.isArray(req.params.filename)
       ? req.params.filename[0]
       : req.params.filename;
-    const safeName = path.basename(rawParam ?? '');
-    if (!safeName || safeName !== rawParam) {
-      res.status(400).json({ error: 'Nome de arquivo inválido.' });
+    const resolved = resolveSafeMediaPath(MEDIA_DIR, rawParam);
+    if (!resolved.ok) {
+      res.status(400).json({ error: resolved.error });
       return;
     }
-    const filePath = path.join(MEDIA_DIR, safeName);
-    if (!fs.existsSync(filePath)) {
+    try {
+      const stat = fs.statSync(resolved.filePath);
+      if (!stat.isFile()) {
+        res.status(404).json({ error: 'Mídia não encontrada.' });
+        return;
+      }
+    } catch {
       res.status(404).json({ error: 'Mídia não encontrada.' });
       return;
     }
-    res.sendFile(filePath);
+    res.setHeader('Content-Disposition', `inline; filename="${resolved.filename}"`);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.sendFile(resolved.filePath);
   });
 
   app.post('/api/leads', (req: Request, res: Response) => {
@@ -857,6 +1011,16 @@ export async function createApp() {
             config: getTenantCatalogConfig(store.activeTenantId),
           },
           tenantKnowledge: getTenantKnowledgeBase(store.activeTenantId),
+          commanderInstructionsBlock: [
+            buildCommanderInstructionsPromptBlock(
+              getTenantWhatsAppBotMode(store.activeTenantId),
+            ),
+            buildExternalStockPromptBlock(
+              getTenantPlatformConfig(store.activeTenantId).externalStock,
+            ),
+          ]
+            .filter(Boolean)
+            .join('\n\n'),
         });
         recordCatalogMentionsFromText(store.activeTenantId, replyText);
 
@@ -997,6 +1161,9 @@ export async function createApp() {
             config: getTenantCatalogConfig(store.activeTenantId),
           },
           tenantKnowledge: getTenantKnowledgeBase(store.activeTenantId),
+          commanderInstructionsBlock: buildCommanderInstructionsPromptBlock(
+            getTenantWhatsAppBotMode(store.activeTenantId),
+          ),
         },
       );
       res.json({
@@ -1882,6 +2049,67 @@ export async function createApp() {
     }
   });
 
+  app.put('/api/whatsapp/bot-mode', (req: Request, res: Response) => {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    if (!isValidWhatsAppConnectionMode(body.mode)) {
+      res.status(400).json({ error: 'Selecione um modo válido: próprio número ou número exclusivo do bot.' });
+      return;
+    }
+    const rawCommanders = Array.isArray(body.commanderNumbers)
+      ? (body.commanderNumbers as BotCommanderNumberInput[])
+      : undefined;
+
+    const updated = updateTenantWhatsAppBotMode(store.activeTenantId, {
+      mode: body.mode,
+      commanderNumbers: rawCommanders,
+    });
+    if (!updated.ok) {
+      res.status(400).json({ error: updated.error });
+      return;
+    }
+
+    res.json({
+      whatsappBotMode: updated.config,
+      state: buildStatePayload({ isSuperAdmin: Boolean(req.authUser?.isSuperAdmin) }),
+    });
+  });
+
+  app.post('/api/whatsapp/bot-mode/test-command', (req: Request, res: Response) => {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const commanderPhone = typeof body.commanderPhone === 'string' ? body.commanderPhone : '';
+    const text = typeof body.text === 'string' ? body.text : '';
+    const result = applyBotCommanderMessage(store.activeTenantId, commanderPhone, text);
+    if (!result.handled) {
+      res.status(400).json({ error: result.error || 'Não foi possível aplicar o comando.' });
+      return;
+    }
+    res.json({
+      handled: true,
+      replyText: result.replyText,
+      logEntry: result.logEntry,
+      whatsappBotMode: result.config,
+      state: buildStatePayload({ isSuperAdmin: Boolean(req.authUser?.isSuperAdmin) }),
+    });
+  });
+
+  app.delete('/api/whatsapp/bot-mode/instructions/:index', (req: Request, res: Response) => {
+    const rawIdx = Array.isArray(req.params.index) ? req.params.index[0] : req.params.index;
+    const index = Number(rawIdx);
+    if (!Number.isInteger(index) || index < 0) {
+      res.status(400).json({ error: 'Índice de instrução inválido.' });
+      return;
+    }
+    const updated = removeCommanderInstruction(store.activeTenantId, index);
+    if (!updated) {
+      res.status(404).json({ error: 'Tenant não encontrado.' });
+      return;
+    }
+    res.json({
+      whatsappBotMode: updated,
+      state: buildStatePayload({ isSuperAdmin: Boolean(req.authUser?.isSuperAdmin) }),
+    });
+  });
+
   app.post('/api/tenants/provision', async (req: Request, res: Response) => {
     const body = req.body as Record<string, unknown>;
     const validation = validateTenantSignupInput({
@@ -1909,6 +2137,29 @@ export async function createApp() {
       return;
     }
 
+    let parsedBotMode: WhatsAppBotModeUpdateInput | undefined;
+    if (body.whatsappBotMode && typeof body.whatsappBotMode === 'object') {
+      const bm = body.whatsappBotMode as Record<string, unknown>;
+      if (!isValidWhatsAppConnectionMode(bm.mode)) {
+        res.status(400).json({ error: 'Modo inicial de WhatsApp inválido.' });
+        return;
+      }
+      const rawCommanders = Array.isArray(bm.commanderNumbers)
+        ? (bm.commanderNumbers as BotCommanderNumberInput[])
+        : [];
+      if (bm.mode === 'dedicated_bot' && rawCommanders.length > 0) {
+        const checkCmd = validateCommanderNumbersInput(rawCommanders);
+        if (!checkCmd.valid) {
+          res.status(400).json({ error: checkCmd.error });
+          return;
+        }
+      }
+      parsedBotMode = {
+        mode: bm.mode,
+        commanderNumbers: bm.mode === 'dedicated_bot' ? rawCommanders : [],
+      };
+    }
+
     const isAdminCaller = Boolean(req.authUser?.isSuperAdmin);
     const activateImmediately = isAdminCaller ? body.activateImmediately !== false : true;
     const partnerCode = typeof body.partnerCode === 'string' ? body.partnerCode.trim() : undefined;
@@ -1922,6 +2173,7 @@ export async function createApp() {
       ownerUid: req.authUser?.uid,
       activateImmediately,
       companyProfile: profileValidation.profile,
+      whatsappBotMode: parsedBotMode,
     });
 
     const runInitialScan = body.runInitialScan !== false;
@@ -2148,8 +2400,106 @@ export async function createApp() {
     res.json({ deleted: true, state: buildStatePayload({ isSuperAdmin: true }) });
   });
 
+  // Per-tenant compiled & obfuscated Windows .exe installer metadata
+  app.get('/api/tenants/:id/installer/metadata', async (req: Request, res: Response) => {
+    const tenantId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    const activeTenant = getActiveTenant();
+    const isAdmin = Boolean(req.authUser?.isSuperAdmin);
+    if (!canCallerAccessTenant({ isSuperAdmin: isAdmin, activeTenantId: activeTenant.id, targetTenantId: tenantId })) {
+      res.status(403).json({
+        error: 'Você só pode consultar os metadados do instalador do seu próprio tenant.',
+      });
+      return;
+    }
+    const tenant = store.tenants.find((t) => t.id === tenantId);
+    if (!tenant) {
+      res.status(404).json({ error: 'Tenant não encontrado.' });
+      return;
+    }
+    if (!tenant.installSerial) {
+      tenant.installSerial = resolveTenantInstallSerial(tenant);
+      persistTenantsState();
+    }
+
+    const customUrl = typeof req.query.superAdminUrl === 'string' ? req.query.superAdminUrl : '';
+    const customSupabaseUrl = typeof req.query.supabaseUrl === 'string' ? req.query.supabaseUrl : '';
+    const customPort = Number(req.query.port || 3845);
+    const supabaseCfg = getSupabasePublicConfig();
+    const resolvedAdminUrl = customUrl || resolvePublicBaseUrl(req);
+    const resolvedSupaUrl = customSupabaseUrl || supabaseCfg.projectUrl;
+    const resolvedPort = Number.isFinite(customPort) ? customPort : 3845;
+    const buildSeed = crypto
+      .createHmac('sha256', process.env.TENANT_KEY_ENCRYPTION_SECRET || 'zapsaaspro-pe-build-v3')
+      .update(`${tenant.id}|${tenant.installSerial}|${tenant.licenseKey}|${resolvedAdminUrl}|${resolvedSupaUrl}|${resolvedPort}`)
+      .digest('hex');
+
+    const compiled = await buildCompiledTenantInstallerExe(tenant, {
+      superAdminUrl: resolvedAdminUrl,
+      supabaseUrl: resolvedSupaUrl,
+      supabaseAnonKey: process.env.SUPABASE_ANON_KEY || '',
+      appPort: resolvedPort,
+      deterministicSeed: buildSeed,
+    });
+
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ metadata: compiled.metadata });
+  });
+
+  // Per-tenant compiled & obfuscated Windows PE32+ GUI executable installer (.exe)
+  app.get('/api/tenants/:id/installer.exe', async (req: Request, res: Response) => {
+    const tenantId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    const activeTenant = getActiveTenant();
+    const isAdmin = Boolean(req.authUser?.isSuperAdmin);
+    if (!canCallerAccessTenant({ isSuperAdmin: isAdmin, activeTenantId: activeTenant.id, targetTenantId: tenantId })) {
+      res.status(403).json({
+        error: 'Você só pode baixar o instalador compilado (.exe) do seu próprio tenant.',
+      });
+      return;
+    }
+    const tenant = store.tenants.find((t) => t.id === tenantId);
+    if (!tenant) {
+      res.status(404).json({ error: 'Tenant não encontrado.' });
+      return;
+    }
+    if (!tenant.installSerial) {
+      tenant.installSerial = resolveTenantInstallSerial(tenant);
+      persistTenantsState();
+    }
+
+    const customUrl = typeof req.query.superAdminUrl === 'string' ? req.query.superAdminUrl : '';
+    const customSupabaseUrl = typeof req.query.supabaseUrl === 'string' ? req.query.supabaseUrl : '';
+    const customPort = Number(req.query.port || 3845);
+    const supabaseCfg = getSupabasePublicConfig();
+    const resolvedAdminUrl = customUrl || resolvePublicBaseUrl(req);
+    const resolvedSupaUrl = customSupabaseUrl || supabaseCfg.projectUrl;
+    const resolvedPort = Number.isFinite(customPort) ? customPort : 3845;
+    const buildSeed = crypto
+      .createHmac('sha256', process.env.TENANT_KEY_ENCRYPTION_SECRET || 'zapsaaspro-pe-build-v3')
+      .update(`${tenant.id}|${tenant.installSerial}|${tenant.licenseKey}|${resolvedAdminUrl}|${resolvedSupaUrl}|${resolvedPort}`)
+      .digest('hex');
+
+    const compiled = await buildCompiledTenantInstallerExe(tenant, {
+      superAdminUrl: resolvedAdminUrl,
+      supabaseUrl: resolvedSupaUrl,
+      supabaseAnonKey: process.env.SUPABASE_ANON_KEY || '',
+      appPort: resolvedPort,
+      deterministicSeed: buildSeed,
+    });
+
+    res.setHeader('Content-Type', 'application/vnd.microsoft.portable-executable');
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="${compiled.metadata.exeFilename}"`,
+    );
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Installer-Serial', compiled.metadata.installSerial);
+    res.setHeader('X-Installer-Sha256', compiled.metadata.sha256);
+    res.send(compiled.buffer);
+  });
+
   // Per-tenant local desktop installer (.zip) — available to Super Admin or the active tenant
-  app.get('/api/tenants/:id/installer.zip', (req: Request, res: Response) => {
+  app.get('/api/tenants/:id/installer.zip', async (req: Request, res: Response) => {
     const tenantId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
     const activeTenant = getActiveTenant();
     const isAdmin = Boolean(req.authUser?.isSuperAdmin);
@@ -2164,35 +2514,43 @@ export async function createApp() {
       res.status(404).json({ error: 'Tenant não encontrado.' });
       return;
     }
+    if (!tenant.installSerial) {
+      tenant.installSerial = resolveTenantInstallSerial(tenant);
+      persistTenantsState();
+    }
 
     const customUrl = typeof req.query.superAdminUrl === 'string' ? req.query.superAdminUrl : '';
     const customSupabaseUrl = typeof req.query.supabaseUrl === 'string' ? req.query.supabaseUrl : '';
-    const customPort = Number(req.query.port || 3000);
+    const customPort = Number(req.query.port || 3845);
     const supabaseCfg = getSupabasePublicConfig();
+    const bundleOptions = {
+      superAdminUrl: customUrl || resolvePublicBaseUrl(req),
+      supabaseUrl: customSupabaseUrl || supabaseCfg.projectUrl,
+      supabaseAnonKey: process.env.SUPABASE_ANON_KEY || '',
+      appPort: Number.isFinite(customPort) ? customPort : 3845,
+    };
 
-    const files = buildTenantInstallerFiles(
-      tenant,
+    const files = buildTenantInstallerFiles(tenant, bundleOptions, readSupabaseSchemaSql());
+    const compiledExe = await buildCompiledTenantInstallerExe(tenant, bundleOptions);
+
+    const zipBuffer = buildZipBuffer([
       {
-        superAdminUrl: customUrl || resolvePublicBaseUrl(req),
-        supabaseUrl: customSupabaseUrl || supabaseCfg.projectUrl,
-        supabaseAnonKey: process.env.SUPABASE_ANON_KEY || '',
-        appPort: Number.isFinite(customPort) ? customPort : 3000,
+        name: `zapsaaspro-${tenant.slug}/${compiledExe.metadata.exeFilename}`,
+        content: compiledExe.buffer,
       },
-      readSupabaseSchemaSql(),
-    );
-
-    const zipBuffer = buildZipBuffer(
-      files.map((f) => ({
+      ...files.map((f) => ({
         name: `zapsaaspro-${tenant.slug}/${f.filename}`,
         content: f.content,
       })),
-    );
+    ]);
 
     res.setHeader('Content-Type', 'application/zip');
     res.setHeader(
       'Content-Disposition',
       `attachment; filename="instalador-zapsaaspro-${tenant.slug}.zip"`,
     );
+    res.setHeader('X-Installer-Serial', compiledExe.metadata.installSerial);
+    res.setHeader('X-Installer-Sha256', compiledExe.metadata.sha256);
     res.send(zipBuffer);
   });
 
@@ -2419,16 +2777,21 @@ export async function createApp() {
     const apiKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY || '').trim();
     const start = Date.now();
     try {
-      const parsed = new URL(cfg.projectUrl);
-      if (parsed.protocol !== 'https:' || !parsed.hostname.endsWith('.supabase.co')) {
-        res.status(400).json({ error: 'URL Supabase inválida para teste de conectividade.' });
-        return;
-      }
+      const parsed = await assertPublicHttpsEndpoint(cfg.projectUrl, {
+        label: 'URL Supabase',
+        allowedHostSuffix: '.supabase.co',
+      });
       const probe = await fetch(`${parsed.origin}/rest/v1/`, {
         method: 'GET',
+        redirect: 'manual',
+        signal: AbortSignal.timeout(8000),
         headers: apiKey ? { apikey: apiKey, Authorization: `Bearer ${apiKey}` } : {},
       });
       const latencyMs = Date.now() - start;
+      if (probe.status >= 300 && probe.status < 400) {
+        res.status(400).json({ error: 'Redirecionamento não permitido durante teste Supabase.' });
+        return;
+      }
       const ok = probe.status >= 200 && probe.status < 500;
       supabaseRuntimeState.lastTestedAt = new Date().toISOString();
       supabaseRuntimeState.lastTestOk = ok;
@@ -3660,6 +4023,8 @@ export async function createApp() {
   app.post('/api/licenses/validate', (req: Request, res: Response) => {
     const body = req.body as Record<string, unknown>;
     const rawKey = typeof body.licenseKey === 'string' ? body.licenseKey.trim().toUpperCase() : '';
+    const rawSerial =
+      typeof body.installSerial === 'string' ? body.installSerial.trim().toUpperCase() : '';
     if (!rawKey) {
       res.status(400).json({ error: 'Informe uma chave de licença (ex: ZAP-XXXX-XXXX-XXXX).' });
       return;
@@ -3668,6 +4033,7 @@ export async function createApp() {
     if (!tenant) {
       res.json({
         found: false,
+        serialVerified: false,
         tenant: null,
         validation: {
           effectiveStatus: 'expirada' as LicenseStatus,
@@ -3680,9 +4046,27 @@ export async function createApp() {
       return;
     }
 
+    const expectedSerial = resolveTenantInstallSerial(tenant);
+    if (rawSerial && rawSerial !== expectedSerial) {
+      res.json({
+        found: true,
+        serialVerified: false,
+        tenant: sanitizePublicLicenseValidationTenant(tenant, Boolean(req.authUser?.isSuperAdmin)),
+        validation: {
+          effectiveStatus: 'suspensa' as LicenseStatus,
+          allowed: false,
+          daysRemaining: 0,
+          inGracePeriod: false,
+          reason: 'Serial de instalação divergente da licença vinculada a este tenant.',
+        },
+      });
+      return;
+    }
+
     const isSuperAdmin = Boolean(req.authUser?.isSuperAdmin);
     res.json({
       found: true,
+      serialVerified: rawSerial ? rawSerial === expectedSerial : true,
       tenant: sanitizePublicLicenseValidationTenant(tenant, isSuperAdmin),
       validation: evaluateLicenseStatus(tenant),
     });
@@ -3692,6 +4076,8 @@ export async function createApp() {
     const body = req.body as Record<string, unknown>;
     const tenantId = typeof body.tenantId === 'string' ? body.tenantId.trim() : '';
     const licenseKey = typeof body.licenseKey === 'string' ? body.licenseKey.trim().toUpperCase() : '';
+    const installSerial =
+      typeof body.installSerial === 'string' ? body.installSerial.trim().toUpperCase() : '';
     const isSuperAdmin = Boolean(req.authUser?.isSuperAdmin);
 
     const resolution = resolveHeartbeatTarget({
@@ -3708,6 +4094,13 @@ export async function createApp() {
     }
 
     const target = resolution.tenant;
+    const expectedSerial = resolveTenantInstallSerial(target);
+    if (installSerial && installSerial !== expectedSerial && !isSuperAdmin) {
+      res.status(403).json({
+        error: 'Serial de instalação inválido para o tenant informado.',
+      });
+      return;
+    }
 
     const latencyMs =
       typeof body.latencyMs === 'number' && Number.isFinite(body.latencyMs) && body.latencyMs > 0
@@ -3724,10 +4117,11 @@ export async function createApp() {
         ? body.agentVersion.trim()
         : target.telemetry.agentVersion;
 
+    const serialSuffix = installSerial ? ` · serial ${installSerial}` : '';
     const updated = recordTenantTelemetry(
       target.id,
       'heartbeat',
-      `Heartbeat recebido · ${activeSessions} sessão(ões) Baileys · latência ${latencyMs} ms · agente v${agentVersion}`,
+      `Heartbeat recebido · ${activeSessions} sessão(ões) Baileys · latência ${latencyMs} ms · agente v${agentVersion}${serialSuffix}`,
       {
         activeSessions,
         avgLatencyMs: latencyMs,
@@ -4524,6 +4918,468 @@ export async function createApp() {
     });
   });
 
+  const externalStockVaultKey = (tenantId: string) => `tenant:${tenantId}:external_stock_token`;
+
+  const getOrInitExternalStock = (tenantId: string): ExternalStockConnectorConfig => {
+    const cfg = getTenantPlatformConfig(tenantId);
+    if (cfg.externalStock) return cfg.externalStock;
+    const activeTenant = getActiveTenant();
+    return createDefaultExternalStockConfig(activeTenant.companyName);
+  };
+
+  app.put('/api/integrations/external-stock/config', (req: Request, res: Response) => {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const validation = validateExternalStockConfig({
+      enabled: typeof body.enabled === 'boolean' ? body.enabled : undefined,
+      providerType: typeof body.providerType === 'string' ? body.providerType : undefined,
+      apiUrl: typeof body.apiUrl === 'string' ? body.apiUrl : undefined,
+      storefrontUrl: typeof body.storefrontUrl === 'string' ? body.storefrontUrl : undefined,
+      enableAxiosStorefrontFallback:
+        typeof body.enableAxiosStorefrontFallback === 'boolean'
+          ? body.enableAxiosStorefrontFallback
+          : undefined,
+      method: typeof body.method === 'string' ? body.method : undefined,
+      authType: typeof body.authType === 'string' ? body.authType : undefined,
+      authHeaderName: typeof body.authHeaderName === 'string' ? body.authHeaderName : undefined,
+      timeoutMs: typeof body.timeoutMs === 'number' ? body.timeoutMs : Number(body.timeoutMs),
+      cacheTtlSec: typeof body.cacheTtlSec === 'number' ? body.cacheTtlSec : Number(body.cacheTtlSec),
+      allowSimilars: typeof body.allowSimilars === 'boolean' ? body.allowSimilars : undefined,
+      allowBackorder: typeof body.allowBackorder === 'boolean' ? body.allowBackorder : undefined,
+      managerApprovalThresholdBRL:
+        typeof body.managerApprovalThresholdBRL === 'number'
+          ? body.managerApprovalThresholdBRL
+          : Number(body.managerApprovalThresholdBRL),
+      supplierName: typeof body.supplierName === 'string' ? body.supplierName : undefined,
+      supplierWebhookUrl:
+        typeof body.supplierWebhookUrl === 'string' ? body.supplierWebhookUrl : undefined,
+    });
+
+    if (!validation.valid) {
+      res.status(400).json({ error: validation.error });
+      return;
+    }
+
+    const tenantId = store.activeTenantId;
+    const current = getOrInitExternalStock(tenantId);
+    const vaultKey = externalStockVaultKey(tenantId);
+    const rawToken = typeof body.authToken === 'string' ? body.authToken.trim() : '';
+    const clearToken = Boolean(body.clearAuthToken);
+
+    let authTokenMasked = current.authTokenMasked;
+    let hasAuthToken = current.hasAuthToken;
+
+    if (clearToken || validation.data.authType === 'none') {
+      deleteTenantKeySecret(vaultKey);
+      authTokenMasked = '';
+      hasAuthToken = false;
+    } else if (rawToken.length > 0) {
+      if (rawToken.length > 512) {
+        res.status(400).json({ error: 'Token da API excede o limite de 512 caracteres.' });
+        return;
+      }
+      storeTenantKeySecret(vaultKey, rawToken);
+      authTokenMasked = maskSecretToken(rawToken);
+      hasAuthToken = true;
+    }
+
+    const nextExternalStock: ExternalStockConnectorConfig = {
+      ...current,
+      ...validation.data,
+      authTokenMasked,
+      hasAuthToken,
+    };
+
+    const updated = updateTenantPlatformConfig(tenantId, { externalStock: nextExternalStock });
+    res.json({
+      externalStock: updated.externalStock,
+      state: buildStatePayload({ isSuperAdmin: req.authUser?.isSuperAdmin }),
+    });
+  });
+
+  app.post('/api/integrations/external-stock/scan-storefront', async (req: Request, res: Response) => {
+    const body = (req.body ?? {}) as { storefrontUrl?: string; query?: string };
+    const tenantId = store.activeTenantId;
+    const cfg = getOrInitExternalStock(tenantId);
+    const candidateUrl = String(body.storefrontUrl ?? cfg.storefrontUrl ?? '').trim();
+
+    if (!candidateUrl) {
+      res.status(400).json({
+        error: 'Informe o link HTTPS da loja virtual para executar a varredura via Axios.',
+      });
+      return;
+    }
+
+    const urlCheck = validateExternalStockConfig({
+      ...cfg,
+      storefrontUrl: candidateUrl,
+    });
+    if (!urlCheck.valid) {
+      res.status(400).json({ error: urlCheck.error });
+      return;
+    }
+
+    try {
+      const scan = await scanStorefrontWithAxios({
+        storefrontUrl: urlCheck.data.storefrontUrl,
+        query: typeof body.query === 'string' ? body.query.trim().slice(0, 120) : undefined,
+        timeoutMs: cfg.timeoutMs,
+        cacheTtlSec: cfg.cacheTtlSec,
+        bypassCache: true,
+      });
+
+      const nowIso = new Date().toISOString();
+      const updated = updateTenantPlatformConfig(tenantId, {
+        externalStock: {
+          ...cfg,
+          storefrontUrl: urlCheck.data.storefrontUrl,
+          lastStorefrontScanAt: nowIso,
+          lastStorefrontScanCount: scan.items.length,
+          lastStorefrontScanMethod: scan.methodUsed,
+          storefrontScannedItems: scan.items.slice(0, 40),
+          lastTestedAt: nowIso,
+          lastTestOk: scan.items.length > 0,
+          lastTestMessage:
+            scan.items.length > 0
+              ? `Varredura Axios concluída: ${scan.items.length} produto(s) extraído(s) (${scan.methodUsed} · ${scan.latencyMs}ms).`
+              : scan.warning || 'Loja acessada via Axios sem produtos estruturados.',
+        },
+      });
+
+      res.json({
+        items: scan.items,
+        methodUsed: scan.methodUsed,
+        latencyMs: scan.latencyMs,
+        finalUrl: scan.finalUrl,
+        warning: scan.warning,
+        externalStock: updated.externalStock,
+        state: buildStatePayload({ isSuperAdmin: req.authUser?.isSuperAdmin }),
+      });
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : 'Não foi possível varrer a loja virtual via Axios.';
+      updateTenantPlatformConfig(tenantId, {
+        externalStock: {
+          ...cfg,
+          lastTestedAt: new Date().toISOString(),
+          lastTestOk: false,
+          lastTestMessage: `Varredura Axios falhou: ${message}`,
+        },
+      });
+      res.status(400).json({ error: message });
+    }
+  });
+
+  app.post('/api/integrations/external-stock/lookup', async (req: Request, res: Response) => {
+    const body = (req.body ?? {}) as {
+      query?: string;
+      quantity?: number;
+      mode?: 'auto' | 'live' | 'storefront_axios' | 'catalog_fallback';
+      storefrontUrl?: string;
+    };
+    const query = String(body.query ?? '').trim();
+    if (query.length < 2 || query.length > 160) {
+      res.status(400).json({
+        error: 'Informe o SKU ou nome do produto (entre 2 e 160 caracteres) para consultar o estoque.',
+      });
+      return;
+    }
+
+    const quantity = Math.max(1, Math.min(999, Math.floor(Number(body.quantity ?? 1) || 1)));
+    const tenantId = store.activeTenantId;
+    const cfg = getOrInitExternalStock(tenantId);
+    const tenantCatalog = getTenantCatalogItems(tenantId);
+    const requestedMode = body.mode ?? 'auto';
+    const storefrontUrlCandidate = String(body.storefrontUrl ?? cfg.storefrontUrl ?? '').trim();
+
+    let restWarning: string | undefined;
+
+    // 1) Primary source: Live REST Stock API via Axios
+    const shouldTryRestApi =
+      requestedMode !== 'catalog_fallback' &&
+      requestedMode !== 'storefront_axios' &&
+      Boolean(cfg.apiUrl.trim());
+
+    if (shouldTryRestApi) {
+      try {
+        const storedSecret = getTenantKeySecret(externalStockVaultKey(tenantId));
+        const liveRes = await queryExternalStockViaAxios({
+          config: cfg,
+          storedSecret: storedSecret || undefined,
+          query,
+          quantity,
+        });
+
+        const result = normalizeExternalStockLookupResponse({
+          rawPayload: liveRes.payload,
+          query,
+          quantity,
+          latencyMs: liveRes.latencyMs,
+          rawStatusCode: liveRes.status,
+          config: cfg,
+        });
+
+        updateTenantPlatformConfig(tenantId, {
+          externalStock: {
+            ...cfg,
+            lastTestedAt: new Date().toISOString(),
+            lastTestOk: true,
+            lastTestMessage: `API REST (Axios) OK (${liveRes.latencyMs}ms · HTTP ${liveRes.status}).`,
+          },
+        });
+
+        res.json({
+          result,
+          state: buildStatePayload({ isSuperAdmin: req.authUser?.isSuperAdmin }),
+        });
+        return;
+      } catch (err) {
+        const errMessage =
+          err instanceof Error ? err.message : 'Falha ao consultar a API REST de estoque externo.';
+        restWarning = `API REST indisponível (${errMessage}).`;
+      }
+    }
+
+    // 2) Secondary automatic fallback: Virtual Storefront Scan via Axios (no API needed!)
+    const shouldTryStorefrontAxios =
+      requestedMode !== 'catalog_fallback' &&
+      Boolean(storefrontUrlCandidate) &&
+      (requestedMode === 'storefront_axios' || cfg.enableAxiosStorefrontFallback !== false);
+
+    if (shouldTryStorefrontAxios) {
+      const urlCheck = validateExternalStockConfig({
+        ...cfg,
+        storefrontUrl: storefrontUrlCandidate,
+      });
+      if (urlCheck.valid && urlCheck.data.storefrontUrl) {
+        try {
+          const scan = await scanStorefrontWithAxios({
+            storefrontUrl: urlCheck.data.storefrontUrl,
+            query,
+            timeoutMs: cfg.timeoutMs,
+            cacheTtlSec: cfg.cacheTtlSec,
+          });
+
+          const itemsToUse =
+            scan.items.length > 0 ? scan.items : (cfg.storefrontScannedItems ?? []);
+
+          if (itemsToUse.length > 0) {
+            const combinedWarning = [
+              restWarning ? `${restWarning} Acionada varredura automática da loja via Axios.` : '',
+              scan.items.length === 0
+                ? 'Usando snapshot recente da loja virtual (página atual sem marcação de produtos).'
+                : '',
+            ]
+              .filter(Boolean)
+              .join(' ');
+
+            const result = matchStorefrontCatalogQuery({
+              scannedItems: itemsToUse,
+              query,
+              quantity,
+              latencyMs: scan.latencyMs,
+              storefrontUrl: scan.finalUrl,
+              scanMethod: scan.methodUsed,
+              tenantCatalog,
+              config: cfg,
+              warning: combinedWarning || undefined,
+            });
+
+            const nowIso = new Date().toISOString();
+            updateTenantPlatformConfig(tenantId, {
+              externalStock: {
+                ...cfg,
+                storefrontUrl: urlCheck.data.storefrontUrl,
+                lastStorefrontScanAt: nowIso,
+                lastStorefrontScanCount: itemsToUse.length,
+                lastStorefrontScanMethod: scan.methodUsed,
+                storefrontScannedItems: itemsToUse.slice(0, 40),
+                lastTestedAt: nowIso,
+                lastTestOk: true,
+                lastTestMessage: `Varredura Axios na loja OK (${scan.latencyMs}ms · ${itemsToUse.length} item(ns) · ${scan.methodUsed}).`,
+              },
+            });
+
+            res.json({
+              result,
+              state: buildStatePayload({ isSuperAdmin: req.authUser?.isSuperAdmin }),
+            });
+            return;
+          }
+
+          restWarning = [
+            restWarning,
+            scan.warning || 'Varredura Axios não encontrou produtos estruturados na loja virtual.',
+          ]
+            .filter(Boolean)
+            .join(' ');
+        } catch (err) {
+          const scanErr =
+            err instanceof Error ? err.message : 'Falha ao acessar a loja virtual via Axios.';
+          restWarning = [restWarning, `Varredura Axios da loja falhou (${scanErr}).`]
+            .filter(Boolean)
+            .join(' ');
+        }
+      }
+    }
+
+    // 3) Tertiary fallback: Local / homologated catalog + similars + supplier backorder engine
+    const fallbackWarning = restWarning
+      ? `${restWarning} Resultado exibido via catálogo local/homologado.`
+      : undefined;
+
+    const result = lookupLocalCatalogWithFallback({
+      query,
+      quantity,
+      tenantCatalog,
+      config: cfg,
+      warning: fallbackWarning,
+    });
+
+    updateTenantPlatformConfig(tenantId, {
+      externalStock: {
+        ...cfg,
+        lastTestedAt: new Date().toISOString(),
+        lastTestOk: !restWarning,
+        lastTestMessage: restWarning
+          ? restWarning
+          : `Consulta em tempo real concluída (${result.latencyMs}ms · catálogo + fornecedores).`,
+      },
+    });
+    res.json({
+      result,
+      state: buildStatePayload({ isSuperAdmin: req.authUser?.isSuperAdmin }),
+    });
+  });
+
+  app.post('/api/integrations/external-stock/backorders', async (req: Request, res: Response) => {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const sku = String(body.sku ?? '').trim().slice(0, 60);
+    const productName = String(body.productName ?? '').trim().slice(0, 140);
+    const customerName = String(body.customerName ?? 'Cliente WhatsApp').trim().slice(0, 80);
+    const customerPhone = String(body.customerPhone ?? '').replace(/\D+/g, '').slice(0, 20);
+    const quantity = Math.max(1, Math.min(999, Math.floor(Number(body.quantity ?? 1) || 1)));
+    const estimatedUnitPriceBRL = Math.max(
+      1,
+      Math.min(500_000, Number(body.estimatedUnitPriceBRL ?? 199.9) || 199.9),
+    );
+    const supplierEtaDays = Math.max(
+      1,
+      Math.min(60, Math.floor(Number(body.supplierEtaDays ?? 4) || 4)),
+    );
+
+    if (!sku || !productName) {
+      res.status(400).json({ error: 'Informe SKU e nome do produto para abrir cotação sob encomenda.' });
+      return;
+    }
+
+    const tenantId = store.activeTenantId;
+    const cfg = getOrInitExternalStock(tenantId);
+    const activeTenant = getActiveTenant();
+    const supplierName =
+      String(body.supplierName ?? cfg.supplierName).trim().slice(0, 80) || cfg.supplierName;
+    const total = estimatedUnitPriceBRL * quantity;
+    const requiresManagerApproval = total >= cfg.managerApprovalThresholdBRL;
+    const now = new Date().toISOString();
+
+    const baseRequest = {
+      id: `bo-${Date.now()}-${Math.floor(Math.random() * 999)}`,
+      sku,
+      productName,
+      customerName: customerName || 'Cliente WhatsApp',
+      customerPhone: customerPhone || '5511999990000',
+      quantity,
+      estimatedUnitPriceBRL: Number(estimatedUnitPriceBRL.toFixed(2)),
+      supplierName,
+      supplierEtaDays,
+      requiresManagerApproval,
+      supplierApproved: false,
+      managerApproved: false,
+      status: 'aguardando_fornecedor' as const,
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    const created: BackorderApprovalRequest = {
+      ...baseRequest,
+      whatsappReplyPreview: buildBackorderWhatsAppMessage(baseRequest),
+    };
+
+    const nextList = [created, ...cfg.backorderRequests].slice(0, 40);
+    const updated = updateTenantPlatformConfig(tenantId, {
+      externalStock: { ...cfg, backorderRequests: nextList },
+    });
+
+    const webhookDelivery = cfg.supplierWebhookUrl
+      ? await dispatchSupplierBackorderWebhookViaAxios({
+          webhookUrl: cfg.supplierWebhookUrl,
+          backorder: created,
+          companyName: activeTenant.companyName,
+          timeoutMs: cfg.timeoutMs,
+        })
+      : undefined;
+
+    res.status(201).json({
+      backorder: created,
+      webhookDelivery,
+      externalStock: updated.externalStock,
+      state: buildStatePayload({ isSuperAdmin: req.authUser?.isSuperAdmin }),
+    });
+  });
+
+  app.patch('/api/integrations/external-stock/backorders/:id', (req: Request, res: Response) => {
+    const { id } = req.params;
+    const body = (req.body ?? {}) as {
+      action?: string;
+      supplierQuoteBRL?: number;
+      supplierEtaDays?: number;
+      managerNote?: string;
+    };
+
+    const allowedActions: BackorderDecisionAction[] = [
+      'approve_supplier',
+      'approve_manager',
+      'reject',
+      'mark_notified',
+    ];
+    if (!body.action || !(allowedActions as string[]).includes(body.action)) {
+      res.status(400).json({ error: 'Ação inválida para solicitação sob encomenda.' });
+      return;
+    }
+
+    const tenantId = store.activeTenantId;
+    const cfg = getOrInitExternalStock(tenantId);
+    const existing = cfg.backorderRequests.find((item) => item.id === id);
+    if (!existing) {
+      res.status(404).json({ error: 'Solicitação sob encomenda não encontrada.' });
+      return;
+    }
+
+    const updatedItem = applyBackorderDecision(
+      existing,
+      body.action as BackorderDecisionAction,
+      {
+        supplierQuoteBRL:
+          typeof body.supplierQuoteBRL === 'number' ? body.supplierQuoteBRL : undefined,
+        supplierEtaDays:
+          typeof body.supplierEtaDays === 'number' ? body.supplierEtaDays : undefined,
+        managerNote: typeof body.managerNote === 'string' ? body.managerNote : undefined,
+      },
+    );
+
+    const nextList = cfg.backorderRequests.map((item) =>
+      item.id === id ? updatedItem : item,
+    );
+    const updated = updateTenantPlatformConfig(tenantId, {
+      externalStock: { ...cfg, backorderRequests: nextList },
+    });
+
+    res.json({
+      backorder: updatedItem,
+      externalStock: updated.externalStock,
+      state: buildStatePayload({ isSuperAdmin: req.authUser?.isSuperAdmin }),
+    });
+  });
+
   app.post('/api/mcp/rpc', (req: Request, res: Response) => {
     const cfg = getTenantPlatformConfig(store.activeTenantId);
     if (!cfg.mcp.enabled) {
@@ -4639,6 +5495,25 @@ export async function createApp() {
       res.sendFile(path.join(clientDistDir, 'index.html'));
     });
   }
+
+  // Global error handler — never expose internal stack traces to clients
+  app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    const status =
+      typeof (err as { status?: unknown })?.status === 'number'
+        ? (err as { status: number }).status
+        : typeof (err as { statusCode?: unknown })?.statusCode === 'number'
+          ? (err as { statusCode: number }).statusCode
+          : 500;
+    const isClientError = status >= 400 && status < 500;
+    if (!isClientError) {
+      console.error('[Express Error]', err instanceof Error ? err.message : 'Unexpected error');
+    }
+    res.status(isClientError ? status : 500).json({
+      error: isClientError
+        ? 'Requisição inválida ou JSON malformado.'
+        : 'Erro interno inesperado no servidor.',
+    });
+  });
 
   return app;
 }

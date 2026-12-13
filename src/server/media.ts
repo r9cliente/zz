@@ -54,7 +54,7 @@ export async function convertAudioToOggOpus(inputBuffer: Buffer, inputExt = 'wav
   buffer: Buffer;
   mimeType: string;
 }> {
-  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'consorciobot-ptt-'));
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'zapsaaspro-ptt-'));
   const inPath = path.join(tmpDir, `in.${inputExt}`);
   const outPath = path.join(tmpDir, 'out.ogg');
   try {
@@ -93,7 +93,7 @@ export async function convertAudioToWav(inputBuffer: Buffer, inputExt = 'ogg'): 
   if (inputExt === 'wav' || inputExt === 'mp3') {
     return { buffer: inputBuffer, mimeType: inputExt === 'wav' ? 'audio/wav' : 'audio/mp3' };
   }
-  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'consorciobot-wav-'));
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'zapsaaspro-wav-'));
   const inPath = path.join(tmpDir, `in.${inputExt}`);
   const outPath = path.join(tmpDir, 'out.wav');
   try {
@@ -124,7 +124,7 @@ export async function adjustWavSpeed(wavBuffer: Buffer, speed: number): Promise<
     return wavBuffer;
   }
 
-  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'consorciobot-speed-'));
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'zapsaaspro-speed-'));
   const inPath = path.join(tmpDir, 'in.wav');
   const outPath = path.join(tmpDir, 'out.wav');
   try {

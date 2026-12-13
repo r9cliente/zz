@@ -1,5 +1,18 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { ArrowRight, Check, ChevronRight, Lock, X, Zap } from 'lucide-react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  Bot,
+  Check,
+  ChevronRight,
+  Lock,
+  Plus,
+  ShieldCheck,
+  Smartphone,
+  Trash2,
+  X,
+  Zap,
+} from 'lucide-react';
 import type { NicheCatalogItem } from '../api';
 import type { PlanId } from '../../shared/tenants';
 import { deriveCompanyNameFromSignup } from '../../shared/simpleSignup';
@@ -8,6 +21,15 @@ import {
   validateQuickOnboardingInput,
   type OnboardingTriggerContext,
 } from '../../shared/onboardingTrigger';
+import {
+  BOT_COMMANDER_ROLE_LABELS,
+  MAX_BOT_COMMANDER_NUMBERS,
+  validateCommanderNumbersInput,
+  type BotCommanderNumberInput,
+  type BotCommanderRole,
+  type WhatsAppBotModeUpdateInput,
+  type WhatsAppConnectionMode,
+} from '../../shared/whatsappBotMode';
 import { trackDedicatedCtaEvent } from '../siteTracker';
 import { useFirebaseAuth } from './FirebaseAuthProvider';
 import { GreenMascot, MascotDuo, OrangeMascot } from './BrandMascots';
@@ -26,9 +48,26 @@ interface OnboardingModalPopoverProps {
     ownerPhone: string;
     nicheId: string;
     planId: PlanId;
+    whatsappBotMode?: WhatsAppBotModeUpdateInput;
   }) => Promise<void>;
   onOpenFullSignup: () => void;
   onOpenWorkspace: () => void;
+}
+
+interface CommanderDraftRow {
+  key: string;
+  label: string;
+  phone: string;
+  role: BotCommanderRole;
+}
+
+function createCommanderDraft(index: number): CommanderDraftRow {
+  return {
+    key: `cmd-row-${Date.now()}-${index}-${Math.random().toString(16).slice(2, 6)}`,
+    label: index === 0 ? 'Gestor Principal' : index === 1 ? 'Sócio / Gerente' : 'Operação',
+    phone: '',
+    role: index === 0 ? 'admin' : index === 1 ? 'gestor' : 'operacao',
+  };
 }
 
 function GoogleIcon() {
@@ -58,6 +97,11 @@ function GoogleIcon() {
  * Smooth, GPU-composited onboarding modal popover triggered when a visitor
  * clicks "Começar Agora >" directly or when Verdinho / Laranjinha drags the
  * cursor onto the CTA button.
+ *
+ * Step 1 lets the user choose between:
+ *  - Conectar no próprio número (own_number)
+ *  - Conectar em número exclusivo do bot (dedicated_bot) with up to 3 authorized commander numbers
+ * Step 2 completes 1-click Google or Email account creation.
  */
 export function OnboardingModalPopover({
   open,
@@ -72,13 +116,18 @@ export function OnboardingModalPopover({
 }: OnboardingModalPopoverProps) {
   const { user, signingIn, authError, signInWithGoogle } = useFirebaseAuth();
 
-  // Keep mounted briefly during exit transition so closing animates smoothly
   const [rendered, setRendered] = useState(open);
   const [visible, setVisible] = useState(false);
 
-  const [stepMode, setStepMode] = useState<'quick' | 'email'>('quick');
+  const [stepMode, setStepMode] = useState<'choose_mode' | 'quick' | 'email'>('choose_mode');
+  const [connectionMode, setConnectionMode] = useState<WhatsAppConnectionMode>('own_number');
+  const [commanderRows, setCommanderRows] = useState<CommanderDraftRow[]>(() => [
+    createCommanderDraft(0),
+  ]);
+  const [modeError, setModeError] = useState<string | null>(null);
+
   const [selectedNicheId, setSelectedNicheId] = useState(
-    defaultNicheId || niches[0]?.id || 'consorcio',
+    defaultNicheId || niches[0]?.id || 'ecommerce',
   );
   const [ownerName, setOwnerName] = useState('');
   const [companyName, setCompanyName] = useState('');
@@ -94,6 +143,26 @@ export function OnboardingModalPopover({
   const quickNiches = useMemo(() => niches.slice(0, 6), [niches]);
   const copy = useMemo(() => getOnboardingPopoverCopy(triggerContext), [triggerContext]);
 
+  const filledCommanders = useMemo(
+    () => commanderRows.filter((row) => row.phone.trim().length > 0),
+    [commanderRows],
+  );
+
+  const buildBotModePayload = (): WhatsAppBotModeUpdateInput => {
+    if (connectionMode !== 'dedicated_bot') {
+      return { mode: 'own_number', commanderNumbers: [] };
+    }
+    const commanderNumbers: BotCommanderNumberInput[] = filledCommanders.map((row) => ({
+      label: row.label.trim(),
+      phone: row.phone.trim(),
+      role: row.role,
+    }));
+    return {
+      mode: 'dedicated_bot',
+      commanderNumbers,
+    };
+  };
+
   useEffect(() => {
     if (defaultNicheId) {
       setSelectedNicheId(defaultNicheId);
@@ -104,6 +173,7 @@ export function OnboardingModalPopover({
     if (open) {
       setRendered(true);
       setFormError(null);
+      setModeError(null);
       const raf = window.requestAnimationFrame(() => {
         setVisible(true);
       });
@@ -112,7 +182,8 @@ export function OnboardingModalPopover({
     setVisible(false);
     const timer = window.setTimeout(() => {
       setRendered(false);
-      setStepMode('quick');
+      setStepMode('choose_mode');
+      setModeError(null);
     }, 200);
     return () => window.clearTimeout(timer);
   }, [open]);
@@ -168,9 +239,10 @@ export function OnboardingModalPopover({
           companyName: deriveCompanyNameFromSignup(resolvedName, resolvedEmail),
           ownerName: resolvedName,
           ownerEmail: resolvedEmail,
-          ownerPhone: '11999990000',
+          ownerPhone: filledCommanders[0]?.phone.trim() || '11999990000',
           nicheId: selectedNicheId,
           planId: 'trial',
+          whatsappBotMode: buildBotModePayload(),
         });
         if (!cancelled) {
           onClose();
@@ -190,7 +262,7 @@ export function OnboardingModalPopover({
     return () => {
       cancelled = true;
     };
-  }, [googlePending, onClose, onProvisionTenant, selectedNicheId, user]);
+  }, [connectionMode, filledCommanders, googlePending, onClose, onProvisionTenant, selectedNicheId, user]);
 
   if (!rendered) return null;
 
@@ -209,11 +281,65 @@ export function OnboardingModalPopover({
     onClose();
   };
 
+  const handleAddCommanderRow = () => {
+    if (commanderRows.length >= MAX_BOT_COMMANDER_NUMBERS) return;
+    setCommanderRows((prev) => [...prev, createCommanderDraft(prev.length)]);
+    setModeError(null);
+  };
+
+  const handleRemoveCommanderRow = (key: string) => {
+    setCommanderRows((prev) => {
+      const next = prev.filter((r) => r.key !== key);
+      return next.length > 0 ? next : [createCommanderDraft(0)];
+    });
+    setModeError(null);
+  };
+
+  const handleUpdateCommanderRow = (
+    key: string,
+    patch: Partial<Pick<CommanderDraftRow, 'label' | 'phone' | 'role'>>,
+  ) => {
+    setCommanderRows((prev) => prev.map((r) => (r.key === key ? { ...r, ...patch } : r)));
+    setModeError(null);
+  };
+
+  const handleContinueFromMode = () => {
+    setModeError(null);
+    if (connectionMode === 'dedicated_bot' && filledCommanders.length > 0) {
+      const check = validateCommanderNumbersInput(
+        filledCommanders.map((row) => ({
+          label: row.label,
+          phone: row.phone,
+          role: row.role,
+        })),
+      );
+      if (!check.valid) {
+        setModeError(check.error ?? 'Verifique os números comandantes informados.');
+        return;
+      }
+    }
+
+    void trackDedicatedCtaEvent({
+      buttonId: `onboarding-mode-${connectionMode}`,
+      label:
+        connectionMode === 'dedicated_bot'
+          ? `Modo Número Exclusivo do Bot (${filledCommanders.length}/3 comandantes)`
+          : 'Modo Conectar no Próprio Número',
+      sectionId: 'onboarding-popover',
+      pagePath,
+      eventName: 'onboarding_mode_selected',
+      source: triggerContext?.source,
+      mascotKind: triggerMascot,
+    });
+
+    setStepMode('quick');
+  };
+
   const handleGoogleContinue = async () => {
     setFormError(null);
     void trackDedicatedCtaEvent({
       buttonId: 'onboarding-popover-google-cta',
-      label: 'Continuar com Google (Popover Onboarding)',
+      label: `Continuar com Google (${connectionMode})`,
       sectionId: 'onboarding-popover',
       pagePath,
       eventName: 'onboarding_google_click',
@@ -258,11 +384,20 @@ export function OnboardingModalPopover({
       return;
     }
 
+    const botModePayload = buildBotModePayload();
+    if (botModePayload.mode === 'dedicated_bot' && botModePayload.commanderNumbers?.length) {
+      const cmdCheck = validateCommanderNumbersInput(botModePayload.commanderNumbers);
+      if (!cmdCheck.valid) {
+        setFormError(cmdCheck.error ?? 'Verifique os números comandantes configurados.');
+        return;
+      }
+    }
+
     setSubmitting(true);
     try {
       void trackDedicatedCtaEvent({
         buttonId: 'onboarding-popover-submit-success',
-        label: `Conta criada via Popover (${check.data.nicheId})`,
+        label: `Conta criada via Popover (${check.data.nicheId} · ${connectionMode})`,
         sectionId: 'onboarding-popover',
         pagePath,
         eventName: 'onboarding_submitted',
@@ -274,9 +409,10 @@ export function OnboardingModalPopover({
         companyName: check.data.companyName,
         ownerName: check.data.ownerName,
         ownerEmail: check.data.ownerEmail,
-        ownerPhone: check.data.ownerPhone,
+        ownerPhone: filledCommanders[0]?.phone.trim() || check.data.ownerPhone,
         nicheId: check.data.nicheId,
         planId: 'trial',
+        whatsappBotMode: botModePayload,
       });
       onClose();
     } catch (err) {
@@ -335,7 +471,7 @@ export function OnboardingModalPopover({
         aria-modal="true"
         aria-labelledby="onboarding-popover-title"
         aria-describedby="onboarding-popover-desc"
-        className={`relative z-10 w-full max-w-[460px] max-h-[calc(100vh-2rem)] overflow-y-auto rounded-2xl bg-white border border-slate-200/90 shadow-[0_24px_70px_-18px_rgba(15,23,42,0.32)] transition-all duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none mt-12 sm:mt-0 ${
+        className={`relative z-10 w-full max-w-[520px] max-h-[calc(100vh-2rem)] overflow-y-auto rounded-2xl bg-white border border-slate-200/90 shadow-[0_24px_70px_-18px_rgba(15,23,42,0.32)] transition-all duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none mt-12 sm:mt-0 ${
           visible
             ? 'opacity-100 translate-y-0 scale-100'
             : 'opacity-0 -translate-y-3 scale-[0.97]'
@@ -366,12 +502,18 @@ export function OnboardingModalPopover({
             </div>
 
             <div className="min-w-0 space-y-1">
-              <p className="text-xs font-medium text-emerald-700">{copy.kicker}</p>
+              <p className="text-xs font-medium text-emerald-700">
+                {stepMode === 'choose_mode'
+                  ? 'Passo 1 de 2 · Escolha como o WhatsApp vai operar'
+                  : 'Passo 2 de 2 · Crie sua conta gratuita'}
+              </p>
               <h2
                 id="onboarding-popover-title"
                 className="text-lg sm:text-xl font-bold tracking-tight text-slate-950 leading-snug [text-wrap:balance]"
               >
-                {copy.headline}
+                {stepMode === 'choose_mode'
+                  ? 'Como você quer conectar seu WhatsApp?'
+                  : copy.headline}
               </h2>
             </div>
           </div>
@@ -389,227 +531,522 @@ export function OnboardingModalPopover({
 
         {/* Body */}
         <div className="p-6 space-y-5">
-          <p id="onboarding-popover-desc" className="text-sm text-slate-600 leading-relaxed">
-            {copy.subtitle}
-          </p>
+          {stepMode === 'choose_mode' ? (
+            <div className="space-y-4">
+              <p id="onboarding-popover-desc" className="text-sm text-slate-600 leading-relaxed">
+                Escolha o formato inicial de conexão. Você poderá ajustar os números ou alternar o
+                modo depois no painel.
+              </p>
 
-          {/* Segment Selector (Interactive Filter Controls) */}
-          {quickNiches.length > 0 && (
-            <div className="space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-slate-800">
-                  Qual o segmento do seu negócio?
-                </span>
-                <span className="text-xs text-slate-400">Personaliza sua IA</span>
-              </div>
+              {/* Two Initial Connection Options */}
               <div
                 role="radiogroup"
-                aria-label="Segmento do negócio"
-                className="grid grid-cols-2 gap-2"
+                aria-label="Modo inicial de conexão do WhatsApp"
+                className="space-y-2.5"
               >
-                {quickNiches.map((niche) => {
-                  const selected = selectedNicheId === niche.id;
-                  return (
-                    <button
-                      key={niche.id}
-                      type="button"
-                      role="radio"
-                      aria-checked={selected}
-                      data-dedicated-track="true"
-                      onClick={() => setSelectedNicheId(niche.id)}
-                      className={`px-3 py-2 rounded-xl border text-xs font-semibold text-left transition-all cursor-pointer truncate ${
-                        selected
-                          ? 'bg-emerald-50 border-emerald-500 text-emerald-900 shadow-2xs'
-                          : 'bg-white border-slate-200 text-slate-600 hover:border-slate-300 hover:text-slate-900'
-                      }`}
-                    >
-                      {niche.name}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          {/* Mode A: 1-Click Google + Expandable Email */}
-          {stepMode === 'quick' ? (
-            <div className="space-y-3.5">
-              <button
-                ref={firstButtonRef}
-                type="button"
-                data-testid="onboarding-popover-google-btn"
-                data-dedicated-track="true"
-                disabled={signingIn || submitting}
-                onClick={() => void handleGoogleContinue()}
-                className="w-full h-11 px-4 rounded-xl bg-slate-950 hover:bg-slate-800 text-white text-sm font-semibold inline-flex items-center justify-center gap-2.5 shadow-sm transition-colors cursor-pointer disabled:opacity-60"
-              >
-                <GoogleIcon />
-                <span>
-                  {signingIn || submitting
-                    ? 'Preparando seu ambiente...'
-                    : 'Continuar com o Google'}
-                </span>
-              </button>
-
-              <div className="relative flex items-center justify-center">
-                <div className="w-full border-t border-slate-200" />
-                <span className="px-3 bg-white text-xs text-slate-400 shrink-0">ou</span>
-                <div className="w-full border-t border-slate-200" />
-              </div>
-
-              <button
-                type="button"
-                data-testid="onboarding-popover-email-toggle"
-                data-dedicated-track="true"
-                onClick={handleOpenEmailStep}
-                className="w-full h-11 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 shadow-xs transition-colors cursor-pointer"
-              >
-                <span>Criar conta com e-mail e senha</span>
-                <ArrowRight className="w-4 h-4" />
-              </button>
-
-              {(formError || authError) && (
-                <p
-                  role="alert"
-                  className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-xl px-3.5 py-2.5"
-                >
-                  {formError || authError}
-                </p>
-              )}
-
-              {/* Concrete value checklist */}
-              <ul className="pt-1 space-y-1.5 text-xs text-slate-600">
-                <li className="flex items-center gap-2">
-                  <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                  <span>Agente de WhatsApp pré-treinado para o seu segmento</span>
-                </li>
-                <li className="flex items-center gap-2">
-                  <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                  <span>Follow-up automático, CRM Kanban e agenda integrados</span>
-                </li>
-                <li className="flex items-center gap-2">
-                  <Lock className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                  <span>Sem fidelidade e sem pedir cartão no período de teste</span>
-                </li>
-              </ul>
-            </div>
-          ) : (
-            /* Mode B: Compact Validated Email Form */
-            <form
-              onSubmit={(e) => void handleEmailSubmit(e)}
-              className="space-y-3"
-              noValidate
-            >
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <label
-                    htmlFor="onboarding-popover-name"
-                    className="block text-xs font-semibold text-slate-700"
-                  >
-                    Seu nome
-                  </label>
-                  <input
-                    ref={nameInputRef}
-                    id="onboarding-popover-name"
-                    type="text"
-                    required
-                    autoComplete="name"
-                    value={ownerName}
-                    onChange={(e) => setOwnerName(e.target.value)}
-                    placeholder="Ex: Marina Costa"
-                    className="w-full h-10 px-3 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-600/25 focus:border-emerald-600"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label
-                    htmlFor="onboarding-popover-company"
-                    className="block text-xs font-semibold text-slate-700"
-                  >
-                    Empresa <span className="font-normal text-slate-400">(opcional)</span>
-                  </label>
-                  <input
-                    id="onboarding-popover-company"
-                    type="text"
-                    autoComplete="organization"
-                    value={companyName}
-                    onChange={(e) => setCompanyName(e.target.value)}
-                    placeholder="Ex: Studio Prime"
-                    className="w-full h-10 px-3 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-600/25 focus:border-emerald-600"
-                  />
-                </div>
-              </div>
-
-              <div className="space-y-1">
-                <label
-                  htmlFor="onboarding-popover-email"
-                  className="block text-xs font-semibold text-slate-700"
-                >
-                  E-mail
-                </label>
-                <input
-                  id="onboarding-popover-email"
-                  type="email"
-                  required
-                  autoComplete="email"
-                  value={ownerEmail}
-                  onChange={(e) => setOwnerEmail(e.target.value)}
-                  placeholder="voce@suaempresa.com.br"
-                  className="w-full h-10 px-3 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-600/25 focus:border-emerald-600"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label
-                  htmlFor="onboarding-popover-password"
-                  className="block text-xs font-semibold text-slate-700"
-                >
-                  Senha
-                </label>
-                <input
-                  id="onboarding-popover-password"
-                  type="password"
-                  required
-                  autoComplete="new-password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Mínimo 6 caracteres"
-                  className="w-full h-10 px-3 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-600/25 focus:border-emerald-600"
-                />
-              </div>
-
-              {(formError || authError) && (
-                <p
-                  role="alert"
-                  className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-xl px-3.5 py-2.5"
-                >
-                  {formError || authError}
-                </p>
-              )}
-
-              <div className="flex items-center gap-2 pt-1">
+                {/* Option 1: Own Number */}
                 <button
+                  ref={firstButtonRef}
                   type="button"
+                  role="radio"
+                  aria-checked={connectionMode === 'own_number'}
+                  data-testid="onboarding-mode-own-number"
                   data-dedicated-track="true"
                   onClick={() => {
-                    setStepMode('quick');
-                    setFormError(null);
+                    setConnectionMode('own_number');
+                    setModeError(null);
                   }}
-                  className="h-11 px-3.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-700 transition-colors cursor-pointer whitespace-nowrap"
+                  className={`w-full text-left p-4 rounded-xl border transition-all duration-150 cursor-pointer flex items-start gap-3.5 ${
+                    connectionMode === 'own_number'
+                      ? 'bg-emerald-50/70 border-emerald-600 ring-1 ring-emerald-600/20'
+                      : 'bg-white border-slate-200 hover:border-slate-300 hover:bg-slate-50/60'
+                  }`}
                 >
-                  Voltar
+                  <div
+                    className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 mt-0.5 ${
+                      connectionMode === 'own_number'
+                        ? 'bg-emerald-600 text-white'
+                        : 'bg-slate-100 text-slate-600'
+                    }`}
+                  >
+                    <Smartphone className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-sm font-bold text-slate-950">
+                        Conectar no próprio número
+                      </span>
+                      <span
+                        className={`w-4 h-4 rounded-full border flex items-center justify-center shrink-0 ${
+                          connectionMode === 'own_number'
+                            ? 'border-emerald-600 bg-emerald-600 text-white'
+                            : 'border-slate-300 bg-white'
+                        }`}
+                      >
+                        {connectionMode === 'own_number' && <Check className="w-2.5 h-2.5" />}
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-600 leading-relaxed">
+                      Conecte o WhatsApp atual da sua empresa ou pessoal. A IA responde seus
+                      clientes e você pausa ou assume a conversa quando quiser.
+                    </p>
+                    <p className="text-[11px] text-slate-500 pt-0.5">
+                      QR Code ou código de 8 dígitos · Atendimento híbrido humano + IA
+                    </p>
+                  </div>
                 </button>
+
+                {/* Option 2: Dedicated Bot Primary Account + Up to 3 Commander Numbers */}
                 <button
-                  type="submit"
-                  data-testid="onboarding-popover-submit-btn"
+                  type="button"
+                  role="radio"
+                  aria-checked={connectionMode === 'dedicated_bot'}
+                  data-testid="onboarding-mode-dedicated-bot"
                   data-dedicated-track="true"
-                  disabled={submitting}
-                  className="flex-1 h-11 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold inline-flex items-center justify-center gap-1.5 shadow-sm transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap"
+                  onClick={() => {
+                    setConnectionMode('dedicated_bot');
+                    setModeError(null);
+                  }}
+                  className={`w-full text-left p-4 rounded-xl border transition-all duration-150 cursor-pointer flex items-start gap-3.5 ${
+                    connectionMode === 'dedicated_bot'
+                      ? 'bg-emerald-50/70 border-emerald-600 ring-1 ring-emerald-600/20'
+                      : 'bg-white border-slate-200 hover:border-slate-300 hover:bg-slate-50/60'
+                  }`}
                 >
-                  <span>{submitting ? 'Criando ambiente...' : copy.submitLabel}</span>
-                  <ChevronRight className="w-4 h-4 shrink-0" />
+                  <div
+                    className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 mt-0.5 ${
+                      connectionMode === 'dedicated_bot'
+                        ? 'bg-emerald-600 text-white'
+                        : 'bg-slate-100 text-slate-600'
+                    }`}
+                  >
+                    <Bot className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-sm font-bold text-slate-950">
+                        Número exclusivo do bot
+                      </span>
+                      <span
+                        className={`w-4 h-4 rounded-full border flex items-center justify-center shrink-0 ${
+                          connectionMode === 'dedicated_bot'
+                            ? 'border-emerald-600 bg-emerald-600 text-white'
+                            : 'border-slate-300 bg-white'
+                        }`}
+                      >
+                        {connectionMode === 'dedicated_bot' && <Check className="w-2.5 h-2.5" />}
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-600 leading-relaxed">
+                      O WhatsApp exclusivo do bot faz login no sistema como conta principal e você
+                      designa até 3 números autorizados para enviar comandos, informações e
+                      instruções direto ao bot.
+                    </p>
+                    <p className="text-[11px] text-emerald-800 font-medium pt-0.5">
+                      Conta principal no sistema · Até 3 números comandantes
+                    </p>
+                  </div>
                 </button>
               </div>
-            </form>
+
+              {/* Dedicated Bot Commander Numbers Builder (Up to 3 Numbers) */}
+              {connectionMode === 'dedicated_bot' && (
+                <div
+                  data-testid="onboarding-commanders-builder"
+                  className="rounded-xl border border-emerald-200 bg-slate-50/80 p-4 space-y-3"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="space-y-0.5">
+                      <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-900">
+                        <ShieldCheck className="w-4 h-4 text-emerald-700 shrink-0" />
+                        <span>Números autorizados a comandar o bot</span>
+                      </div>
+                      <p className="text-[11px] text-slate-500">
+                        Informe agora ou depois no painel até {MAX_BOT_COMMANDER_NUMBERS} números
+                        que enviarão comandos, avisos e novas instruções pelo WhatsApp.
+                      </p>
+                    </div>
+                    <span className="text-xs font-mono tabular-nums font-semibold text-emerald-800 shrink-0">
+                      {filledCommanders.length}/{MAX_BOT_COMMANDER_NUMBERS}
+                    </span>
+                  </div>
+
+                  <div className="space-y-2">
+                    {commanderRows.map((row, idx) => (
+                      <div
+                        key={row.key}
+                        className="grid grid-cols-12 gap-1.5 items-center bg-white border border-slate-200 rounded-lg p-2"
+                      >
+                        <div className="col-span-4">
+                          <label htmlFor={`cmd-phone-${idx}`} className="sr-only">
+                            Número WhatsApp comandante {idx + 1}
+                          </label>
+                          <input
+                            id={`cmd-phone-${idx}`}
+                            data-testid={`onboarding-commander-phone-${idx}`}
+                            type="tel"
+                            value={row.phone}
+                            onChange={(e) =>
+                              handleUpdateCommanderRow(row.key, { phone: e.target.value })
+                            }
+                            placeholder="(11) 99999-8888"
+                            className="w-full h-9 px-2 rounded-md border border-slate-300 bg-white text-xs font-mono tabular-nums text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-600/25 focus:border-emerald-600"
+                          />
+                        </div>
+                        <div className="col-span-4">
+                          <label htmlFor={`cmd-label-${idx}`} className="sr-only">
+                            Nome ou identificação do comandante {idx + 1}
+                          </label>
+                          <input
+                            id={`cmd-label-${idx}`}
+                            type="text"
+                            value={row.label}
+                            onChange={(e) =>
+                              handleUpdateCommanderRow(row.key, { label: e.target.value })
+                            }
+                            placeholder="Ex: Dono"
+                            className="w-full h-9 px-2 rounded-md border border-slate-300 bg-white text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-600/25 focus:border-emerald-600"
+                          />
+                        </div>
+                        <div className="col-span-4 flex items-center gap-1">
+                          <label htmlFor={`cmd-role-${idx}`} className="sr-only">
+                            Papel do comandante {idx + 1}
+                          </label>
+                          <select
+                            id={`cmd-role-${idx}`}
+                            value={row.role}
+                            onChange={(e) =>
+                              handleUpdateCommanderRow(row.key, {
+                                role: e.target.value as BotCommanderRole,
+                              })
+                            }
+                            className="flex-1 min-w-0 h-9 px-1.5 rounded-md border border-slate-300 bg-white text-[11px] font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-600/25 focus:border-emerald-600"
+                          >
+                            {(Object.entries(BOT_COMMANDER_ROLE_LABELS) as Array<
+                              [BotCommanderRole, string]
+                            >).map(([roleKey, roleLabel]) => (
+                              <option key={roleKey} value={roleKey}>
+                                {roleLabel}
+                              </option>
+                            ))}
+                          </select>
+                          {commanderRows.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveCommanderRow(row.key)}
+                              aria-label={`Remover comandante ${idx + 1}`}
+                              className="p-1 text-slate-400 hover:text-red-600 rounded cursor-pointer shrink-0"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  {commanderRows.length < MAX_BOT_COMMANDER_NUMBERS && (
+                    <button
+                      type="button"
+                      data-testid="onboarding-add-commander-btn"
+                      onClick={handleAddCommanderRow}
+                      className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 hover:text-emerald-800 hover:underline cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      Adicionar outro número ({commanderRows.length}/{MAX_BOT_COMMANDER_NUMBERS})
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {modeError && (
+                <p
+                  role="alert"
+                  className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-xl px-3.5 py-2.5"
+                >
+                  {modeError}
+                </p>
+              )}
+
+              <button
+                type="button"
+                data-testid="onboarding-mode-continue-btn"
+                data-dedicated-track="true"
+                onClick={handleContinueFromMode}
+                className="w-full h-11 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 shadow-sm transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <span>
+                  {connectionMode === 'dedicated_bot'
+                    ? 'Continuar com número exclusivo do bot'
+                    : 'Continuar com meu próprio número'}
+                </span>
+                <ArrowRight className="w-4 h-4 shrink-0" />
+              </button>
+            </div>
+          ) : (
+            <>
+              {/* Active Connection Mode Summary Strip */}
+              <div className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs">
+                <div className="flex items-center gap-2 min-w-0">
+                  {connectionMode === 'dedicated_bot' ? (
+                    <Bot className="w-4 h-4 text-emerald-700 shrink-0" />
+                  ) : (
+                    <Smartphone className="w-4 h-4 text-emerald-700 shrink-0" />
+                  )}
+                  <div className="min-w-0">
+                    <p className="font-semibold text-slate-900 truncate">
+                      {connectionMode === 'dedicated_bot'
+                        ? 'Número exclusivo do bot (Conta principal)'
+                        : 'Conectar no próprio número'}
+                    </p>
+                    {connectionMode === 'dedicated_bot' && (
+                      <p className="text-[11px] text-slate-500 font-mono tabular-nums">
+                        {filledCommanders.length}/{MAX_BOT_COMMANDER_NUMBERS} números comandantes
+                        {filledCommanders.length === 0 ? ' · configure no painel' : ' pré-definidos'}
+                      </p>
+                    )}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStepMode('choose_mode');
+                    setFormError(null);
+                  }}
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 hover:text-emerald-800 hover:underline whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <ArrowLeft className="w-3 h-3" />
+                  Alterar
+                </button>
+              </div>
+
+              <p id="onboarding-popover-desc" className="text-sm text-slate-600 leading-relaxed">
+                {copy.subtitle}
+              </p>
+
+              {/* Segment Selector */}
+              {quickNiches.length > 0 && (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-slate-800">
+                      Qual o segmento do seu negócio?
+                    </span>
+                    <span className="text-xs text-slate-400">Personaliza sua IA</span>
+                  </div>
+                  <div
+                    role="radiogroup"
+                    aria-label="Segmento do negócio"
+                    className="grid grid-cols-2 gap-2"
+                  >
+                    {quickNiches.map((niche) => {
+                      const selected = selectedNicheId === niche.id;
+                      return (
+                        <button
+                          key={niche.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={selected}
+                          data-dedicated-track="true"
+                          onClick={() => setSelectedNicheId(niche.id)}
+                          className={`px-3 py-2 rounded-xl border text-xs font-semibold text-left transition-all cursor-pointer truncate ${
+                            selected
+                              ? 'bg-emerald-50 border-emerald-500 text-emerald-900 shadow-2xs'
+                              : 'bg-white border-slate-200 text-slate-600 hover:border-slate-300 hover:text-slate-900'
+                          }`}
+                        >
+                          {niche.name}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Mode A: 1-Click Google + Expandable Email */}
+              {stepMode === 'quick' ? (
+                <div className="space-y-3.5">
+                  <button
+                    ref={firstButtonRef}
+                    type="button"
+                    data-testid="onboarding-popover-google-btn"
+                    data-dedicated-track="true"
+                    disabled={signingIn || submitting}
+                    onClick={() => void handleGoogleContinue()}
+                    className="w-full h-11 px-4 rounded-xl bg-slate-950 hover:bg-slate-800 text-white text-sm font-semibold inline-flex items-center justify-center gap-2.5 shadow-sm transition-colors cursor-pointer disabled:opacity-60"
+                  >
+                    <GoogleIcon />
+                    <span>
+                      {signingIn || submitting
+                        ? 'Preparando seu ambiente...'
+                        : 'Continuar com o Google'}
+                    </span>
+                  </button>
+
+                  <div className="relative flex items-center justify-center">
+                    <div className="w-full border-t border-slate-200" />
+                    <span className="px-3 bg-white text-xs text-slate-400 shrink-0">ou</span>
+                    <div className="w-full border-t border-slate-200" />
+                  </div>
+
+                  <button
+                    type="button"
+                    data-testid="onboarding-popover-email-toggle"
+                    data-dedicated-track="true"
+                    onClick={handleOpenEmailStep}
+                    className="w-full h-11 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 shadow-xs transition-colors cursor-pointer"
+                  >
+                    <span>Criar conta com e-mail e senha</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
+
+                  {(formError || authError) && (
+                    <p
+                      role="alert"
+                      className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-xl px-3.5 py-2.5"
+                    >
+                      {formError || authError}
+                    </p>
+                  )}
+
+                  {/* Concrete value checklist */}
+                  <ul className="pt-1 space-y-1.5 text-xs text-slate-600">
+                    <li className="flex items-center gap-2">
+                      <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                      <span>
+                        {connectionMode === 'dedicated_bot'
+                          ? 'Conta principal do bot pronta para receber comandos de até 3 números'
+                          : 'Agente de WhatsApp pré-treinado para o seu segmento'}
+                      </span>
+                    </li>
+                    <li className="flex items-center gap-2">
+                      <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                      <span>Follow-up automático, CRM Kanban e agenda integrados</span>
+                    </li>
+                    <li className="flex items-center gap-2">
+                      <Lock className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                      <span>Sem fidelidade e sem pedir cartão no período de teste</span>
+                    </li>
+                  </ul>
+                </div>
+              ) : (
+                /* Mode B: Compact Validated Email Form */
+                <form
+                  onSubmit={(e) => void handleEmailSubmit(e)}
+                  className="space-y-3"
+                  noValidate
+                >
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="space-y-1">
+                      <label
+                        htmlFor="onboarding-popover-name"
+                        className="block text-xs font-semibold text-slate-700"
+                      >
+                        Seu nome
+                      </label>
+                      <input
+                        ref={nameInputRef}
+                        id="onboarding-popover-name"
+                        type="text"
+                        required
+                        autoComplete="name"
+                        value={ownerName}
+                        onChange={(e) => setOwnerName(e.target.value)}
+                        placeholder="Ex: Marina Costa"
+                        className="w-full h-10 px-3 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-600/25 focus:border-emerald-600"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label
+                        htmlFor="onboarding-popover-company"
+                        className="block text-xs font-semibold text-slate-700"
+                      >
+                        Empresa <span className="font-normal text-slate-400">(opcional)</span>
+                      </label>
+                      <input
+                        id="onboarding-popover-company"
+                        type="text"
+                        autoComplete="organization"
+                        value={companyName}
+                        onChange={(e) => setCompanyName(e.target.value)}
+                        placeholder="Ex: Studio Prime"
+                        className="w-full h-10 px-3 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-600/25 focus:border-emerald-600"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="space-y-1">
+                    <label
+                      htmlFor="onboarding-popover-email"
+                      className="block text-xs font-semibold text-slate-700"
+                    >
+                      E-mail
+                    </label>
+                    <input
+                      id="onboarding-popover-email"
+                      type="email"
+                      required
+                      autoComplete="email"
+                      value={ownerEmail}
+                      onChange={(e) => setOwnerEmail(e.target.value)}
+                      placeholder="voce@suaempresa.com.br"
+                      className="w-full h-10 px-3 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-600/25 focus:border-emerald-600"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label
+                      htmlFor="onboarding-popover-password"
+                      className="block text-xs font-semibold text-slate-700"
+                    >
+                      Senha
+                    </label>
+                    <input
+                      id="onboarding-popover-password"
+                      type="password"
+                      required
+                      autoComplete="new-password"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="Mínimo 6 caracteres"
+                      className="w-full h-10 px-3 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-600/25 focus:border-emerald-600"
+                    />
+                  </div>
+
+                  {(formError || authError) && (
+                    <p
+                      role="alert"
+                      className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-xl px-3.5 py-2.5"
+                    >
+                      {formError || authError}
+                    </p>
+                  )}
+
+                  <div className="flex items-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      data-dedicated-track="true"
+                      onClick={() => {
+                        setStepMode('quick');
+                        setFormError(null);
+                      }}
+                      className="h-11 px-3.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-700 transition-colors cursor-pointer whitespace-nowrap"
+                    >
+                      Voltar
+                    </button>
+                    <button
+                      type="submit"
+                      data-testid="onboarding-popover-submit-btn"
+                      data-dedicated-track="true"
+                      disabled={submitting}
+                      className="flex-1 h-11 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold inline-flex items-center justify-center gap-1.5 shadow-sm transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap"
+                    >
+                      <span>{submitting ? 'Criando ambiente...' : copy.submitLabel}</span>
+                      <ChevronRight className="w-4 h-4 shrink-0" />
+                    </button>
+                  </div>
+                </form>
+              )}
+            </>
           )}
         </div>
 

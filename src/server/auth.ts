@@ -69,7 +69,9 @@ async function fetchGooglePublicCerts(): Promise<Record<string, string>> {
     return certCache.certs;
   }
 
-  const res = await fetch(GOOGLE_CERTS_URL);
+  const res = await fetch(GOOGLE_CERTS_URL, {
+    signal: AbortSignal.timeout(8000),
+  });
   if (!res.ok) {
     throw new Error(`Falha ao buscar chaves públicas de autenticação (${res.status}).`);
   }

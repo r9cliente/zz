@@ -176,7 +176,7 @@ export function TenantWebhooksView({
       id: targetTenant?.id ?? 'tenant-exemplo',
       slug: targetTenant?.slug ?? 'sua-empresa',
       companyName: targetTenant?.companyName ?? 'Sua Empresa',
-      nicheId: targetTenant?.nicheId ?? 'consorcio',
+      nicheId: targetTenant?.nicheId ?? 'ecommerce',
     });
     return JSON.stringify(sample, null, 2);
   }, [previewEvent, targetTenant]);

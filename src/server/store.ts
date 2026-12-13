@@ -13,7 +13,9 @@ import { getNichePreset, type NicheId, type NichePreset } from '../shared/niches
 import {
   addDaysToIso,
   evaluateLicenseStatus,
+  generateInstallSerial,
   generateLicenseKey,
+  resolveTenantInstallSerial,
   slugifyCompanyName,
   type LicenseStatus,
   type PlanId,
@@ -114,6 +116,20 @@ import {
   type SuperAdminMandateId,
 } from '../shared/superAdminAi.js';
 import { getStudioState, triggerFleetOtaRollout } from './studioStore.js';
+import {
+  BOT_COMMANDER_ROLE_LABELS,
+  MAX_COMMAND_HISTORY,
+  MAX_COMMANDER_INSTRUCTIONS,
+  createDefaultWhatsAppBotModeConfig,
+  isValidWhatsAppConnectionMode,
+  matchAuthorizedCommander,
+  parseBotCommanderMessage,
+  validateCommanderNumbersInput,
+  type BotCommandLogEntry,
+  type BotCommanderNumber,
+  type WhatsAppBotModeConfig,
+  type WhatsAppBotModeUpdateInput,
+} from '../shared/whatsappBotMode.js';
 
 export interface AppStore {
   leads: Lead[];
@@ -188,17 +204,17 @@ function createSeedTenants(): { tenants: TenantRecord[]; events: TelemetryEvent[
 
   const tenants: TenantRecord[] = [
     {
-      id: 'tenant-prime-consorcio',
-      slug: 'prime-credito-consorcios',
-      companyName: 'Prime Crédito & Consórcios',
+      id: 'tenant-loja-viva',
+      slug: 'loja-viva-digital',
+      companyName: 'Loja Viva Digital',
       ownerName: 'Eduardo Nogueira',
-      ownerEmail: 'eduardo@primecredito.com.br',
+      ownerEmail: 'eduardo@lojaviva.com.br',
       ownerPhone: '+55 11 98410-9901',
       partnerCode: 'AGENCIA20',
       billingGateway: 'stripe',
-      nicheId: 'consorcio',
+      nicheId: 'ecommerce',
       planId: 'pro',
-      licenseKey: process.env.LICENSE_KEY || generateLicenseKey('prime-credito-consorcios'),
+      licenseKey: process.env.LICENSE_KEY || generateLicenseKey('loja-viva-digital'),
       licenseStatus: 'ativa',
       graceHours: Number(process.env.LICENSE_GRACE_HOURS || 72),
       createdAt: isoPlusDays(-42),
@@ -368,10 +384,10 @@ function createSeedTenants(): { tenants: TenantRecord[]; events: TelemetryEvent[
     },
     {
       id: 'evt-2',
-      tenantId: 'tenant-prime-consorcio',
-      companyName: 'Prime Crédito & Consórcios',
+      tenantId: 'tenant-loja-viva',
+      companyName: 'Loja Viva Digital',
       type: 'image_card',
-      summary: 'Card PNG de proposta comercial enviado para lead qualificado via WhatsApp',
+      summary: 'Card PNG de proposta comercial enviado para cliente qualificado via WhatsApp',
       timestamp: isoMinusMinutes(5),
     },
     {
@@ -560,8 +576,8 @@ function createSeedBillingData(): {
     },
     {
       id: 'tx-2026-10-02',
-      tenantId: 'tenant-prime-consorcio',
-      companyName: 'Prime Crédito & Consórcios',
+      tenantId: 'tenant-loja-viva',
+      companyName: 'Loja Viva Digital',
       planId: 'pro',
       gateway: 'stripe',
       gross: 497,
@@ -586,8 +602,8 @@ function createSeedBillingData(): {
     },
     {
       id: 'tx-2026-11-02',
-      tenantId: 'tenant-prime-consorcio',
-      companyName: 'Prime Crédito & Consórcios',
+      tenantId: 'tenant-loja-viva',
+      companyName: 'Loja Viva Digital',
       planId: 'pro',
       gateway: 'stripe',
       gross: 497,
@@ -636,8 +652,8 @@ function createSeedBillingData(): {
     },
     {
       id: 'tx-2026-12-02',
-      tenantId: 'tenant-prime-consorcio',
-      companyName: 'Prime Crédito & Consórcios',
+      tenantId: 'tenant-loja-viva',
+      companyName: 'Loja Viva Digital',
       planId: 'pro',
       gateway: 'stripe',
       gross: 497,
@@ -751,7 +767,11 @@ export function createInitialStore(): AppStore {
   const seedBilling = createSeedBillingData();
   const defaultGateways = createDefaultGatewayConfigs();
 
-  const tenants = persisted?.tenants ?? seeded.tenants;
+  const rawTenants = persisted?.tenants ?? seeded.tenants;
+  const tenants = rawTenants.map((t) => ({
+    ...t,
+    installSerial: resolveTenantInstallSerial(t),
+  }));
   const activeTenantId =
     persisted?.activeTenantId && tenants.some((t) => t.id === persisted.activeTenantId)
       ? persisted.activeTenantId
@@ -776,7 +796,7 @@ export function createInitialStore(): AppStore {
   };
 
   const activeTenant = tenants.find((t) => t.id === activeTenantId) ?? tenants[0];
-  const initialNiche = getNichePreset(activeTenant?.nicheId || process.env.BOT_NICHE || 'consorcio');
+  const initialNiche = getNichePreset(activeTenant?.nicheId || process.env.BOT_NICHE || 'ecommerce');
 
   const sessions: WhatsAppSession[] = [
     {
@@ -1036,6 +1056,7 @@ export function provisionTenant(input: {
   ownerUid?: string;
   activateImmediately?: boolean;
   companyProfile?: TenantCompanyProfile;
+  whatsappBotMode?: WhatsAppBotModeUpdateInput;
 }): TenantRecord {
   const now = new Date();
   const preset = getNichePreset(input.nicheId);
@@ -1045,6 +1066,23 @@ export function provisionTenant(input: {
   const days = input.planId === 'trial' ? 14 : 30;
   const expiresAt = addDaysToIso(now.toISOString(), days, now);
   const licenseStatus: LicenseStatus = input.planId === 'trial' ? 'trial' : 'ativa';
+
+  const resolvedBotMode: WhatsAppBotModeConfig = (() => {
+    const mode = isValidWhatsAppConnectionMode(input.whatsappBotMode?.mode)
+      ? input.whatsappBotMode.mode
+      : 'own_number';
+    const base = createDefaultWhatsAppBotModeConfig(mode);
+    if (mode === 'dedicated_bot' && input.whatsappBotMode?.commanderNumbers) {
+      const checked = validateCommanderNumbersInput(
+        input.whatsappBotMode.commanderNumbers,
+        now.toISOString(),
+      );
+      if (checked.valid && checked.commanders) {
+        base.commanderNumbers = checked.commanders;
+      }
+    }
+    return base;
+  })();
 
   const initialKnowledge: TenantKnowledgeBase = (() => {
     const base = createEmptyKnowledgeBase(input.companyProfile);
@@ -1077,11 +1115,13 @@ export function provisionTenant(input: {
     nicheId: preset.id,
     planId: input.planId,
     licenseKey: generateLicenseKey(),
+    installSerial: generateInstallSerial(),
     licenseStatus,
     graceHours: Number(process.env.LICENSE_GRACE_HOURS || 72),
     createdAt: now.toISOString(),
     expiresAt,
     knowledgeBase: initialKnowledge,
+    whatsappBotMode: resolvedBotMode,
     telemetry: {
       messagesText: 0,
       audiosProcessed: 0,
@@ -1107,6 +1147,12 @@ export function provisionTenant(input: {
     store.settings.systemPrompt = preset.systemPrompt;
     store.leads = cloneLeads(preset.seedLeads);
     store.invoices = cloneInvoices(preset.seedInvoices);
+    if (store.sessions[0]) {
+      store.sessions[0].name =
+        resolvedBotMode.mode === 'dedicated_bot'
+          ? 'Conta Principal do Bot (Exclusivo)'
+          : 'WhatsApp Comercial Principal';
+    }
     saveCurrentTenantWorkspace();
   } else {
     tenantWorkspaces.set(tenant.id, buildFreshWorkspaceForTenant(tenant));
@@ -1115,10 +1161,181 @@ export function provisionTenant(input: {
   recordTenantTelemetry(
     tenant.id,
     'tenant_created',
-    `Novo tenant provisionado no nicho ${preset.name} (${input.planId.toUpperCase()}) · Licença ${tenant.licenseKey}`,
+    `Novo tenant provisionado no nicho ${preset.name} (${input.planId.toUpperCase()}) · Modo ${resolvedBotMode.mode === 'dedicated_bot' ? `Bot Exclusivo (${resolvedBotMode.commanderNumbers.length} comandantes)` : 'Próprio Número'} · Licença ${tenant.licenseKey}`,
   );
   notifyStoreChanged();
   return tenant;
+}
+
+export function getTenantWhatsAppBotMode(tenantId: string): WhatsAppBotModeConfig {
+  const tenant = store.tenants.find((t) => t.id === tenantId) ?? getActiveTenant();
+  if (!tenant.whatsappBotMode) {
+    tenant.whatsappBotMode = createDefaultWhatsAppBotModeConfig('own_number');
+  }
+  return tenant.whatsappBotMode;
+}
+
+export function updateTenantWhatsAppBotMode(
+  tenantId: string,
+  input: WhatsAppBotModeUpdateInput,
+): { ok: true; config: WhatsAppBotModeConfig } | { ok: false; error: string } {
+  const tenant = store.tenants.find((t) => t.id === tenantId);
+  if (!tenant) {
+    return { ok: false, error: 'Tenant não encontrado.' };
+  }
+  if (!isValidWhatsAppConnectionMode(input.mode)) {
+    return { ok: false, error: 'Modo de conexão WhatsApp inválido.' };
+  }
+
+  const current = getTenantWhatsAppBotMode(tenant.id);
+  let commanders = current.commanderNumbers;
+  if (input.commanderNumbers !== undefined) {
+    const validation = validateCommanderNumbersInput(input.commanderNumbers);
+    if (!validation.valid) {
+      return { ok: false, error: validation.error || 'Lista de números comandantes inválida.' };
+    }
+    commanders = validation.commanders ?? [];
+  }
+
+  const updated: WhatsAppBotModeConfig = {
+    mode: input.mode,
+    isPrimaryAccount: input.mode === 'dedicated_bot',
+    commanderNumbers: commanders,
+    commanderInstructions: current.commanderInstructions,
+    commandHistory: current.commandHistory,
+  };
+
+  tenant.whatsappBotMode = updated;
+
+  if (store.activeTenantId === tenant.id && store.sessions[0]) {
+    store.sessions[0].name =
+      updated.mode === 'dedicated_bot'
+        ? 'Conta Principal do Bot (Exclusivo)'
+        : 'WhatsApp Comercial Principal';
+  }
+
+  persistTenantsState();
+  notifyStoreChanged();
+  return { ok: true, config: updated };
+}
+
+export function removeCommanderInstruction(
+  tenantId: string,
+  index: number,
+): WhatsAppBotModeConfig | null {
+  const tenant = store.tenants.find((t) => t.id === tenantId);
+  if (!tenant) return null;
+  const config = getTenantWhatsAppBotMode(tenant.id);
+  if (index < 0 || index >= config.commanderInstructions.length) {
+    return config;
+  }
+  config.commanderInstructions = config.commanderInstructions.filter((_, idx) => idx !== index);
+  persistTenantsState();
+  notifyStoreChanged();
+  return config;
+}
+
+export function applyBotCommanderMessage(
+  tenantId: string,
+  senderPhoneOrJid: string,
+  rawText: string,
+): {
+  handled: boolean;
+  error?: string;
+  replyText?: string;
+  commander?: BotCommanderNumber;
+  logEntry?: BotCommandLogEntry;
+  config?: WhatsAppBotModeConfig;
+} {
+  const tenant = store.tenants.find((t) => t.id === tenantId);
+  if (!tenant) {
+    return { handled: false, error: 'Tenant não encontrado.' };
+  }
+
+  const config = getTenantWhatsAppBotMode(tenant.id);
+  if (config.mode !== 'dedicated_bot') {
+    return {
+      handled: false,
+      error: 'O workspace está no modo "Próprio Número". Ative "Número Exclusivo do Bot" para receber comandos.',
+    };
+  }
+
+  const commander = matchAuthorizedCommander(senderPhoneOrJid, config);
+  if (!commander) {
+    return {
+      handled: false,
+      error: 'Este número não está autorizado na lista de até 3 comandantes do bot.',
+    };
+  }
+
+  const cleanText = rawText.trim();
+  if (!cleanText) {
+    return {
+      handled: false,
+      error: 'Envie uma instrução, informação ou comando para o bot.',
+    };
+  }
+
+  const parsed = parseBotCommanderMessage(cleanText);
+  const nowIso = new Date().toISOString();
+  let replyText = '';
+
+  if (parsed.type === 'status') {
+    const activeLeadsCount = store.leads.length;
+    const pausedCount = store.leads.filter((l) => l.aiPaused).length;
+    replyText = [
+      `Status do Bot Principal (${tenant.companyName}):`,
+      `• Modo: Número Exclusivo do Bot (Conta Principal)`,
+      `• Comandantes autorizados: ${config.commanderNumbers.length}/3`,
+      `• Instruções ativas: ${config.commanderInstructions.length}`,
+      `• Conversas no CRM: ${activeLeadsCount} (${pausedCount} com IA pausada)`,
+      `Solicitado por ${commander.label} (${BOT_COMMANDER_ROLE_LABELS[commander.role]}).`,
+    ].join('\n');
+  } else if (parsed.type === 'limpar_instrucoes') {
+    const removedCount = config.commanderInstructions.length;
+    config.commanderInstructions = [];
+    replyText = `Confirmado, ${commander.label}! ${removedCount} instrução(ões) ativa(s) foram limpas. O bot volta a seguir apenas o prompt base da empresa.`;
+  } else if (parsed.type === 'pausar_ia') {
+    for (const lead of store.leads) {
+      lead.aiPaused = true;
+    }
+    replyText = `Confirmado, ${commander.label}! As respostas automáticas da IA foram pausadas para os ${store.leads.length} contatos ativos. Envie /retomar quando quiser religar.`;
+  } else if (parsed.type === 'retomar_ia') {
+    for (const lead of store.leads) {
+      lead.aiPaused = false;
+    }
+    replyText = `Confirmado, ${commander.label}! As respostas automáticas da IA foram retomadas para os ${store.leads.length} contatos ativos.`;
+  } else {
+    const prefix = parsed.type === 'informacao' ? '[Informação] ' : '';
+    const storedEntry = `${prefix}${parsed.content} (por ${commander.label})`;
+    config.commanderInstructions = [
+      ...config.commanderInstructions,
+      storedEntry,
+    ].slice(-MAX_COMMANDER_INSTRUCTIONS);
+    replyText = `Anotado, ${commander.label}! ${parsed.summary}. Já estou aplicando esta diretriz nas próximas respostas aos clientes (${config.commanderInstructions.length} ativa(s)).`;
+  }
+
+  const logEntry: BotCommandLogEntry = {
+    id: `cmdlog-${Date.now()}-${Math.random().toString(16).slice(2, 6)}`,
+    commanderPhone: commander.phone,
+    commanderLabel: commander.label,
+    commandType: parsed.type,
+    rawText: cleanText.slice(0, 500),
+    appliedSummary: parsed.summary,
+    createdAt: nowIso,
+  };
+
+  config.commandHistory = [logEntry, ...config.commandHistory].slice(0, MAX_COMMAND_HISTORY);
+
+  persistTenantsState();
+  notifyStoreChanged();
+  return {
+    handled: true,
+    replyText,
+    commander,
+    logEntry,
+    config,
+  };
 }
 
 export function getTenantKnowledgeBase(tenantId: string): TenantKnowledgeBase {
@@ -1226,7 +1443,8 @@ export function updateTenantLicense(
 
   if (patch.regenerateKey) {
     tenant.licenseKey = generateLicenseKey();
-    changes.push(`nova chave emitida (${tenant.licenseKey})`);
+    tenant.installSerial = generateInstallSerial();
+    changes.push(`nova chave (${tenant.licenseKey}) e serial (${tenant.installSerial}) emitidos`);
   }
 
   const evalRes = evaluateLicenseStatus(tenant);
@@ -2436,6 +2654,7 @@ export function updateTenantPlatformConfig(
     ...(patch.broadcastCampaigns
       ? { broadcastCampaigns: patch.broadcastCampaigns.slice(0, 100) }
       : {}),
+    ...(patch.externalStock ? { externalStock: patch.externalStock } : {}),
   };
 
   tenant.platformConfig = next;

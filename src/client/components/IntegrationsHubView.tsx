@@ -3,6 +3,7 @@ import { MascotDuo } from './BrandMascots';
 import {
   AlertTriangle,
   Bell,
+  Boxes,
   Calendar,
   Check,
   Copy,
@@ -22,8 +23,17 @@ import {
   type ExternalToolIntegration,
   type TenantPlatformConfig,
 } from '../../shared/agentPlatform';
+import type {
+  BackorderApprovalRequest,
+  BackorderDecisionAction,
+  ExternalStockConnectorConfig,
+  ExternalStockItemSnapshot,
+  ExternalStockLookupResult,
+} from '../../shared/externalStockApi';
+import { ExternalStockConnectorTab } from './ExternalStockConnectorTab';
 
 interface IntegrationsHubViewProps {
+  companyName?: string;
   platformConfig: TenantPlatformConfig;
   onSavePlatformConfig: (patch: Partial<TenantPlatformConfig>) => Promise<void>;
   onCreateCalendarEvent: (payload: Partial<CalendarMeetingRecord>) => Promise<void>;
@@ -31,9 +41,63 @@ interface IntegrationsHubViewProps {
     eventId: string,
   ) => Promise<{ reminderText: string; whatsappDelivered: boolean }>;
   onRotateMcpToken: () => Promise<{ token: string }>;
+  onSaveExternalStockConfig: (payload: {
+    enabled: boolean;
+    providerType: ExternalStockConnectorConfig['providerType'];
+    apiUrl: string;
+    storefrontUrl?: string;
+    enableAxiosStorefrontFallback?: boolean;
+    method: 'GET' | 'POST';
+    authType: ExternalStockConnectorConfig['authType'];
+    authHeaderName: string;
+    authToken?: string;
+    clearAuthToken?: boolean;
+    timeoutMs: number;
+    cacheTtlSec: number;
+    allowSimilars: boolean;
+    allowBackorder: boolean;
+    managerApprovalThresholdBRL: number;
+    supplierName: string;
+    supplierWebhookUrl: string;
+  }) => Promise<void>;
+  onScanExternalStorefront: (payload: {
+    storefrontUrl?: string;
+    query?: string;
+  }) => Promise<{
+    items: ExternalStockItemSnapshot[];
+    methodUsed: string;
+    latencyMs: number;
+    finalUrl: string;
+    warning?: string;
+  }>;
+  onLookupExternalStock: (payload: {
+    query: string;
+    quantity?: number;
+    mode?: 'auto' | 'live' | 'storefront_axios' | 'catalog_fallback';
+    storefrontUrl?: string;
+  }) => Promise<ExternalStockLookupResult>;
+  onCreateBackorderRequest: (payload: {
+    sku: string;
+    productName: string;
+    customerName?: string;
+    customerPhone?: string;
+    quantity: number;
+    estimatedUnitPriceBRL: number;
+    supplierName?: string;
+    supplierEtaDays?: number;
+  }) => Promise<BackorderApprovalRequest>;
+  onDecideBackorderRequest: (
+    backorderId: string,
+    payload: {
+      action: BackorderDecisionAction;
+      supplierQuoteBRL?: number;
+      supplierEtaDays?: number;
+      managerNote?: string;
+    },
+  ) => Promise<BackorderApprovalRequest>;
 }
 
-type HubTab = 'calendar' | 'claude_mcp' | 'external_tools';
+type HubTab = 'calendar' | 'claude_mcp' | 'external_tools' | 'external_stock';
 
 const MCP_TOOL_LABELS: Record<
   TenantPlatformConfig['mcp']['allowedTools'][number],
@@ -62,11 +126,17 @@ const MCP_TOOL_LABELS: Record<
 };
 
 export function IntegrationsHubView({
+  companyName,
   platformConfig,
   onSavePlatformConfig,
   onCreateCalendarEvent,
   onSendCalendarReminder,
   onRotateMcpToken,
+  onSaveExternalStockConfig,
+  onScanExternalStorefront,
+  onLookupExternalStock,
+  onCreateBackorderRequest,
+  onDecideBackorderRequest,
 }: IntegrationsHubViewProps) {
   const [activeTab, setActiveTab] = useState<HubTab>('calendar');
   const [calendarDraft, setCalendarDraft] = useState(platformConfig.calendar);
@@ -338,6 +408,7 @@ export function IntegrationsHubView({
         {(
           [
             ['calendar', 'Google Calendar & Lembretes', Calendar],
+            ['external_stock', 'Estoque Externo & Fornecedores', Boxes],
             ['claude_mcp', 'Claude & MCP', Terminal],
             ['external_tools', 'Integrações Externas (HTTP)', Plug],
           ] as const
@@ -345,6 +416,7 @@ export function IntegrationsHubView({
           <button
             key={id}
             type="button"
+            data-testid={`integrations-tab-${id}`}
             onClick={() => setActiveTab(id)}
             className={`inline-flex items-center gap-2 px-3.5 py-2 text-xs font-medium rounded-lg border transition-colors cursor-pointer ${
               activeTab === id
@@ -890,6 +962,20 @@ export function IntegrationsHubView({
             )}
           </section>
         </div>
+      )}
+
+      {/* TAB 4: External Inventory, Similars & Supplier Backorder Approval */}
+      {activeTab === 'external_stock' && (
+        <ExternalStockConnectorTab
+          externalStock={platformConfig.externalStock}
+          companyName={companyName}
+          onSaveConfig={onSaveExternalStockConfig}
+          onScanStorefront={onScanExternalStorefront}
+          onLookupStock={onLookupExternalStock}
+          onCreateBackorder={onCreateBackorderRequest}
+          onDecideBackorder={onDecideBackorderRequest}
+          onFeedback={setFeedback}
+        />
       )}
     </div>
   );

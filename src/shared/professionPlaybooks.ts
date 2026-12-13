@@ -726,7 +726,7 @@ export const PROFESSION_PLAYBOOKS: Record<ProfessionKey, ProfessionPlaybook> = {
   },
   contadores: {
     key: 'contadores',
-    nicheId: 'consorcio',
+    nicheId: 'advocacia',
     councilTag: 'CFC / CRC · Ética Contábil',
     tabLabel: 'Para Contadores e BPO Financeiro',
     kicker: 'Contabilidade Consultiva & BPO · Conformidade CFC / CRC (CEPC)',

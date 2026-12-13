@@ -6,6 +6,11 @@ import {
   createDefaultBroadcastCampaignsForNiche,
   type BroadcastCampaign,
 } from './broadcastCampaigns.js';
+import { getAgentMascotPreset } from './agentMascots.js';
+import {
+  createDefaultExternalStockConfig,
+  type ExternalStockConnectorConfig,
+} from './externalStockApi.js';
 
 export type HumanPauseDuration = '1h' | '6h' | '12h' | '24h' | '48h' | '72h' | 'permanent';
 
@@ -77,6 +82,8 @@ export interface AgentTeamMember {
   handoffTargetId?: string;
   isEntryAgent: boolean;
   enabled: boolean;
+  mascotId?: string;
+  mascotFaceSpec?: string;
 }
 
 export interface CustomFunnelStage {
@@ -224,6 +231,7 @@ export interface TenantPlatformConfig {
   followUp: FollowUpConfig;
   customMessageTemplates?: WhatsAppMessageTemplate[];
   broadcastCampaigns?: BroadcastCampaign[];
+  externalStock?: ExternalStockConnectorConfig;
 }
 
 export const FUNNEL_COLOR_PALETTE = [
@@ -364,8 +372,8 @@ export function createDefaultPlatformConfig(
         : [
             {
               id: 'qa-1',
-              question: `Vocês enviam simulação personalizada de ${niche.name} direto no WhatsApp?`,
-              suggestedAnswer: `Sim! Na ${companyName}, preparamos sua simulação em card visual e já enviamos as melhores condições pelo WhatsApp em minutos.`,
+              question: `Vocês enviam orçamento e catálogo de ${niche.name} direto no WhatsApp?`,
+              suggestedAnswer: `Sim! Na ${companyName}, enviamos catálogo, valores e condições atualizadas em card visual direto pelo WhatsApp em minutos.`,
               category: 'Atendimento',
               confidence: 92,
               status: 'pending',
@@ -516,6 +524,7 @@ export function createDefaultPlatformConfig(
       history: [],
     },
     broadcastCampaigns: createDefaultBroadcastCampaignsForNiche(niche, companyName),
+    externalStock: createDefaultExternalStockConfig(companyName),
   };
 }
 
@@ -523,6 +532,11 @@ export function buildDefaultAgentTeamForNiche(
   niche: NichePreset,
   companyName: string,
 ): AgentTeamMember[] {
+  const mascot = (id: string) => {
+    const preset = getAgentMascotPreset(id);
+    return preset ? { mascotId: preset.id, mascotFaceSpec: preset.faceSpec } : {};
+  };
+
   if (niche.id === 'advocacia') {
     return [
       {
@@ -535,6 +549,7 @@ export function buildDefaultAgentTeamForNiche(
         handoffTargetId: 'agent-adv-docs',
         isEntryAgent: true,
         enabled: true,
+        ...mascot('indigo'),
       },
       {
         id: 'agent-adv-docs',
@@ -546,6 +561,7 @@ export function buildDefaultAgentTeamForNiche(
         handoffTargetId: 'agent-adv-agenda',
         isEntryAgent: false,
         enabled: true,
+        ...mascot('sky'),
       },
       {
         id: 'agent-adv-agenda',
@@ -557,6 +573,7 @@ export function buildDefaultAgentTeamForNiche(
         handoffTargetId: undefined,
         isEntryAgent: false,
         enabled: true,
+        ...mascot('violet'),
       },
     ];
   }
@@ -573,6 +590,7 @@ export function buildDefaultAgentTeamForNiche(
         handoffTargetId: 'agent-dent-planos',
         isEntryAgent: true,
         enabled: true,
+        ...mascot('teal'),
       },
       {
         id: 'agent-dent-planos',
@@ -584,6 +602,7 @@ export function buildDefaultAgentTeamForNiche(
         handoffTargetId: 'agent-dent-agenda',
         isEntryAgent: false,
         enabled: true,
+        ...mascot('rose'),
       },
       {
         id: 'agent-dent-agenda',
@@ -595,6 +614,7 @@ export function buildDefaultAgentTeamForNiche(
         handoffTargetId: undefined,
         isEntryAgent: false,
         enabled: true,
+        ...mascot('emerald'),
       },
     ];
   }
@@ -610,6 +630,7 @@ export function buildDefaultAgentTeamForNiche(
       handoffTargetId: 'agent-vendas',
       isEntryAgent: true,
       enabled: true,
+      ...mascot('emerald'),
     },
     {
       id: 'agent-vendas',
@@ -621,6 +642,7 @@ export function buildDefaultAgentTeamForNiche(
       handoffTargetId: 'agent-agenda',
       isEntryAgent: false,
       enabled: true,
+      ...mascot('sky'),
     },
     {
       id: 'agent-agenda',
@@ -632,6 +654,7 @@ export function buildDefaultAgentTeamForNiche(
       handoffTargetId: undefined,
       isEntryAgent: false,
       enabled: true,
+      ...mascot('violet'),
     },
   ];
 }
