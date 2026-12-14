@@ -130,6 +130,13 @@ import {
   type WhatsAppBotModeConfig,
   type WhatsAppBotModeUpdateInput,
 } from '../shared/whatsappBotMode.js';
+import {
+  buildNewTenantNotification,
+  markNotificationsRead,
+  type AgentCreatorProvisionMeta,
+  type SuperAdminTenantNotification,
+} from '../shared/adminNotifications.js';
+import { synthesizeAgentFromCreator } from '../shared/agentCreator.js';
 
 export interface AppStore {
   leads: Lead[];
@@ -144,6 +151,7 @@ export interface AppStore {
   commissions: CommissionRecord[];
   gatewayConfigs: Record<ExternalGatewayId, GatewayConfigPublic>;
   superAdminAi: SuperAdminAiConfig;
+  superAdminNotifications: SuperAdminTenantNotification[];
 }
 
 const DATA_DIR = path.resolve(process.cwd(), '.data');
@@ -158,6 +166,7 @@ interface PersistedTenantsState {
   commissions?: CommissionRecord[];
   gatewayConfigs?: Record<ExternalGatewayId, GatewayConfigPublic>;
   superAdminAi?: SuperAdminAiConfig;
+  superAdminNotifications?: SuperAdminTenantNotification[];
 }
 
 type ChangeListener = () => void;
@@ -754,6 +763,7 @@ export function persistTenantsState(): void {
       commissions: store.commissions.slice(0, 200),
       gatewayConfigs: store.gatewayConfigs,
       superAdminAi: store.superAdminAi,
+      superAdminNotifications: store.superAdminNotifications.slice(0, 100),
     };
     fs.writeFileSync(TENANTS_STATE_FILE, JSON.stringify(snapshot, null, 2), 'utf-8');
   } catch {
@@ -886,6 +896,9 @@ export function createInitialStore(): AppStore {
     commissions,
     gatewayConfigs,
     superAdminAi,
+    superAdminNotifications: Array.isArray(persisted?.superAdminNotifications)
+      ? persisted.superAdminNotifications.slice(0, 100)
+      : [],
   };
 }
 
@@ -908,11 +921,15 @@ function saveCurrentTenantWorkspace(): void {
   });
 }
 
-function buildFreshWorkspaceForTenant(tenant: TenantRecord): TenantWorkspaceSnapshot {
+function buildFreshWorkspaceForTenant(
+  tenant: TenantRecord,
+  options?: { emptyData?: boolean },
+): TenantWorkspaceSnapshot {
   const preset = getNichePreset(tenant.nicheId);
+  const emptyData = options?.emptyData ?? true;
   return {
-    leads: cloneLeads(preset.seedLeads),
-    invoices: cloneInvoices(preset.seedInvoices),
+    leads: emptyData ? [] : cloneLeads(preset.seedLeads),
+    invoices: emptyData ? [] : cloneInvoices(preset.seedInvoices),
     settings: {
       ...store.settings,
       activeNicheId: preset.id,
@@ -1057,6 +1074,7 @@ export function provisionTenant(input: {
   activateImmediately?: boolean;
   companyProfile?: TenantCompanyProfile;
   whatsappBotMode?: WhatsAppBotModeUpdateInput;
+  agentCreator?: AgentCreatorProvisionMeta;
 }): TenantRecord {
   const now = new Date();
   const preset = getNichePreset(input.nicheId);
@@ -1103,6 +1121,40 @@ export function provisionTenant(input: {
     return base;
   })();
 
+  // Always initialize new tenants cleanly with ZERO fictional data
+  let customPlatformConfig: TenantPlatformConfig = createDefaultPlatformConfig(
+    preset,
+    input.companyName,
+    { emptyData: true },
+  );
+  let resolvedSystemPrompt = preset.systemPrompt;
+  if (input.agentCreator && (input.agentCreator.promptText.trim() || input.agentCreator.agentName.trim())) {
+    const synthesized = synthesizeAgentFromCreator({
+      companyName: input.companyName,
+      agentName: input.agentCreator.agentName,
+      role: input.agentCreator.agentRole,
+      promptText: input.agentCreator.promptText,
+      websiteUrl: input.agentCreator.websiteUrl,
+      instagramHandle: input.agentCreator.instagramHandle,
+      mascotId: input.agentCreator.mascotId,
+      connectMercadoPago: false,
+      connectGoogleCalendar: false,
+      connectCompanySources: Boolean(input.agentCreator.websiteUrl || input.agentCreator.instagramHandle),
+      existingConfig: customPlatformConfig,
+    });
+    customPlatformConfig = {
+      ...customPlatformConfig,
+      agentTeam: [synthesized.newAgentMember],
+      ...(synthesized.platformConfigPatch.aiRuntime
+        ? { aiRuntime: synthesized.platformConfigPatch.aiRuntime }
+        : {}),
+      ...(synthesized.platformConfigPatch.calendar
+        ? { calendar: { ...customPlatformConfig.calendar, connected: false, events: [] } }
+        : {}),
+    };
+    resolvedSystemPrompt = synthesized.systemPrompt;
+  }
+
   const tenant: TenantRecord = {
     id,
     slug: `${slugBase}-${uniqueSuffix}`,
@@ -1122,14 +1174,16 @@ export function provisionTenant(input: {
     expiresAt,
     knowledgeBase: initialKnowledge,
     whatsappBotMode: resolvedBotMode,
+    catalogItems: [],
+    platformConfig: customPlatformConfig,
     telemetry: {
       messagesText: 0,
       audiosProcessed: 0,
       imagesProcessed: 0,
-      leadsTotal: preset.seedLeads.length,
+      leadsTotal: 0,
       activeSessions: 0,
       aiRepliesCount: 0,
-      avgLatencyMs: 420,
+      avgLatencyMs: 0,
       uptimePercent: 100,
       lastHeartbeatAt: now.toISOString(),
       agentVersion: '2.5.0',
@@ -1144,9 +1198,9 @@ export function provisionTenant(input: {
     store.settings.activeNicheId = preset.id;
     store.settings.botNiche = preset.name;
     store.settings.companyName = tenant.companyName;
-    store.settings.systemPrompt = preset.systemPrompt;
-    store.leads = cloneLeads(preset.seedLeads);
-    store.invoices = cloneInvoices(preset.seedInvoices);
+    store.settings.systemPrompt = resolvedSystemPrompt;
+    store.leads = [];
+    store.invoices = [];
     if (store.sessions[0]) {
       store.sessions[0].name =
         resolvedBotMode.mode === 'dedicated_bot'
@@ -1155,7 +1209,34 @@ export function provisionTenant(input: {
     }
     saveCurrentTenantWorkspace();
   } else {
-    tenantWorkspaces.set(tenant.id, buildFreshWorkspaceForTenant(tenant));
+    const freshWs = buildFreshWorkspaceForTenant(tenant, { emptyData: true });
+    freshWs.settings.systemPrompt = resolvedSystemPrompt;
+    tenantWorkspaces.set(tenant.id, freshWs);
+  }
+
+  const adminNotification = buildNewTenantNotification({
+    tenantId: tenant.id,
+    companyName: tenant.companyName,
+    ownerName: tenant.ownerName,
+    ownerEmail: tenant.ownerEmail,
+    ownerPhone: tenant.ownerPhone,
+    nicheId: preset.id,
+    nicheName: preset.name,
+    planId: tenant.planId,
+    licenseKey: tenant.licenseKey,
+    installSerial: tenant.installSerial,
+    createdAt: tenant.createdAt,
+    agentCreator: input.agentCreator ?? {
+      agentName: '',
+      agentRole: '',
+      promptText: '',
+      sourceChannel: input.activateImmediately === false ? 'admin_panel' : 'signup_page',
+      authMethod: input.ownerUid ? 'google' : 'email',
+    },
+  });
+  store.superAdminNotifications.unshift(adminNotification);
+  if (store.superAdminNotifications.length > 100) {
+    store.superAdminNotifications = store.superAdminNotifications.slice(0, 100);
   }
 
   recordTenantTelemetry(
@@ -1165,6 +1246,33 @@ export function provisionTenant(input: {
   );
   notifyStoreChanged();
   return tenant;
+}
+
+export function getSuperAdminNotifications(): SuperAdminTenantNotification[] {
+  return store.superAdminNotifications;
+}
+
+export function markSuperAdminNotificationsRead(
+  notificationId?: string,
+): SuperAdminTenantNotification[] {
+  store.superAdminNotifications = markNotificationsRead(
+    store.superAdminNotifications,
+    notificationId,
+  );
+  persistTenantsState();
+  notifyStoreChanged();
+  return store.superAdminNotifications;
+}
+
+export function dismissSuperAdminNotification(
+  notificationId: string,
+): SuperAdminTenantNotification[] {
+  store.superAdminNotifications = store.superAdminNotifications.filter(
+    (item) => item.id !== notificationId,
+  );
+  persistTenantsState();
+  notifyStoreChanged();
+  return store.superAdminNotifications;
 }
 
 export function getTenantWhatsAppBotMode(tenantId: string): WhatsAppBotModeConfig {
@@ -2150,8 +2258,8 @@ export function getTenantCatalogConfig(tenantId: string): CatalogSalesConfig {
 
 export function getTenantCatalogItems(tenantId: string): CatalogProduct[] {
   const tenant = store.tenants.find((t) => t.id === tenantId) ?? getActiveTenant();
-  if (!tenant.catalogItems || tenant.catalogItems.length === 0) {
-    tenant.catalogItems = createSeedCatalogForNiche(tenant.nicheId);
+  if (!Array.isArray(tenant.catalogItems)) {
+    tenant.catalogItems = [];
   }
   return tenant.catalogItems;
 }

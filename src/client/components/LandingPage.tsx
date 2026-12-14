@@ -60,6 +60,7 @@ import { CookieConsentBanner } from './CookieConsentBanner';
 import { MascotCursorGuide, type MascotArrivalInfo } from './MascotCursorGuide';
 import { LandingFollowUpExact } from './LandingFollowUpExact';
 import { OnboardingModalPopover } from './OnboardingModalPopover';
+import { ThemeToggleButton } from './ThemeProvider';
 import type { WhatsAppBotModeUpdateInput } from '../../shared/whatsappBotMode';
 
 interface LandingPageProps {
@@ -78,6 +79,7 @@ interface LandingPageProps {
   }) => Promise<void>;
   onOpenSignup: () => void;
   onOpenWorkspace: () => void;
+  onOpenAgentSalesPage?: () => void;
   onNavigatePage: (path: PublicVerticalPath) => void;
 }
 
@@ -154,38 +156,38 @@ const ACCENT_STYLES: Record<
   }
 > = {
   emerald: {
-    brandText: 'text-emerald-600',
-    primaryBtn: 'bg-emerald-600 hover:bg-emerald-700',
-    badgeWrap: 'bg-emerald-100/90 text-slate-950',
+    brandText: 'text-emerald-600 dark:text-emerald-400',
+    primaryBtn: 'bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-500 dark:hover:bg-emerald-400 dark:text-slate-950',
+    badgeWrap: 'bg-emerald-100/90 text-slate-950 dark:bg-emerald-500/20 dark:text-emerald-200 dark:ring-1 dark:ring-emerald-500/30',
     badgeDot: 'bg-emerald-500 ring-emerald-500/25',
-    secondaryTintBtn: 'text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border-emerald-200/80',
+    secondaryTintBtn: 'text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border-emerald-200/80 dark:text-emerald-300 dark:bg-emerald-500/10 dark:hover:bg-emerald-500/20 dark:border-emerald-500/30',
     bannerBg: 'bg-emerald-900 text-emerald-50',
     bannerBtn: 'bg-emerald-500 hover:bg-emerald-400 text-slate-950',
   },
   blue: {
-    brandText: 'text-blue-600',
+    brandText: 'text-blue-600 dark:text-blue-400',
     primaryBtn: 'bg-blue-600 hover:bg-blue-700',
-    badgeWrap: 'bg-blue-100/90 text-slate-950',
+    badgeWrap: 'bg-blue-100/90 text-slate-950 dark:bg-blue-500/20 dark:text-blue-200',
     badgeDot: 'bg-blue-500 ring-blue-500/25',
-    secondaryTintBtn: 'text-blue-800 bg-blue-50 hover:bg-blue-100 border-blue-200/80',
+    secondaryTintBtn: 'text-blue-800 bg-blue-50 hover:bg-blue-100 border-blue-200/80 dark:text-blue-300 dark:bg-blue-500/10 dark:border-blue-500/30',
     bannerBg: 'bg-blue-950 text-blue-50',
     bannerBtn: 'bg-blue-400 hover:bg-blue-300 text-slate-950',
   },
   violet: {
-    brandText: 'text-violet-600',
+    brandText: 'text-violet-600 dark:text-violet-400',
     primaryBtn: 'bg-violet-600 hover:bg-violet-700',
-    badgeWrap: 'bg-violet-100/90 text-slate-950',
+    badgeWrap: 'bg-violet-100/90 text-slate-950 dark:bg-violet-500/20 dark:text-violet-200',
     badgeDot: 'bg-violet-500 ring-violet-500/25',
-    secondaryTintBtn: 'text-violet-800 bg-violet-50 hover:bg-violet-100 border-violet-200/80',
+    secondaryTintBtn: 'text-violet-800 bg-violet-50 hover:bg-violet-100 border-violet-200/80 dark:text-violet-300 dark:bg-violet-500/10 dark:border-violet-500/30',
     bannerBg: 'bg-violet-950 text-violet-50',
     bannerBtn: 'bg-violet-400 hover:bg-violet-300 text-slate-950',
   },
   slate: {
-    brandText: 'text-slate-700',
-    primaryBtn: 'bg-slate-900 hover:bg-slate-800',
-    badgeWrap: 'bg-slate-200/90 text-slate-950',
-    badgeDot: 'bg-slate-700 ring-slate-700/25',
-    secondaryTintBtn: 'text-slate-800 bg-slate-100 hover:bg-slate-200 border-slate-300',
+    brandText: 'text-slate-700 dark:text-slate-200',
+    primaryBtn: 'bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:hover:bg-white dark:text-slate-950',
+    badgeWrap: 'bg-slate-200/90 text-slate-950 dark:bg-slate-800 dark:text-slate-100',
+    badgeDot: 'bg-slate-700 dark:bg-slate-300 ring-slate-700/25',
+    secondaryTintBtn: 'text-slate-800 bg-slate-100 hover:bg-slate-200 border-slate-300 dark:text-slate-200 dark:bg-slate-800 dark:border-slate-700',
     bannerBg: 'bg-slate-900 text-slate-50',
     bannerBtn: 'bg-white hover:bg-slate-100 text-slate-950',
   },
@@ -197,6 +199,7 @@ export function LandingPage({
   onProvisionTenant,
   onOpenSignup,
   onOpenWorkspace,
+  onOpenAgentSalesPage,
   onNavigatePage,
 }: LandingPageProps) {
   const { consent, updateConsent } = useSiteAnalyticsTracker('/', true);
@@ -385,7 +388,7 @@ export function LandingPage({
 
   return (
     <div className="antialiased">
-    <div className="min-h-screen bg-white text-slate-900">
+    <div className="min-h-screen bg-white dark:bg-[#090e1a] text-slate-900 dark:text-slate-100 transition-colors duration-200">
       {/* Optional Studio Announcement Bar */}
       {siteContent.announcementBannerEnabled && (
         <div className={`${accent.bannerBg} px-4 py-2 text-xs`}>
@@ -403,24 +406,24 @@ export function LandingPage({
       )}
 
       {/* Strict 3-Zone Top Bar */}
-      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200/80">
-        <div className="max-w-6xl mx-auto h-16 px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-8">
+      <header className="sticky top-0 z-30 bg-white/95 dark:bg-[#0b1120]/90 backdrop-blur border-b border-slate-200/80 dark:border-slate-800/90 transition-colors duration-200">
+        <div className="max-w-6xl mx-auto h-16 px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4 sm:gap-8">
           <a
             href="#home"
             className="text-xl font-extrabold tracking-tight whitespace-nowrap shrink-0"
           >
             <span className={accent.brandText}>{siteContent.brandHighlight}</span>
-            <span className="text-slate-900">{siteContent.brandRest}</span>
+            <span className="text-slate-900 dark:text-white">{siteContent.brandRest}</span>
           </a>
 
           <nav
             aria-label="Navegação principal"
-            className="hidden md:flex items-center gap-7 text-sm font-medium text-slate-600"
+            className="hidden md:flex items-center gap-7 text-sm font-medium text-slate-600 dark:text-slate-300"
           >
             {vis.howToConnect && (
               <a
                 href="#how-to-connect"
-                className="hover:text-emerald-700 transition-colors whitespace-nowrap shrink-0"
+                className="hover:text-emerald-700 dark:hover:text-emerald-400 transition-colors whitespace-nowrap shrink-0"
               >
                 Como Usar
               </a>
@@ -428,7 +431,7 @@ export function LandingPage({
             {vis.videos && (
               <a
                 href="#video-section"
-                className="hover:text-emerald-700 transition-colors whitespace-nowrap shrink-0"
+                className="hover:text-emerald-700 dark:hover:text-emerald-400 transition-colors whitespace-nowrap shrink-0"
               >
                 Vídeos
               </a>
@@ -436,7 +439,7 @@ export function LandingPage({
             {vis.segments && (
               <a
                 href="#iniciar-tenant"
-                className="hover:text-emerald-700 transition-colors whitespace-nowrap shrink-0"
+                className="hover:text-emerald-700 dark:hover:text-emerald-400 transition-colors whitespace-nowrap shrink-0"
               >
                 Segmentos
               </a>
@@ -444,7 +447,7 @@ export function LandingPage({
             {vis.pricing && (
               <a
                 href="#pricing"
-                className="hover:text-emerald-700 transition-colors whitespace-nowrap shrink-0"
+                className="hover:text-emerald-700 dark:hover:text-emerald-400 transition-colors whitespace-nowrap shrink-0"
               >
                 Preços
               </a>
@@ -452,14 +455,15 @@ export function LandingPage({
             {vis.faq && (
               <a
                 href="#faq"
-                className="hover:text-emerald-700 transition-colors whitespace-nowrap shrink-0"
+                className="hover:text-emerald-700 dark:hover:text-emerald-400 transition-colors whitespace-nowrap shrink-0"
               >
                 FAQ
               </a>
             )}
           </nav>
 
-          <div className="flex items-center shrink-0">
+          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+            <ThemeToggleButton variant="header" />
             <button
               type="button"
               data-track-id="cta-header-comecar-agora"
@@ -473,7 +477,7 @@ export function LandingPage({
                   sectionId: 'header',
                 })
               }
-              className={`inline-flex items-center gap-1.5 px-5 py-2.5 text-xs sm:text-sm font-semibold text-white rounded-xl shadow-xs transition-all whitespace-nowrap shrink-0 cursor-pointer ${accent.primaryBtn}`}
+              className={`inline-flex items-center gap-1.5 px-4 sm:px-5 py-2.5 text-xs sm:text-sm font-semibold text-white rounded-xl shadow-xs transition-all whitespace-nowrap shrink-0 cursor-pointer ${accent.primaryBtn}`}
             >
               <span>{siteContent.headerCtaLabel}</span>
               <ChevronRight className="w-4 h-4 shrink-0" aria-hidden="true" />
@@ -484,10 +488,10 @@ export function LandingPage({
 
       <main>
         {/* 1. Centered Hero + Synchronized Interactive App Tour + Clean 6-Column Borderless Strip */}
-        <section id="home" className="scroll-mt-16 bg-white pt-10 pb-14 lg:pt-14 lg:pb-20">
+        <section id="home" className="scroll-mt-16 bg-white dark:bg-[#090e1a] pt-10 pb-14 lg:pt-14 lg:pb-20 transition-colors duration-200">
           <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
             <div className="max-w-5xl mx-auto text-center space-y-5">
-              <h1 className="text-[clamp(2.1rem,4.3vw,3.55rem)] font-extrabold tracking-tight text-slate-950 leading-[1.15]">
+              <h1 className="text-[clamp(2.1rem,4.3vw,3.55rem)] font-extrabold tracking-tight text-slate-950 dark:text-white leading-[1.15]">
                 {siteContent.heroTitlePrefix}
                 <br className="hidden md:block" />{' '}
                 <span
@@ -502,7 +506,7 @@ export function LandingPage({
                 {siteContent.heroTitleSuffix}
               </h1>
 
-              <p className="text-base sm:text-lg text-slate-600 leading-relaxed max-w-2xl mx-auto">
+              <p className="text-base sm:text-lg text-slate-600 dark:text-slate-300 leading-relaxed max-w-2xl mx-auto">
                 {siteContent.heroSubtitle}
               </p>
 
@@ -524,12 +528,23 @@ export function LandingPage({
                 >
                   {siteContent.primaryCtaLabel}
                 </button>
+                {onOpenAgentSalesPage && (
+                  <button
+                    type="button"
+                    data-testid="landing-open-agent-sales-btn"
+                    onClick={onOpenAgentSalesPage}
+                    className="inline-flex items-center gap-2 px-6 py-3 text-sm font-semibold text-white bg-slate-900 hover:bg-slate-800 dark:bg-slate-800 dark:hover:bg-slate-700 dark:border dark:border-slate-700 rounded-xl shadow-sm transition-colors whitespace-nowrap cursor-pointer"
+                  >
+                    <Sparkles className="w-4 h-4 text-[#00bc7d]" />
+                    Criar Agente com IA
+                  </button>
+                )}
                 <button
                   type="button"
                   data-track-id="cta-hero-abrir-painel"
                   onClick={onOpenWorkspace}
                   title={activeTenantName ? `Abrir painel de ${activeTenantName}` : 'Abrir Painel'}
-                  className="px-6 py-3 text-sm font-semibold text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 rounded-xl transition-colors whitespace-nowrap cursor-pointer"
+                  className="px-6 py-3 text-sm font-semibold text-slate-800 dark:text-slate-100 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-xl transition-colors whitespace-nowrap cursor-pointer"
                 >
                   {siteContent.secondaryCtaLabel}
                 </button>
@@ -552,13 +567,13 @@ export function LandingPage({
                     <button
                       type="button"
                       onClick={() => scrollToSection('how-to-connect')}
-                      className="text-sm font-semibold text-emerald-700 hover:text-emerald-800 hover:underline cursor-pointer"
+                      className="text-sm font-semibold text-emerald-700 dark:text-emerald-400 hover:text-emerald-800 dark:hover:text-emerald-300 hover:underline cursor-pointer"
                     >
                       Como Funciona?
                     </button>
                   </p>
                 )}
-                <p className="text-xs sm:text-sm text-slate-500">
+                <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
                   {siteContent.trustStripText}
                 </p>
               </div>
@@ -570,11 +585,11 @@ export function LandingPage({
             </div>
 
             {/* Clean 6-Column Borderless Strip matching ozapgpt.com.br */}
-            <ul className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-y-6 pt-6 border-t border-slate-200/80 lg:divide-x lg:divide-slate-200/80 text-center">
+            <ul className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-y-6 pt-6 border-t border-slate-200/80 dark:border-slate-800 lg:divide-x lg:divide-slate-200/80 dark:lg:divide-slate-800 text-center">
               {HERO_HIGHLIGHTS.map((item) => (
                 <li key={item.title} className="px-3 space-y-1">
-                  <h2 className="text-xs sm:text-sm font-bold text-slate-900">{item.title}</h2>
-                  <p className="text-xs text-slate-500 leading-relaxed">{item.desc}</p>
+                  <h2 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-slate-100">{item.title}</h2>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">{item.desc}</p>
                 </li>
               ))}
             </ul>
@@ -657,24 +672,24 @@ export function LandingPage({
         {vis.segments && (
         <section
           id="iniciar-tenant"
-          className="scroll-mt-16 bg-white border-b border-slate-200/80 py-16 lg:py-24"
+          className="scroll-mt-16 bg-white dark:bg-[#090e1a] border-b border-slate-200/80 dark:border-slate-800 py-16 lg:py-24 transition-colors duration-200"
         >
           <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
             <div className="max-w-2xl space-y-2.5">
-              <p className="text-xs font-semibold text-emerald-700">
+              <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
                 Comece agora em menos de 1 minuto
               </p>
-              <h2 className="text-3xl sm:text-4xl font-bold tracking-tight text-slate-950 [text-wrap:balance]">
+              <h2 className="text-3xl sm:text-4xl font-bold tracking-tight text-slate-950 dark:text-white [text-wrap:balance]">
                 Escolha seu segmento e crie seu ambiente WhatsApp IA
               </h2>
-              <p className="text-base text-slate-600 leading-relaxed">
+              <p className="text-base text-slate-600 dark:text-slate-300 leading-relaxed">
                 Seu tenant já nasce configurado com CRM, catálogo, modelos de mensagem e varredura
                 do site e redes da sua empresa.
               </p>
             </div>
 
             <div
-              className="flex flex-nowrap sm:flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-xl max-w-full overflow-x-auto"
+              className="flex flex-nowrap sm:flex-wrap items-center gap-1 p-1 bg-slate-100 dark:bg-slate-900 border border-transparent dark:border-slate-800 rounded-xl max-w-full overflow-x-auto"
               role="tablist"
               aria-label="Filtrar nichos por setor"
             >
@@ -687,8 +702,8 @@ export function LandingPage({
                   onClick={() => setSectorFilter(sec)}
                   className={`px-3.5 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     sectorFilter === sec
-                      ? 'bg-white text-slate-900 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
+                      ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                   }`}
                 >
                   {sec === 'todos' ? 'Todos os setores' : sec}
@@ -707,16 +722,16 @@ export function LandingPage({
                       type="button"
                       onClick={() => setSelectedNicheId(niche.id)}
                       aria-pressed={isSelected}
-                      className={`text-left bg-white border rounded-xl p-4 space-y-2 transition-colors cursor-pointer ${
+                      className={`text-left bg-white dark:bg-slate-900/90 border rounded-xl p-4 space-y-2 transition-colors cursor-pointer ${
                         isSelected
-                          ? 'border-emerald-600 ring-1 ring-emerald-600/20 bg-emerald-50/30'
-                          : 'border-slate-200 hover:border-slate-300'
+                          ? 'border-emerald-600 dark:border-emerald-500 ring-1 ring-emerald-600/20 bg-emerald-50/30 dark:bg-emerald-500/10'
+                          : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
                       }`}
                     >
-                      <div className="flex items-center justify-between gap-2 text-xs text-slate-500">
+                      <div className="flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
                         <span>{niche.sector}</span>
                         {isSelected && (
-                          <span className="text-emerald-700 font-semibold inline-flex items-center gap-1">
+                          <span className="text-emerald-700 dark:text-emerald-400 font-semibold inline-flex items-center gap-1">
                             <Check className="w-3.5 h-3.5" />
                             Selecionado
                           </span>
@@ -724,8 +739,8 @@ export function LandingPage({
                       </div>
 
                       <div>
-                        <h3 className="text-sm font-bold text-slate-900">{niche.name}</h3>
-                        <p className="mt-0.5 text-xs text-slate-600 leading-relaxed line-clamp-2">
+                        <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">{niche.name}</h3>
+                        <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-400 leading-relaxed line-clamp-2">
                           {niche.tagline}
                         </p>
                       </div>
@@ -735,15 +750,15 @@ export function LandingPage({
               </div>
 
               {/* Right: Tenant Provisioning Form + Company Intelligence Scanner */}
-              <div className="lg:col-span-5 lg:sticky lg:top-24 bg-slate-50/70 border border-slate-200 rounded-2xl p-6 space-y-5">
-                <div className="space-y-1 pb-4 border-b border-slate-200 flex items-start justify-between gap-3">
+              <div className="lg:col-span-5 lg:sticky lg:top-24 bg-slate-50/70 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 space-y-5">
+                <div className="space-y-1 pb-4 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3">
                   <div>
-                    <p className="text-xs font-medium text-emerald-700">Ambiente selecionado</p>
-                    <h3 className="text-lg font-bold text-slate-900">
+                    <p className="text-xs font-medium text-emerald-700 dark:text-emerald-400">Ambiente selecionado</p>
+                    <h3 className="text-lg font-bold text-slate-900 dark:text-white">
                       {selectedNiche?.name ?? 'Selecione um nicho'}
                     </h3>
                     {selectedNiche && (
-                      <p className="text-xs text-slate-500">
+                      <p className="text-xs text-slate-500 dark:text-slate-400">
                         {selectedNiche.categories.map((c) => c.label).join(' · ')}
                       </p>
                     )}
@@ -762,7 +777,7 @@ export function LandingPage({
                   <div className="space-y-1">
                     <label
                       htmlFor="signup-company"
-                      className="block text-xs font-medium text-slate-700"
+                      className="block text-xs font-medium text-slate-700 dark:text-slate-300"
                     >
                       Nome da empresa
                     </label>
@@ -777,7 +792,7 @@ export function LandingPage({
                           ? `Ex: ${selectedNiche.name.split('&')[0]?.trim()} Prime`
                           : 'Ex: Clínica Sorriso'
                       }
-                      className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                      className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                     />
                   </div>
 
@@ -785,7 +800,7 @@ export function LandingPage({
                     <div className="space-y-1">
                       <label
                         htmlFor="signup-owner"
-                        className="block text-xs font-medium text-slate-700"
+                        className="block text-xs font-medium text-slate-700 dark:text-slate-300"
                       >
                         Responsável
                       </label>
@@ -796,13 +811,13 @@ export function LandingPage({
                         value={ownerName}
                         onChange={(e) => setOwnerName(e.target.value)}
                         placeholder="Seu nome completo"
-                        className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                        className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                       />
                     </div>
                     <div className="space-y-1">
                       <label
                         htmlFor="signup-phone"
-                        className="block text-xs font-medium text-slate-700"
+                        className="block text-xs font-medium text-slate-700 dark:text-slate-300"
                       >
                         WhatsApp comercial
                       </label>
@@ -813,7 +828,7 @@ export function LandingPage({
                         value={ownerPhone}
                         onChange={(e) => setOwnerPhone(e.target.value)}
                         placeholder="(11) 99999-8888"
-                        className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                        className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                       />
                     </div>
                   </div>
@@ -821,7 +836,7 @@ export function LandingPage({
                   <div className="space-y-1">
                     <label
                       htmlFor="signup-email"
-                      className="block text-xs font-medium text-slate-700"
+                      className="block text-xs font-medium text-slate-700 dark:text-slate-300"
                     >
                       E-mail corporativo
                     </label>
@@ -832,14 +847,14 @@ export function LandingPage({
                       value={ownerEmail}
                       onChange={(e) => setOwnerEmail(e.target.value)}
                       placeholder="contato@suaempresa.com.br"
-                      className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                      className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                     />
                   </div>
 
                   <div className="space-y-1">
                     <label
                       htmlFor="signup-plan"
-                      className="block text-xs font-medium text-slate-700"
+                      className="block text-xs font-medium text-slate-700 dark:text-slate-300"
                     >
                       Licença inicial
                     </label>
@@ -847,7 +862,7 @@ export function LandingPage({
                       id="signup-plan"
                       value={planId}
                       onChange={(e) => setPlanId(e.target.value as PlanId)}
-                      className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                      className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                     >
                       <option value="trial">Trial 14 dias — R$ 0 (300 msgs, 1 WhatsApp)</option>
                       <option value="starter">Starter — R$ 197/mês (2.500 msgs, 1 WhatsApp)</option>
@@ -869,7 +884,7 @@ export function LandingPage({
                   {formError && (
                     <p
                       role="alert"
-                      className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2"
+                      className="text-xs text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900/60 rounded-lg px-3 py-2"
                     >
                       {formError}
                     </p>
@@ -886,7 +901,7 @@ export function LandingPage({
                     <ArrowRight className="w-4 h-4" />
                   </button>
 
-                  <p className="text-xs text-slate-500">
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
                     Licença imediata ({PLAN_SPECS[planId].maxSessions} sessão(ões) ·{' '}
                     {PLAN_SPECS[planId].monthlyMessagesLimit.toLocaleString('pt-BR')} msgs/mês).
                   </p>
@@ -897,19 +912,19 @@ export function LandingPage({
             {/* Dedicated standalone pages directory: 6 Regulated Areas + Exclusive E-commerce */}
             <div
               data-testid="regulated-verticals-directory"
-              className="pt-8 border-t border-slate-200/80 space-y-6"
+              className="pt-8 border-t border-slate-200/80 dark:border-slate-800 space-y-6"
             >
               <div className="flex flex-col md:flex-row md:items-end justify-between gap-3">
                 <div className="space-y-1">
-                  <p className="text-xs font-semibold text-emerald-700">
+                  <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
                     Apresentações exclusivas por área
                   </p>
-                  <h3 className="text-lg sm:text-xl font-bold tracking-tight text-slate-950">
+                  <h3 className="text-lg sm:text-xl font-bold tracking-tight text-slate-950 dark:text-white">
                     O ZapSaaSPro funciona para todos os negócios. Precisa de uma página exclusiva
                     para área regulada?
                   </h3>
                 </div>
-                <p className="text-xs text-slate-500 max-w-sm">
+                <p className="text-xs text-slate-500 dark:text-slate-400 max-w-sm">
                   Cada vertical abaixo possui página própria com roteiros aderentes ao conselho da
                   classe, simulador de conversas e calculadora de retorno.
                 </p>
@@ -927,25 +942,25 @@ export function LandingPage({
                         e.preventDefault();
                         onNavigatePage(vertical.path);
                       }}
-                      className="group bg-white hover:bg-emerald-50/40 border border-slate-200 hover:border-emerald-300 rounded-xl p-4 flex flex-col justify-between gap-2.5 transition-all"
+                      className="group bg-white dark:bg-slate-900/90 hover:bg-emerald-50/40 dark:hover:bg-slate-800/90 border border-slate-200 dark:border-slate-800 hover:border-emerald-300 dark:hover:border-emerald-500/40 rounded-xl p-4 flex flex-col justify-between gap-2.5 transition-all"
                     >
                       <div className="flex items-start justify-between gap-3">
                         <div className="flex items-center gap-2.5 min-w-0">
-                          <span className="w-8 h-8 rounded-lg bg-emerald-50 border border-emerald-200/70 text-emerald-700 flex items-center justify-center shrink-0">
+                          <span className="w-8 h-8 rounded-lg bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200/70 dark:border-emerald-500/30 text-emerald-700 dark:text-emerald-400 flex items-center justify-center shrink-0">
                             <VerticalIcon className="w-4 h-4" />
                           </span>
                           <div className="min-w-0">
-                            <p className="text-sm font-bold text-slate-950 group-hover:text-emerald-800 transition-colors truncate">
+                            <p className="text-sm font-bold text-slate-950 dark:text-slate-100 group-hover:text-emerald-800 dark:group-hover:text-emerald-300 transition-colors truncate">
                               Para {vertical.shortLabel}
                             </p>
-                            <p className="text-[11px] font-medium text-emerald-700 truncate">
+                            <p className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400 truncate">
                               {vertical.councilTag}
                             </p>
                           </div>
                         </div>
-                        <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-emerald-700 group-hover:translate-x-0.5 transition-all shrink-0 mt-1" />
+                        <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-emerald-700 dark:group-hover:text-emerald-400 group-hover:translate-x-0.5 transition-all shrink-0 mt-1" />
                       </div>
-                      <p className="text-xs text-slate-600 leading-relaxed">{vertical.tagline}</p>
+                      <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">{vertical.tagline}</p>
                     </a>
                   );
                 })}
@@ -992,13 +1007,13 @@ export function LandingPage({
 
         {/* 11. Planos e Preços with Annual/Monthly Toggle */}
         {vis.pricing && (
-        <section id="pricing" className="scroll-mt-16 bg-white py-16 lg:py-24">
+        <section id="pricing" className="scroll-mt-16 bg-white dark:bg-[#090e1a] py-16 lg:py-24 transition-colors duration-200">
           <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
             <div className="text-center max-w-2xl mx-auto space-y-4">
-              <h2 className="text-3xl sm:text-4xl font-bold tracking-tight text-slate-950">
+              <h2 className="text-3xl sm:text-4xl font-bold tracking-tight text-slate-950 dark:text-white">
                 Escolha o plano ideal para sua operação
               </h2>
-              <p className="text-base text-slate-600">
+              <p className="text-base text-slate-600 dark:text-slate-300">
                 Comece grátis por 14 dias e faça upgrade quando precisar de mais conexões e volume.
               </p>
 
@@ -1007,7 +1022,7 @@ export function LandingPage({
                 <div
                   role="tablist"
                   aria-label="Ciclo de cobrança"
-                  className="inline-flex items-center gap-1 p-1 bg-slate-100 border border-slate-200 rounded-xl"
+                  className="inline-flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl"
                 >
                   <button
                     type="button"
@@ -1017,7 +1032,7 @@ export function LandingPage({
                     className={`px-4 py-1.5 text-xs font-semibold rounded-lg transition-all cursor-pointer ${
                       billingCycle === 'annual'
                         ? 'bg-emerald-600 text-white shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                     }`}
                   >
                     Anual (20% de desconto)
@@ -1030,7 +1045,7 @@ export function LandingPage({
                     className={`px-4 py-1.5 text-xs font-semibold rounded-lg transition-all cursor-pointer ${
                       billingCycle === 'monthly'
                         ? 'bg-emerald-600 text-white shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                     }`}
                   >
                     Mensal
@@ -1049,44 +1064,44 @@ export function LandingPage({
                 return (
                   <article
                     key={plan.id}
-                    className={`bg-white rounded-2xl p-6 sm:p-7 flex flex-col justify-between gap-6 border transition-all ${
+                    className={`bg-white dark:bg-slate-900/90 rounded-2xl p-6 sm:p-7 flex flex-col justify-between gap-6 border transition-all ${
                       plan.recommended
-                        ? 'border-emerald-600 ring-1 ring-emerald-600 shadow-lg shadow-emerald-900/5'
-                        : 'border-slate-200'
+                        ? 'border-emerald-600 dark:border-emerald-500 ring-1 ring-emerald-600 dark:ring-emerald-500 shadow-lg shadow-emerald-900/5'
+                        : 'border-slate-200 dark:border-slate-800'
                     }`}
                   >
                     <div className="space-y-4">
                       <div className="flex items-center justify-between gap-2">
-                        <h3 className="text-lg font-bold text-slate-900">{plan.name}</h3>
+                        <h3 className="text-lg font-bold text-slate-900 dark:text-white">{plan.name}</h3>
                         {plan.recommended && (
-                          <span className="text-xs font-semibold text-emerald-700">
+                          <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
                             Mais escolhido
                           </span>
                         )}
                       </div>
-                      <p className="text-sm text-slate-600">{plan.audience}</p>
-                      <div className="pt-2 border-t border-slate-100">
+                      <p className="text-sm text-slate-600 dark:text-slate-400">{plan.audience}</p>
+                      <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
                         {billingCycle === 'annual' && (
-                          <p className="text-xs text-slate-400 line-through font-mono">
+                          <p className="text-xs text-slate-400 dark:text-slate-500 line-through font-mono">
                             {formatBRL(plan.monthlyPriceBRL)}/mês
                           </p>
                         )}
-                        <span className="text-3xl sm:text-4xl font-extrabold text-slate-900 font-mono tabular-nums">
+                        <span className="text-3xl sm:text-4xl font-extrabold text-slate-900 dark:text-white font-mono tabular-nums">
                           {formatBRL(effectivePrice)}
                         </span>
-                        <span className="text-xs text-slate-500"> / mês</span>
+                        <span className="text-xs text-slate-500 dark:text-slate-400"> / mês</span>
                       </div>
 
-                      <p className="text-xs text-slate-500 font-mono tabular-nums">
+                      <p className="text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">
                         Até {plan.maxSessions} WhatsApp ·{' '}
                         {plan.monthlyMessagesLimit.toLocaleString('pt-BR')} msgs/mês ·{' '}
                         {plan.monthlyAudioLimit.toLocaleString('pt-BR')} áudios
                       </p>
 
-                      <ul className="space-y-2.5 pt-2 text-sm text-slate-700">
+                      <ul className="space-y-2.5 pt-2 text-sm text-slate-700 dark:text-slate-300">
                         {plan.highlights.map((item) => (
                           <li key={item} className="flex items-start gap-2">
-                            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                            <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
                             <span>{item}</span>
                           </li>
                         ))}
@@ -1099,7 +1114,7 @@ export function LandingPage({
                       className={`w-full py-3 px-4 text-sm font-semibold rounded-xl transition-colors whitespace-nowrap cursor-pointer ${
                         plan.recommended
                           ? 'bg-emerald-600 text-white hover:bg-emerald-700'
-                          : 'bg-slate-900 text-white hover:bg-slate-800'
+                          : 'bg-slate-900 dark:bg-slate-800 text-white hover:bg-slate-800 dark:hover:bg-slate-700'
                       }`}
                     >
                       Começar com {plan.name}
@@ -1110,30 +1125,30 @@ export function LandingPage({
             </div>
 
             {/* 3 Trust Guarantees matching ozapgpt.com.br */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 pt-8 border-t border-slate-200">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 pt-8 border-t border-slate-200 dark:border-slate-800">
               <div className="flex items-start gap-3">
-                <Lock className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+                <Lock className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
                 <div>
-                  <h3 className="text-sm font-bold text-slate-900">Pagamento Seguro</h3>
-                  <p className="text-xs text-slate-600 mt-0.5">
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">Pagamento Seguro</h3>
+                  <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
                     Checkout protegido com Stripe, MercadoPago e PIX instantâneo.
                   </p>
                 </div>
               </div>
               <div className="flex items-start gap-3">
-                <Zap className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+                <Zap className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
                 <div>
-                  <h3 className="text-sm font-bold text-slate-900">Acesso Imediato</h3>
-                  <p className="text-xs text-slate-600 mt-0.5">
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">Acesso Imediato</h3>
+                  <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
                     Seu tenant e licença são ativados automaticamente na hora.
                   </p>
                 </div>
               </div>
               <div className="flex items-start gap-3">
-                <ShieldCheck className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+                <ShieldCheck className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
                 <div>
-                  <h3 className="text-sm font-bold text-slate-900">Satisfação Garantida</h3>
-                  <p className="text-xs text-slate-600 mt-0.5">
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">Satisfação Garantida</h3>
+                  <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
                     Teste 14 dias sem compromisso e cancele quando quiser.
                   </p>
                 </div>
@@ -1151,25 +1166,25 @@ export function LandingPage({
       </main>
 
       {/* Quiet Footer */}
-      <footer className="bg-white border-t border-slate-200">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-10 flex flex-col md:flex-row items-center justify-between gap-6 text-xs text-slate-500">
+      <footer className="bg-white dark:bg-[#0b1120] border-t border-slate-200 dark:border-slate-800 transition-colors duration-200">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-10 flex flex-col md:flex-row items-center justify-between gap-6 text-xs text-slate-500 dark:text-slate-400">
           <div className="flex flex-wrap items-center justify-center md:justify-start gap-3">
             <span className="text-base font-extrabold tracking-tight">
               <span className={accent.brandText}>{siteContent.brandHighlight}</span>
-              <span className="text-slate-900">{siteContent.brandRest}</span>
+              <span className="text-slate-900 dark:text-white">{siteContent.brandRest}</span>
             </span>
             <span aria-hidden="true">·</span>
             <span>{siteContent.customFooterNote}</span>
           </div>
 
           <div className="flex flex-wrap items-center justify-center gap-6 font-medium">
-            <a href="#home" className="hover:text-slate-900 transition-colors">
+            <a href="#home" className="hover:text-slate-900 dark:hover:text-white transition-colors">
               Início
             </a>
-            <a href="#how-to-connect" className="hover:text-slate-900 transition-colors">
+            <a href="#how-to-connect" className="hover:text-slate-900 dark:hover:text-white transition-colors">
               Como Usar
             </a>
-            <a href="#video-section" className="hover:text-slate-900 transition-colors">
+            <a href="#video-section" className="hover:text-slate-900 dark:hover:text-white transition-colors">
               Vídeos
             </a>
             <a
@@ -1179,7 +1194,7 @@ export function LandingPage({
                 e.preventDefault();
                 onNavigatePage('/advogados');
               }}
-              className="hover:text-slate-900 transition-colors"
+              className="hover:text-slate-900 dark:hover:text-white transition-colors"
             >
               Advogados
             </a>
@@ -1190,7 +1205,7 @@ export function LandingPage({
                 e.preventDefault();
                 onNavigatePage('/dentistas');
               }}
-              className="hover:text-slate-900 transition-colors"
+              className="hover:text-slate-900 dark:hover:text-white transition-colors"
             >
               Dentistas
             </a>
@@ -1201,7 +1216,7 @@ export function LandingPage({
                 e.preventDefault();
                 onNavigatePage('/medicos');
               }}
-              className="hover:text-slate-900 transition-colors"
+              className="hover:text-slate-900 dark:hover:text-white transition-colors"
             >
               Médicos
             </a>
@@ -1212,7 +1227,7 @@ export function LandingPage({
                 e.preventDefault();
                 onNavigatePage('/contadores');
               }}
-              className="hover:text-slate-900 transition-colors"
+              className="hover:text-slate-900 dark:hover:text-white transition-colors"
             >
               Contadores
             </a>
@@ -1223,7 +1238,7 @@ export function LandingPage({
                 e.preventDefault();
                 onNavigatePage('/imobiliarias');
               }}
-              className="hover:text-slate-900 transition-colors"
+              className="hover:text-slate-900 dark:hover:text-white transition-colors"
             >
               Imobiliárias
             </a>
@@ -1234,7 +1249,7 @@ export function LandingPage({
                 e.preventDefault();
                 onNavigatePage('/estetica');
               }}
-              className="hover:text-slate-900 transition-colors"
+              className="hover:text-slate-900 dark:hover:text-white transition-colors"
             >
               Estética
             </a>
@@ -1245,20 +1260,20 @@ export function LandingPage({
                 e.preventDefault();
                 onNavigatePage('/ecommerce');
               }}
-              className="font-semibold text-emerald-700 hover:text-emerald-800 transition-colors"
+              className="font-semibold text-emerald-700 dark:text-emerald-400 hover:text-emerald-800 dark:hover:text-emerald-300 transition-colors"
             >
               E-commerce
             </a>
-            <a href="#pricing" className="hover:text-slate-900 transition-colors">
+            <a href="#pricing" className="hover:text-slate-900 dark:hover:text-white transition-colors">
               Preços
             </a>
-            <a href="#faq" className="hover:text-slate-900 transition-colors">
+            <a href="#faq" className="hover:text-slate-900 dark:hover:text-white transition-colors">
               FAQ
             </a>
             <button
               type="button"
               onClick={onOpenWorkspace}
-              className="text-emerald-700 hover:text-emerald-800 transition-colors cursor-pointer"
+              className="text-emerald-700 dark:text-emerald-400 hover:text-emerald-800 dark:hover:text-emerald-300 transition-colors cursor-pointer"
             >
               Acessar meu Painel
             </button>

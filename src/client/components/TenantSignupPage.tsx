@@ -7,6 +7,7 @@ import {
 } from '../../shared/simpleSignup';
 import { useFirebaseAuth } from './FirebaseAuthProvider';
 import { MascotDuo } from './BrandMascots';
+import { useTheme } from './ThemeProvider';
 
 interface TenantSignupPageProps {
   initialMode?: 'cadastro' | 'login';
@@ -61,8 +62,8 @@ export function TenantSignupPage({
 }: TenantSignupPageProps) {
   const { user, signingIn, authError, signInWithGoogle } = useFirebaseAuth();
 
+  const { isDark: darkTheme, theme, toggleTheme } = useTheme();
   const [mode, setMode] = useState<'cadastro' | 'login'>(initialMode);
-  const [darkTheme, setDarkTheme] = useState(true);
   const [showEmailForm, setShowEmailForm] = useState(false);
 
   // Cadastro fields
@@ -242,15 +243,18 @@ export function TenantSignupPage({
         </button>
       </div>
 
-      {/* Top Right Theme Toggle matching reference /cadastro */}
+      {/* Top Right Universal Theme Toggle */}
       <div className="fixed top-5 right-5 z-20">
         <button
           type="button"
-          onClick={() => setDarkTheme((prev) => !prev)}
-          aria-label={darkTheme ? 'Mudar para tema claro' : 'Mudar para tema escuro'}
+          data-testid="universal-theme-toggle"
+          data-theme-mode={theme}
+          onClick={toggleTheme}
+          aria-label={darkTheme ? 'Alternar para tema claro' : 'Alternar para tema escuro'}
+          aria-pressed={darkTheme}
           className={`w-10 h-10 rounded-xl border flex items-center justify-center transition-colors cursor-pointer ${
             darkTheme
-              ? 'bg-slate-900/80 border-slate-800 text-slate-300 hover:text-white hover:border-slate-700'
+              ? 'bg-slate-900/80 border-slate-800 text-amber-300 hover:text-amber-200 hover:border-slate-700'
               : 'bg-white border-slate-200 text-slate-600 hover:text-slate-900 shadow-2xs'
           }`}
         >

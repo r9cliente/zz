@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import {
   Bot,
   Calculator,
@@ -18,6 +19,8 @@ import {
   Megaphone,
   Menu,
   MessageSquare,
+  PanelLeftClose,
+  PanelLeftOpen,
   Plug,
   Plus,
   Repeat,
@@ -139,12 +142,26 @@ import {
   issueAffiliateSubLicenseApi,
   updateAffiliateSubLicenseApi,
   deleteAffiliateSubLicenseApi,
+  markAdminNotificationsReadApi,
+  dismissAdminNotificationApi,
   type AppStateResponse,
 } from './api';
+import { countUnreadNotifications } from '../shared/adminNotifications';
 import { formatBRL, type Invoice, type LeadStage } from '../shared/consortium';
 import { PLAN_SPECS, resolveTenantInstallSerial, type TenantRecord } from '../shared/tenants';
+import {
+  SIDEBAR_COLLAPSED_STORAGE_KEY,
+  getSidebarToggleMeta,
+  parseSidebarCollapsed,
+  serializeSidebarCollapsed,
+} from '../shared/sidebarState';
+import {
+  searchSidebarIndex,
+  type SidebarSearchResultItem,
+} from '../shared/sidebarSearch';
 import type { TenantInstallerExeMetadata } from '../shared/tenantInstaller';
 import { useFirebaseAuth } from './components/FirebaseAuthProvider';
+import { SidebarIndexedResults, SidebarQuickSearchInput } from './components/SidebarQuickSearch';
 import { DashboardIaView } from './components/DashboardIaView';
 import { GreenMascot, MascotDuo } from './components/BrandMascots';
 import { FollowUpView } from './components/FollowUpView';
@@ -163,11 +180,14 @@ import { TenantWebhooksView } from './components/TenantWebhooksView';
 import { NichesView } from './components/NichesView';
 import { AdminLicensesView } from './components/AdminLicensesView';
 import { LandingPage } from './components/LandingPage';
+import { AgentCreatorSalesPage } from './components/AgentCreatorSalesPage';
 import { NicheSalesPage, type NicheSalesProfession } from './components/NicheSalesPage';
 import { EcommerceSalesPage } from './components/EcommerceSalesPage';
 import { TenantSignupPage } from './components/TenantSignupPage';
 import { NewLeadModal } from './components/NewLeadModal';
 import { QrMatrix } from './components/QrMatrix';
+import { ThemeToggleButton } from './components/ThemeProvider';
+import { getSectionMotionPreset } from '../shared/theme';
 import type { PublicVerticalPath } from '../shared/ecommercePlaybook';
 
 type SectionKey =
@@ -190,6 +210,7 @@ type SectionKey =
 
 type AppSurface =
   | 'landing'
+  | 'sales_agent_creator'
   | 'niche_advogados'
   | 'niche_dentistas'
   | 'niche_medicos'
@@ -259,6 +280,16 @@ function getInitialRoute(): { surface: AppSurface; section: SectionKey } {
     } catch {
       // ignore storage quota error
     }
+  }
+  if (
+    path === '/criar-agente' ||
+    path.startsWith('/criar-agente/') ||
+    path === '/vender' ||
+    path.startsWith('/vender/') ||
+    path === '/vendas-agente' ||
+    path.startsWith('/vendas-agente/')
+  ) {
+    return { surface: 'sales_agent_creator', section: 'dashboard_ia' };
   }
   if (path === '/cadastro' || path.startsWith('/cadastro/')) {
     return { surface: 'signup', section: 'dashboard_ia' };
@@ -445,6 +476,7 @@ export function App() {
 
   const { user, authReady, isSuperAdmin, authError, signingIn, signInWithGoogle, signOut } =
     useFirebaseAuth();
+  const prefersReducedMotion = useReducedMotion();
   const isSuperAdminRef = useRef(isSuperAdmin);
   isSuperAdminRef.current = isSuperAdmin;
 
@@ -467,6 +499,73 @@ export function App() {
   const [copiedInstallerField, setCopiedInstallerField] = useState<string | null>(null);
   const [syncingAdminState, setSyncingAdminState] = useState(false);
   const [changelogOpen, setChangelogOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    try {
+      return parseSidebarCollapsed(window.localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY));
+    } catch {
+      return false;
+    }
+  });
+  const [sidebarSearchQuery, setSidebarSearchQuery] = useState('');
+  const sidebarSearchInputRef = useRef<HTMLInputElement | null>(null);
+
+  const setSidebarCollapsedPersisted = (next: boolean) => {
+    setSidebarCollapsed(next);
+    if (typeof window !== 'undefined') {
+      try {
+        window.localStorage.setItem(
+          SIDEBAR_COLLAPSED_STORAGE_KEY,
+          serializeSidebarCollapsed(next),
+        );
+      } catch {
+        // ignore storage quota errors
+      }
+    }
+  };
+
+  const toggleSidebarCollapsed = () => {
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      if (typeof window !== 'undefined') {
+        try {
+          window.localStorage.setItem(
+            SIDEBAR_COLLAPSED_STORAGE_KEY,
+            serializeSidebarCollapsed(next),
+          );
+        } catch {
+          // ignore storage quota errors
+        }
+      }
+      return next;
+    });
+  };
+  const expandAndFocusSidebarSearch = () => {
+    if (sidebarCollapsed) {
+      setSidebarCollapsedPersisted(false);
+    }
+    window.setTimeout(() => {
+      sidebarSearchInputRef.current?.focus();
+      sidebarSearchInputRef.current?.select();
+    }, 60);
+  };
+  const sidebarToggleMeta = getSidebarToggleMeta(sidebarCollapsed);
+
+  useEffect(() => {
+    if (surface !== 'workspace') return;
+    const onKeyDown = (e: globalThis.KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setSidebarCollapsedPersisted(false);
+        window.setTimeout(() => {
+          sidebarSearchInputRef.current?.focus();
+          sidebarSearchInputRef.current?.select();
+        }, 60);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [surface]);
 
   const navigateSurface = (nextSurface: AppSurface, nextSection?: SectionKey) => {
     setSurface(nextSurface);
@@ -475,27 +574,29 @@ export function App() {
       const targetPath =
         nextSurface === 'landing'
           ? '/'
-          : nextSurface === 'signup'
-            ? '/cadastro'
-            : nextSurface === 'login'
-              ? '/login'
-              : nextSurface === 'niche_advogados'
-                ? '/advogados'
-                : nextSurface === 'niche_dentistas'
-                  ? '/dentistas'
-                  : nextSurface === 'niche_medicos'
-                    ? '/medicos'
-                    : nextSurface === 'niche_contadores'
-                      ? '/contadores'
-                      : nextSurface === 'niche_imobiliarias'
-                        ? '/imobiliarias'
-                        : nextSurface === 'niche_estetica'
-                          ? '/estetica'
-                          : nextSurface === 'niche_ecommerce'
-                            ? '/ecommerce'
-                            : (nextSection ?? section) === 'admin'
-                              ? '/admin'
-                              : '/app';
+          : nextSurface === 'sales_agent_creator'
+            ? '/criar-agente'
+            : nextSurface === 'signup'
+              ? '/cadastro'
+              : nextSurface === 'login'
+                ? '/login'
+                : nextSurface === 'niche_advogados'
+                  ? '/advogados'
+                  : nextSurface === 'niche_dentistas'
+                    ? '/dentistas'
+                    : nextSurface === 'niche_medicos'
+                      ? '/medicos'
+                      : nextSurface === 'niche_contadores'
+                        ? '/contadores'
+                        : nextSurface === 'niche_imobiliarias'
+                          ? '/imobiliarias'
+                          : nextSurface === 'niche_estetica'
+                            ? '/estetica'
+                            : nextSurface === 'niche_ecommerce'
+                              ? '/ecommerce'
+                              : (nextSection ?? section) === 'admin'
+                                ? '/admin'
+                                : '/app';
       if (window.location.pathname !== targetPath) {
         window.history.pushState({}, '', targetPath);
       }
@@ -643,6 +744,42 @@ export function App() {
     }
   }, [authReady, section, user, isSuperAdmin]);
 
+  // Super Admin menu item exists ONLY for the verified owner account — completely invisible to all tenants & visitors
+  const visibleNavItems = useMemo(
+    () =>
+      NAV_ITEMS.filter((item) => {
+        if (item.key === 'admin' && !isSuperAdmin) {
+          return false;
+        }
+        return true;
+      }),
+    [isSuperAdmin],
+  );
+  const isSidebarSearching = sidebarSearchQuery.trim().length > 0;
+  const sidebarSearchResult = useMemo(
+    () =>
+      searchSidebarIndex(sidebarSearchQuery, {
+        navItems: visibleNavItems.map((item) => ({
+          key: item.key,
+          label: item.label,
+          group: item.group,
+          badge: item.badge,
+        })),
+        leads: state?.leads,
+        invoices: state?.invoices,
+        catalogItems: state?.catalogItems,
+        sessions: state?.sessions,
+        activeTenant: state?.activeTenant,
+        settings: state?.settings,
+        platformConfig: state?.platformConfig,
+      }),
+    [sidebarSearchQuery, visibleNavItems, state],
+  );
+  const matchedNavKeySet = useMemo(
+    () => new Set(sidebarSearchResult.matchedNavKeys),
+    [sidebarSearchResult.matchedNavKeys],
+  );
+
   if (
     surface === 'landing' ||
     surface === 'niche_advogados' ||
@@ -652,10 +789,16 @@ export function App() {
     surface === 'niche_imobiliarias' ||
     surface === 'niche_estetica' ||
     surface === 'niche_ecommerce' ||
+    surface === 'sales_agent_creator' ||
     surface === 'signup' ||
     surface === 'login'
   ) {
-    if (!state && surface !== 'signup' && surface !== 'login') {
+    if (
+      !state &&
+      surface !== 'signup' &&
+      surface !== 'login' &&
+      surface !== 'sales_agent_creator'
+    ) {
       return (
         <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
           <p className="text-sm text-slate-500">Carregando ZapSaaSPro...</p>
@@ -670,13 +813,15 @@ export function App() {
       ownerPhone: string;
       nicheId: string;
       planId: 'trial' | 'starter' | 'pro' | 'enterprise';
+      partnerCode?: string;
       companyProfile?: Parameters<typeof provisionTenantApi>[0]['companyProfile'];
       runInitialScan?: boolean;
       whatsappBotMode?: Parameters<typeof provisionTenantApi>[0]['whatsappBotMode'];
+      agentCreator?: Parameters<typeof provisionTenantApi>[0]['agentCreator'];
     }) => {
       const res = await provisionTenantApi({
         ...payload,
-        partnerCode: getSavedPartnerRef(),
+        partnerCode: payload.partnerCode || getSavedPartnerRef(),
         activateImmediately: true,
       });
       setState(res.state);
@@ -684,9 +829,24 @@ export function App() {
       setWelcomeTenant(res.tenant);
       navigateSurface(
         'workspace',
-        payload.whatsappBotMode?.mode === 'dedicated_bot' ? 'configuracoes' : 'dashboard_ia',
+        payload.agentCreator?.sourceChannel === 'agent_sales_page'
+          ? 'editor_agente'
+          : payload.whatsappBotMode?.mode === 'dedicated_bot'
+            ? 'configuracoes'
+            : 'dashboard_ia',
       );
     };
+
+    if (surface === 'sales_agent_creator') {
+      return (
+        <AgentCreatorSalesPage
+          initialPartnerCode={getSavedPartnerRef()}
+          onProvisionTenant={handlePublicProvision}
+          onBackToLanding={() => navigatePublicPath('/')}
+          onEnterExistingWorkspace={() => navigateSurface('workspace', 'dashboard_ia')}
+        />
+      );
+    }
 
     if (surface === 'signup' || surface === 'login') {
       return (
@@ -737,18 +897,11 @@ export function App() {
         onProvisionTenant={handlePublicProvision}
         onOpenSignup={() => navigateSurface('signup')}
         onOpenWorkspace={() => navigateSurface('workspace', 'dashboard_ia')}
+        onOpenAgentSalesPage={() => navigateSurface('sales_agent_creator')}
         onNavigatePage={navigatePublicPath}
       />
     );
   }
-
-  // Super Admin menu item exists ONLY for the verified owner account — completely invisible to all tenants & visitors
-  const visibleNavItems = NAV_ITEMS.filter((item) => {
-    if (item.key === 'admin' && !isSuperAdmin) {
-      return false;
-    }
-    return true;
-  });
 
   const currentNav = NAV_ITEMS.find((item) => item.key === section) ?? NAV_ITEMS[0];
   const workspaceLabel = state?.activeTenant?.companyName || state?.settings.companyName || 'ZapSaaSPro';
@@ -796,277 +949,513 @@ export function App() {
   };
 
   const navGroupOrder: NavGroupKey[] = ['root', 'agentes', 'conectar', 'operacao', 'gestao'];
+  const filteredNavItems = isSidebarSearching
+    ? visibleNavItems.filter((item) => matchedNavKeySet.has(item.key))
+    : visibleNavItems;
+
+  const handleSelectSearchRecord = (record: SidebarSearchResultItem) => {
+    if (record.leadId) {
+      setSelectedLeadId(record.leadId);
+    }
+    navigateSection(record.targetSection as SectionKey);
+    setSidebarSearchQuery('');
+    setMobileMenuOpen(false);
+  };
+
+  const handleSubmitTopSearchResult = () => {
+    if (sidebarSearchResult.matchedNavKeys.length > 0) {
+      navigateSection(sidebarSearchResult.matchedNavKeys[0] as SectionKey);
+      setSidebarSearchQuery('');
+      setMobileMenuOpen(false);
+      return;
+    }
+    if (sidebarSearchResult.records.length > 0) {
+      handleSelectSearchRecord(sidebarSearchResult.records[0]);
+    }
+  };
 
   return (
-    <div className="min-h-screen bg-[#f8fafc] text-slate-900 flex">
+    <div className="min-h-screen bg-[#f8fafc] dark:bg-[#090e1a] text-slate-900 dark:text-slate-100 flex transition-colors duration-200">
       {/* Desktop Sidebar matching site demo shell */}
-      <aside className="hidden md:flex md:flex-col w-64 shrink-0 bg-white border-r border-slate-200/90">
-        <div className="h-16 px-4 flex items-center gap-2.5 border-b border-slate-100">
+      <aside
+        data-collapsed={sidebarCollapsed ? 'true' : 'false'}
+        className={`hidden md:flex md:flex-col shrink-0 bg-white dark:bg-[#0f172a] border-r border-slate-200/90 dark:border-slate-800 transition-[width,background-color,border-color] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
+          sidebarCollapsed ? 'w-[76px]' : 'w-64'
+        }`}
+      >
+        <div
+          className={`border-b border-slate-100 dark:border-slate-800 flex items-center transition-all duration-300 ${
+            sidebarCollapsed
+              ? 'flex-col justify-center gap-2 py-3 px-2'
+              : 'h-16 px-4 justify-between gap-2'
+          }`}
+        >
           <a
             href="/dashboard"
             onClick={(e) => {
               e.preventDefault();
               navigateSection('dashboard_ia');
             }}
-            className="flex items-center gap-2.5 min-w-0 group"
+            title="ZapSaaSPro — WhatsApp IA"
+            aria-label="ZapSaaSPro — Ir ao Dashboard"
+            className={`flex items-center gap-2.5 min-w-0 group ${
+              sidebarCollapsed ? 'justify-center' : ''
+            }`}
           >
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#00bc7d] to-[#009966] text-white shadow-sm">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#00bc7d] to-[#009966] text-white shadow-sm transition-transform duration-200 ease-out group-hover:scale-105">
               <Zap className="h-5 w-5 fill-current" />
             </span>
-            <span className="min-w-0 leading-tight">
-              <span className="block text-[15px] font-extrabold tracking-tight text-slate-900 whitespace-nowrap truncate">
-                ZapSaaS<span className="text-[#009966]">Pro</span>
+            {!sidebarCollapsed && (
+              <span className="min-w-0 leading-tight">
+                <span className="block text-[15px] font-extrabold tracking-tight text-slate-900 dark:text-white whitespace-nowrap truncate">
+                  ZapSaaS<span className="text-[#009966] dark:text-[#00d492]">Pro</span>
+                </span>
+                <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 whitespace-nowrap">
+                  WhatsApp IA
+                </span>
               </span>
-              <span className="block text-[11px] font-medium text-slate-500 whitespace-nowrap">
-                WhatsApp IA
-              </span>
-            </span>
+            )}
           </a>
-        </div>
-
-        {/* Número selecionado card */}
-        <div className="px-3 pt-3 pb-2">
-          <p className="px-1.5 pb-1.5 text-[10px] font-bold uppercase tracking-[0.12em] text-slate-400">
-            Número selecionado
-          </p>
           <button
             type="button"
-            onClick={() => navigateSection('configuracoes')}
-            className="w-full flex items-center justify-between gap-2 rounded-xl border border-slate-200/90 bg-slate-50/70 hover:bg-emerald-50/40 hover:border-emerald-200 px-3 py-2.5 text-left transition-colors cursor-pointer"
+            data-testid="sidebar-toggle-btn"
+            onClick={toggleSidebarCollapsed}
+            aria-expanded={sidebarToggleMeta.expanded}
+            aria-label={sidebarToggleMeta.ariaLabel}
+            title={sidebarToggleMeta.title}
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-200/80 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-800/80 text-slate-500 dark:text-slate-300 transition-all duration-200 ease-out hover:-translate-y-0.5 hover:border-emerald-200 dark:hover:border-emerald-500/40 hover:bg-emerald-50 dark:hover:bg-emerald-500/15 hover:text-emerald-700 dark:hover:text-emerald-300 hover:shadow-xs active:translate-y-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#009966]"
           >
-            <div className="flex items-center gap-2.5 min-w-0">
-              <span
-                className={`h-2.5 w-2.5 rounded-full shrink-0 ${
-                  state?.whatsappConnected
-                    ? 'bg-[#00bc7d] ring-4 ring-emerald-500/15'
-                    : 'bg-amber-400 ring-4 ring-amber-400/20'
-                }`}
-              />
-              <div className="min-w-0">
-                <p className="text-xs font-bold text-slate-900 truncate">{workspaceLabel}</p>
-                <p className="text-[11px] font-medium text-slate-500 truncate">
-                  {state?.whatsappConnected ? 'Conectado' : 'Aguardando conexão'}
-                </p>
-              </div>
-            </div>
-            <GreenMascot
-              size={28}
-              status="respondendo"
-              interactive={false}
-              className="shrink-0"
-            />
+            {sidebarCollapsed ? (
+              <PanelLeftOpen className="h-4 w-4" aria-hidden="true" />
+            ) : (
+              <PanelLeftClose className="h-4 w-4" aria-hidden="true" />
+            )}
           </button>
         </div>
 
-        <nav aria-label="Navegação principal" className="flex-1 px-2.5 py-2 space-y-3 overflow-y-auto">
+        {/* Busca rápida no topo do menu lateral */}
+        <SidebarQuickSearchInput
+          query={sidebarSearchQuery}
+          onChange={setSidebarSearchQuery}
+          onClear={() => setSidebarSearchQuery('')}
+          onSubmitTopResult={handleSubmitTopSearchResult}
+          collapsed={sidebarCollapsed}
+          onExpandAndFocus={expandAndFocusSidebarSearch}
+          inputRef={sidebarSearchInputRef}
+        />
+
+        {/* Número selecionado card */}
+        {!isSidebarSearching && (
+          <div className={sidebarCollapsed ? 'px-2 pt-2 pb-2' : 'px-3 pt-2 pb-2'}>
+            {!sidebarCollapsed && (
+              <p className="px-1.5 pb-1.5 text-[10px] font-bold uppercase tracking-[0.12em] text-slate-400 dark:text-slate-500">
+                Número selecionado
+              </p>
+            )}
+            <button
+              type="button"
+              onClick={() => navigateSection('configuracoes')}
+              title={`${workspaceLabel} · ${state?.whatsappConnected ? 'Conectado' : 'Aguardando conexão'}`}
+              aria-label={`Número selecionado: ${workspaceLabel} (${state?.whatsappConnected ? 'Conectado' : 'Aguardando conexão'})`}
+              className={`w-full flex items-center rounded-xl border border-slate-200/90 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-800/70 text-left transition-all duration-200 ease-out hover:-translate-y-0.5 hover:bg-emerald-50/60 dark:hover:bg-emerald-500/15 hover:border-emerald-200 dark:hover:border-emerald-500/40 hover:shadow-xs cursor-pointer ${
+                sidebarCollapsed ? 'justify-center p-2 relative' : 'justify-between gap-2 px-3 py-2.5'
+              }`}
+            >
+              {sidebarCollapsed ? (
+                <>
+                  <GreenMascot
+                    size={26}
+                    status="respondendo"
+                    interactive={false}
+                    className="shrink-0"
+                  />
+                  <span
+                    className={`absolute top-1.5 right-1.5 h-2.5 w-2.5 rounded-full ring-2 ring-white dark:ring-slate-900 ${
+                      state?.whatsappConnected ? 'bg-[#00bc7d]' : 'bg-amber-400'
+                    }`}
+                  />
+                </>
+              ) : (
+                <>
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span
+                      className={`h-2.5 w-2.5 rounded-full shrink-0 ${
+                        state?.whatsappConnected
+                          ? 'bg-[#00bc7d] ring-4 ring-emerald-500/15'
+                          : 'bg-amber-400 ring-4 ring-amber-400/20'
+                      }`}
+                    />
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">{workspaceLabel}</p>
+                      <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400 truncate">
+                        {state?.whatsappConnected ? 'Conectado' : 'Aguardando conexão'}
+                      </p>
+                    </div>
+                  </div>
+                  <GreenMascot
+                    size={28}
+                    status="respondendo"
+                    interactive={false}
+                    className="shrink-0"
+                  />
+                </>
+              )}
+            </button>
+          </div>
+        )}
+
+        <nav
+          aria-label="Navegação principal"
+          className={`flex-1 py-2 space-y-3 overflow-y-auto overflow-x-hidden ${
+            sidebarCollapsed ? 'px-2' : 'px-2.5'
+          }`}
+        >
           {navGroupOrder.map((groupKey) => {
-            const items = visibleNavItems.filter((item) => item.group === groupKey);
+            const items = filteredNavItems.filter((item) => item.group === groupKey);
             if (items.length === 0) return null;
             const title = NAV_GROUP_TITLES[groupKey];
             return (
-              <div key={groupKey} className="space-y-0.5">
-                {title && (
-                  <p className="px-3 pt-1 pb-1 text-[10px] font-bold uppercase tracking-[0.12em] text-slate-400">
-                    {title}
-                  </p>
-                )}
+              <div key={groupKey} className="space-y-1">
+                {title &&
+                  (sidebarCollapsed ? (
+                    <div
+                      aria-hidden="true"
+                      className="mx-2 my-1.5 border-t border-slate-200/80 dark:border-slate-800"
+                    />
+                  ) : (
+                    <p className="px-3 pt-1 pb-0.5 text-[10px] font-bold uppercase tracking-[0.12em] text-slate-400 dark:text-slate-500">
+                      {title}
+                    </p>
+                  ))}
                 {items.map((item) => {
                   const Icon = item.icon;
                   const active = section === item.key;
+                  const unreadAdminAlerts =
+                    item.key === 'admin' && isSuperAdmin
+                      ? countUnreadNotifications(state?.superAdminNotifications ?? [])
+                      : 0;
+                  const effectiveBadge =
+                    unreadAdminAlerts > 0 ? String(unreadAdminAlerts) : item.badge;
+                  const effectiveBadgeTone =
+                    unreadAdminAlerts > 0 ? 'solid' : item.badgeTone;
                   return (
                     <button
                       key={item.key}
                       type="button"
+                      data-nav-section={item.key}
                       onClick={() => navigateSection(item.key)}
-                      className={`relative w-full flex items-center justify-between gap-2 px-3 py-2 text-[13px] font-medium rounded-xl transition-colors whitespace-nowrap cursor-pointer ${
+                      title={sidebarCollapsed ? item.label : undefined}
+                      aria-label={item.label}
+                      aria-current={active ? 'page' : undefined}
+                      className={`group relative flex items-center rounded-xl text-[13px] font-medium border whitespace-nowrap cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#009966] ${
+                        sidebarCollapsed
+                          ? 'w-11 h-10 mx-auto justify-center px-0'
+                          : 'w-full justify-between gap-2 px-3 py-2'
+                      } ${
                         active
-                          ? 'bg-emerald-50/90 text-emerald-900 font-semibold'
-                          : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                          ? 'text-emerald-900 dark:text-emerald-200 font-semibold border-emerald-200/80 dark:border-emerald-500/30 shadow-[0_2px_8px_-3px_rgba(0,153,102,0.24)] hover:border-emerald-300/80 dark:hover:border-emerald-500/45'
+                          : 'text-slate-600 dark:text-slate-300 border-transparent hover:bg-gradient-to-r hover:from-emerald-50/95 hover:to-teal-50/55 dark:hover:from-emerald-500/15 dark:hover:to-teal-500/10 hover:text-emerald-900 dark:hover:text-emerald-200 hover:border-emerald-200/80 dark:hover:border-emerald-500/30 hover:shadow-[0_8px_18px_-8px_rgba(15,23,42,0.18),0_2px_8px_-2px_rgba(0,188,125,0.2)]'
                       }`}
                     >
                       {active && (
-                        <span
+                        <motion.span
+                          layoutId="app-sidebar-active-bg"
                           aria-hidden="true"
-                          className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r-full bg-[#00bc7d]"
+                          transition={
+                            prefersReducedMotion
+                              ? { duration: 0 }
+                              : { type: 'spring', stiffness: 280, damping: 28, mass: 0.8 }
+                          }
+                          className="absolute inset-0 rounded-xl bg-emerald-50/95 dark:bg-emerald-500/15"
                         />
                       )}
-                      <span className="flex items-center gap-2.5 min-w-0">
+                      {active && (
+                        <motion.span
+                          layoutId="app-sidebar-active-bar"
+                          aria-hidden="true"
+                          transition={
+                            prefersReducedMotion
+                              ? { duration: 0 }
+                              : { type: 'spring', stiffness: 320, damping: 28, mass: 0.75 }
+                          }
+                          className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r-full bg-[#00bc7d] z-10"
+                        />
+                      )}
+                      <span className="relative z-10 flex items-center gap-2.5 min-w-0">
                         <Icon
                           className={`w-4 h-4 shrink-0 ${
-                            active ? 'text-[#009966]' : 'text-slate-400'
+                            active
+                              ? 'text-[#009966] dark:text-[#00d492]'
+                              : 'text-slate-400 dark:text-slate-400 group-hover:text-[#009966] dark:group-hover:text-[#00d492] group-hover:scale-110'
                           }`}
                         />
-                        <span className="truncate">{item.label}</span>
+                        {!sidebarCollapsed && <span className="truncate">{item.label}</span>}
                       </span>
-                      {item.badge && (
-                        <span
-                          className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold leading-none ${
-                            item.badgeTone === 'solid'
-                              ? 'bg-[#00bc7d] text-white'
-                              : 'bg-emerald-50 text-emerald-700 border border-emerald-200/70'
-                          }`}
-                        >
-                          {item.badge}
-                        </span>
-                      )}
+                      {effectiveBadge &&
+                        (sidebarCollapsed ? (
+                          <span
+                            aria-hidden="true"
+                            className="relative z-10 absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-[#00bc7d] ring-2 ring-white dark:ring-slate-900"
+                          />
+                        ) : (
+                          <span
+                            className={`relative z-10 shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold leading-none transition-colors duration-200 ${
+                              effectiveBadgeTone === 'solid'
+                                ? 'bg-[#00bc7d] text-white'
+                                : 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-200/70 dark:border-emerald-500/30 group-hover:bg-white dark:group-hover:bg-slate-900'
+                            }`}
+                          >
+                            {effectiveBadge}
+                          </span>
+                        ))}
                     </button>
                   );
                 })}
               </div>
             );
           })}
+          {!sidebarCollapsed && (
+            <SidebarIndexedResults
+              query={sidebarSearchQuery}
+              matchedNavCount={filteredNavItems.length}
+              records={sidebarSearchResult.records}
+              onSelectRecord={handleSelectSearchRecord}
+              onClear={() => setSidebarSearchQuery('')}
+            />
+          )}
         </nav>
 
-        <div className="p-3.5 border-t border-slate-200/80 bg-slate-50/50 text-xs text-slate-500 space-y-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <div className="min-w-0 space-y-0.5">
-              <p className="font-semibold text-slate-800 truncate">{workspaceLabel}</p>
+        <div
+          className={`border-t border-slate-200/80 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/70 text-xs text-slate-500 dark:text-slate-400 ${
+            sidebarCollapsed ? 'p-2 flex flex-col items-center gap-2' : 'p-3.5 space-y-2.5'
+          }`}
+        >
+          {sidebarCollapsed ? (
+            <>
+              <ThemeToggleButton variant="icon" testId="sidebar-theme-toggle" />
               {state?.activeTenant && (
-                <p className="font-mono tabular-nums text-[11px] text-slate-500 truncate">
-                  {PLAN_SPECS[state.activeTenant.planId].name} ·{' '}
-                  {state.activeLicenseValidation.effectiveStatus}
-                </p>
-              )}
-              <p className="font-mono tabular-nums text-[11px] text-slate-500">
-                {state
-                  ? `${state.leads.length} leads ativos`
-                  : 'Sincronizando...'}
-              </p>
-            </div>
-            <MascotDuo size={26} status={state?.whatsappConnected ? 'respondendo' : 'pausado'} />
-          </div>
-
-          {state?.activeTenant && (
-            <div className="space-y-1.5">
-              <div className="rounded-md bg-white border border-slate-200 px-2.5 py-1.5 space-y-0.5">
-                <p className="text-[10px] font-medium text-slate-500 uppercase tracking-wide">
-                  Serial de Instalação
-                </p>
-                <p
-                  data-testid="sidebar-install-serial"
-                  className="font-mono text-[11px] font-semibold text-slate-800 tabular-nums truncate"
+                <button
+                  type="button"
+                  data-testid="sidebar-open-installer-btn"
+                  onClick={() => void handleOpenInstallerModal(state.activeTenant)}
+                  title="Instalador (.exe Ofuscado)"
+                  aria-label="Instalador (.exe Ofuscado)"
+                  className="inline-flex h-9 w-9 items-center justify-center text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-all duration-200 hover:-translate-y-0.5 hover:shadow-sm cursor-pointer"
                 >
-                  {resolveTenantInstallSerial(state.activeTenant)}
-                </p>
-              </div>
-              <button
-                type="button"
-                data-testid="sidebar-open-installer-btn"
-                onClick={() => void handleOpenInstallerModal(state.activeTenant)}
-                className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors cursor-pointer"
-              >
-                <Download className="w-3.5 h-3.5 shrink-0" />
-                Instalador (.exe Ofuscado)
-              </button>
-            </div>
-          )}
-          {installerError && <p className="text-[11px] text-red-700">{installerError}</p>}
-
-          <div className="pt-2 border-t border-slate-200/80 space-y-2">
-            {user ? (
-              <div className="flex items-center justify-between gap-2">
-                <div className="min-w-0">
-                  <p className="font-medium text-slate-800 truncate">{user.email}</p>
-                  <p className="text-[11px] text-slate-500">
-                    {isSuperAdmin ? 'Super Admin' : 'Minha Conta'}
-                  </p>
-                </div>
+                  <Download className="w-4 h-4 shrink-0" />
+                </button>
+              )}
+              {user ? (
                 <button
                   type="button"
                   onClick={() => void signOut()}
                   aria-label="Sair da conta Google"
-                  className="p-1.5 text-slate-500 hover:text-slate-900 rounded-md hover:bg-slate-100 cursor-pointer shrink-0"
-                  title="Sair"
+                  title={`Sair (${user.email})`}
+                  className="inline-flex h-9 w-9 items-center justify-center text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-emerald-50 dark:hover:bg-emerald-500/15 hover:border-emerald-200 hover:text-emerald-800 dark:hover:text-emerald-300 rounded-lg transition-all duration-200 hover:-translate-y-0.5 cursor-pointer"
                 >
-                  <LogOut className="w-3.5 h-3.5" />
+                  <LogOut className="w-4 h-4" />
                 </button>
-              </div>
-            ) : (
+              ) : (
+                <button
+                  type="button"
+                  disabled={signingIn}
+                  onClick={() => void signInWithGoogle()}
+                  aria-label="Entrar com Google"
+                  title="Entrar com Google"
+                  className="inline-flex h-9 w-9 items-center justify-center text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-emerald-50 dark:hover:bg-emerald-500/15 hover:border-emerald-200 hover:text-emerald-800 dark:hover:text-emerald-300 rounded-lg transition-all duration-200 hover:-translate-y-0.5 cursor-pointer disabled:opacity-60"
+                >
+                  <LogIn className="w-4 h-4" />
+                </button>
+              )}
               <button
                 type="button"
-                disabled={signingIn}
-                onClick={() => void signInWithGoogle()}
-                className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-800 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors cursor-pointer disabled:opacity-60"
+                onClick={() => navigateSurface('landing')}
+                aria-label="Página de Vendas"
+                title="Página de Vendas"
+                className="inline-flex h-9 w-9 items-center justify-center text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-emerald-50 dark:hover:bg-emerald-500/15 hover:border-emerald-200 hover:text-emerald-800 dark:hover:text-emerald-300 rounded-lg transition-all duration-200 hover:-translate-y-0.5 cursor-pointer"
               >
-                <LogIn className="w-3.5 h-3.5" />
-                {signingIn ? 'Autenticando...' : 'Entrar com Google'}
+                <Globe className="w-4 h-4" />
               </button>
-            )}
-            <button
-              type="button"
-              onClick={() => navigateSurface('landing')}
-              className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
-            >
-              <Globe className="w-3.5 h-3.5" />
-              Página de Vendas
-            </button>
-          </div>
+            </>
+          ) : (
+            <>
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0 space-y-0.5">
+                  <p className="font-semibold text-slate-800 dark:text-slate-100 truncate">{workspaceLabel}</p>
+                  {state?.activeTenant && (
+                    <p className="font-mono tabular-nums text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                      {PLAN_SPECS[state.activeTenant.planId].name} ·{' '}
+                      {state.activeLicenseValidation.effectiveStatus}
+                    </p>
+                  )}
+                  <p className="font-mono tabular-nums text-[11px] text-slate-500 dark:text-slate-400">
+                    {state
+                      ? `${state.leads.length} leads ativos`
+                      : 'Sincronizando...'}
+                  </p>
+                </div>
+                <MascotDuo size={26} status={state?.whatsappConnected ? 'respondendo' : 'pausado'} />
+              </div>
+
+              <ThemeToggleButton variant="sidebar" testId="sidebar-theme-toggle" />
+
+              {state?.activeTenant && (
+                <div className="space-y-1.5">
+                  <div className="rounded-md bg-white dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 px-2.5 py-1.5 space-y-0.5">
+                    <p className="text-[10px] font-medium text-slate-500 dark:text-slate-400 uppercase tracking-wide">
+                      Serial de Instalação
+                    </p>
+                    <p
+                      data-testid="sidebar-install-serial"
+                      className="font-mono text-[11px] font-semibold text-slate-800 dark:text-slate-200 tabular-nums truncate"
+                    >
+                      {resolveTenantInstallSerial(state.activeTenant)}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    data-testid="sidebar-open-installer-btn"
+                    onClick={() => void handleOpenInstallerModal(state.activeTenant)}
+                    className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5 shrink-0" />
+                    Instalador (.exe Ofuscado)
+                  </button>
+                </div>
+              )}
+              {installerError && <p className="text-[11px] text-red-700 dark:text-red-400">{installerError}</p>}
+
+              <div className="pt-2 border-t border-slate-200/80 dark:border-slate-800 space-y-2">
+                {user ? (
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="font-medium text-slate-800 dark:text-slate-200 truncate">{user.email}</p>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                        {isSuperAdmin ? 'Super Admin' : 'Minha Conta'}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void signOut()}
+                      aria-label="Sair da conta Google"
+                      className="p-1.5 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
+                      title="Sair"
+                    >
+                      <LogOut className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={signingIn}
+                    onClick={() => void signInWithGoogle()}
+                    className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-800 dark:text-slate-100 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-lg transition-colors cursor-pointer disabled:opacity-60"
+                  >
+                    <LogIn className="w-3.5 h-3.5" />
+                    {signingIn ? 'Autenticando...' : 'Entrar com Google'}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => navigateSurface('landing')}
+                  className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-lg transition-colors cursor-pointer"
+                >
+                  <Globe className="w-3.5 h-3.5" />
+                  Página de Vendas
+                </button>
+              </div>
+            </>
+          )}
         </div>
       </aside>
 
       {/* Mobile Drawer */}
       {mobileMenuOpen && (
         <div className="fixed inset-0 z-40 md:hidden flex">
-          <div className="fixed inset-0 bg-slate-900/40" onClick={() => setMobileMenuOpen(false)} />
-          <aside className="relative w-72 max-w-[85vw] bg-white border-r border-slate-200 flex flex-col z-10">
-            <div className="h-14 px-4 flex items-center justify-between border-b border-slate-200">
+          <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs" onClick={() => setMobileMenuOpen(false)} />
+          <aside className="relative w-72 max-w-[85vw] bg-white dark:bg-[#0f172a] border-r border-slate-200 dark:border-slate-800 flex flex-col z-10">
+            <div className="h-14 px-4 flex items-center justify-between border-b border-slate-200 dark:border-slate-800">
               <div className="flex items-center gap-2">
                 <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-[#00bc7d] to-[#009966] text-white">
                   <Zap className="h-4 w-4 fill-current" />
                 </span>
-                <span className="text-sm font-extrabold text-slate-900">
-                  ZapSaaS<span className="text-[#009966]">Pro</span>
+                <span className="text-sm font-extrabold text-slate-900 dark:text-white">
+                  ZapSaaS<span className="text-[#009966] dark:text-[#00d492]">Pro</span>
                 </span>
               </div>
               <button
                 type="button"
                 aria-label="Fechar menu"
                 onClick={() => setMobileMenuOpen(false)}
-                className="p-2 text-slate-500 hover:text-slate-900"
+                className="p-2 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
+            <SidebarQuickSearchInput
+              query={sidebarSearchQuery}
+              onChange={setSidebarSearchQuery}
+              onClear={() => setSidebarSearchQuery('')}
+              onSubmitTopResult={handleSubmitTopSearchResult}
+              testId="mobile-sidebar-quick-search"
+            />
             <nav aria-label="Navegação mobile" className="flex-1 p-3 space-y-3 overflow-y-auto">
               {navGroupOrder.map((groupKey) => {
-                const items = visibleNavItems.filter((item) => item.group === groupKey);
+                const items = filteredNavItems.filter((item) => item.group === groupKey);
                 if (items.length === 0) return null;
                 const title = NAV_GROUP_TITLES[groupKey];
                 return (
                   <div key={groupKey} className="space-y-0.5">
                     {title && (
-                      <p className="px-3 pt-1 pb-1 text-[10px] font-bold uppercase tracking-[0.12em] text-slate-400">
+                      <p className="px-3 pt-1 pb-1 text-[10px] font-bold uppercase tracking-[0.12em] text-slate-400 dark:text-slate-500">
                         {title}
                       </p>
                     )}
                     {items.map((item) => {
                       const Icon = item.icon;
                       const active = section === item.key;
+                      const unreadAdminAlerts =
+                        item.key === 'admin' && isSuperAdmin
+                          ? countUnreadNotifications(state?.superAdminNotifications ?? [])
+                          : 0;
+                      const effectiveBadge =
+                        unreadAdminAlerts > 0 ? String(unreadAdminAlerts) : item.badge;
+                      const effectiveBadgeTone =
+                        unreadAdminAlerts > 0 ? 'solid' : item.badgeTone;
                       return (
                         <button
                           key={item.key}
                           type="button"
+                          aria-current={active ? 'page' : undefined}
                           onClick={() => {
                             navigateSection(item.key);
                             setMobileMenuOpen(false);
                           }}
-                          className={`w-full flex items-center justify-between gap-2 px-3 py-2 text-sm font-medium rounded-xl ${
-                            active ? 'bg-emerald-50 text-emerald-900 font-semibold' : 'text-slate-600'
+                          className={`group w-full flex items-center justify-between gap-2 px-3 py-2 text-sm font-medium rounded-xl border cursor-pointer ${
+                            active
+                              ? 'bg-emerald-50/95 dark:bg-emerald-500/15 text-emerald-900 dark:text-emerald-200 font-semibold border-emerald-200/80 dark:border-emerald-500/30 shadow-[0_2px_8px_-3px_rgba(0,153,102,0.22)] hover:bg-emerald-100/75 hover:border-emerald-300/80'
+                              : 'text-slate-600 dark:text-slate-300 border-transparent hover:bg-gradient-to-r hover:from-emerald-50/95 hover:to-teal-50/55 dark:hover:from-emerald-500/15 dark:hover:to-teal-500/10 hover:text-emerald-900 dark:hover:text-emerald-200 hover:border-emerald-200/80 dark:hover:border-emerald-500/30 hover:shadow-[0_8px_18px_-8px_rgba(15,23,42,0.16),0_2px_8px_-2px_rgba(0,188,125,0.18)]'
                           }`}
                         >
                           <span className="flex items-center gap-2.5 min-w-0">
-                            <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-[#009966]' : 'text-slate-400'}`} />
+                            <Icon
+                              className={`w-4 h-4 shrink-0 ${
+                                active
+                                  ? 'text-[#009966] dark:text-[#00d492]'
+                                  : 'text-slate-400 group-hover:text-[#009966] dark:group-hover:text-[#00d492] group-hover:scale-110'
+                              }`}
+                            />
                             <span className="truncate">{item.label}</span>
                           </span>
-                          {item.badge && (
+                          {effectiveBadge && (
                             <span
                               className={`rounded-full px-2 py-0.5 text-[10px] font-bold leading-none ${
-                                item.badgeTone === 'solid'
+                                effectiveBadgeTone === 'solid'
                                   ? 'bg-[#00bc7d] text-white'
-                                  : 'bg-emerald-50 text-emerald-700'
+                                  : 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
                               }`}
                             >
-                              {item.badge}
+                              {effectiveBadge}
                             </span>
                           )}
                         </button>
@@ -1075,12 +1464,20 @@ export function App() {
                   </div>
                 );
               })}
+              <SidebarIndexedResults
+                query={sidebarSearchQuery}
+                matchedNavCount={filteredNavItems.length}
+                records={sidebarSearchResult.records}
+                onSelectRecord={handleSelectSearchRecord}
+                onClear={() => setSidebarSearchQuery('')}
+              />
             </nav>
-            <div className="p-3 border-t border-slate-200 space-y-2">
+            <div className="p-3 border-t border-slate-200 dark:border-slate-800 space-y-2">
               <div className="flex items-center justify-between px-1 pb-1">
-                <span className="text-xs font-semibold text-slate-800 truncate">{workspaceLabel}</span>
+                <span className="text-xs font-semibold text-slate-800 dark:text-slate-100 truncate">{workspaceLabel}</span>
                 <MascotDuo size={24} status={state?.whatsappConnected ? 'respondendo' : 'pausado'} />
               </div>
+              <ThemeToggleButton variant="sidebar" testId="mobile-sidebar-theme-toggle" />
               {state?.activeTenant && (
                 <button
                   type="button"
@@ -1101,7 +1498,7 @@ export function App() {
                     setMobileMenuOpen(false);
                     void signOut();
                   }}
-                  className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg"
+                  className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg"
                 >
                   <LogOut className="w-3.5 h-3.5" />
                   Sair ({user.email?.split('@')[0]})
@@ -1114,7 +1511,7 @@ export function App() {
                     setMobileMenuOpen(false);
                     void signInWithGoogle();
                   }}
-                  className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-800 bg-white border border-slate-200 rounded-lg"
+                  className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-800 dark:text-slate-100 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg"
                 >
                   <LogIn className="w-3.5 h-3.5" />
                   Entrar com Google
@@ -1126,7 +1523,7 @@ export function App() {
                   setMobileMenuOpen(false);
                   navigateSurface('landing');
                 }}
-                className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-slate-100 rounded-lg"
+                className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 rounded-lg"
               >
                 <Globe className="w-3.5 h-3.5" />
                 Página de Vendas
@@ -1138,34 +1535,36 @@ export function App() {
 
       {/* Main Content Area */}
       <div className="flex-1 min-w-0 flex flex-col">
-        <header className="relative h-16 bg-white/95 border-b border-slate-200/90 px-4 sm:px-6 flex items-center justify-between gap-4">
+        <header className="relative h-16 bg-white/95 dark:bg-[#0f172a]/95 border-b border-slate-200/90 dark:border-slate-800 px-4 sm:px-6 flex items-center justify-between gap-4 transition-colors duration-200">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
               aria-label="Abrir menu de navegação"
               onClick={() => setMobileMenuOpen(true)}
-              className="md:hidden p-2 -ml-2 text-slate-600 hover:text-slate-900 rounded-md"
+              className="md:hidden p-2 -ml-2 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white rounded-md"
             >
               <Menu className="w-5 h-5" />
             </button>
             <div className="flex items-center gap-2 text-sm min-w-0">
-              <span className="text-slate-500 hidden sm:inline whitespace-nowrap truncate max-w-[220px]">
+              <span className="text-slate-500 dark:text-slate-400 hidden sm:inline whitespace-nowrap truncate max-w-[220px]">
                 {workspaceLabel}
               </span>
-              <span className="text-slate-300 hidden sm:inline" aria-hidden="true">
+              <span className="text-slate-300 dark:text-slate-700 hidden sm:inline" aria-hidden="true">
                 /
               </span>
-              <h1 className="font-semibold text-slate-900 truncate">
+              <h1 className="font-semibold text-slate-900 dark:text-white truncate">
                 {currentNav.key === 'admin' && !isSuperAdmin ? 'Área Restrita' : currentNav.label}
               </h1>
             </div>
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            <ThemeToggleButton variant="header" testId="universal-theme-toggle" />
+
             <button
               type="button"
               onClick={() => navigateSection('configuracoes')}
-              className="hidden lg:inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50/70 hover:bg-emerald-100/70 px-3 py-1.5 text-xs font-medium text-emerald-700 transition-colors cursor-pointer whitespace-nowrap"
+              className="hidden lg:inline-flex items-center gap-1.5 rounded-full border border-emerald-200 dark:border-emerald-500/30 bg-emerald-50/70 dark:bg-emerald-500/10 hover:bg-emerald-100/70 dark:hover:bg-emerald-500/20 px-3 py-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-300 transition-colors cursor-pointer whitespace-nowrap"
             >
               <LifeBuoy className="w-3.5 h-3.5" />
               <span>Suporte</span>
@@ -1183,25 +1582,25 @@ export function App() {
                 <span>Novidades</span>
               </button>
               {changelogOpen && (
-                <div className="absolute right-0 mt-2 w-72 rounded-xl border border-slate-200 bg-white shadow-lg p-3.5 z-50 space-y-2.5 text-xs">
+                <div className="absolute right-0 mt-2 w-72 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-lg p-3.5 z-50 space-y-2.5 text-xs">
                   <div className="flex items-center justify-between">
-                    <span className="font-bold text-slate-900">Novidades ZapSaaSPro</span>
+                    <span className="font-bold text-slate-900 dark:text-white">Novidades ZapSaaSPro</span>
                     <button
                       type="button"
                       aria-label="Fechar novidades"
                       onClick={() => setChangelogOpen(false)}
-                      className="text-slate-400 hover:text-slate-700 cursor-pointer"
+                      className="text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
                   </div>
-                  <ul className="space-y-2 text-[11px] text-slate-600">
-                    <li className="p-2 rounded-lg bg-emerald-50/60 border border-emerald-100">
-                      <strong className="text-slate-900 block">Treino da IA em 1 clique</strong>
+                  <ul className="space-y-2 text-[11px] text-slate-600 dark:text-slate-300">
+                    <li className="p-2 rounded-lg bg-emerald-50/60 dark:bg-emerald-500/10 border border-emerald-100 dark:border-emerald-500/25">
+                      <strong className="text-slate-900 dark:text-white block">Treino da IA em 1 clique</strong>
                       Aprove dúvidas reais do WhatsApp direto no Dashboard.
                     </li>
-                    <li className="p-2 rounded-lg bg-slate-50 border border-slate-100">
-                      <strong className="text-slate-900 block">
+                    <li className="p-2 rounded-lg bg-slate-50 dark:bg-slate-800/80 border border-slate-100 dark:border-slate-700">
+                      <strong className="text-slate-900 dark:text-white block">
                         {isSuperAdmin ? 'Auto-Update OTA na Frota VPS' : 'Agente Desktop na Bandeja Windows'}
                       </strong>
                       {isSuperAdmin
@@ -1213,11 +1612,11 @@ export function App() {
               )}
             </div>
 
-            <div className="hidden xl:flex items-center gap-2 rounded-full py-1 pl-1 pr-2.5 text-xs text-slate-700 border border-slate-200/70 bg-slate-50/70">
-              <span className="flex h-6 w-6 items-center justify-center rounded-full bg-emerald-50 text-[11px] font-bold text-emerald-700 ring-1 ring-inset ring-emerald-600/20">
+            <div className="hidden xl:flex items-center gap-2 rounded-full py-1 pl-1 pr-2.5 text-xs text-slate-700 dark:text-slate-200 border border-slate-200/70 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/80">
+              <span className="flex h-6 w-6 items-center justify-center rounded-full bg-emerald-50 dark:bg-emerald-500/20 text-[11px] font-bold text-emerald-700 dark:text-emerald-300 ring-1 ring-inset ring-emerald-600/20">
                 {ownerInitials}
               </span>
-              <span className="max-w-[120px] truncate font-medium text-slate-700">
+              <span className="max-w-[120px] truncate font-medium text-slate-700 dark:text-slate-200">
                 {ownerDisplayName}
               </span>
             </div>
@@ -1312,13 +1711,13 @@ export function App() {
           )}
 
           {loadError ? (
-            <div className="bg-white border border-red-200 rounded-lg p-6 space-y-3">
-              <p className="text-sm font-medium text-red-700">Erro ao carregar dados do servidor</p>
-              <p className="text-xs text-slate-600">{loadError}</p>
+            <div className="bg-white dark:bg-slate-900 border border-red-200 dark:border-red-900/60 rounded-lg p-6 space-y-3">
+              <p className="text-sm font-medium text-red-700 dark:text-red-400">Erro ao carregar dados do servidor</p>
+              <p className="text-xs text-slate-600 dark:text-slate-400">{loadError}</p>
               <button
                 type="button"
                 onClick={() => void reloadState()}
-                className="px-4 py-2 text-xs font-medium text-white bg-slate-900 rounded-lg cursor-pointer"
+                className="px-4 py-2 text-xs font-medium text-white bg-slate-900 dark:bg-emerald-600 rounded-lg cursor-pointer"
               >
                 Tentar novamente
               </button>
@@ -1326,11 +1725,39 @@ export function App() {
           ) : !state ? (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4" aria-label="Carregando painel">
               {[1, 2, 3, 4].map((idx) => (
-                <div key={idx} className="bg-white border border-slate-200 rounded-lg p-5 h-28 animate-pulse" />
+                <div key={idx} className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5 h-28 animate-pulse" />
               ))}
             </div>
           ) : (
-            <>
+            <AnimatePresence mode="wait" initial={false}>
+              <motion.div
+                key={section}
+                data-section-animated={section}
+                initial={
+                  prefersReducedMotion
+                    ? false
+                    : {
+                        opacity: 0,
+                        y: getSectionMotionPreset(section).initialY,
+                        scale: getSectionMotionPreset(section).initialScale,
+                      }
+                }
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={
+                  prefersReducedMotion
+                    ? undefined
+                    : {
+                        opacity: 0,
+                        y: getSectionMotionPreset(section).exitY,
+                        transition: { duration: 0.14, ease: [0.4, 0, 1, 1] },
+                      }
+                }
+                transition={{
+                  duration: prefersReducedMotion ? 0 : getSectionMotionPreset(section).durationSec,
+                  ease: [0.22, 1, 0.36, 1],
+                }}
+                className={section === 'dashboard_ia' ? 'section-stage-dashboard' : 'section-stage-generic'}
+              >
               {section === 'dashboard_ia' && (
                 <DashboardIaView
                   leads={state.leads}
@@ -1352,6 +1779,7 @@ export function App() {
                   }}
                   onOpenFollowUp={() => navigateSection('followup')}
                   onOpenAgentStudio={() => navigateSection('editor_agente')}
+                  onOpenKanban={() => navigateSection('crm')}
                 />
               )}
 
@@ -1474,7 +1902,11 @@ export function App() {
 
               {section === 'integracoes' && (
                 <IntegrationsHubView
+                  tenantId={state.activeTenant.id}
                   companyName={state.activeTenant.companyName}
+                  leads={state.leads}
+                  invoices={state.invoices}
+                  catalogItems={state.catalogItems}
                   platformConfig={state.platformConfig}
                   onSavePlatformConfig={async (patch) => {
                     const res = await updatePlatformConfigApi(patch);
@@ -1979,6 +2411,7 @@ export function App() {
                       commissions={state.commissions}
                       superAdminAi={state.superAdminAi}
                       superAdminDiagnostics={state.superAdminDiagnostics}
+                      superAdminNotifications={state.superAdminNotifications ?? []}
                       siteAnalyticsSummary={state.siteAnalyticsSummary}
                       lgpdBannerConfig={state.lgpdBannerConfig}
                       supabaseConfig={state.supabaseConfig}
@@ -1987,6 +2420,14 @@ export function App() {
                       whatsappSessionsOnline={state.sessions.filter((s) => s.status === 'conectado').length}
                       whatsappSessionsTotal={state.sessions.length}
                       onRefreshState={reloadState}
+                      onMarkNotificationsRead={async (id) => {
+                        const res = await markAdminNotificationsReadApi(id);
+                        setState(res.state);
+                      }}
+                      onDismissNotification={async (id) => {
+                        const res = await dismissAdminNotificationApi(id);
+                        setState(res.state);
+                      }}
                       onProvisionTenant={async (payload) => {
                         const res = await provisionTenantApi(payload);
                         setState(res.state);
@@ -2208,7 +2649,8 @@ export function App() {
                   )}
                 </>
               )}
-            </>
+              </motion.div>
+            </AnimatePresence>
           )}
         </main>
       </div>

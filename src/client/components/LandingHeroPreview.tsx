@@ -202,7 +202,7 @@ export const LandingHeroPreview: React.FC = () => {
         <div
           role="group"
           aria-label="Telas do app na animação"
-          className="inline-flex items-center gap-1 rounded-xl border border-slate-200/90 bg-slate-100/80 p-1 backdrop-blur"
+          className="inline-flex items-center gap-1 rounded-xl border border-slate-200/90 dark:border-slate-700/80 bg-slate-100/80 dark:bg-slate-900/85 p-1 backdrop-blur"
         >
           {SCENE_TABS.map((tab) => {
             const Icon = tab.icon;
@@ -213,15 +213,15 @@ export const LandingHeroPreview: React.FC = () => {
                 type="button"
                 aria-pressed={isSelected}
                 onClick={() => handleSelectScene(tab.id)}
-                className={`relative flex items-center gap-1.5 overflow-hidden rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
+                className={`relative flex items-center gap-1.5 overflow-hidden rounded-lg px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
                   isSelected
-                    ? 'bg-white text-slate-900 shadow-xs ring-1 ring-slate-200'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs ring-1 ring-slate-200 dark:ring-slate-700'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                 }`}
               >
                 <Icon
                   className={`h-3.5 w-3.5 ${
-                    isSelected ? 'text-app-brand-600' : 'text-slate-400'
+                    isSelected ? 'text-app-brand-600 dark:text-app-brand-400' : 'text-slate-400 dark:text-slate-500'
                   }`}
                 />
                 <span>{tab.label}</span>

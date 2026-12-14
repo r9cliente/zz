@@ -1,12 +1,18 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
   auth,
+  clearCachedWorkspaceAccessToken,
   ensureUserProfileInFirestore,
+  getCachedWorkspaceAccessToken,
+  getCachedWorkspaceScopes,
   isUserSuperAdmin,
   signInWithGooglePopup,
   signOutGoogle,
+  type GooglePopupSignInOptions,
+  type GooglePopupSignInResult,
 } from '../firebase';
+import { GOOGLE_WORKSPACE_SCOPES } from '../../shared/googleWorkspace';
 
 interface AuthContextValue {
   user: User | null;
@@ -15,7 +21,12 @@ interface AuthContextValue {
   role: 'super_admin' | 'tenant_owner' | 'guest';
   authError: string | null;
   signingIn: boolean;
-  signInWithGoogle: () => Promise<void>;
+  workspaceAccessToken: string | null;
+  grantedWorkspaceScopes: string[];
+  hasWorkspaceAuth: boolean;
+  signInWithGoogle: (options?: GooglePopupSignInOptions) => Promise<GooglePopupSignInResult | null>;
+  connectGoogleWorkspace: (scopes?: readonly string[]) => Promise<GooglePopupSignInResult | null>;
+  clearWorkspaceToken: () => void;
   signOut: () => Promise<void>;
 }
 
@@ -27,11 +38,20 @@ export function FirebaseAuthProvider({ children }: { children: ReactNode }) {
   const [role, setRole] = useState<'super_admin' | 'tenant_owner' | 'guest'>('guest');
   const [authError, setAuthError] = useState<string | null>(null);
   const [signingIn, setSigningIn] = useState(false);
+  const [workspaceAccessToken, setWorkspaceAccessToken] = useState<string | null>(() =>
+    getCachedWorkspaceAccessToken(),
+  );
+  const [grantedWorkspaceScopes, setGrantedWorkspaceScopes] = useState<string[]>(() =>
+    getCachedWorkspaceScopes(),
+  );
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (nextUser) => {
       setUser(nextUser);
       if (!nextUser) {
+        clearCachedWorkspaceAccessToken();
+        setWorkspaceAccessToken(null);
+        setGrantedWorkspaceScopes([]);
         setRole('guest');
         setAuthReady(true);
         return;
@@ -51,25 +71,52 @@ export function FirebaseAuthProvider({ children }: { children: ReactNode }) {
     return unsubscribe;
   }, []);
 
-  const signInWithGoogle = async () => {
-    setSigningIn(true);
-    setAuthError(null);
-    try {
-      await signInWithGooglePopup();
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Falha ao autenticar com o Google.';
-      if (!msg.includes('popup-closed-by-user')) {
-        setAuthError(msg);
+  const signInWithGoogle = useCallback(
+    async (options?: GooglePopupSignInOptions): Promise<GooglePopupSignInResult | null> => {
+      setSigningIn(true);
+      setAuthError(null);
+      try {
+        const res = await signInWithGooglePopup(options);
+        setWorkspaceAccessToken(res.accessToken);
+        setGrantedWorkspaceScopes(res.scopes);
+        return res;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Falha ao autenticar com o Google.';
+        if (!msg.includes('popup-closed-by-user')) {
+          setAuthError(msg);
+        }
+        return null;
+      } finally {
+        setSigningIn(false);
       }
-    } finally {
-      setSigningIn(false);
-    }
-  };
+    },
+    [],
+  );
 
-  const signOut = async () => {
+  const connectGoogleWorkspace = useCallback(
+    async (scopes?: readonly string[]): Promise<GooglePopupSignInResult | null> => {
+      return signInWithGoogle({
+        requestWorkspaceScopes: true,
+        scopes: scopes && scopes.length > 0 ? scopes : GOOGLE_WORKSPACE_SCOPES,
+        forceConsent: true,
+      });
+    },
+    [signInWithGoogle],
+  );
+
+  const clearWorkspaceToken = useCallback(() => {
+    clearCachedWorkspaceAccessToken();
+    setWorkspaceAccessToken(null);
+    setGrantedWorkspaceScopes([]);
+  }, []);
+
+  const signOut = useCallback(async () => {
     setAuthError(null);
+    clearCachedWorkspaceAccessToken();
+    setWorkspaceAccessToken(null);
+    setGrantedWorkspaceScopes([]);
     await signOutGoogle();
-  };
+  }, []);
 
   return (
     <AuthContext.Provider
@@ -80,7 +127,12 @@ export function FirebaseAuthProvider({ children }: { children: ReactNode }) {
         role,
         authError,
         signingIn,
+        workspaceAccessToken,
+        grantedWorkspaceScopes,
+        hasWorkspaceAuth: Boolean(workspaceAccessToken),
         signInWithGoogle,
+        connectGoogleWorkspace,
+        clearWorkspaceToken,
         signOut,
       }}
     >

@@ -1,0 +1,206 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  searchSidebarIndex,
+  normalizeSearchText,
+  extractSearchDigits,
+  type SidebarSearchIndexSource,
+} from './sidebarSearch';
+
+const sampleSource: SidebarSearchIndexSource = {
+  navItems: [
+    { key: 'dashboard_ia', label: 'Dashboard', group: 'root', badge: 'NOVO' },
+    { key: 'crm', label: 'Kanban / CRM', group: 'operacao' },
+    { key: 'catalogo', label: 'Catálogo Business', group: 'operacao' },
+    { key: 'faturas', label: 'Faturas e PIX', group: 'operacao' },
+    { key: 'configuracoes', label: 'WhatsApp e IA', group: 'conectar' },
+    { key: 'webhooks', label: 'Webhooks', group: 'conectar' },
+  ],
+  leads: [
+    {
+      id: 'lead-1',
+      name: 'Bruno Carvalho',
+      phone: '+55 (11) 99876-5432',
+      category: 'Imóveis',
+      creditAmount: 85000,
+      termMonths: 120,
+      stage: 'proposta',
+      aiPaused: false,
+      lastInteraction: '2026-12-14T10:00:00Z',
+      notes: 'Cliente interessado em entrega no CEP 01310-100 - Avenida Paulista, São Paulo',
+      messages: [
+        {
+          id: 'm1',
+          sender: 'cliente',
+          text: 'Meu CEP é 01310-100 e quero cotação de 85 mil.',
+          timestamp: '2026-12-14T10:00:00Z',
+        },
+      ],
+    },
+    {
+      id: 'lead-2',
+      name: 'Mariana Souza',
+      phone: '+55 (21) 98111-2233',
+      category: 'Auto',
+      creditAmount: 42000,
+      termMonths: 60,
+      stage: 'novo',
+      aiPaused: false,
+      lastInteraction: '2026-12-14T11:00:00Z',
+      notes: 'Moradora de Campinas SP',
+      messages: [],
+    },
+  ],
+  invoices: [
+    {
+      id: 'INV-2040',
+      leadId: 'lead-1',
+      customerName: 'Bruno Carvalho',
+      description: 'Adesão Plano Imóvel 85k',
+      amount: 1490.5,
+      dueDate: '2026-12-20',
+      status: 'pago',
+      pixCode: '00020126580014BR.GOV.BCB.PIX',
+      boletoLine: '23793.38128 60000.000003',
+    },
+  ],
+  catalogItems: [
+    {
+      id: 'cat-1',
+      retailerId: 'SKU-NIKE-99',
+      name: 'Tênis Runner Pro Preto',
+      description: 'Amortecimento responsivo para corrida',
+      category: 'Calçados',
+      priceBRL: 499.9,
+      currency: 'BRL',
+      availability: 'in_stock',
+      isHidden: false,
+      source: 'manual',
+      manualPriority: 90,
+      offersCount: 15,
+      clicksCount: 9,
+      salesCount: 4,
+      revenueBRL: 1999.6,
+      syncedAt: '2026-12-14T08:00:00Z',
+      rank: 1,
+      rankingScore: 92,
+      conversionRatePercent: 26,
+      isEligibleForSales: true,
+      rankReason: 'Top conversão',
+    },
+  ],
+  sessions: [
+    {
+      id: 'sess-1',
+      name: 'Comercial Principal',
+      phone: '5511977778888',
+      connectedPhone: '+55 11 97777-8888',
+      status: 'conectado',
+      lastSync: '2026-12-14T12:00:00Z',
+      qrPayload: '',
+      messagesToday: 42,
+      engine: 'baileys',
+    },
+  ],
+  activeTenant: {
+    id: 'tenant-1',
+    slug: 'loja-teste',
+    companyName: 'Loja Central Paulista',
+    ownerName: 'Marcos Silva',
+    ownerEmail: 'marcos@lojacentral.com.br',
+    ownerPhone: '11988887777',
+    nicheId: 'ecommerce',
+    planId: 'pro',
+    licenseKey: 'LIC-PRO-001',
+    licenseStatus: 'ativa',
+    graceHours: 72,
+    createdAt: '2026-12-01T00:00:00Z',
+    expiresAt: '2027-01-01T00:00:00Z',
+    telemetry: {
+      messagesText: 100,
+      audiosProcessed: 10,
+      imagesProcessed: 5,
+      leadsTotal: 2,
+      activeSessions: 1,
+      aiRepliesCount: 80,
+      avgLatencyMs: 900,
+      uptimePercent: 99.9,
+      lastHeartbeatAt: '2026-12-14T12:00:00Z',
+      agentVersion: '1.0.0',
+    },
+    knowledgeBase: {
+      profile: {
+        cityRegion: 'Curitiba - PR, CEP 80010-000',
+        cnpj: '12.345.678/0001-90',
+        communicationTone: 'consultivo',
+        socialLinks: {},
+        referenceUrls: [],
+      },
+      sources: [],
+      operationalBriefing: '',
+      leadHandlingGuidelines: [],
+      extractedKeywords: ['entrega expressa', 'curitiba'],
+      scanStatus: 'concluido',
+    },
+  },
+};
+
+test('normalizeSearchText strips accents and collapses spaces', () => {
+  assert.equal(normalizeSearchText('  Catálogo   São Paulo '), 'catalogo sao paulo');
+  assert.equal(extractSearchDigits('(11) 99876-5432'), '11998765432');
+});
+
+test('empty query returns all nav items and zero record results', () => {
+  const result = searchSidebarIndex('   ', sampleSource);
+  assert.equal(result.matchedNavKeys.length, sampleSource.navItems.length);
+  assert.equal(result.records.length, 0);
+});
+
+test('filters menu items by accent-insensitive name and domain keywords', () => {
+  const byCatalog = searchSidebarIndex('catalogo', sampleSource);
+  assert.ok(byCatalog.matchedNavKeys.includes('catalogo'));
+
+  const byKeyword = searchSidebarIndex('pipeline', sampleSource);
+  assert.ok(byKeyword.matchedNavKeys.includes('crm'));
+
+  const byPix = searchSidebarIndex('pix', sampleSource);
+  assert.ok(byPix.matchedNavKeys.includes('faturas'));
+  assert.ok(byPix.records.some((r) => r.category === 'venda' && r.id === 'venda:INV-2040'));
+});
+
+test('finds leads by name, phone digits, CEP, city, and numeric value', () => {
+  const byPhone = searchSidebarIndex('11998765432', sampleSource);
+  assert.ok(byPhone.records.some((r) => r.id === 'lead:lead-1'));
+
+  const byCepNoDash = searchSidebarIndex('01310100', sampleSource);
+  const cepLead = byCepNoDash.records.find((r) => r.id === 'lead:lead-1');
+  assert.ok(cepLead);
+  assert.equal(cepLead.matchedHint, 'CEP 01310-100');
+
+  const byCity = searchSidebarIndex('Campinas', sampleSource);
+  assert.ok(byCity.records.some((r) => r.id === 'lead:lead-2'));
+
+  const byValue = searchSidebarIndex('85000', sampleSource);
+  assert.ok(byValue.records.some((r) => r.id === 'lead:lead-1'));
+});
+
+test('finds catalog items, invoices, WhatsApp numbers, and company location/CEP', () => {
+  const bySku = searchSidebarIndex('SKU-NIKE-99', sampleSource);
+  assert.ok(bySku.records.some((r) => r.category === 'item' && r.id === 'item:cat-1'));
+
+  const byPrice = searchSidebarIndex('1490', sampleSource);
+  assert.ok(byPrice.records.some((r) => r.category === 'venda' && r.id === 'venda:INV-2040'));
+
+  const bySessionNumber = searchSidebarIndex('97777-8888', sampleSource);
+  assert.ok(bySessionNumber.records.some((r) => r.category === 'numero' && r.id === 'numero:sess-1'));
+
+  const byCompanyCep = searchSidebarIndex('80010000', sampleSource);
+  assert.ok(byCompanyCep.records.some((r) => r.category === 'local'));
+});
+
+test('returns empty result cleanly when nothing matches', () => {
+  const result = searchSidebarIndex('termo-inexistente-xyz-999', sampleSource);
+  assert.equal(result.matchedNavKeys.length, 0);
+  assert.equal(result.records.length, 0);
+  assert.equal(result.totalCount, 0);
+});

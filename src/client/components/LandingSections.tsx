@@ -540,16 +540,16 @@ export function LandingControlAndFollowUpSection({ onStartNow }: SectionActionPr
   return (
     <section
       id="features"
-      className="scroll-mt-16 bg-white border-t border-slate-200/80 py-16 lg:py-24"
+      className="scroll-mt-16 bg-white dark:bg-slate-950 border-t border-slate-200/80 dark:border-slate-800 py-16 lg:py-24"
     >
       <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 space-y-16">
         {/* Top Row: Modo IA e Modo Manual (Clean editorial layout matching ozapgpt.com.br) */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-start">
           <div className="lg:col-span-5 space-y-5">
-            <h2 className="text-3xl sm:text-4xl font-bold tracking-tight text-slate-950 [text-wrap:balance]">
+            <h2 className="text-3xl sm:text-4xl font-bold tracking-tight text-slate-950 dark:text-white [text-wrap:balance]">
               Modo IA e Modo Manual no seu controle
             </h2>
-            <p className="text-base text-slate-600 leading-relaxed">
+            <p className="text-base text-slate-600 dark:text-slate-300 leading-relaxed">
               Operação híbrida simples: a IA atende e faz follow-up 24h, e sua equipe assume
               qualquer conversa com um clique.
             </p>
@@ -565,10 +565,10 @@ export function LandingControlAndFollowUpSection({ onStartNow }: SectionActionPr
 
           <div className="lg:col-span-7 space-y-6">
             <div className="flex items-start gap-4">
-              <Sparkles className="w-5 h-5 text-emerald-600 shrink-0 mt-1" />
+              <Sparkles className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-1" />
               <div className="space-y-1">
-                <h3 className="text-base font-bold text-slate-900">Atendimento e Follow-up 24h</h3>
-                <p className="text-sm text-slate-600 leading-relaxed">
+                <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">Atendimento e Follow-up 24h</h3>
+                <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
                   A IA responde usando o contexto do seu site, catálogo e modelos prontos, e retoma
                   leads parados ou PIX pendentes no horário comercial.
                 </p>
@@ -576,10 +576,10 @@ export function LandingControlAndFollowUpSection({ onStartNow }: SectionActionPr
             </div>
 
             <div className="flex items-start gap-4">
-              <UserCheck className="w-5 h-5 text-emerald-600 shrink-0 mt-1" />
+              <UserCheck className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-1" />
               <div className="space-y-1">
-                <h3 className="text-base font-bold text-slate-900">Modo Manual com Copiloto</h3>
-                <p className="text-sm text-slate-600 leading-relaxed">
+                <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">Modo Manual com Copiloto</h3>
+                <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
                   Pause a IA em uma conversa específica quando quiser assumir pessoalmente, com
                   notas internas, resumo automático do lead e rascunhos sugeridos.
                 </p>
@@ -587,10 +587,10 @@ export function LandingControlAndFollowUpSection({ onStartNow }: SectionActionPr
             </div>
 
             <div className="flex items-start gap-4">
-              <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-1" />
+              <CheckCircle2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-1" />
               <div className="space-y-1">
-                <h3 className="text-base font-bold text-slate-900">Governança e Transparência</h3>
-                <p className="text-sm text-slate-600 leading-relaxed">
+                <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">Governança e Transparência</h3>
+                <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
                   Veja claramente na linha do tempo o que foi enviado pela IA e o que foi enviado
                   pela sua equipe humana.
                 </p>
@@ -600,7 +600,7 @@ export function LandingControlAndFollowUpSection({ onStartNow }: SectionActionPr
         </div>
 
         {/* Bottom Row: Clean Unboxed 4-Column Capabilities Strip */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8 pt-12 border-t border-slate-200">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8 pt-12 border-t border-slate-200 dark:border-slate-800">
           {[
             {
               icon: Mic,
@@ -626,9 +626,9 @@ export function LandingControlAndFollowUpSection({ onStartNow }: SectionActionPr
             const Icon = cap.icon;
             return (
               <div key={cap.title} className="space-y-2.5">
-                <Icon className="w-5 h-5 text-emerald-600" />
-                <h3 className="text-sm font-bold text-slate-900">{cap.title}</h3>
-                <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">{cap.desc}</p>
+                <Icon className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
+                <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">{cap.title}</h3>
+                <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed">{cap.desc}</p>
               </div>
             );
           })}
@@ -672,14 +672,14 @@ export function LandingTestimonialsSection() {
   return (
     <section
       id="testimonials"
-      className="scroll-mt-16 bg-slate-50/70 border-y border-slate-200/80 py-16 lg:py-20"
+      className="scroll-mt-16 bg-slate-50/70 dark:bg-slate-900/50 border-y border-slate-200/80 dark:border-slate-800 py-16 lg:py-20"
     >
       <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
         <div className="text-center max-w-2xl mx-auto space-y-2.5">
-          <h2 className="text-3xl sm:text-4xl font-bold tracking-tight text-slate-950">
+          <h2 className="text-3xl sm:text-4xl font-bold tracking-tight text-slate-950 dark:text-white">
             O que nossos usuários dizem
           </h2>
-          <p className="text-base text-slate-600">
+          <p className="text-base text-slate-600 dark:text-slate-300">
             Empresas reais automatizando atendimento, agendamento e vendas no WhatsApp.
           </p>
         </div>
@@ -688,24 +688,24 @@ export function LandingTestimonialsSection() {
           {TESTIMONIAL_BUBBLES.map((item) => (
             <article
               key={item.name}
-              className="bg-white rounded-2xl rounded-tl-xs border border-slate-200/90 p-5 shadow-xs flex flex-col justify-between gap-4"
+              className="bg-white dark:bg-slate-900 rounded-2xl rounded-tl-xs border border-slate-200/90 dark:border-slate-800 p-5 shadow-xs flex flex-col justify-between gap-4"
             >
               <div className="space-y-3">
                 <div className="flex items-center justify-between gap-2">
                   <div>
-                    <h3 className="text-sm font-bold text-slate-900">{item.name}</h3>
-                    <p className="text-xs text-slate-500">{item.role}</p>
+                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">{item.name}</h3>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">{item.role}</p>
                   </div>
                   <span className="inline-flex items-center gap-1 text-[11px] font-mono text-slate-400">
                     {item.time}
-                    <CheckCheck className="w-3.5 h-3.5 text-emerald-600" />
+                    <CheckCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
                   </span>
                 </div>
 
-                <p className="text-sm text-slate-700 leading-relaxed">&ldquo;{item.quote}&rdquo;</p>
+                <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed">&ldquo;{item.quote}&rdquo;</p>
               </div>
 
-              <div className="pt-3 border-t border-slate-100 flex items-center gap-1.5 text-xs font-semibold text-emerald-700">
+              <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center gap-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-400">
                 <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
                 <span>{item.outcome}</span>
               </div>
@@ -723,9 +723,9 @@ interface WhiteLabelBannerProps {
 
 export function LandingWhiteLabelStrip({ onStartNow }: WhiteLabelBannerProps) {
   return (
-    <section className="bg-white py-10 lg:py-14">
+    <section className="bg-white dark:bg-slate-950 py-10 lg:py-14">
       <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="bg-[#0d1526] text-white rounded-2xl p-6 sm:p-8 flex flex-col md:flex-row md:items-center justify-between gap-6">
+        <div className="bg-[#0d1526] dark:bg-slate-900 dark:border dark:border-slate-800 text-white rounded-2xl p-6 sm:p-8 flex flex-col md:flex-row md:items-center justify-between gap-6">
           <div className="space-y-1.5 max-w-2xl">
             <p className="text-xs font-semibold text-emerald-400 inline-flex items-center gap-1.5">
               <ShieldCheck className="w-4 h-4" />
@@ -786,19 +786,19 @@ export function LandingFaqSection() {
   return (
     <section
       id="faq"
-      className="scroll-mt-16 bg-slate-50/70 border-t border-slate-200/80 py-16 lg:py-24"
+      className="scroll-mt-16 bg-slate-50/70 dark:bg-slate-900/50 border-t border-slate-200/80 dark:border-slate-800 py-16 lg:py-24"
     >
       <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
         <div className="text-center space-y-2.5">
-          <h2 className="text-3xl sm:text-4xl font-bold tracking-tight text-slate-950">
+          <h2 className="text-3xl sm:text-4xl font-bold tracking-tight text-slate-950 dark:text-white">
             Perguntas Frequentes
           </h2>
-          <p className="text-base text-slate-600">
+          <p className="text-base text-slate-600 dark:text-slate-300">
             Tire as principais dúvidas antes de criar seu ambiente gratuito.
           </p>
         </div>
 
-        <div className="divide-y divide-slate-200 border-y border-slate-200 bg-white rounded-2xl overflow-hidden">
+        <div className="divide-y divide-slate-200 dark:divide-slate-800 border-y border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 rounded-2xl overflow-hidden">
           {FAQ_ITEMS.map((item, idx) => {
             const isOpen = openIndex === idx;
             return (
@@ -807,19 +807,19 @@ export function LandingFaqSection() {
                   type="button"
                   onClick={() => setOpenIndex(isOpen ? null : idx)}
                   aria-expanded={isOpen}
-                  className="w-full px-5 py-4 text-left flex items-center justify-between gap-4 hover:bg-slate-50/70 transition-colors cursor-pointer"
+                  className="w-full px-5 py-4 text-left flex items-center justify-between gap-4 hover:bg-slate-50/70 dark:hover:bg-slate-800/60 transition-colors cursor-pointer"
                 >
-                  <span className="text-sm sm:text-base font-semibold text-slate-900">
+                  <span className="text-sm sm:text-base font-semibold text-slate-900 dark:text-slate-100">
                     {item.q}
                   </span>
                   <ChevronDown
-                    className={`w-4 h-4 text-slate-500 shrink-0 transition-transform ${
-                      isOpen ? 'rotate-180 text-emerald-600' : ''
+                    className={`w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0 transition-transform ${
+                      isOpen ? 'rotate-180 text-emerald-600 dark:text-emerald-400' : ''
                     }`}
                   />
                 </button>
                 {isOpen && (
-                  <div className="px-5 pb-4 text-sm text-slate-600 leading-relaxed">{item.a}</div>
+                  <div className="px-5 pb-4 text-sm text-slate-600 dark:text-slate-300 leading-relaxed">{item.a}</div>
                 )}
               </div>
             );

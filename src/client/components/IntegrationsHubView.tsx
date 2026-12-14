@@ -9,6 +9,7 @@ import {
   Check,
   Copy,
   ExternalLink,
+  FileSpreadsheet,
   KeyRound,
   Plug,
   Plus,
@@ -24,6 +25,8 @@ import {
   type ExternalToolIntegration,
   type TenantPlatformConfig,
 } from '../../shared/agentPlatform';
+import type { CatalogProduct } from '../../shared/catalog';
+import type { Invoice, Lead } from '../../shared/consortium';
 import type {
   BackorderApprovalRequest,
   BackorderDecisionAction,
@@ -32,10 +35,16 @@ import type {
   ExternalStockLookupResult,
 } from '../../shared/externalStockApi';
 import { ExternalStockConnectorTab } from './ExternalStockConnectorTab';
+import { useFirebaseAuth } from './FirebaseAuthProvider';
+import { GoogleWorkspacePanel } from './GoogleWorkspacePanel';
 import { GuidedConfigModal, type GuidedModalStep } from './GuidedConfigModal';
 
 interface IntegrationsHubViewProps {
+  tenantId?: string;
   companyName?: string;
+  leads?: Lead[];
+  invoices?: Invoice[];
+  catalogItems?: CatalogProduct[];
   platformConfig: TenantPlatformConfig;
   onSavePlatformConfig: (patch: Partial<TenantPlatformConfig>) => Promise<void>;
   onCreateCalendarEvent: (payload: Partial<CalendarMeetingRecord>) => Promise<void>;
@@ -99,7 +108,13 @@ interface IntegrationsHubViewProps {
   ) => Promise<BackorderApprovalRequest>;
 }
 
-type IntegrationModalId = 'calendar' | 'external_stock' | 'claude_mcp' | 'external_tools' | null;
+type IntegrationModalId =
+  | 'google_workspace'
+  | 'calendar'
+  | 'external_stock'
+  | 'claude_mcp'
+  | 'external_tools'
+  | null;
 
 const CALENDAR_STEPS: GuidedModalStep[] = [
   {
@@ -167,7 +182,11 @@ const MCP_TOOL_LABELS: Record<
 };
 
 export function IntegrationsHubView({
+  tenantId,
   companyName,
+  leads = [],
+  invoices = [],
+  catalogItems = [],
   platformConfig,
   onSavePlatformConfig,
   onCreateCalendarEvent,
@@ -179,6 +198,7 @@ export function IntegrationsHubView({
   onCreateBackorderRequest,
   onDecideBackorderRequest,
 }: IntegrationsHubViewProps) {
+  const { hasWorkspaceAuth, grantedWorkspaceScopes } = useFirebaseAuth();
   const [activeModal, setActiveModal] = useState<IntegrationModalId>(null);
   const [modalStep, setModalStep] = useState(0);
 
@@ -468,8 +488,57 @@ export function IntegrationsHubView({
         <MascotDuo size={34} status="respondendo" className="shrink-0 self-start sm:self-auto" />
       </header>
 
-      {/* 2x2 Compact Integrations Hub */}
+      {/* Integrations Hub Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        {/* Card 0: Google Workspace (Sheets, Drive & Apps Script) */}
+        <article className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col justify-between gap-4 hover:border-emerald-300 transition-colors md:col-span-2">
+          <div className="space-y-3">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-9 h-9 rounded-lg bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
+                  <FileSpreadsheet className="w-4.5 h-4.5" />
+                </div>
+                <div className="min-w-0">
+                  <h2 className="text-sm font-semibold text-slate-900">
+                    Google Sheets, Drive &amp; Apps Script
+                  </h2>
+                  <p className="text-xs text-slate-500 truncate">
+                    {hasWorkspaceAuth
+                      ? `Autorizado (${grantedWorkspaceScopes.length} escopo(s) ativo(s) na sessão)`
+                      : 'Crie e edite planilhas reais, pastas no Drive e scripts Apps Script com OAuth Google'}
+                  </p>
+                </div>
+              </div>
+              <span
+                className={`text-[11px] font-semibold whitespace-nowrap shrink-0 ${
+                  hasWorkspaceAuth ? 'text-emerald-700' : 'text-slate-500'
+                }`}
+              >
+                {hasWorkspaceAuth ? 'Google conectado' : 'Conectar conta'}
+              </span>
+            </div>
+
+            <p className="text-xs text-slate-600 leading-relaxed">
+              Sincronize leads, faturas e catálogo reais do seu workspace com o Google Sheets, organize documentos no Google Drive e salve scripts de automação Google Apps Script (.gs) — sempre com confirmação explícita antes de criar, editar ou excluir.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100">
+            <span className="text-[11px] font-mono tabular-nums text-slate-500">
+              {leads.length} lead(s) · {invoices.length} fatura(s) · {catalogItems.length} item(ns) prontos p/ sync
+            </span>
+            <button
+              type="button"
+              data-testid="integrations-tab-google_workspace"
+              onClick={() => openModal('google_workspace', 0)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+            >
+              {hasWorkspaceAuth ? 'Gerenciar Sheets, Drive & Apps Script' : 'Conectar Google Workspace'}
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </article>
+
         {/* Card 1: Google Calendar */}
         <article className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col justify-between gap-4 hover:border-slate-300 transition-colors">
           <div className="space-y-3">
@@ -674,6 +743,26 @@ export function IntegrationsHubView({
           </div>
         </article>
       </div>
+
+      {/* MODAL 0: Google Sheets, Drive & Apps Script */}
+      <GuidedConfigModal
+        open={activeModal === 'google_workspace'}
+        onClose={closeModal}
+        title="Google Sheets, Google Drive & Apps Script"
+        subtitle="Autorize sua conta Google para criar e editar planilhas, pastas e scripts reais do seu workspace."
+        size="xl"
+        finishLabel="Concluir"
+      >
+        <GoogleWorkspacePanel
+          tenantId={tenantId || 'tenant-ativo'}
+          companyName={companyName || 'Meu Workspace'}
+          agentName={platformConfig.agentTeam[0]?.name || 'Assistente IA'}
+          agentRole={platformConfig.agentTeam[0]?.role || 'Atendimento & Vendas'}
+          leads={leads}
+          invoices={invoices}
+          catalogItems={catalogItems}
+        />
+      </GuidedConfigModal>
 
       {/* MODAL 1: Google Calendar (2 Steps) */}
       <GuidedConfigModal

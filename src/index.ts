@@ -89,6 +89,11 @@ import {
   SlidingWindowRateLimiter,
   resolveSafeMediaPath,
 } from './shared/securityGuards.js';
+import type {
+  AgentCreatorProvisionMeta,
+  TenantAuthMethod,
+  TenantSignupChannel,
+} from './shared/adminNotifications.js';
 import {
   activateTenantWorkspace,
   addPartnerAffiliate,
@@ -98,13 +103,16 @@ import {
   deletePartnerAffiliate,
   deleteTenantAiKey,
   deleteTenantWebhook,
+  dismissSuperAdminNotification,
   getActiveNiche,
   getActiveTenant,
   getPublicGatewayConfigs,
+  getSuperAdminNotifications,
   getTenantAiKeys,
   getTenantWebhookDeliveries,
   getTenantWebhooks,
   getTimeStampShort,
+  markSuperAdminNotificationsRead,
   notifyStoreChanged,
   persistTenantsState,
   provisionTenant,
@@ -449,6 +457,7 @@ function buildStatePayload(options?: { isSuperAdmin?: boolean }) {
     commissions: isSuperAdmin ? store.commissions : [],
     superAdminAi: isSuperAdmin ? store.superAdminAi : null,
     superAdminDiagnostics: isSuperAdmin ? getSuperAdminDiagnosticsSnapshot() : null,
+    superAdminNotifications: isSuperAdmin ? getSuperAdminNotifications() : [],
     siteAnalyticsSummary: isSuperAdmin ? getSiteAnalyticsSummary() : null,
     lgpdBannerConfig: getLgpdBannerConfig(),
     superAdminStudio: isSuperAdmin ? getStudioState() : null,
@@ -2175,6 +2184,73 @@ export async function createApp() {
     // Public signups always start as Trial unless provisioned by a verified Super Admin
     const enforcedPlanId: PlanId = isAdminCaller ? validation.data.planId : 'trial';
 
+    let parsedAgentCreator: AgentCreatorProvisionMeta | undefined;
+    if (body.agentCreator && typeof body.agentCreator === 'object' && !Array.isArray(body.agentCreator)) {
+      const ac = body.agentCreator as Record<string, unknown>;
+      const validChannels: TenantSignupChannel[] = [
+        'agent_sales_page',
+        'landing_page',
+        'signup_page',
+        'admin_panel',
+      ];
+      const validAuthMethods: TenantAuthMethod[] = ['google', 'email', 'admin'];
+      const rawChannel = typeof ac.sourceChannel === 'string' ? ac.sourceChannel : '';
+      const rawAuth = typeof ac.authMethod === 'string' ? ac.authMethod : '';
+      const rawPhoto = typeof ac.ownerPhotoUrl === 'string' ? ac.ownerPhotoUrl.trim() : '';
+      const safePhoto = /^https:\/\/[^\s]+$/i.test(rawPhoto) ? rawPhoto.slice(0, 500) : undefined;
+      const detectedTools = Array.isArray(ac.detectedTools)
+        ? ac.detectedTools
+            .filter((t): t is string => typeof t === 'string' && t.trim().length > 0)
+            .map((t) => t.trim().slice(0, 80))
+            .slice(0, 8)
+        : undefined;
+
+      const rawWorkspaceScopes = Array.isArray(ac.googleWorkspaceScopes)
+        ? ac.googleWorkspaceScopes
+            .filter(
+              (s): s is string =>
+                typeof s === 'string' &&
+                /^https:\/\/www\.googleapis\.com\/auth\/[a-z0-9._-]+$/i.test(s.trim()),
+            )
+            .map((s) => s.trim())
+            .slice(0, 6)
+        : undefined;
+
+      parsedAgentCreator = {
+        agentName: typeof ac.agentName === 'string' ? ac.agentName.trim().slice(0, 120) : '',
+        agentRole: typeof ac.agentRole === 'string' ? ac.agentRole.trim().slice(0, 160) : '',
+        promptText: typeof ac.promptText === 'string' ? ac.promptText.trim().slice(0, 4000) : '',
+        ...(typeof ac.websiteUrl === 'string' && ac.websiteUrl.trim()
+          ? { websiteUrl: ac.websiteUrl.trim().slice(0, 300) }
+          : {}),
+        ...(typeof ac.instagramHandle === 'string' && ac.instagramHandle.trim()
+          ? { instagramHandle: ac.instagramHandle.trim().slice(0, 120) }
+          : {}),
+        ...(detectedTools && detectedTools.length > 0 ? { detectedTools } : {}),
+        ...(typeof ac.mascotId === 'string' && ac.mascotId.trim()
+          ? { mascotId: ac.mascotId.trim().slice(0, 60) }
+          : {}),
+        ...(typeof ac.presetId === 'string' && ac.presetId.trim()
+          ? { presetId: ac.presetId.trim().slice(0, 60) }
+          : {}),
+        sourceChannel: validChannels.includes(rawChannel as TenantSignupChannel)
+          ? (rawChannel as TenantSignupChannel)
+          : 'agent_sales_page',
+        authMethod: validAuthMethods.includes(rawAuth as TenantAuthMethod)
+          ? (rawAuth as TenantAuthMethod)
+          : req.authUser?.uid
+            ? 'google'
+            : 'email',
+        ...(safePhoto ? { ownerPhotoUrl: safePhoto } : {}),
+        ...(typeof ac.googleWorkspaceAuthorized === 'boolean'
+          ? { googleWorkspaceAuthorized: ac.googleWorkspaceAuthorized }
+          : {}),
+        ...(rawWorkspaceScopes && rawWorkspaceScopes.length > 0
+          ? { googleWorkspaceScopes: rawWorkspaceScopes }
+          : {}),
+      };
+    }
+
     let tenant = provisionTenant({
       ...validation.data,
       planId: enforcedPlanId,
@@ -2183,6 +2259,7 @@ export async function createApp() {
       activateImmediately,
       companyProfile: profileValidation.profile,
       whatsappBotMode: parsedBotMode,
+      agentCreator: parsedAgentCreator,
     });
 
     const runInitialScan = body.runInitialScan !== false;
@@ -2572,6 +2649,29 @@ export async function createApp() {
   // --- Super Admin Recurring Revenue (MRR), Gateways, Partners, Commissions & Supabase Routes ---
   app.get('/api/admin/overview', requireSuperAdmin, (_req: Request, res: Response) => {
     res.json(buildStatePayload({ isSuperAdmin: true }));
+  });
+
+  app.post('/api/admin/notifications/read', requireSuperAdmin, (req: Request, res: Response) => {
+    const body = req.body as Record<string, unknown>;
+    const notificationId = typeof body?.id === 'string' && body.id.trim() ? body.id.trim() : undefined;
+    const superAdminNotifications = markSuperAdminNotificationsRead(notificationId);
+    res.json({
+      superAdminNotifications,
+      state: buildStatePayload({ isSuperAdmin: true }),
+    });
+  });
+
+  app.delete('/api/admin/notifications/:id', requireSuperAdmin, (req: Request, res: Response) => {
+    const rawId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    if (!rawId) {
+      res.status(400).json({ error: 'ID da notificação inválido.' });
+      return;
+    }
+    const superAdminNotifications = dismissSuperAdminNotification(rawId);
+    res.json({
+      superAdminNotifications,
+      state: buildStatePayload({ isSuperAdmin: true }),
+    });
   });
 
   app.get('/api/admin/env', requireSuperAdmin, (_req: Request, res: Response) => {

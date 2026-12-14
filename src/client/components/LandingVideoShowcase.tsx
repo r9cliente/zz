@@ -238,18 +238,18 @@ export function LandingMainDemoVideos({ onStartNow }: MainDemoProps) {
   return (
     <section
       id="video-section"
-      className="scroll-mt-16 bg-gradient-to-b from-slate-50/70 via-white to-white py-16 lg:py-24"
+      className="scroll-mt-16 bg-gradient-to-b from-slate-50/70 via-white to-white dark:from-slate-900/70 dark:via-slate-950 dark:to-slate-950 py-16 lg:py-24"
     >
       <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
         <div className="text-center max-w-2xl mx-auto space-y-3">
-          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200/80 text-xs font-semibold text-emerald-800">
+          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200/80 dark:border-emerald-500/30 text-xs font-semibold text-emerald-800 dark:text-emerald-300">
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
             Demonstração real em vídeo
           </span>
-          <h2 className="text-3xl sm:text-4xl font-bold tracking-tight text-slate-950">
+          <h2 className="text-3xl sm:text-4xl font-bold tracking-tight text-slate-950 dark:text-white">
             Veja em Ação
           </h2>
-          <p className="text-base text-slate-600 leading-relaxed">
+          <p className="text-base text-slate-600 dark:text-slate-300 leading-relaxed">
             Assista como você configura seu assistente em segundos no painel e como ele conversa
             naturalmente com os clientes no WhatsApp.
           </p>
@@ -259,8 +259,8 @@ export function LandingMainDemoVideos({ onStartNow }: MainDemoProps) {
         <div className="grid grid-cols-1 lg:grid-cols-[2.89fr_1fr] gap-8 lg:gap-10 items-start">
           {/* Desktop Panel Video (16:9 macOS Frame) */}
           <div className="space-y-3">
-            <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xl shadow-slate-900/5 overflow-hidden">
-              <div className="h-9 px-4 bg-slate-50/90 border-b border-slate-200/80 flex items-center justify-between">
+            <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-xl shadow-slate-900/5 overflow-hidden">
+              <div className="h-9 px-4 bg-slate-50/90 dark:bg-slate-900 border-b border-slate-200/80 dark:border-slate-800 flex items-center justify-between">
                 <div className="flex items-center gap-1.5" aria-hidden="true">
                   <span className="w-2.5 h-2.5 rounded-full bg-[#ff5f56]" />
                   <span className="w-2.5 h-2.5 rounded-full bg-[#ffbd2e]" />
@@ -281,15 +281,15 @@ export function LandingMainDemoVideos({ onStartNow }: MainDemoProps) {
               />
             </div>
             <div className="text-center space-y-1.5">
-              <p className="text-sm font-semibold text-slate-800">Criação do Agente no Painel</p>
-              <p className="text-xs text-slate-500">
+              <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">Criação do Agente no Painel</p>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
                 Defina o papel, conecte as fontes da empresa e ative em menos de 2 minutos
               </p>
               <div className="pt-1">
                 <a
                   href="/agente"
                   data-testid="landing-open-agent-creator-link"
-                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-xs font-semibold transition"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-emerald-50 dark:bg-emerald-500/15 hover:bg-emerald-100 dark:hover:bg-emerald-500/25 border border-emerald-200 dark:border-emerald-500/30 text-emerald-800 dark:text-emerald-300 text-xs font-semibold transition"
                 >
                   <span>Abrir Criador de Agente no Painel (&lt; 2 min)</span>
                   <ArrowRight className="w-3.5 h-3.5" />
@@ -331,8 +331,8 @@ export function LandingMainDemoVideos({ onStartNow }: MainDemoProps) {
               </div>
             </div>
             <div className="text-center space-y-0.5">
-              <p className="text-sm font-semibold text-slate-800">Atendimento em Tempo Real</p>
-              <p className="text-xs text-slate-500">
+              <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">Atendimento em Tempo Real</p>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
                 Respostas humanizadas no WhatsApp 24 horas por dia
               </p>
             </div>
@@ -375,9 +375,9 @@ export function LandingMcpVideoSection({ onStartNow, onOpenWorkspace }: McpVideo
   const [selectedPromptIdx, setSelectedPromptIdx] = useState(0);
 
   return (
-    <section id="mcp" className="scroll-mt-16 bg-white py-12 lg:py-16">
+    <section id="mcp" className="scroll-mt-16 bg-white dark:bg-slate-950 py-12 lg:py-16">
       <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="bg-[#0d1526] text-white rounded-3xl p-6 sm:p-10 lg:p-14 shadow-xl">
+        <div className="bg-[#0d1526] dark:bg-slate-900 dark:border dark:border-slate-800 text-white rounded-3xl p-6 sm:p-10 lg:p-14 shadow-xl">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
             {/* Left Copy */}
             <div className="lg:col-span-5 space-y-5">
@@ -473,18 +473,18 @@ export function LandingCalendarVideoSection({ onStartNow }: CalendarVideoSection
   return (
     <section
       id="google-calendar-demo"
-      className="scroll-mt-16 bg-gradient-to-b from-white via-emerald-50/25 to-white py-16 lg:py-24"
+      className="scroll-mt-16 bg-gradient-to-b from-white via-emerald-50/25 to-white dark:from-slate-950 dark:via-emerald-950/15 dark:to-slate-950 py-16 lg:py-24"
     >
       <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
         <div className="text-center max-w-3xl mx-auto space-y-3">
-          <p className="text-xs font-semibold text-emerald-700 inline-flex items-center gap-1.5">
+          <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 inline-flex items-center gap-1.5">
             <Calendar className="w-4 h-4" />
             Integração Nativa com Google Calendar
           </p>
-          <h2 className="text-3xl sm:text-4xl font-bold tracking-tight text-slate-950 [text-wrap:balance]">
+          <h2 className="text-3xl sm:text-4xl font-bold tracking-tight text-slate-950 dark:text-white [text-wrap:balance]">
             Agende Reuniões e Consultas Automaticamente pelo WhatsApp
           </h2>
-          <p className="text-base text-slate-600 leading-relaxed">
+          <p className="text-base text-slate-600 dark:text-slate-300 leading-relaxed">
             Seu assistente consulta sua disponibilidade em tempo real e marca horários na sua
             agenda enquanto conversa com o cliente.
           </p>
@@ -493,7 +493,7 @@ export function LandingCalendarVideoSection({ onStartNow }: CalendarVideoSection
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
           {/* Left Sticky Portrait Video (calendar.mp4) */}
           <div className="lg:col-span-5 flex justify-center">
-            <div className="w-full max-w-[295px] rounded-[24px] overflow-hidden border border-slate-200/90 shadow-2xl bg-slate-950">
+            <div className="w-full max-w-[295px] rounded-[24px] overflow-hidden border border-slate-200/90 dark:border-slate-800 shadow-2xl bg-slate-950">
               <SeamlessLoopVideo
                 mp4Src="https://www.ozapgpt.com.br/images/calendar.mp4"
                 poster="https://www.ozapgpt.com.br/motion/calendar-poster.jpg"
@@ -508,7 +508,7 @@ export function LandingCalendarVideoSection({ onStartNow }: CalendarVideoSection
           {/* Right 1-2-3 Steps & Checklist */}
           <div className="lg:col-span-7 space-y-8">
             <div className="space-y-6">
-              <h3 className="text-2xl font-bold text-slate-900">Como Funciona</h3>
+              <h3 className="text-2xl font-bold text-slate-900 dark:text-white">Como Funciona</h3>
 
               <div className="space-y-5">
                 {[
@@ -533,22 +533,22 @@ export function LandingCalendarVideoSection({ onStartNow }: CalendarVideoSection
                       {item.step}
                     </span>
                     <div className="space-y-1">
-                      <h4 className="text-base font-bold text-slate-900">{item.title}</h4>
-                      <p className="text-sm text-slate-600 leading-relaxed">{item.desc}</p>
+                      <h4 className="text-base font-bold text-slate-900 dark:text-slate-100">{item.title}</h4>
+                      <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">{item.desc}</p>
                     </div>
                   </div>
                 ))}
               </div>
             </div>
 
-            <div className="pt-6 border-t border-slate-200 space-y-3">
+            <div className="pt-6 border-t border-slate-200 dark:border-slate-800 space-y-3">
               {[
                 'Consulta disponibilidade real antes de oferecer horários',
                 'Agenda, reagenda e cancela compromissos automaticamente',
                 'Envia lembretes de confirmação no WhatsApp do cliente',
               ].map((benefit) => (
-                <div key={benefit} className="flex items-center gap-2.5 text-sm text-slate-700">
-                  <Check className="w-4 h-4 text-emerald-600 shrink-0" />
+                <div key={benefit} className="flex items-center gap-2.5 text-sm text-slate-700 dark:text-slate-300">
+                  <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
                   <span>{benefit}</span>
                 </div>
               ))}

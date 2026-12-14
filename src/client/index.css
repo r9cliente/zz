@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
   --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
@@ -20,10 +21,24 @@
 }
 
 @layer base {
+  html {
+    color-scheme: light;
+  }
+
+  html.dark {
+    color-scheme: dark;
+  }
+
   body {
     font-family: var(--font-sans);
     background-color: #f8fafc;
     color: #0f172a;
+    transition: background-color 200ms ease, color 200ms ease;
+  }
+
+  html.dark body {
+    background-color: #090e1a;
+    color: #f1f5f9;
   }
 
   h1, h2, h3 {
@@ -499,6 +514,55 @@
 .crm-enter-delay-7 { animation-delay: 280ms; }
 .crm-enter-delay-8 { animation-delay: 320ms; }
 
+/* Refined cubic-bezier hover elevation & color transitions for all sidebar nav items */
+aside nav button {
+  transition-property: transform, background-color, border-color, color, box-shadow;
+  transition-duration: 240ms;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+aside nav button svg {
+  transition-property: transform, color;
+  transition-duration: 240ms;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+aside nav button:hover {
+  transform: translate3d(2px, -2px, 0);
+}
+
+aside nav button:active {
+  transform: translate3d(0, 0, 0) scale(0.99);
+}
+
+aside nav button[aria-current="page"]:hover {
+  transform: translate3d(1px, -1.5px, 0);
+}
+
+/* Staggered smooth reveal for all sidebar sections (compositor-only: transform + opacity) */
+@keyframes section-child-in {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.section-stage-generic > * > * {
+  animation: section-child-in 360ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.section-stage-generic > * > *:nth-child(1) { animation-delay: 20ms; }
+.section-stage-generic > * > *:nth-child(2) { animation-delay: 70ms; }
+.section-stage-generic > * > *:nth-child(3) { animation-delay: 120ms; }
+.section-stage-generic > * > *:nth-child(4) { animation-delay: 170ms; }
+.section-stage-generic > * > *:nth-child(5) { animation-delay: 220ms; }
+.section-stage-generic > * > *:nth-child(6) { animation-delay: 260ms; }
+
 @media (prefers-reduced-motion: reduce) {
   .agent-face_face__VtBD_[data-locomotion="running"] .agent-face_foot__left,
   .agent-face_face__VtBD_[data-locomotion="running"] .agent-face_foot__right,
@@ -513,10 +577,195 @@
   .crm-kanban-col-enter,
   .crm-kanban-card-moved,
   .proposal-card-reveal,
-  .proposal-metric-shift {
+  .proposal-metric-shift,
+  .section-stage-generic > * > * {
     animation: none;
   }
+
+  aside nav button,
+  aside nav button svg {
+    transition: none;
+  }
+
+  aside nav button:hover,
+  aside nav button:active,
+  aside nav button[aria-current="page"]:hover {
+    transform: none;
+  }
 }
+@layer utilities {
+  /* Cohesive dark-mode surface tokens for secondary sidebar views (.section-stage-generic) */
+  html.dark .section-stage-generic .bg-white,
+  html.dark .section-stage-generic .bg-white\/95,
+  html.dark .section-stage-generic .bg-white\/90,
+  html.dark .section-stage-generic .bg-white\/80 {
+    background-color: #0f172a;
+  }
 
+  html.dark .section-stage-generic .bg-slate-50,
+  html.dark .section-stage-generic .bg-slate-50\/95,
+  html.dark .section-stage-generic .bg-slate-50\/90,
+  html.dark .section-stage-generic .bg-slate-50\/80,
+  html.dark .section-stage-generic .bg-slate-50\/70,
+  html.dark .section-stage-generic .bg-slate-50\/60,
+  html.dark .section-stage-generic .bg-slate-50\/50,
+  html.dark .section-stage-generic .bg-slate-50\/40,
+  html.dark .section-stage-generic .bg-slate-50\/30 {
+    background-color: #0b1220;
+  }
 
+  html.dark .section-stage-generic .bg-slate-100,
+  html.dark .section-stage-generic .bg-slate-100\/90,
+  html.dark .section-stage-generic .bg-slate-100\/80,
+  html.dark .section-stage-generic .bg-slate-100\/70,
+  html.dark .section-stage-generic .bg-slate-100\/60,
+  html.dark .section-stage-generic .bg-slate-100\/50 {
+    background-color: #1e293b;
+  }
 
+  html.dark .section-stage-generic .hover\:bg-slate-50:hover,
+  html.dark .section-stage-generic .hover\:bg-slate-100:hover,
+  html.dark .section-stage-generic .hover\:bg-white:hover {
+    background-color: #1e293b;
+  }
+
+  html.dark .section-stage-generic .border-slate-200,
+  html.dark .section-stage-generic .border-slate-200\/90,
+  html.dark .section-stage-generic .border-slate-200\/80,
+  html.dark .section-stage-generic .border-slate-200\/70 {
+    border-color: #1e293b;
+  }
+
+  html.dark .section-stage-generic .border-slate-100 {
+    border-color: rgba(30, 41, 59, 0.85);
+  }
+
+  html.dark .section-stage-generic .border-slate-300 {
+    border-color: #334155;
+  }
+
+  html.dark .section-stage-generic .divide-slate-200 > :not(:last-child),
+  html.dark .section-stage-generic .divide-slate-100 > :not(:last-child) {
+    border-color: #1e293b;
+  }
+
+  html.dark .section-stage-generic .text-slate-950,
+  html.dark .section-stage-generic .text-slate-900 {
+    color: #f8fafc;
+  }
+
+  html.dark .section-stage-generic .text-slate-800 {
+    color: #f1f5f9;
+  }
+
+  html.dark .section-stage-generic .text-slate-700 {
+    color: #cbd5e1;
+  }
+
+  html.dark .section-stage-generic .text-slate-600,
+  html.dark .section-stage-generic .text-slate-500 {
+    color: #94a3b8;
+  }
+
+  html.dark .section-stage-generic .bg-emerald-50,
+  html.dark .section-stage-generic .bg-emerald-50\/70,
+  html.dark .section-stage-generic .bg-emerald-50\/60,
+  html.dark .section-stage-generic .bg-emerald-50\/50 {
+    background-color: rgba(16, 185, 129, 0.14);
+  }
+
+  html.dark .section-stage-generic .border-emerald-200,
+  html.dark .section-stage-generic .border-emerald-200\/80,
+  html.dark .section-stage-generic .border-emerald-200\/70 {
+    border-color: rgba(16, 185, 129, 0.32);
+  }
+
+  html.dark .section-stage-generic .text-emerald-950,
+  html.dark .section-stage-generic .text-emerald-900,
+  html.dark .section-stage-generic .text-emerald-800,
+  html.dark .section-stage-generic .text-emerald-700 {
+    color: #6ee7b7;
+  }
+
+  html.dark .section-stage-generic .bg-amber-50,
+  html.dark .section-stage-generic .bg-amber-50\/70 {
+    background-color: rgba(245, 158, 11, 0.14);
+  }
+
+  html.dark .section-stage-generic .border-amber-200 {
+    border-color: rgba(245, 158, 11, 0.32);
+  }
+
+  html.dark .section-stage-generic .text-amber-900,
+  html.dark .section-stage-generic .text-amber-800,
+  html.dark .section-stage-generic .text-amber-700 {
+    color: #fcd34d;
+  }
+
+  html.dark .section-stage-generic .bg-red-50,
+  html.dark .section-stage-generic .bg-rose-50 {
+    background-color: rgba(244, 63, 94, 0.14);
+  }
+
+  html.dark .section-stage-generic .border-red-200,
+  html.dark .section-stage-generic .border-rose-200 {
+    border-color: rgba(244, 63, 94, 0.32);
+  }
+
+  html.dark .section-stage-generic .text-red-800,
+  html.dark .section-stage-generic .text-red-700,
+  html.dark .section-stage-generic .text-rose-700 {
+    color: #fda4af;
+  }
+
+  html.dark .section-stage-generic .bg-blue-50,
+  html.dark .section-stage-generic .bg-indigo-50,
+  html.dark .section-stage-generic .bg-violet-50 {
+    background-color: rgba(99, 102, 241, 0.14);
+  }
+
+  html.dark .section-stage-generic .border-blue-200,
+  html.dark .section-stage-generic .border-indigo-200,
+  html.dark .section-stage-generic .border-violet-200 {
+    border-color: rgba(99, 102, 241, 0.32);
+  }
+
+  html.dark .section-stage-generic .text-blue-800,
+  html.dark .section-stage-generic .text-blue-700,
+  html.dark .section-stage-generic .text-indigo-700,
+  html.dark .section-stage-generic .text-violet-700 {
+    color: #a5b4fc;
+  }
+
+  html.dark .section-stage-generic input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  html.dark .section-stage-generic textarea,
+  html.dark .section-stage-generic select {
+    background-color: #090e1a;
+    color: #f1f5f9;
+    border-color: #334155;
+  }
+
+  html.dark .section-stage-generic input::placeholder,
+  html.dark .section-stage-generic textarea::placeholder {
+    color: #64748b;
+  }
+
+  html.dark .section-stage-generic button.bg-slate-900 {
+    background-color: #1e293b;
+    border: 1px solid #334155;
+    color: #f8fafc;
+  }
+
+  html.dark .section-stage-generic button.bg-slate-900:hover {
+    background-color: #334155;
+  }
+
+  html.dark .section-stage-generic .recharts-cartesian-axis-tick-value,
+  html.dark .section-stage-generic .recharts-text {
+    fill: #94a3b8;
+  }
+
+  html.dark .section-stage-generic .recharts-cartesian-grid line {
+    stroke: #1e293b;
+  }
+}

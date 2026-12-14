@@ -36,6 +36,7 @@ import { DedicatedProfessionSpotlight } from './LandingProfessionsSpotlight';
 import { CookieConsentBanner } from './CookieConsentBanner';
 import { MascotCursorGuide, type MascotArrivalInfo } from './MascotCursorGuide';
 import { OnboardingModalPopover } from './OnboardingModalPopover';
+import { ThemeToggleButton } from './ThemeProvider';
 import type { WhatsAppBotModeUpdateInput } from '../../shared/whatsappBotMode';
 
 export type NicheSalesProfession = ProfessionKey;
@@ -518,10 +519,10 @@ export function NicheSalesPage({
   };
 
   return (
-    <div className="antialiased min-h-screen bg-white text-slate-900">
+    <div className="antialiased min-h-screen bg-white dark:bg-[#090e1a] text-slate-900 dark:text-slate-100 transition-colors duration-200">
       {/* Clean 3-Zone Top Bar */}
-      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200/80">
-        <div className="max-w-6xl mx-auto h-16 px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-6">
+      <header className="sticky top-0 z-30 bg-white/95 dark:bg-[#0b1120]/90 backdrop-blur border-b border-slate-200/80 dark:border-slate-800">
+        <div className="max-w-6xl mx-auto h-16 px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4 sm:gap-6">
           <a
             href="/"
             onClick={(e) => {
@@ -530,13 +531,13 @@ export function NicheSalesPage({
             }}
             className="text-xl font-extrabold tracking-tight whitespace-nowrap shrink-0"
           >
-            <span className="text-emerald-600">Zap</span>
-            <span className="text-slate-900">SaaSPro</span>
+            <span className="text-emerald-600 dark:text-emerald-400">Zap</span>
+            <span className="text-slate-900 dark:text-white">SaaSPro</span>
           </a>
 
           <nav
             aria-label="Navegação da página exclusiva"
-            className="hidden md:flex items-center gap-7 text-sm font-medium text-slate-600"
+            className="hidden md:flex items-center gap-7 text-sm font-medium text-slate-600 dark:text-slate-300"
           >
             <a
               href="/"
@@ -544,38 +545,39 @@ export function NicheSalesPage({
                 e.preventDefault();
                 onNavigateHome();
               }}
-              className="inline-flex items-center gap-1.5 hover:text-emerald-700 transition-colors whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 hover:text-emerald-700 dark:hover:text-emerald-400 transition-colors whitespace-nowrap shrink-0"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
               Site Geral
             </a>
             <a
               href={`#${profession}`}
-              className="hover:text-emerald-700 transition-colors whitespace-nowrap shrink-0"
+              className="hover:text-emerald-700 dark:hover:text-emerald-400 transition-colors whitespace-nowrap shrink-0"
             >
               Solução
             </a>
             <a
               href="#how-to-connect"
-              className="hover:text-emerald-700 transition-colors whitespace-nowrap shrink-0"
+              className="hover:text-emerald-700 dark:hover:text-emerald-400 transition-colors whitespace-nowrap shrink-0"
             >
               Como Usar
             </a>
             <a
               href="#niche-pricing"
-              className="hover:text-emerald-700 transition-colors whitespace-nowrap shrink-0"
+              className="hover:text-emerald-700 dark:hover:text-emerald-400 transition-colors whitespace-nowrap shrink-0"
             >
               Planos
             </a>
             <a
               href="#faq"
-              className="hover:text-emerald-700 transition-colors whitespace-nowrap shrink-0"
+              className="hover:text-emerald-700 dark:hover:text-emerald-400 transition-colors whitespace-nowrap shrink-0"
             >
               FAQ
             </a>
           </nav>
 
-          <div className="flex items-center shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
+            <ThemeToggleButton variant="header" />
             <button
               type="button"
               data-track-id={`header-cta-${profession}`}

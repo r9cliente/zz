@@ -120,6 +120,10 @@ import type {
   WhatsAppBotModeConfig,
   WhatsAppBotModeUpdateInput,
 } from '../shared/whatsappBotMode';
+import type {
+  AgentCreatorProvisionMeta,
+  SuperAdminTenantNotification,
+} from '../shared/adminNotifications';
 
 export interface NicheCatalogItem extends Omit<NichePreset, 'seedLeads' | 'seedInvoices'> {
   seedLeadCount: number;
@@ -148,6 +152,7 @@ export interface AppStateResponse {
   commissions: CommissionRecord[];
   superAdminAi: SuperAdminAiConfig | null;
   superAdminDiagnostics: FleetDiagnosticsReport | null;
+  superAdminNotifications: SuperAdminTenantNotification[];
   siteAnalyticsSummary: SiteAnalyticsSummary | null;
   lgpdBannerConfig: LgpdBannerConfig;
   superAdminStudio: SuperAdminStudioState | null;
@@ -241,6 +246,7 @@ export async function provisionTenantApi(payload: {
   companyProfile?: TenantKnowledgeInput;
   runInitialScan?: boolean;
   whatsappBotMode?: WhatsAppBotModeUpdateInput;
+  agentCreator?: AgentCreatorProvisionMeta;
 }): Promise<{ tenant: TenantRecord; validation: LicenseValidationResult; state: AppStateResponse }> {
   const res = await authFetch('/api/tenants/provision', {
     method: 'POST',
@@ -248,6 +254,26 @@ export async function provisionTenantApi(payload: {
     body: JSON.stringify(payload),
   });
   return parseJson<{ tenant: TenantRecord; validation: LicenseValidationResult; state: AppStateResponse }>(res);
+}
+
+export async function markAdminNotificationsReadApi(
+  id?: string,
+): Promise<{ superAdminNotifications: SuperAdminTenantNotification[]; state: AppStateResponse }> {
+  const res = await authFetch('/api/admin/notifications/read', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(id ? { id } : {}),
+  });
+  return parseJson<{ superAdminNotifications: SuperAdminTenantNotification[]; state: AppStateResponse }>(res);
+}
+
+export async function dismissAdminNotificationApi(
+  id: string,
+): Promise<{ superAdminNotifications: SuperAdminTenantNotification[]; state: AppStateResponse }> {
+  const res = await authFetch(`/api/admin/notifications/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+  return parseJson<{ superAdminNotifications: SuperAdminTenantNotification[]; state: AppStateResponse }>(res);
 }
 
 export async function updateTenantKnowledgeApi(

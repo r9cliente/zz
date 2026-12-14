@@ -123,14 +123,14 @@ export function LandingHowToConnectExact({
     <section
       id="how-to-connect"
       data-track-section="Configure em 5 Passos + API Oficial"
-      className="relative scroll-mt-[72px] bg-[#f8fafc] border-y border-slate-200/70"
+      className="relative scroll-mt-[72px] bg-[#f8fafc] dark:bg-slate-900/60 border-y border-slate-200/70 dark:border-slate-800"
     >
       <div className="relative mx-auto max-w-[1200px] px-4 py-20 sm:px-6 md:px-8 md:py-28">
         <header className="mb-12 max-w-3xl md:mb-14">
-          <h2 className="text-[clamp(1.85rem,3.8vw,2.9rem)] font-bold leading-[1.12] tracking-[-0.02em] text-[#0f172a]">
+          <h2 className="text-[clamp(1.85rem,3.8vw,2.9rem)] font-bold leading-[1.12] tracking-[-0.02em] text-[#0f172a] dark:text-white">
             Configure o ZapSaaSPro em 5 Passos Simples!
           </h2>
-          <p className="mt-5 text-lg leading-relaxed text-slate-600">
+          <p className="mt-5 text-lg leading-relaxed text-slate-600 dark:text-slate-300">
             Você só precisa seguir os passos abaixo para conectar o ZapSaaSPro ao seu WhatsApp e
             automatizar o atendimento com as melhores inteligências artificiais.
           </p>
@@ -156,7 +156,7 @@ export function LandingHowToConnectExact({
                   {!isLast && (
                     <span
                       aria-hidden="true"
-                      className="absolute bottom-[-0.5rem] left-[calc(2.25rem-1px)] top-[4rem] w-0.5 overflow-hidden rounded-full bg-slate-900/10"
+                      className="absolute bottom-[-0.5rem] left-[calc(2.25rem-1px)] top-[4rem] w-0.5 overflow-hidden rounded-full bg-slate-900/10 dark:bg-slate-700/60"
                     >
                       <span
                         className="block h-full w-full origin-top bg-[#009966] transition-transform duration-150 ease-out"
@@ -168,7 +168,7 @@ export function LandingHowToConnectExact({
                   <div
                     className={`rounded-2xl border px-4 py-4 transition-[opacity,background-color,box-shadow,border-color] duration-300 ${
                       isActive
-                        ? 'border-slate-200/90 bg-white shadow-[0_10px_30px_rgba(15,23,42,0.06)] opacity-100'
+                        ? 'border-slate-200/90 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-[0_10px_30px_rgba(15,23,42,0.06)] opacity-100'
                         : 'border-transparent opacity-50 hover:opacity-85'
                     }`}
                   >
@@ -179,14 +179,14 @@ export function LandingHowToConnectExact({
                         aria-controls="zp-connect-shot"
                         data-track-cta={`Passo ${item.step}: ${item.title}`}
                         onClick={() => handleSelectStep(item.step)}
-                        className="grid w-full grid-cols-[2.5rem_1fr] items-center gap-x-4 text-left text-lg font-bold text-[#0f172a] cursor-pointer"
+                        className="grid w-full grid-cols-[2.5rem_1fr] items-center gap-x-4 text-left text-lg font-bold text-[#0f172a] dark:text-slate-100 cursor-pointer"
                       >
                         <span
                           aria-hidden="true"
                           className={`flex h-10 w-10 items-center justify-center rounded-full text-base font-bold tabular-nums transition-colors duration-300 ${
                             isActive
                               ? 'bg-[#009966] text-white'
-                              : 'bg-[#009966]/15 text-[#007a55]'
+                              : 'bg-[#009966]/15 text-[#007a55] dark:text-emerald-300'
                           }`}
                         >
                           {item.step}
@@ -194,7 +194,7 @@ export function LandingHowToConnectExact({
                         <span>{item.title}</span>
                       </button>
                     </h3>
-                    <p className="mt-1.5 pl-14 text-[0.95rem] leading-relaxed text-slate-600">
+                    <p className="mt-1.5 pl-14 text-[0.95rem] leading-relaxed text-slate-600 dark:text-slate-400">
                       {item.description}
                     </p>
                   </div>
@@ -204,14 +204,14 @@ export function LandingHowToConnectExact({
           </ol>
 
           {/* Right Column: Sticky macOS Window with 5 Cross-Fading Dark Screens */}
-          <div className="sticky top-[68px] z-10 order-first -mx-4 bg-[#f8fafc] px-4 pb-2 pt-3 sm:-mx-6 sm:px-6 lg:order-none lg:top-[max(6rem,calc(50vh_-_18rem))] lg:mx-0 lg:self-start lg:bg-transparent lg:p-0">
+          <div className="sticky top-[68px] z-10 order-first -mx-4 bg-[#f8fafc] dark:bg-slate-950 px-4 pb-2 pt-3 sm:-mx-6 sm:px-6 lg:order-none lg:top-[max(6rem,calc(50vh_-_18rem))] lg:mx-0 lg:self-start lg:bg-transparent lg:dark:bg-transparent lg:p-0">
             <figure
               id="zp-connect-shot"
-              className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-[0_24px_60px_rgba(15,23,42,0.12)]"
+              className="overflow-hidden rounded-2xl border border-slate-200/90 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-[0_24px_60px_rgba(15,23,42,0.12)]"
             >
               {/* macOS Window Chrome + 5 Progress Indicators */}
               <div
-                className="flex items-center gap-1.5 border-b border-slate-200/80 px-4 py-2.5 bg-white"
+                className="flex items-center gap-1.5 border-b border-slate-200/80 dark:border-slate-800 px-4 py-2.5 bg-white dark:bg-slate-900"
                 aria-hidden="true"
               >
                 <span className="h-2.5 w-2.5 rounded-full bg-[#ff5f57]" />
@@ -222,7 +222,7 @@ export function LandingHowToConnectExact({
                     <span
                       key={s.step}
                       className={`block h-1 w-4 rounded-full transition-colors duration-300 sm:w-5 ${
-                        s.step === activeStep ? 'bg-[#009966]' : 'bg-slate-900/15'
+                        s.step === activeStep ? 'bg-[#009966]' : 'bg-slate-900/15 dark:bg-slate-700'
                       }`}
                     />
                   ))}
@@ -487,13 +487,13 @@ export function LandingHowToConnectExact({
                 </div>
               </div>
 
-              <figcaption className="hidden border-t border-slate-200/80 px-4 py-3 text-sm text-slate-600 lg:block">
+              <figcaption className="hidden border-t border-slate-200/80 dark:border-slate-800 px-4 py-3 text-sm text-slate-600 dark:text-slate-300 lg:block">
                 {currentStep.caption}
               </figcaption>
             </figure>
             <span
               aria-hidden="true"
-              className="pointer-events-none absolute inset-x-0 top-full block h-6 bg-gradient-to-b from-[#f8fafc] to-transparent lg:hidden"
+              className="pointer-events-none absolute inset-x-0 top-full block h-6 bg-gradient-to-b from-[#f8fafc] dark:from-slate-950 to-transparent lg:hidden"
             />
           </div>
         </div>
@@ -501,72 +501,72 @@ export function LandingHowToConnectExact({
         {/* Exact #api-oficial Subsection matching ozapgpt.com.br */}
         <div
           id="api-oficial"
-          className="mt-16 scroll-mt-[84px] border-t border-slate-200 pt-12 md:mt-20"
+          className="mt-16 scroll-mt-[84px] border-t border-slate-200 dark:border-slate-800 pt-12 md:mt-20"
         >
-          <p className="text-sm font-semibold uppercase tracking-wide text-[#007a55]">
+          <p className="text-sm font-semibold uppercase tracking-wide text-[#007a55] dark:text-emerald-400">
             API oficial
           </p>
-          <h3 className="mt-2 max-w-3xl text-[clamp(1.5rem,3vw,2.1rem)] font-bold leading-[1.15] tracking-[-0.02em] text-[#0f172a]">
+          <h3 className="mt-2 max-w-3xl text-[clamp(1.5rem,3vw,2.1rem)] font-bold leading-[1.15] tracking-[-0.02em] text-[#0f172a] dark:text-white">
             Conecte pelo QR Code{' '}
-            <span className="text-[#007a55]">ou pela API oficial do WhatsApp</span>
+            <span className="text-[#007a55] dark:text-emerald-400">ou pela API oficial do WhatsApp</span>
           </h3>
-          <p className="mt-4 max-w-3xl text-base leading-relaxed text-slate-600 md:text-lg">
+          <p className="mt-4 max-w-3xl text-base leading-relaxed text-slate-600 dark:text-slate-300 md:text-lg">
             Além do QR Code, você pode conectar um número pela API oficial do WhatsApp, com a conta
             da sua empresa na Meta. Você escolhe na hora de conectar, no mesmo painel.
           </p>
 
           <div className="mt-8 grid gap-5 md:grid-cols-2">
             {/* Card 1: QR Code */}
-            <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs sm:p-6">
-              <h4 className="text-lg font-bold text-[#0f172a]">QR Code</h4>
-              <p className="text-sm text-slate-600">O número que você já usa</p>
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-xs sm:p-6">
+              <h4 className="text-lg font-bold text-[#0f172a] dark:text-white">QR Code</h4>
+              <p className="text-sm text-slate-600 dark:text-slate-400">O número que você já usa</p>
               <ul className="mt-4 space-y-2.5">
-                <li className="flex items-start gap-2.5 text-[0.95rem] leading-snug text-[#0f172a]">
-                  <Check className="w-4 h-4 mt-[3px] shrink-0 text-[#007a55]" strokeWidth={2.6} />
+                <li className="flex items-start gap-2.5 text-[0.95rem] leading-snug text-[#0f172a] dark:text-slate-200">
+                  <Check className="w-4 h-4 mt-[3px] shrink-0 text-[#007a55] dark:text-emerald-400" strokeWidth={2.6} />
                   <span>Conecta em segundos, com o QR Code ou um código no celular</span>
                 </li>
-                <li className="flex items-start gap-2.5 text-[0.95rem] leading-snug text-[#0f172a]">
-                  <Check className="w-4 h-4 mt-[3px] shrink-0 text-[#007a55]" strokeWidth={2.6} />
+                <li className="flex items-start gap-2.5 text-[0.95rem] leading-snug text-[#0f172a] dark:text-slate-200">
+                  <Check className="w-4 h-4 mt-[3px] shrink-0 text-[#007a55] dark:text-emerald-400" strokeWidth={2.6} />
                   <span>Funciona também em grupos</span>
                 </li>
-                <li className="flex items-start gap-2.5 text-[0.95rem] leading-snug text-[#0f172a]">
-                  <Check className="w-4 h-4 mt-[3px] shrink-0 text-[#007a55]" strokeWidth={2.6} />
+                <li className="flex items-start gap-2.5 text-[0.95rem] leading-snug text-[#0f172a] dark:text-slate-200">
+                  <Check className="w-4 h-4 mt-[3px] shrink-0 text-[#007a55] dark:text-emerald-400" strokeWidth={2.6} />
                   <span>Sem custo por mensagem</span>
                 </li>
               </ul>
             </div>
 
             {/* Card 2: API oficial do WhatsApp */}
-            <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs sm:p-6">
-              <h4 className="text-lg font-bold text-[#0f172a]">API oficial do WhatsApp</h4>
-              <p className="text-sm text-slate-600">Pela conta da sua empresa na Meta</p>
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-xs sm:p-6">
+              <h4 className="text-lg font-bold text-[#0f172a] dark:text-white">API oficial do WhatsApp</h4>
+              <p className="text-sm text-slate-600 dark:text-slate-400">Pela conta da sua empresa na Meta</p>
 
-              <div className="mt-3 inline-flex max-w-full items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-[0.8rem] leading-snug text-slate-600 shadow-2xs">
-                <ShieldCheck className="w-4 h-4 shrink-0 text-[#007a55]" strokeWidth={2.4} />
+              <div className="mt-3 inline-flex max-w-full items-center gap-1.5 rounded-full border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1.5 text-[0.8rem] leading-snug text-slate-600 dark:text-slate-300 shadow-2xs">
+                <ShieldCheck className="w-4 h-4 shrink-0 text-[#007a55] dark:text-emerald-400" strokeWidth={2.4} />
                 <span>
-                  <span className="font-semibold text-slate-900">WhatsApp Business Platform</span>
+                  <span className="font-semibold text-slate-900 dark:text-white">WhatsApp Business Platform</span>
                   <span aria-hidden="true"> · </span>
                   API oficial do WhatsApp
                 </span>
               </div>
 
               <ul className="mt-4 space-y-2.5">
-                <li className="flex items-start gap-2.5 text-[0.95rem] leading-snug text-[#0f172a]">
-                  <Check className="w-4 h-4 mt-[3px] shrink-0 text-[#007a55]" strokeWidth={2.6} />
+                <li className="flex items-start gap-2.5 text-[0.95rem] leading-snug text-[#0f172a] dark:text-slate-200">
+                  <Check className="w-4 h-4 mt-[3px] shrink-0 text-[#007a55] dark:text-emerald-400" strokeWidth={2.6} />
                   <span>Não depende de um celular ligado</span>
                 </li>
-                <li className="flex items-start gap-2.5 text-[0.95rem] leading-snug text-[#0f172a]">
-                  <Check className="w-4 h-4 mt-[3px] shrink-0 text-[#007a55]" strokeWidth={2.6} />
+                <li className="flex items-start gap-2.5 text-[0.95rem] leading-snug text-[#0f172a] dark:text-slate-200">
+                  <Check className="w-4 h-4 mt-[3px] shrink-0 text-[#007a55] dark:text-emerald-400" strokeWidth={2.6} />
                   <span>Conecta pelo botão Conectar com a Meta, no painel</span>
                 </li>
-                <li className="flex items-start gap-2.5 text-[0.95rem] leading-snug text-[#0f172a]">
-                  <Check className="w-4 h-4 mt-[3px] shrink-0 text-[#007a55]" strokeWidth={2.6} />
+                <li className="flex items-start gap-2.5 text-[0.95rem] leading-snug text-[#0f172a] dark:text-slate-200">
+                  <Check className="w-4 h-4 mt-[3px] shrink-0 text-[#007a55] dark:text-emerald-400" strokeWidth={2.6} />
                   <span>A Meta cobra as mensagens direto da sua empresa</span>
                 </li>
               </ul>
 
-              <p className="mt-4 text-[0.8rem] leading-snug text-slate-500">
-                <span className="font-semibold text-slate-700">Bom saber:</span> Use um número que
+              <p className="mt-4 text-[0.8rem] leading-snug text-slate-500 dark:text-slate-400">
+                <span className="font-semibold text-slate-700 dark:text-slate-200">Bom saber:</span> Use um número que
                 não esteja ativo no aplicativo do WhatsApp. Não há grupos, as respostas saem em
                 texto e, depois de 24 horas sem mensagem do cliente, só vão modelos aprovados pela
                 Meta.
@@ -591,7 +591,7 @@ export function LandingHowToConnectExact({
             data-track-id="cta-steps-assinar"
             data-track-cta="Assinar"
             onClick={onGoToPricing}
-            className="inline-flex items-center justify-center gap-2.5 text-center rounded-full border-2 border-slate-900/15 px-7 py-[0.875rem] font-semibold text-[#0f172a] transition-colors duration-200 hover:border-[#009966] hover:text-[#007a55] cursor-pointer"
+            className="inline-flex items-center justify-center gap-2.5 text-center rounded-full border-2 border-slate-900/15 dark:border-slate-700 px-7 py-[0.875rem] font-semibold text-[#0f172a] dark:text-slate-100 transition-colors duration-200 hover:border-[#009966] hover:text-[#007a55] dark:hover:text-emerald-300 cursor-pointer"
           >
             Assinar
           </button>

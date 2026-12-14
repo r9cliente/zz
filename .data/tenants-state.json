@@ -184,7 +184,7 @@
       "pixWebhookConfig": {
         "enabled": true,
         "provider": "efi",
-        "maskedSecret": "pixwh_b1••••••••7016",
+        "maskedSecret": "pixwh_d8••••••••6efb",
         "secretConfigured": true,
         "autoMarkInvoicePaid": true,
         "autoMoveLeadToClosed": true,
@@ -201,9 +201,10 @@
             "suggestedAnswer": "Sim! Na Loja Bot Principal Teste, enviamos catálogo, valores e condições atualizadas em card visual direto pelo WhatsApp em minutos.",
             "category": "Atendimento",
             "confidence": 92,
-            "status": "pending",
+            "status": "approved",
             "sourceLeadName": "Lead Recente",
-            "createdAt": "2026-12-13T14:10:00.865Z"
+            "createdAt": "2026-12-13T14:10:00.865Z",
+            "updatedAt": "2026-12-14T23:08:42.094Z"
           },
           {
             "id": "qa-2",
@@ -420,7 +421,7 @@
         ],
         "mcp": {
           "enabled": true,
-          "tokenMasked": "mcp_live••••1b85",
+          "tokenMasked": "mcp_live••••45c7",
           "allowedTools": [
             "list_conversations",
             "read_messages",
@@ -1374,6 +1375,30 @@
   "activeTenantId": "tenant-loja-bot-principal-teste-0852",
   "telemetryEvents": [
     {
+      "id": "evt-1797287009024-774",
+      "tenantId": "tenant-empresa-limpa-verificacao-9021",
+      "companyName": "Empresa Limpa Verificacao",
+      "type": "tenant_created",
+      "summary": "Novo tenant provisionado no nicho Restaurantes & Delivery (TRIAL) · Modo Próprio Número · Licença ZAP-CJGP-ZWGL-Q9AY",
+      "timestamp": "2026-12-14T22:23:29.024Z"
+    },
+    {
+      "id": "evt-1797284790198-194",
+      "tenantId": "tenant-barbearia-black-studio-8512",
+      "companyName": "Barbearia Black Studio",
+      "type": "knowledge_scan",
+      "summary": "Varredura concluída: 1 página(s) varrida(s). Inteligência operacional atualizada.",
+      "timestamp": "2026-12-14T21:46:30.198Z"
+    },
+    {
+      "id": "evt-1797284788519-110",
+      "tenantId": "tenant-barbearia-black-studio-8512",
+      "companyName": "Barbearia Black Studio",
+      "type": "tenant_created",
+      "summary": "Novo tenant provisionado no nicho Estética & Harmonização (TRIAL) · Modo Próprio Número · Licença ZAP-RWUF-5KHA-A7F3",
+      "timestamp": "2026-12-14T21:46:28.519Z"
+    },
+    {
       "id": "evt-1797244681614-100",
       "tenantId": "tenant-loja-bot-principal-teste-0852",
       "companyName": "Loja Bot Principal Teste",
@@ -2038,7 +2063,7 @@
         "executionKind": "extend_grace",
         "requiresApproval": false,
         "status": "pendente",
-        "createdAt": "2026-12-14T10:33:59.550Z"
+        "createdAt": "2026-12-14T23:08:26.333Z"
       },
       {
         "id": "act_watchdog_tenant_loja_bot_principal_teste_0852_off",
@@ -2056,7 +2081,97 @@
         "executionKind": "send_heartbeat_check",
         "requiresApproval": false,
         "status": "pendente",
-        "createdAt": "2026-12-14T10:33:59.550Z"
+        "createdAt": "2026-12-14T23:08:26.333Z"
+      },
+      {
+        "id": "act_watchdog_tenant_horizonte_imoveis_hb",
+        "fingerprint": "watchdog:tenant-horizonte-imoveis:hb",
+        "category": "stability",
+        "severity": "atencao",
+        "title": "Diagnóstico de estabilidade — Horizonte Imóveis SP",
+        "rationale": "Horizonte Imóveis SP não envia heartbeat há mais de 24h.",
+        "suggestedNextStep": "Executar pulso de diagnóstico & telemetria no agente.",
+        "impactBRL": 1290,
+        "confidencePercent": 93,
+        "tenantId": "tenant-horizonte-imoveis",
+        "tenantName": "Horizonte Imóveis SP",
+        "mandateId": "health_heartbeat_watchdog",
+        "executionKind": "send_heartbeat_check",
+        "requiresApproval": false,
+        "status": "pendente",
+        "createdAt": "2026-12-14T23:08:26.333Z"
+      },
+      {
+        "id": "act_watchdog_tenant_loja_viva_hb",
+        "fingerprint": "watchdog:tenant-loja-viva:hb",
+        "category": "stability",
+        "severity": "atencao",
+        "title": "Diagnóstico de estabilidade — Loja Viva Digital",
+        "rationale": "Loja Viva Digital não envia heartbeat há mais de 24h.",
+        "suggestedNextStep": "Executar pulso de diagnóstico & telemetria no agente.",
+        "impactBRL": 497,
+        "confidencePercent": 93,
+        "tenantId": "tenant-loja-viva",
+        "tenantName": "Loja Viva Digital",
+        "mandateId": "health_heartbeat_watchdog",
+        "executionKind": "send_heartbeat_check",
+        "requiresApproval": false,
+        "status": "pendente",
+        "createdAt": "2026-12-14T23:08:26.333Z"
+      },
+      {
+        "id": "act_watchdog_tenant_odonto_prime_hb",
+        "fingerprint": "watchdog:tenant-odonto-prime:hb",
+        "category": "stability",
+        "severity": "atencao",
+        "title": "Diagnóstico de estabilidade — OdontoPrime Clínicas",
+        "rationale": "OdontoPrime Clínicas não envia heartbeat há mais de 24h.",
+        "suggestedNextStep": "Executar pulso de diagnóstico & telemetria no agente.",
+        "impactBRL": 497,
+        "confidencePercent": 93,
+        "tenantId": "tenant-odonto-prime",
+        "tenantName": "OdontoPrime Clínicas",
+        "mandateId": "health_heartbeat_watchdog",
+        "executionKind": "send_heartbeat_check",
+        "requiresApproval": false,
+        "status": "pendente",
+        "createdAt": "2026-12-14T23:08:26.333Z"
+      },
+      {
+        "id": "act_watchdog_tenant_solar_sul_hb",
+        "fingerprint": "watchdog:tenant-solar-sul:hb",
+        "category": "stability",
+        "severity": "atencao",
+        "title": "Diagnóstico de estabilidade — Solar Sul Engenharia",
+        "rationale": "Solar Sul Engenharia não envia heartbeat há mais de 24h.",
+        "suggestedNextStep": "Executar pulso de diagnóstico & telemetria no agente.",
+        "impactBRL": 197,
+        "confidencePercent": 93,
+        "tenantId": "tenant-solar-sul",
+        "tenantName": "Solar Sul Engenharia",
+        "mandateId": "health_heartbeat_watchdog",
+        "executionKind": "send_heartbeat_check",
+        "requiresApproval": false,
+        "status": "pendente",
+        "createdAt": "2026-12-14T23:08:26.333Z"
+      },
+      {
+        "id": "act_watchdog_tenant_autoveloce_hb",
+        "fingerprint": "watchdog:tenant-autoveloce:hb",
+        "category": "stability",
+        "severity": "atencao",
+        "title": "Diagnóstico de estabilidade — AutoVeloce Multimarcas",
+        "rationale": "AutoVeloce Multimarcas não envia heartbeat há mais de 24h.",
+        "suggestedNextStep": "Executar pulso de diagnóstico & telemetria no agente.",
+        "impactBRL": 0,
+        "confidencePercent": 93,
+        "tenantId": "tenant-autoveloce",
+        "tenantName": "AutoVeloce Multimarcas",
+        "mandateId": "health_heartbeat_watchdog",
+        "executionKind": "send_heartbeat_check",
+        "requiresApproval": false,
+        "status": "pendente",
+        "createdAt": "2026-12-14T23:08:26.333Z"
       },
       {
         "id": "act_trial_convert_tenant_autoveloce",
@@ -2064,7 +2179,7 @@
         "category": "upsell",
         "severity": "oportunidade",
         "title": "Converter Trial quente — AutoVeloce Multimarcas",
-        "rationale": "AutoVeloce Multimarcas já processou 185 mensagens e 27 leads no trial (10d restantes). Alta propensão para ativar o plano Pro.",
+        "rationale": "AutoVeloce Multimarcas já processou 185 mensagens e 27 leads no trial (9d restantes). Alta propensão para ativar o plano Pro.",
         "suggestedNextStep": "Ativar assinatura Pro (R$ 497,00/mês) com 30 dias.",
         "impactBRL": 497,
         "confidencePercent": 88,
@@ -2075,7 +2190,7 @@
         "executionKind": "upgrade_plan",
         "requiresApproval": true,
         "status": "pendente",
-        "createdAt": "2026-12-14T10:33:59.550Z"
+        "createdAt": "2026-12-14T23:08:26.333Z"
       },
       {
         "id": "act_upsell_tenant_solar_sul_pro",
@@ -2094,7 +2209,7 @@
         "executionKind": "upgrade_plan",
         "requiresApproval": true,
         "status": "pendente",
-        "createdAt": "2026-12-14T10:33:59.550Z"
+        "createdAt": "2026-12-14T23:08:26.333Z"
       },
       {
         "id": "act_commission_comm_tx_2026_12_01",
@@ -2112,7 +2227,7 @@
         "executionKind": "approve_commission",
         "requiresApproval": false,
         "status": "pendente",
-        "createdAt": "2026-12-14T10:33:59.550Z"
+        "createdAt": "2026-12-14T23:08:26.333Z"
       },
       {
         "id": "act_commission_comm_tx_2026_12_02",
@@ -2130,7 +2245,7 @@
         "executionKind": "approve_commission",
         "requiresApproval": false,
         "status": "pendente",
-        "createdAt": "2026-12-14T10:33:59.550Z"
+        "createdAt": "2026-12-14T23:08:26.333Z"
       },
       {
         "id": "act_commission_comm_tx_2026_12_03",
@@ -2148,7 +2263,7 @@
         "executionKind": "approve_commission",
         "requiresApproval": false,
         "status": "pendente",
-        "createdAt": "2026-12-14T10:33:59.550Z"
+        "createdAt": "2026-12-14T23:08:26.333Z"
       }
     ],
     "auditLog": [],
@@ -2166,5 +2281,6 @@
       "fleetHealthScore": 88
     },
     "lastAuditAt": "2026-12-13T13:44:17.309Z"
-  }
+  },
+  "superAdminNotifications": []
 }

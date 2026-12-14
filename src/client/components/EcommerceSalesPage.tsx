@@ -51,6 +51,7 @@ import { EcommerceAddonsSection } from './EcommerceAddonsSection';
 import { CookieConsentBanner } from './CookieConsentBanner';
 import { MascotCursorGuide, type MascotArrivalInfo } from './MascotCursorGuide';
 import { OnboardingModalPopover } from './OnboardingModalPopover';
+import { ThemeToggleButton } from './ThemeProvider';
 import type { WhatsAppBotModeUpdateInput } from '../../shared/whatsappBotMode';
 import ecommerceStudioPhoto from '../../assets/images/ecommerce_studio_commerce_1797079892687.jpg';
 
@@ -323,7 +324,11 @@ export function EcommerceSalesPage({
             </a>
           </nav>
 
-          <div className="flex items-center shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
+            <ThemeToggleButton
+              variant="header"
+              className="!bg-white/10 !border-white/15 !text-white hover:!bg-white/15"
+            />
             <button
               type="button"
               data-track-id="header-cta-ecommerce"

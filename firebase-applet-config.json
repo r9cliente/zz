@@ -3,9 +3,9 @@
   "appId": "1:66688365745:web:589986c5249bd3b1e6de90",
   "apiKey": "AIzaSyASWriP_ns64b9wjBiUWRQ14Z0PfcwGiIc",
   "authDomain": "gen-lang-client-0768670824.firebaseapp.com",
-  "firestoreDatabaseId": "ai-studio-vendazap-863acfe1-2362-42ea-8946-55d91d21dec2",
   "storageBucket": "gen-lang-client-0768670824.firebasestorage.app",
   "messagingSenderId": "66688365745",
+  "firestoreDatabaseId": "ai-studio-vendazap-863acfe1-2362-42ea-8946-55d91d21dec2",
   "measurementId": "",
   "oAuthClientId": "66688365745-n26c36i0otohqoghtuu7gg5p8bt8h7ov.apps.googleusercontent.com",
   "recaptchaSiteKey": ""

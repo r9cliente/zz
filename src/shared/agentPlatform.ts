@@ -260,7 +260,9 @@ export const SUPPORTED_MODEL_CATALOG = [
 export function createDefaultPlatformConfig(
   niche: NichePreset,
   companyName: string,
+  options?: { emptyData?: boolean },
 ): TenantPlatformConfig {
+  const emptyData = Boolean(options?.emptyData);
   const todayIso = new Date().toISOString().slice(0, 10);
   const stages: CustomFunnelStage[] = [
     {
@@ -403,9 +405,28 @@ export function createDefaultPlatformConfig(
             },
           ];
 
+  const defaultTeam = buildDefaultAgentTeamForNiche(niche, companyName);
+  const cleanEntryAgent: AgentTeamMember = defaultTeam[0]
+    ? {
+        ...defaultTeam[0],
+        name: `Assistente ${companyName}`,
+        isEntryAgent: true,
+        enabled: true,
+      }
+    : {
+        id: 'agent-entry',
+        name: `Assistente ${companyName}`,
+        role: 'Atendimento Comercial',
+        objective: `Atender os clientes da ${companyName} no WhatsApp de forma clara e objetiva.`,
+        prompt: niche.systemPrompt,
+        handoffTriggers: ['atendente', 'humano', 'gerente'],
+        isEntryAgent: true,
+        enabled: true,
+      };
+
   return {
-    trainingItems: defaultTrainingItems,
-    agentTeam: buildDefaultAgentTeamForNiche(niche, companyName),
+    trainingItems: emptyData ? [] : defaultTrainingItems,
+    agentTeam: emptyData ? [cleanEntryAgent] : defaultTeam,
     customFunnel: stages,
     handoff: {
       pauseOnHumanRequest: true,
@@ -426,16 +447,18 @@ export function createDefaultPlatformConfig(
       respondOnMention: false,
       mentionKeywords: ['@bot', '@ia', companyName.toLowerCase().split(' ')[0] || 'assistente'],
       bypassOnlyRespondForMentions: true,
-      scheduledPosts: [
-        {
-          id: 'gpost-1',
-          groupName: 'Grupo VIP Clientes',
-          groupJid: '120363000000000000@g.us',
-          message: `Bom dia! Condições atualizadas da ${companyName} disponíveis hoje. Responda @bot para simular agora.`,
-          cronExpression: '0 9 * * 1-5',
-          enabled: false,
-        },
-      ],
+      scheduledPosts: emptyData
+        ? []
+        : [
+            {
+              id: 'gpost-1',
+              groupName: 'Grupo VIP Clientes',
+              groupJid: '120363000000000000@g.us',
+              message: `Bom dia! Condições atualizadas da ${companyName} disponíveis hoje. Responda @bot para simular agora.`,
+              cronExpression: '0 9 * * 1-5',
+              enabled: false,
+            },
+          ],
     },
     aiRuntime: {
       selectedModel: 'gemini-4-hydrogen',
@@ -455,8 +478,10 @@ export function createDefaultPlatformConfig(
       timezone: 'America/Sao_Paulo',
     },
     calendar: {
-      connected: true,
-      calendarEmail: `agenda@${companyName.toLowerCase().replace(/[^a-z0-9]/g, '') || 'empresa'}.com.br`,
+      connected: !emptyData,
+      calendarEmail: emptyData
+        ? ''
+        : `agenda@${companyName.toLowerCase().replace(/[^a-z0-9]/g, '') || 'empresa'}.com.br`,
       customEventTitle: `Reunião Comercial — ${companyName}`,
       confirmationMessage:
         'Agendamento confirmado! Enviaremos um lembrete automático aqui no WhatsApp antes da reunião com o link da chamada.',
@@ -466,41 +491,45 @@ export function createDefaultPlatformConfig(
       workingHoursStart: '09:00',
       workingHoursEnd: '18:00',
       slotDurationMinutes: 30,
-      events: [
-        {
-          id: 'cal-evt-1',
-          customerName: 'Mariana Costa',
-          customerPhone: '+55 11 98765-4321',
-          customerEmail: 'mariana@exemplo.com.br',
-          title: `Apresentação de Proposta — ${companyName}`,
-          dateIso: todayIso,
-          timeSlot: '14:30',
-          meetingLink: 'https://meet.google.com/zap-demo-01',
-          status: 'agendada',
-        },
-        {
-          id: 'cal-evt-2',
-          customerName: 'Carlos Henrique',
-          customerPhone: '+55 11 97123-8899',
-          title: `Alinhamento Comercial — ${companyName}`,
-          dateIso: todayIso,
-          timeSlot: '16:00',
-          meetingLink: 'https://meet.google.com/zap-demo-02',
-          status: 'lembrete_enviado',
-          reminderSentAt: new Date().toISOString(),
-        },
-      ],
+      events: emptyData
+        ? []
+        : [
+            {
+              id: 'cal-evt-1',
+              customerName: 'Mariana Costa',
+              customerPhone: '+55 11 98765-4321',
+              customerEmail: 'mariana@exemplo.com.br',
+              title: `Apresentação de Proposta — ${companyName}`,
+              dateIso: todayIso,
+              timeSlot: '14:30',
+              meetingLink: 'https://meet.google.com/zap-demo-01',
+              status: 'agendada',
+            },
+            {
+              id: 'cal-evt-2',
+              customerName: 'Carlos Henrique',
+              customerPhone: '+55 11 97123-8899',
+              title: `Alinhamento Comercial — ${companyName}`,
+              dateIso: todayIso,
+              timeSlot: '16:00',
+              meetingLink: 'https://meet.google.com/zap-demo-02',
+              status: 'lembrete_enviado',
+              reminderSentAt: new Date().toISOString(),
+            },
+          ],
     },
-    externalTools: [
-      {
-        id: 'tool-1',
-        name: 'Consultar Disponibilidade / Tabela',
-        description: 'Consulta disponibilidade e preço atualizado no ERP externo da empresa.',
-        method: 'GET',
-        url: 'https://api.exemplo-erp.com.br/v1/catalogo/disponibilidade',
-        enabled: false,
-      },
-    ],
+    externalTools: emptyData
+      ? []
+      : [
+          {
+            id: 'tool-1',
+            name: 'Consultar Disponibilidade / Tabela',
+            description: 'Consulta disponibilidade e preço atualizado no ERP externo da empresa.',
+            method: 'GET',
+            url: 'https://api.exemplo-erp.com.br/v1/catalogo/disponibilidade',
+            enabled: false,
+          },
+        ],
     mcp: {
       enabled: true,
       tokenMasked: 'mcp_live_••••7f9a',
@@ -523,7 +552,7 @@ export function createDefaultPlatformConfig(
         'Retome conversas paradas de forma cordial, citando a última dúvida ou proposta enviada e oferecendo um próximo passo simples.',
       history: [],
     },
-    broadcastCampaigns: createDefaultBroadcastCampaignsForNiche(niche, companyName),
+    broadcastCampaigns: emptyData ? [] : createDefaultBroadcastCampaignsForNiche(niche, companyName),
     externalStock: createDefaultExternalStockConfig(companyName),
   };
 }

@@ -22,6 +22,7 @@ import {
 } from '../../shared/lgpdBanner';
 import { fetchPublicLgpdBannerApi } from '../api';
 import { getSavedConsentPreferences } from '../siteTracker';
+import { useTheme } from './ThemeProvider';
 
 interface CookieConsentBannerProps {
   consent: CookieConsentStatus;
@@ -52,6 +53,7 @@ export function CookieConsentBanner({
   embeddedPreview = false,
   initialPreferencesOpen = false,
 }: CookieConsentBannerProps) {
+  const { isDark: isUniversalDark } = useTheme();
   const [loadedConfig, setLoadedConfig] = useState<LgpdBannerConfig>(
     previewConfig ?? DEFAULT_LGPD_BANNER_CONFIG,
   );
@@ -129,7 +131,7 @@ export function CookieConsentBanner({
             setReopened(true);
             setShowPreferences(config.allowGranularPreferences);
           }}
-          className="fixed bottom-4 left-4 z-40 inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white/95 px-3 py-1.5 text-[11px] font-semibold text-slate-700 shadow-md backdrop-blur transition hover:border-slate-300 hover:bg-white cursor-pointer"
+          className="fixed bottom-4 left-4 z-40 inline-flex items-center gap-1.5 rounded-full border border-slate-200 dark:border-slate-700 bg-white/95 dark:bg-slate-900/95 px-3 py-1.5 text-[11px] font-semibold text-slate-700 dark:text-slate-200 shadow-md backdrop-blur transition hover:border-slate-300 dark:hover:border-slate-600 hover:bg-white dark:hover:bg-slate-800 cursor-pointer"
         >
           <ShieldCheck className="h-3.5 w-3.5" style={{ color: config.accentColor }} />
           <span className="text-[0px]">{config.reopenButtonLabel}</span>
@@ -139,7 +141,7 @@ export function CookieConsentBanner({
     return null;
   }
 
-  const isDark = config.theme === 'dark';
+  const isDark = config.theme === 'dark' || (!embeddedPreview && config.theme === 'light' && isUniversalDark);
   const isEmerald = config.theme === 'emerald';
   const isBar = config.layout === 'bar';
   const isFloatingCenter = config.layout === 'floating_center';

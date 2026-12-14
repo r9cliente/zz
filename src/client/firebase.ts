@@ -15,6 +15,7 @@ import {
   setDoc,
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
+import { GOOGLE_WORKSPACE_SCOPES } from '../shared/googleWorkspace';
 
 export const SUPER_ADMIN_EMAIL = 'r9cliente@gmail.com';
 
@@ -22,7 +23,25 @@ const app = initializeApp(firebaseConfig);
 export const auth = getAuth(app);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const googleProvider = new GoogleAuthProvider();
+GOOGLE_WORKSPACE_SCOPES.forEach((scope) => googleProvider.addScope(scope));
 googleProvider.setCustomParameters({ prompt: 'select_account' });
+
+// Strictly in-memory OAuth access token cache — NEVER persisted to localStorage or sessionStorage.
+let cachedWorkspaceAccessToken: string | null = null;
+let cachedWorkspaceScopes: string[] = [];
+
+export function getCachedWorkspaceAccessToken(): string | null {
+  return cachedWorkspaceAccessToken;
+}
+
+export function getCachedWorkspaceScopes(): string[] {
+  return [...cachedWorkspaceScopes];
+}
+
+export function clearCachedWorkspaceAccessToken(): void {
+  cachedWorkspaceAccessToken = null;
+  cachedWorkspaceScopes = [];
+}
 
 export enum OperationType {
   CREATE = 'create',
@@ -93,12 +112,53 @@ export function isUserSuperAdmin(user: User | null): boolean {
   return user.email.trim().toLowerCase() === SUPER_ADMIN_EMAIL;
 }
 
-export async function signInWithGooglePopup(): Promise<User> {
-  const result = await signInWithPopup(auth, googleProvider);
-  return result.user;
+export interface GooglePopupSignInOptions {
+  requestWorkspaceScopes?: boolean;
+  scopes?: readonly string[];
+  forceConsent?: boolean;
+}
+
+export interface GooglePopupSignInResult {
+  user: User;
+  accessToken: string | null;
+  scopes: string[];
+}
+
+export async function signInWithGooglePopup(
+  options?: GooglePopupSignInOptions,
+): Promise<GooglePopupSignInResult> {
+  const shouldRequestWorkspace = options?.requestWorkspaceScopes !== false;
+  const requestedScopes = shouldRequestWorkspace
+    ? Array.from(new Set(options?.scopes && options.scopes.length > 0 ? options.scopes : GOOGLE_WORKSPACE_SCOPES))
+    : [];
+
+  const provider = new GoogleAuthProvider();
+  requestedScopes.forEach((scope) => provider.addScope(scope));
+  provider.setCustomParameters({
+    prompt: options?.forceConsent ? 'consent select_account' : 'select_account',
+  });
+
+  const result = await signInWithPopup(auth, provider);
+  const credential = GoogleAuthProvider.credentialFromResult(result);
+  const token = credential?.accessToken ?? null;
+
+  if (token && requestedScopes.length > 0) {
+    cachedWorkspaceAccessToken = token;
+    cachedWorkspaceScopes = requestedScopes;
+  } else if (requestedScopes.length === 0) {
+    cachedWorkspaceAccessToken = null;
+    cachedWorkspaceScopes = [];
+  }
+
+  return {
+    user: result.user,
+    accessToken: cachedWorkspaceAccessToken,
+    scopes: [...cachedWorkspaceScopes],
+  };
 }
 
 export async function signOutGoogle(): Promise<void> {
+  clearCachedWorkspaceAccessToken();
   await signOut(auth);
 }
 

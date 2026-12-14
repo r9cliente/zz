@@ -2,16 +2,22 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   Activity,
   BarChart3,
+  Bell,
+  Bot,
   Check,
+  CheckCheck,
   Copy,
   Cpu,
   CreditCard,
   Download,
   ExternalLink,
   FileCode2,
+  Globe,
   Handshake,
   KeyRound,
   Laptop,
+  Mail,
+  Phone,
   Plus,
   Radar,
   RefreshCw,
@@ -86,6 +92,10 @@ import type {
   SuperAdminBriefing,
   SuperAdminMandateId,
 } from '../../shared/superAdminAi';
+import {
+  countUnreadNotifications,
+  type SuperAdminTenantNotification,
+} from '../../shared/adminNotifications';
 
 type AdminTabKey =
   | 'ai_command'
@@ -111,6 +121,7 @@ interface AdminLicensesViewProps {
   commissions: CommissionRecord[];
   superAdminAi: SuperAdminAiConfig | null;
   superAdminDiagnostics: FleetDiagnosticsReport | null;
+  superAdminNotifications?: SuperAdminTenantNotification[];
   siteAnalyticsSummary: SiteAnalyticsSummary | null;
   lgpdBannerConfig: LgpdBannerConfig;
   supabaseConfig: SupabasePublicConfig;
@@ -119,6 +130,8 @@ interface AdminLicensesViewProps {
   whatsappSessionsOnline?: number;
   whatsappSessionsTotal?: number;
   onRefreshState?: () => Promise<void> | void;
+  onMarkNotificationsRead?: (id?: string) => Promise<void>;
+  onDismissNotification?: (id: string) => Promise<void>;
   onProvisionTenant: (payload: {
     companyName: string;
     ownerName: string;
@@ -412,6 +425,7 @@ export function AdminLicensesView({
   commissions,
   superAdminAi,
   superAdminDiagnostics,
+  superAdminNotifications = [],
   siteAnalyticsSummary,
   lgpdBannerConfig,
   supabaseConfig,
@@ -420,6 +434,8 @@ export function AdminLicensesView({
   whatsappSessionsOnline = 0,
   whatsappSessionsTotal = 0,
   onRefreshState,
+  onMarkNotificationsRead,
+  onDismissNotification,
   onProvisionTenant,
   onActivateTenant,
   onUpdateLicense,
@@ -472,10 +488,15 @@ export function AdminLicensesView({
   onDeleteSubLicense,
 }: AdminLicensesViewProps) {
   const [activeTab, setActiveTab] = useState<AdminTabKey>('ai_command');
+  const [notificationsExpanded, setNotificationsExpanded] = useState<boolean>(true);
   const [liveClock, setLiveClock] = useState(() =>
     new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
   );
   const [refreshingLive, setRefreshingLive] = useState(false);
+  const unreadNotificationsCount = useMemo(
+    () => countUnreadNotifications(superAdminNotifications),
+    [superAdminNotifications],
+  );
 
   useEffect(() => {
     const id = window.setInterval(() => {
@@ -786,6 +807,258 @@ export function AdminLicensesView({
           </div>
         </div>
       </section>
+
+      {/* Live Super Admin New Tenant Notifications Inbox */}
+      {superAdminNotifications.length > 0 && (
+        <section
+          data-testid="super-admin-notifications-panel"
+          className={`rounded-2xl border shadow-xs overflow-hidden transition-colors ${
+            unreadNotificationsCount > 0
+              ? 'bg-emerald-50/70 border-emerald-200/90'
+              : 'bg-white border-slate-200/90'
+          }`}
+        >
+          <div className="px-4 py-3 flex flex-wrap items-center justify-between gap-3 border-b border-slate-200/70 bg-white/80">
+            <button
+              type="button"
+              onClick={() => setNotificationsExpanded((v) => !v)}
+              className="flex items-center gap-2.5 text-left cursor-pointer"
+            >
+              <span
+                className={`flex h-8 w-8 items-center justify-center rounded-xl ${
+                  unreadNotificationsCount > 0
+                    ? 'bg-[#00bc7d] text-white shadow-xs'
+                    : 'bg-slate-100 text-slate-600'
+                }`}
+              >
+                <Bell className="w-4 h-4" />
+              </span>
+              <div>
+                <div className="flex items-center gap-2">
+                  <h3 className="text-xs sm:text-sm font-bold text-slate-900">
+                    Notificações de Novos Tenants
+                  </h3>
+                  {unreadNotificationsCount > 0 ? (
+                    <span
+                      data-testid="super-admin-unread-badge"
+                      className="rounded-full bg-[#00bc7d] px-2 py-0.5 text-[10px] font-bold text-white font-mono tabular-nums"
+                    >
+                      {unreadNotificationsCount} {unreadNotificationsCount === 1 ? 'nova' : 'novas'}
+                    </span>
+                  ) : (
+                    <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-500">
+                      Tudo lido ({superAdminNotifications.length})
+                    </span>
+                  )}
+                </div>
+                <p className="text-[11px] text-slate-500">
+                  Avisos em tempo real com perfil completo de cada novo tenant criado pelo site ou Google.
+                </p>
+              </div>
+            </button>
+
+            <div className="flex items-center gap-2">
+              {unreadNotificationsCount > 0 && onMarkNotificationsRead && (
+                <button
+                  type="button"
+                  data-testid="super-admin-mark-all-read-btn"
+                  onClick={() => void onMarkNotificationsRead()}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-emerald-800 bg-white border border-emerald-200 hover:bg-emerald-50 transition-colors cursor-pointer"
+                >
+                  <CheckCheck className="w-3.5 h-3.5" />
+                  Marcar todas como lidas
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setNotificationsExpanded((v) => !v)}
+                className="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer"
+              >
+                {notificationsExpanded ? 'Recolher' : `Mostrar (${superAdminNotifications.length})`}
+              </button>
+            </div>
+          </div>
+
+          {notificationsExpanded && (
+            <div className="p-3.5 space-y-2.5 max-h-[380px] overflow-y-auto">
+              {superAdminNotifications.slice(0, 12).map((notif) => {
+                const p = notif.tenantProfile;
+                const cleanPhone = p.ownerPhone && p.ownerPhone !== '5511000000000' ? p.ownerPhone : null;
+                const authLabel =
+                  p.authMethod === 'google'
+                    ? 'Google'
+                    : p.authMethod === 'admin'
+                      ? 'Super Admin'
+                      : 'E-mail';
+                const channelLabel =
+                  notif.sourceChannel === 'agent_sales_page'
+                    ? 'Página Criador de Agente'
+                    : notif.sourceChannel === 'signup_page'
+                      ? 'Cadastro Rápido'
+                      : notif.sourceChannel === 'admin_panel'
+                        ? 'Painel Admin'
+                        : 'Landing Page';
+
+                return (
+                  <div
+                    key={notif.id}
+                    data-testid={`super-admin-notification-card-${p.tenantId}`}
+                    className={`rounded-xl border p-3.5 transition-colors ${
+                      notif.read
+                        ? 'bg-white border-slate-200/80'
+                        : 'bg-white border-emerald-300 shadow-xs ring-1 ring-emerald-500/15'
+                    }`}
+                  >
+                    <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                      <div className="flex items-start gap-3 min-w-0 flex-1">
+                        {p.ownerPhotoUrl ? (
+                          <img
+                            src={p.ownerPhotoUrl}
+                            alt={p.ownerName}
+                            referrerPolicy="no-referrer"
+                            className="w-10 h-10 rounded-full object-cover border border-emerald-200 shrink-0"
+                          />
+                        ) : (
+                          <div className="w-10 h-10 rounded-full bg-emerald-100 text-emerald-800 font-bold text-xs flex items-center justify-center shrink-0">
+                            {p.companyName.slice(0, 2).toUpperCase()}
+                          </div>
+                        )}
+
+                        <div className="min-w-0 flex-1 space-y-1.5">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {!notif.read && (
+                              <span
+                                className="w-2 h-2 rounded-full bg-[#00bc7d] shrink-0"
+                                title="Não lida"
+                              />
+                            )}
+                            <span className="text-sm font-bold text-slate-900 truncate">
+                              {p.companyName}
+                            </span>
+                            <span className="rounded-md bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800">
+                              {authLabel}
+                            </span>
+                            {p.googleWorkspaceAuthorized && (
+                              <span className="rounded-md bg-teal-50 border border-teal-200 px-1.5 py-0.5 text-[10px] font-bold text-teal-800">
+                                Sheets · Drive · Apps Script
+                              </span>
+                            )}
+                            <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">
+                              {channelLabel}
+                            </span>
+                            <span className="rounded-md bg-sky-50 border border-sky-200 px-1.5 py-0.5 text-[10px] font-semibold text-sky-800">
+                              {p.nicheName} · {PLAN_SPECS[p.planId]?.name ?? p.planId}
+                            </span>
+                            <span className="text-[11px] text-slate-400 font-mono">
+                              {formatRelativeTime(notif.createdAt)}
+                            </span>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600">
+                            <span className="font-semibold text-slate-800">{p.ownerName}</span>
+                            <span className="inline-flex items-center gap-1">
+                              <Mail className="w-3 h-3 text-slate-400" />
+                              {p.ownerEmail}
+                            </span>
+                            <span className="inline-flex items-center gap-1">
+                              <Phone className="w-3 h-3 text-slate-400" />
+                              {cleanPhone ?? 'WhatsApp a informar'}
+                            </span>
+                            <span className="font-mono text-[11px] text-slate-500">
+                              Licença: <strong className="text-slate-700">{p.licenseKey}</strong>
+                            </span>
+                          </div>
+
+                          {(p.agentName || p.agentPromptSummary || p.websiteUrl || p.instagramHandle) && (
+                            <div className="rounded-lg bg-slate-50 border border-slate-200/80 p-2.5 space-y-1.5 text-xs">
+                              {p.agentName && (
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="inline-flex items-center gap-1 font-bold text-slate-900">
+                                    <Bot className="w-3.5 h-3.5 text-[#009966]" />
+                                    {p.agentName}
+                                  </span>
+                                  {p.agentRole && (
+                                    <span className="text-[11px] text-slate-500">
+                                      · {p.agentRole}
+                                    </span>
+                                  )}
+                                </div>
+                              )}
+                              {p.agentPromptSummary && (
+                                <p className="text-[11px] text-slate-600 leading-relaxed">
+                                  “{p.agentPromptSummary}”
+                                </p>
+                              )}
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                {p.detectedTools?.map((tool) => (
+                                  <span
+                                    key={tool}
+                                    className="rounded bg-emerald-50 border border-emerald-200/80 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800"
+                                  >
+                                    {tool}
+                                  </span>
+                                ))}
+                                {p.websiteUrl && (
+                                  <span className="inline-flex items-center gap-1 rounded bg-white border border-slate-200 px-1.5 py-0.5 text-[10px] text-slate-600">
+                                    <Globe className="w-3 h-3 text-emerald-600" />
+                                    {p.websiteUrl}
+                                  </span>
+                                )}
+                                {p.instagramHandle && (
+                                  <span className="rounded bg-pink-50 border border-pink-200/80 px-1.5 py-0.5 text-[10px] font-medium text-pink-700">
+                                    {p.instagramHandle}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedTenantId(p.tenantId);
+                            setActiveTab('tenants');
+                            if (!notif.read && onMarkNotificationsRead) {
+                              void onMarkNotificationsRead(notif.id);
+                            }
+                          }}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-white bg-[#009966] hover:bg-[#007a55] transition-colors cursor-pointer"
+                        >
+                          <ExternalLink className="w-3 h-3" />
+                          Ver Tenant
+                        </button>
+                        {!notif.read && onMarkNotificationsRead && (
+                          <button
+                            type="button"
+                            onClick={() => void onMarkNotificationsRead(notif.id)}
+                            title="Marcar como lida"
+                            className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-medium text-slate-600 bg-slate-100 hover:bg-slate-200 transition-colors cursor-pointer"
+                          >
+                            <Check className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                        {onDismissNotification && (
+                          <button
+                            type="button"
+                            aria-label="Dispensar notificação"
+                            onClick={() => void onDismissNotification(notif.id)}
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
 
       {/* Super Admin Sub-Navigation Bar */}
       <div className="bg-white border border-slate-200/90 rounded-2xl p-1.5 shadow-xs flex flex-wrap items-center gap-1">
