@@ -1,5 +1,19 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Check, KeyRound, LogOut, Plus, QrCode, RefreshCw, ShoppingBag, Volume2 } from 'lucide-react';
+import {
+  ArrowRight,
+  Bot,
+  Check,
+  Globe,
+  KeyRound,
+  LogOut,
+  Plus,
+  QrCode,
+  RefreshCw,
+  Save,
+  ShoppingBag,
+  Sparkles,
+  Volume2,
+} from 'lucide-react';
 import {
   TTS_SPEED_MAX,
   TTS_SPEED_MIN,
@@ -23,6 +37,7 @@ import {
   type WhatsAppBotModeConfig,
   type WhatsAppBotModeUpdateInput,
 } from '../../shared/whatsappBotMode';
+import { GuidedConfigModal, type GuidedModalStep } from './GuidedConfigModal';
 import { TenantIntelligencePanel } from './TenantIntelligencePanel';
 import { WhatsAppBotModePanel } from './WhatsAppBotModePanel';
 
@@ -61,12 +76,45 @@ interface WhatsAppSettingsViewProps {
   onOpenCatalog?: () => void;
 }
 
+type ActiveModalId = 'bot_mode' | 'sessions' | 'assistant' | 'knowledge' | null;
+
 const STATUS_LABELS: Record<WhatsAppSession['status'], { label: string; tone: string }> = {
   conectado: { label: 'Conectado (Baileys ativo)', tone: 'text-emerald-700' },
   aguardando_qr: { label: 'Aguardando leitura QR / Código', tone: 'text-amber-700' },
   conectando: { label: 'Conectando ao WhatsApp...', tone: 'text-slate-600' },
   desconectado: { label: 'Desconectado', tone: 'text-slate-500' },
 };
+
+const SESSION_STEPS: GuidedModalStep[] = [
+  {
+    id: 'pair',
+    label: 'Conectar WhatsApp',
+    description: 'Escaneie o QR Code oficial ou gere o código de 8 dígitos na linha principal.',
+  },
+  {
+    id: 'extra',
+    label: 'Adicionar números extras',
+    description: 'Cadastre sessões adicionais para filiais ou equipes separadas (opcional).',
+  },
+];
+
+const ASSISTANT_STEPS: GuidedModalStep[] = [
+  {
+    id: 'identity',
+    label: 'Identidade e Prompt',
+    description: 'Defina nome da empresa, nicho, modelo Gemini e instruções principais da IA.',
+  },
+  {
+    id: 'voice',
+    label: 'Voz IA e Áudio PTT',
+    description: 'Escolha a voz, o tom de fala, a velocidade e ouça uma prévia real antes de salvar.',
+  },
+  {
+    id: 'behavior',
+    label: 'Regras no WhatsApp',
+    description: 'Ajuste resposta em áudio, simulação de digitação, grupos, follow-up e URL pública.',
+  },
+];
 
 export function WhatsAppSettingsView({
   sessions,
@@ -88,6 +136,10 @@ export function WhatsAppSettingsView({
 }: WhatsAppSettingsViewProps) {
   const effectiveBotMode =
     whatsappBotMode ?? activeTenant?.whatsappBotMode ?? createDefaultWhatsAppBotModeConfig('own_number');
+
+  const [activeModal, setActiveModal] = useState<ActiveModalId>(null);
+  const [modalStep, setModalStep] = useState(0);
+
   const [newName, setNewName] = useState('');
   const [newPhone, setNewPhone] = useState('');
   const [pairingInputs, setPairingInputs] = useState<Record<string, string>>({});
@@ -128,6 +180,18 @@ export function WhatsAppSettingsView({
     setPublicBaseUrl(settings.publicBaseUrl);
   }, [settings]);
 
+  const openModal = (id: ActiveModalId, initialStep = 0) => {
+    setActiveModal(id);
+    setModalStep(initialStep);
+    setSettingsSaved(false);
+    setSessionError(null);
+  };
+
+  const closeModal = () => {
+    setActiveModal(null);
+    setModalStep(0);
+  };
+
   const handleSessionAction = async (
     id: string,
     action: 'connect' | 'disconnect' | 'refresh_qr' | 'logout' | 'set_account_type',
@@ -155,10 +219,10 @@ export function WhatsAppSettingsView({
     await onCreateSession({ name: newName.trim(), phone: newPhone.trim() });
     setNewName('');
     setNewPhone('');
+    setModalStep(0);
   };
 
-  const handleSave = async (e: FormEvent) => {
-    e.preventDefault();
+  const saveAssistantSettings = async () => {
     setSavingSettings(true);
     setSettingsSaved(false);
     try {
@@ -204,306 +268,663 @@ export function WhatsAppSettingsView({
     }
   };
 
-  return (
-    <div className="space-y-6">
-      {onSaveBotMode && onTestBotCommanderCommand && onDeleteCommanderInstruction && (
-        <WhatsAppBotModePanel
-          config={effectiveBotMode}
-          onSaveBotMode={onSaveBotMode}
-          onTestBotCommanderCommand={onTestBotCommanderCommand}
-          onDeleteCommanderInstruction={onDeleteCommanderInstruction}
-        />
-      )}
+  const connectedSessions = sessions.filter((s) => s.status === 'conectado');
+  const primarySession = sessions[0];
+  const toneLabel = TTS_VOICE_TONE_SPECS.find((t) => t.id === ttsTone)?.label ?? ttsTone;
+  const scannedSourcesCount = activeTenant?.knowledgeBase?.sources?.length ?? 0;
+  const hasBotModeHandlers = Boolean(
+    onSaveBotMode && onTestBotCommanderCommand && onDeleteCommanderInstruction,
+  );
+  const hasKnowledgeHandlers = Boolean(
+    activeTenant && onSaveTenantKnowledge && onScanTenantKnowledge,
+  );
 
-      <section className="bg-white border border-slate-200 rounded-lg p-6 space-y-5">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-          <div>
-            <h2 className="text-base font-semibold text-slate-900">
-              {effectiveBotMode.mode === 'dedicated_bot'
-                ? 'Login do Número Exclusivo do Bot (Conta Principal · Baileys)'
-                : 'Conexão WhatsApp Real (Baileys Multi-Device)'}
-            </h2>
-            <p className="text-xs text-slate-500">
-              {effectiveBotMode.mode === 'dedicated_bot'
-                ? 'Escaneie o QR Code com o chip exclusivo do bot para conectá-lo como conta principal. Os até 3 números comandantes cadastrados acima passarão instruções direto pelo WhatsApp.'
-                : 'Conecte seu número via QR Code oficial ou Código de Pareamento de 8 dígitos para receber e enviar textos, áudios PTT e imagens em tempo real.'}
-            </p>
-          </div>
-          <span className="text-xs text-slate-500 font-mono tabular-nums">
-            {sessions.filter((s) => s.status === 'conectado').length} de {sessions.length} conectadas
+  const readyModulesCount = [
+    effectiveBotMode.mode === 'own_number' || effectiveBotMode.commanderNumbers.length > 0,
+    connectedSessions.length > 0,
+    geminiConfigured,
+    scannedSourcesCount > 0,
+  ].filter(Boolean).length;
+
+  return (
+    <div className="space-y-5">
+      {/* Compact Configuration Header */}
+      <section className="bg-white border border-slate-200 rounded-xl px-5 py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="min-w-0">
+          <h2 className="text-base font-semibold text-slate-900">
+            Central de Configuração — WhatsApp e IA
+          </h2>
+          <p className="mt-0.5 text-xs text-slate-500">
+            Selecione o módulo desejado para abrir o assistente passo a passo e concluir a configuração sem rolar a página.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600 shrink-0 font-mono tabular-nums">
+          <span className="font-semibold text-slate-900">{readyModulesCount}/4 ativos</span>
+          <span aria-hidden="true" className="text-slate-300">·</span>
+          <span className={connectedSessions.length > 0 ? 'text-emerald-700 font-medium' : 'text-amber-700 font-medium'}>
+            {connectedSessions.length}/{sessions.length} WhatsApp
+          </span>
+          <span aria-hidden="true" className="text-slate-300">·</span>
+          <span className={geminiConfigured ? 'text-emerald-700 font-medium' : 'text-slate-500'}>
+            {geminiConfigured ? 'IA pronta' : 'IA sem chave'}
           </span>
         </div>
-
-        <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
-          {sessions.map((session, sessionIdx) => {
-            const meta = STATUS_LABELS[session.status];
-            const isBusy = busySessionId === session.id;
-            const pairingPhone = pairingInputs[session.id] ?? session.phone ?? '';
-            const isPrimaryBotSession = effectiveBotMode.mode === 'dedicated_bot' && sessionIdx === 0;
-            return (
-              <div
-                key={session.id}
-                className="border border-slate-200 rounded-lg p-5 flex flex-col sm:flex-row gap-5 justify-between"
-              >
-                <div className="space-y-3 flex-1 min-w-0">
-                  <div>
-                    <div className="flex items-center justify-between gap-2">
-                      <h3 className="text-sm font-semibold text-slate-900">{session.name}</h3>
-                      {isPrimaryBotSession && (
-                        <span className="text-[11px] font-semibold text-emerald-700">
-                          Conta principal do bot
-                        </span>
-                      )}
-                    </div>
-                    <p className="text-xs text-slate-500 font-mono tabular-nums">
-                      {session.connectedPhone || session.phone || 'Número aguardando pareamento'} · Motor Baileys
-                    </p>
-                  </div>
-
-                  <div className="text-xs space-y-1">
-                    <p>
-                      Status: <span className={`font-semibold ${meta.tone}`}>{meta.label}</span>
-                    </p>
-                    <p className="text-slate-500 font-mono tabular-nums">
-                      Mensagens hoje: {session.messagesToday} · {session.lastSync}
-                    </p>
-                  </div>
-
-                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 text-xs">
-                    <div className="flex items-center gap-1 p-0.5 bg-slate-100 rounded-md">
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() =>
-                          void handleSessionAction(session.id, 'set_account_type', undefined, 'business')
-                        }
-                        className={`px-2.5 py-1 text-[11px] font-medium rounded transition-colors cursor-pointer ${
-                          session.accountType === 'business'
-                            ? 'bg-white text-emerald-800 shadow-xs'
-                            : 'text-slate-600 hover:text-slate-900'
-                        }`}
-                      >
-                        WhatsApp Business
-                      </button>
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() =>
-                          void handleSessionAction(session.id, 'set_account_type', undefined, 'personal')
-                        }
-                        className={`px-2.5 py-1 text-[11px] font-medium rounded transition-colors cursor-pointer ${
-                          session.accountType !== 'business'
-                            ? 'bg-white text-slate-900 shadow-xs'
-                            : 'text-slate-600 hover:text-slate-900'
-                        }`}
-                      >
-                        Conta Pessoal
-                      </button>
-                    </div>
-
-                    {session.accountType === 'business' && onOpenCatalog && (
-                      <button
-                        type="button"
-                        onClick={onOpenCatalog}
-                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 hover:text-emerald-800 hover:underline cursor-pointer whitespace-nowrap"
-                      >
-                        <ShoppingBag className="w-3.5 h-3.5" />
-                        Ver Catálogo & Ranking →
-                      </button>
-                    )}
-                  </div>
-
-                  {session.pairingCode && (
-                    <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-md">
-                      <p className="text-xs text-emerald-800 font-medium">
-                        Código de pareamento WhatsApp (Aparelhos conectados → Conectar com número):
-                      </p>
-                      <p className="mt-1 text-xl font-bold font-mono tracking-widest text-emerald-900">
-                        {session.pairingCode}
-                      </p>
-                    </div>
-                  )}
-
-                  {session.lastError && (
-                    <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-md px-3 py-2">
-                      {session.lastError}
-                    </p>
-                  )}
-
-                  <div className="flex flex-wrap gap-2 pt-1">
-                    {session.status === 'desconectado' ? (
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() => void handleSessionAction(session.id, 'connect')}
-                        className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-emerald-700 rounded-md hover:bg-emerald-800 disabled:opacity-60 cursor-pointer"
-                      >
-                        <QrCode className="w-3.5 h-3.5" />
-                        {isBusy ? 'Iniciando...' : 'Conectar via QR Code'}
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() => void handleSessionAction(session.id, 'disconnect')}
-                        className="px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 cursor-pointer"
-                      >
-                        Desconectar
-                      </button>
-                    )}
-
-                    <button
-                      type="button"
-                      disabled={isBusy}
-                      onClick={() => void handleSessionAction(session.id, 'refresh_qr')}
-                      className="inline-flex items-center gap-1 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 cursor-pointer"
-                    >
-                      <RefreshCw className="w-3.5 h-3.5" />
-                      Atualizar QR
-                    </button>
-
-                    <button
-                      type="button"
-                      disabled={isBusy}
-                      onClick={() => void handleSessionAction(session.id, 'logout')}
-                      className="inline-flex items-center gap-1 px-3 py-2 text-xs font-medium text-red-700 bg-white border border-slate-300 rounded-md hover:bg-red-50 cursor-pointer"
-                    >
-                      <LogOut className="w-3.5 h-3.5" />
-                      Limpar sessão
-                    </button>
-                  </div>
-
-                  {session.status !== 'conectado' && (
-                    <div className="pt-2 border-t border-slate-100 flex flex-col gap-2">
-                      <label htmlFor={`pair-${session.id}`} className="sr-only">
-                        Número com DDI+DDD para código de pareamento
-                      </label>
-                      <div className="flex flex-wrap gap-2">
-                        <input
-                          id={`pair-${session.id}`}
-                          type="text"
-                          value={pairingPhone}
-                          onChange={(e) =>
-                            setPairingInputs((prev) => ({ ...prev, [session.id]: e.target.value }))
-                          }
-                          placeholder="5511999998888"
-                          className="flex-1 min-w-[140px] px-2.5 py-1.5 text-xs font-mono border border-slate-300 rounded-md text-slate-900"
-                        />
-                        <button
-                          type="button"
-                          disabled={isBusy || !pairingPhone.trim()}
-                          onClick={() =>
-                            void handleSessionAction(session.id, 'connect', pairingPhone.trim())
-                          }
-                          className="inline-flex items-center justify-center gap-1 px-3 py-1.5 text-xs font-medium text-slate-800 bg-slate-100 hover:bg-slate-200 rounded-md whitespace-nowrap disabled:opacity-50 cursor-pointer"
-                        >
-                          <KeyRound className="w-3.5 h-3.5" />
-                          Código 8 dígitos
-                        </button>
-                      </div>
-                    </div>
-                  )}
-                </div>
-
-                {session.qrDataUrl && session.status === 'aguardando_qr' && (
-                  <div className="flex flex-col items-center justify-center gap-2 shrink-0">
-                    <img
-                      src={session.qrDataUrl}
-                      alt={`QR Code oficial WhatsApp Baileys para ${session.name}`}
-                      className="w-44 h-44 rounded-lg border border-slate-200 bg-white p-1"
-                    />
-                    <span className="text-xs text-slate-500">Escaneie no WhatsApp</span>
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
-
-        <form
-          onSubmit={(e) => void handleAddSession(e)}
-          className="pt-4 border-t border-slate-200 grid grid-cols-1 sm:grid-cols-12 gap-3 items-end"
-        >
-          <div className="sm:col-span-5 space-y-1">
-            <label htmlFor="sess-name" className="block text-xs font-medium text-slate-700">
-              Nova sessão WhatsApp (múltiplos números)
-            </label>
-            <input
-              id="sess-name"
-              type="text"
-              value={newName}
-              onChange={(e) => setNewName(e.target.value)}
-              placeholder="Ex: Comercial Filial SP"
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
-            />
-          </div>
-          <div className="sm:col-span-5 space-y-1">
-            <label htmlFor="sess-phone" className="block text-xs font-medium text-slate-700">
-              Número de referência (opcional)
-            </label>
-            <input
-              id="sess-phone"
-              type="text"
-              value={newPhone}
-              onChange={(e) => setNewPhone(e.target.value)}
-              placeholder="+55 11 99999-0000"
-              className="w-full px-3 py-2 text-sm font-mono tabular-nums border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
-            />
-          </div>
-          <div className="sm:col-span-2">
-            <button
-              type="submit"
-              className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-sm font-medium text-slate-800 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 whitespace-nowrap cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              Adicionar
-            </button>
-          </div>
-        </form>
-        {sessionError && <p className="text-xs text-red-700">{sessionError}</p>}
       </section>
 
-      <section className="bg-white border border-slate-200 rounded-lg p-6">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-4 border-b border-slate-200">
-          <div>
-            <h2 className="text-base font-semibold text-slate-900">
-              Assistente Multimodal (Texto, Áudio PTT e Visão de Imagens)
-            </h2>
-            <p className="text-xs text-slate-500">
-              Transcrição automática via gemini-3.5-transcribe, entendimento visual via gemini-4-hydrogen e resposta falada via gemini-3.8-flash-lite-tts.
-            </p>
-          </div>
-          <span className={`text-xs font-medium ${geminiConfigured ? 'text-emerald-700' : 'text-slate-500'}`}>
-            {geminiConfigured ? 'Provedor de IA pronto' : 'Cadastre sua chave em Chaves de API'}
-          </span>
-        </div>
+      {/* 2x2 Compact Module Hub */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        {/* Card 1: Bot Operation Mode */}
+        {hasBotModeHandlers && (
+          <article className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col justify-between gap-4 hover:border-slate-300 transition-colors">
+            <div className="space-y-3">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-9 h-9 rounded-lg bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
+                    <Bot className="w-4.5 h-4.5" />
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="text-sm font-semibold text-slate-900">
+                      Modo de Operação &amp; Comandantes
+                    </h3>
+                    <p className="text-xs text-slate-500 truncate">
+                      {effectiveBotMode.mode === 'dedicated_bot'
+                        ? `Número exclusivo · ${(effectiveBotMode.commanderNumbers ?? []).length}/3 comandantes`
+                        : 'Conectado no próprio número comercial'}
+                    </p>
+                  </div>
+                </div>
+                <span className="text-[11px] font-semibold text-emerald-700 whitespace-nowrap shrink-0">
+                  {effectiveBotMode.mode === 'dedicated_bot' ? 'Bot Exclusivo' : 'Próprio Número'}
+                </span>
+              </div>
 
-        <form onSubmit={(e) => void handleSave(e)} className="mt-5 space-y-5">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="space-y-1.5">
-              <label htmlFor="set-company" className="block text-xs font-medium text-slate-700">
-                Nome da empresa (exibido nos cards PNG)
-              </label>
-              <input
-                id="set-company"
-                type="text"
-                value={companyName}
-                onChange={(e) => setCompanyName(e.target.value)}
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
-              />
+              <p className="text-xs text-slate-600 leading-relaxed">
+                Escolha entre atender no seu número atual ou usar um chip dedicado controlado via WhatsApp por até 3 comandantes.
+              </p>
+
+              <p className="text-[11px] text-slate-500 pt-2 border-t border-slate-100">
+                Passos: 1. Escolher modo · 2. Cadastrar comandantes e testar regras
+              </p>
             </div>
 
-            <div className="space-y-1.5">
-              <label htmlFor="set-niche" className="block text-xs font-medium text-slate-700">
-                Descrição do nicho ativo
-              </label>
-              <input
-                id="set-niche"
-                type="text"
-                value={botNiche}
-                onChange={(e) => setBotNiche(e.target.value)}
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
-              />
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-[11px] font-mono tabular-nums text-slate-500">
+                {(effectiveBotMode.commanderInstructions ?? []).length} instrução(ões) ativa(s)
+              </span>
+              <button
+                type="button"
+                data-testid="open-whatsapp-modal-bot_mode"
+                onClick={() => openModal('bot_mode')}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-900 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+              >
+                Configurar modo
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </article>
+        )}
+
+        {/* Card 2: WhatsApp Real Connection */}
+        <article className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col justify-between gap-4 hover:border-slate-300 transition-colors">
+          <div className="space-y-3">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-9 h-9 rounded-lg bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
+                  <QrCode className="w-4.5 h-4.5" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-sm font-semibold text-slate-900">
+                    Conexão WhatsApp Real (QR Code)
+                  </h3>
+                  <p className="text-xs text-slate-500 font-mono tabular-nums truncate">
+                    {primarySession?.connectedPhone || primarySession?.phone || 'Aguardando pareamento'}
+                  </p>
+                </div>
+              </div>
+              <span
+                className={`text-[11px] font-semibold whitespace-nowrap shrink-0 ${
+                  connectedSessions.length > 0 ? 'text-emerald-700' : 'text-amber-700'
+                }`}
+              >
+                {connectedSessions.length > 0
+                  ? `${connectedSessions.length} conectada(s)`
+                  : 'Desconectado'}
+              </span>
+            </div>
+
+            <p className="text-xs text-slate-600 leading-relaxed">
+              Pareie seu WhatsApp via QR Code ou código de 8 dígitos, defina conta Business ou Pessoal e gerencie múltiplos números.
+            </p>
+
+            <p className="text-[11px] text-slate-500 pt-2 border-t border-slate-100">
+              Passos: 1. Ler QR Code ou código 8 dígitos · 2. Adicionar linhas extras
+            </p>
+          </div>
+
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-[11px] font-mono tabular-nums text-slate-500">
+              {sessions.length} sessão(ões) · {primarySession?.messagesToday ?? 0} msgs hoje
+            </span>
+            <button
+              type="button"
+              data-testid="open-whatsapp-modal-sessions"
+              onClick={() => openModal('sessions', 0)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+            >
+              {connectedSessions.length > 0 ? 'Gerenciar conexão' : 'Conectar WhatsApp'}
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </article>
+
+        {/* Card 3: Multimodal AI, Prompt & Voice */}
+        <article className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col justify-between gap-4 hover:border-slate-300 transition-colors">
+          <div className="space-y-3">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-9 h-9 rounded-lg bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
+                  <Volume2 className="w-4.5 h-4.5" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-sm font-semibold text-slate-900">
+                    Assistente IA, Prompt &amp; Voz (Áudio PTT)
+                  </h3>
+                  <p className="text-xs text-slate-500 font-mono tabular-nums truncate">
+                    {ttsVoice} · {toneLabel} · {ttsSpeed.toFixed(2)}x
+                  </p>
+                </div>
+              </div>
+              <span
+                className={`text-[11px] font-semibold whitespace-nowrap shrink-0 ${
+                  geminiConfigured ? 'text-emerald-700' : 'text-amber-700'
+                }`}
+              >
+                {geminiConfigured ? 'IA pronta' : 'Sem chave IA'}
+              </span>
+            </div>
+
+            <p className="text-xs text-slate-600 leading-relaxed">
+              Personalize o prompt do agente, escolha o modelo Gemini, teste a voz dos áudios PTT e defina regras de digitação e follow-up.
+            </p>
+
+            <p className="text-[11px] text-slate-500 pt-2 border-t border-slate-100">
+              Passos: 1. Identidade e Prompt · 2. Voz e Áudio PTT · 3. Regras no WhatsApp
+            </p>
+          </div>
+
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-[11px] font-mono text-slate-500 truncate">
+              {geminiModel}
+            </span>
+            <button
+              type="button"
+              data-testid="open-whatsapp-modal-assistant"
+              onClick={() => openModal('assistant', 0)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-900 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+            >
+              Configurar IA e Voz
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </article>
+
+        {/* Card 4: Company Intelligence */}
+        {hasKnowledgeHandlers && (
+          <article className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col justify-between gap-4 hover:border-slate-300 transition-colors">
+            <div className="space-y-3">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-9 h-9 rounded-lg bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
+                    <Globe className="w-4.5 h-4.5" />
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="text-sm font-semibold text-slate-900">
+                      Inteligência da Empresa (Site &amp; Redes)
+                    </h3>
+                    <p className="text-xs text-slate-500 truncate">
+                      {activeTenant?.knowledgeBase?.profile?.websiteUrl ||
+                        'Treinamento automático a partir do site e redes sociais'}
+                    </p>
+                  </div>
+                </div>
+                <span
+                  className={`text-[11px] font-semibold whitespace-nowrap shrink-0 ${
+                    scannedSourcesCount > 0 ? 'text-emerald-700' : 'text-slate-500'
+                  }`}
+                >
+                  {scannedSourcesCount > 0 ? `${scannedSourcesCount} fonte(s)` : 'Pendente'}
+                </span>
+              </div>
+
+              <p className="text-xs text-slate-600 leading-relaxed">
+                Informe seu site, Instagram e links oficiais para a IA ler automaticamente seus produtos, serviços e diferenciais.
+              </p>
+
+              <p className="text-[11px] text-slate-500 pt-2 border-t border-slate-100">
+                Passos: 1. Informar dados e links · 2. Executar varredura da IA
+              </p>
+            </div>
+
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-[11px] text-slate-500 flex items-center gap-1">
+                <Sparkles className="w-3.5 h-3.5 text-emerald-700" />
+                Dossiê automático da IA
+              </span>
+              <button
+                type="button"
+                data-testid="open-whatsapp-modal-knowledge"
+                onClick={() => openModal('knowledge')}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-900 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+              >
+                Configurar conhecimento
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </article>
+        )}
+      </div>
+
+      {/* MODAL 1: Bot Mode & Commanders */}
+      {hasBotModeHandlers && onSaveBotMode && onTestBotCommanderCommand && onDeleteCommanderInstruction && (
+        <GuidedConfigModal
+          open={activeModal === 'bot_mode'}
+          onClose={closeModal}
+          title="Modo de Operação & Comandantes do Bot"
+          subtitle="Escolha como o WhatsApp opera e configure até 3 números autorizados a enviar comandos ao bot."
+          size="xl"
+          footerStatus={
+            <button
+              type="button"
+              onClick={() => openModal('sessions', 0)}
+              className="text-xs font-semibold text-emerald-700 hover:underline cursor-pointer"
+            >
+              Próximo módulo: Conectar WhatsApp Real →
+            </button>
+          }
+          finishLabel="Concluir"
+        >
+          <div className="[&>section]:border-0 [&>section]:p-0 [&>section]:rounded-none">
+            <WhatsAppBotModePanel
+              config={effectiveBotMode}
+              onSaveBotMode={onSaveBotMode}
+              onTestBotCommanderCommand={onTestBotCommanderCommand}
+              onDeleteCommanderInstruction={onDeleteCommanderInstruction}
+            />
+          </div>
+        </GuidedConfigModal>
+      )}
+
+      {/* MODAL 2: WhatsApp Real Sessions (2 Guided Steps) */}
+      <GuidedConfigModal
+        open={activeModal === 'sessions'}
+        onClose={closeModal}
+        title={
+          effectiveBotMode.mode === 'dedicated_bot'
+            ? 'Login do Número Exclusivo do Bot (Baileys)'
+            : 'Conexão WhatsApp Real (Baileys Multi-Device)'
+        }
+        subtitle="Conecte via QR Code oficial ou código de pareamento de 8 dígitos e gerencie suas linhas."
+        steps={SESSION_STEPS}
+        currentStep={modalStep}
+        onStepChange={setModalStep}
+        size={sessions.length > 1 ? 'xl' : 'lg'}
+        footerStatus={
+          <span className="text-xs font-mono tabular-nums text-slate-500">
+            {connectedSessions.length} de {sessions.length} conectada(s)
+          </span>
+        }
+        finishLabel="Concluir conexão"
+      >
+        {modalStep === 0 && (
+          <div className="space-y-4">
+            <div
+              className={`grid gap-4 ${
+                sessions.length > 1 ? 'grid-cols-1 lg:grid-cols-2' : 'grid-cols-1'
+              }`}
+            >
+              {sessions.map((session, sessionIdx) => {
+                const meta = STATUS_LABELS[session.status];
+                const isBusy = busySessionId === session.id;
+                const pairingPhone = pairingInputs[session.id] ?? session.phone ?? '';
+                const isPrimaryBotSession =
+                  effectiveBotMode.mode === 'dedicated_bot' && sessionIdx === 0;
+                return (
+                  <div
+                    key={session.id}
+                    className="border border-slate-200 rounded-lg p-4 flex flex-col sm:flex-row gap-4 justify-between"
+                  >
+                    <div className="space-y-3 flex-1 min-w-0">
+                      <div>
+                        <div className="flex items-center justify-between gap-2">
+                          <h3 className="text-sm font-semibold text-slate-900">{session.name}</h3>
+                          {isPrimaryBotSession && (
+                            <span className="text-[11px] font-semibold text-emerald-700">
+                              Conta principal do bot
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-xs text-slate-500 font-mono tabular-nums">
+                          {session.connectedPhone || session.phone || 'Número aguardando pareamento'} · Motor Baileys
+                        </p>
+                      </div>
+
+                      <div className="text-xs space-y-1">
+                        <p>
+                          Status: <span className={`font-semibold ${meta.tone}`}>{meta.label}</span>
+                        </p>
+                        <p className="text-slate-500 font-mono tabular-nums">
+                          Mensagens hoje: {session.messagesToday} · {session.lastSync}
+                        </p>
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 text-xs">
+                        <div className="flex items-center gap-1 p-0.5 bg-slate-100 rounded-md">
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() =>
+                              void handleSessionAction(
+                                session.id,
+                                'set_account_type',
+                                undefined,
+                                'business',
+                              )
+                            }
+                            className={`px-2.5 py-1 text-[11px] font-medium rounded transition-colors cursor-pointer ${
+                              session.accountType === 'business'
+                                ? 'bg-white text-emerald-800 shadow-2xs'
+                                : 'text-slate-600 hover:text-slate-900'
+                            }`}
+                          >
+                            WhatsApp Business
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() =>
+                              void handleSessionAction(
+                                session.id,
+                                'set_account_type',
+                                undefined,
+                                'personal',
+                              )
+                            }
+                            className={`px-2.5 py-1 text-[11px] font-medium rounded transition-colors cursor-pointer ${
+                              session.accountType !== 'business'
+                                ? 'bg-white text-slate-900 shadow-2xs'
+                                : 'text-slate-600 hover:text-slate-900'
+                            }`}
+                          >
+                            Conta Pessoal
+                          </button>
+                        </div>
+
+                        {session.accountType === 'business' && onOpenCatalog && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              closeModal();
+                              onOpenCatalog();
+                            }}
+                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 hover:text-emerald-800 hover:underline cursor-pointer whitespace-nowrap"
+                          >
+                            <ShoppingBag className="w-3.5 h-3.5" />
+                            Catálogo &amp; Ranking →
+                          </button>
+                        )}
+                      </div>
+
+                      {session.pairingCode && (
+                        <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-md">
+                          <p className="text-xs text-emerald-800 font-medium">
+                            Código de pareamento WhatsApp (Aparelhos conectados → Conectar com número):
+                          </p>
+                          <p className="mt-1 text-xl font-bold font-mono tracking-widest text-emerald-900">
+                            {session.pairingCode}
+                          </p>
+                        </div>
+                      )}
+
+                      {session.lastError && (
+                        <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-md px-3 py-2">
+                          {session.lastError}
+                        </p>
+                      )}
+
+                      <div className="flex flex-wrap gap-2 pt-1">
+                        {session.status === 'desconectado' ? (
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => void handleSessionAction(session.id, 'connect')}
+                            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-emerald-700 rounded-md hover:bg-emerald-800 disabled:opacity-60 cursor-pointer"
+                          >
+                            <QrCode className="w-3.5 h-3.5" />
+                            {isBusy ? 'Iniciando...' : 'Conectar via QR Code'}
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => void handleSessionAction(session.id, 'disconnect')}
+                            className="px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 cursor-pointer"
+                          >
+                            Desconectar
+                          </button>
+                        )}
+
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => void handleSessionAction(session.id, 'refresh_qr')}
+                          className="inline-flex items-center gap-1 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 cursor-pointer"
+                        >
+                          <RefreshCw className="w-3.5 h-3.5" />
+                          Atualizar QR
+                        </button>
+
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => void handleSessionAction(session.id, 'logout')}
+                          className="inline-flex items-center gap-1 px-3 py-2 text-xs font-medium text-red-700 bg-white border border-slate-300 rounded-md hover:bg-red-50 cursor-pointer"
+                        >
+                          <LogOut className="w-3.5 h-3.5" />
+                          Limpar sessão
+                        </button>
+                      </div>
+
+                      {session.status !== 'conectado' && (
+                        <div className="pt-2 border-t border-slate-100 flex flex-col gap-2">
+                          <label htmlFor={`pair-${session.id}`} className="sr-only">
+                            Número com DDI+DDD para código de pareamento
+                          </label>
+                          <div className="flex flex-wrap gap-2">
+                            <input
+                              id={`pair-${session.id}`}
+                              type="text"
+                              value={pairingPhone}
+                              onChange={(e) =>
+                                setPairingInputs((prev) => ({
+                                  ...prev,
+                                  [session.id]: e.target.value,
+                                }))
+                              }
+                              placeholder="5511999998888"
+                              className="flex-1 min-w-[140px] px-2.5 py-1.5 text-xs font-mono border border-slate-300 rounded-md text-slate-900"
+                            />
+                            <button
+                              type="button"
+                              disabled={isBusy || !pairingPhone.trim()}
+                              onClick={() =>
+                                void handleSessionAction(session.id, 'connect', pairingPhone.trim())
+                              }
+                              className="inline-flex items-center justify-center gap-1 px-3 py-1.5 text-xs font-medium text-slate-800 bg-slate-100 hover:bg-slate-200 rounded-md whitespace-nowrap disabled:opacity-50 cursor-pointer"
+                            >
+                              <KeyRound className="w-3.5 h-3.5" />
+                              Código 8 dígitos
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    {session.qrDataUrl && session.status === 'aguardando_qr' && (
+                      <div className="flex flex-col items-center justify-center gap-2 shrink-0">
+                        <img
+                          src={session.qrDataUrl}
+                          alt={`QR Code oficial WhatsApp Baileys para ${session.name}`}
+                          className="w-40 h-40 rounded-lg border border-slate-200 bg-white p-1"
+                        />
+                        <span className="text-xs text-slate-500">Escaneie no WhatsApp</span>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+            {sessionError && <p className="text-xs text-red-700">{sessionError}</p>}
+          </div>
+        )}
+
+        {modalStep === 1 && (
+          <div className="space-y-4">
+            <form
+              onSubmit={(e) => void handleAddSession(e)}
+              className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end p-4 bg-slate-50 border border-slate-200 rounded-lg"
+            >
+              <div className="sm:col-span-5 space-y-1">
+                <label htmlFor="sess-name" className="block text-xs font-medium text-slate-700">
+                  Nome da nova sessão WhatsApp
+                </label>
+                <input
+                  id="sess-name"
+                  type="text"
+                  value={newName}
+                  onChange={(e) => setNewName(e.target.value)}
+                  placeholder="Ex: Comercial Filial SP"
+                  className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                />
+              </div>
+              <div className="sm:col-span-5 space-y-1">
+                <label htmlFor="sess-phone" className="block text-xs font-medium text-slate-700">
+                  Número de referência (opcional)
+                </label>
+                <input
+                  id="sess-phone"
+                  type="text"
+                  value={newPhone}
+                  onChange={(e) => setNewPhone(e.target.value)}
+                  placeholder="+55 11 99999-0000"
+                  className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <button
+                  type="submit"
+                  className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-sm font-semibold text-white bg-emerald-700 rounded-lg hover:bg-emerald-800 whitespace-nowrap cursor-pointer"
+                >
+                  <Plus className="w-4 h-4" />
+                  Adicionar
+                </button>
+              </div>
+            </form>
+
+            {sessionError && <p className="text-xs text-red-700">{sessionError}</p>}
+
+            <div className="space-y-2">
+              <p className="text-xs font-medium text-slate-700">
+                Sessões cadastradas ({sessions.length})
+              </p>
+              <ul className="divide-y divide-slate-200 border border-slate-200 rounded-lg">
+                {sessions.map((s) => (
+                  <li key={s.id} className="px-4 py-2.5 flex items-center justify-between gap-3 text-xs">
+                    <div className="min-w-0">
+                      <span className="font-semibold text-slate-900">{s.name}</span>
+                      <span className="ml-2 font-mono text-slate-500">
+                        {s.connectedPhone || s.phone || 'Sem número'}
+                      </span>
+                    </div>
+                    <span className={`font-medium ${STATUS_LABELS[s.status].tone}`}>
+                      {STATUS_LABELS[s.status].label}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </div>
+        )}
+      </GuidedConfigModal>
+
+      {/* MODAL 3: Multimodal AI, Prompt & Voice (3 Guided Steps) */}
+      <GuidedConfigModal
+        open={activeModal === 'assistant'}
+        onClose={closeModal}
+        title="Assistente Multimodal, Prompt & Voz IA"
+        subtitle="Configure identidade, instruções do agente, voz PTT e comportamento no WhatsApp."
+        steps={ASSISTANT_STEPS}
+        currentStep={modalStep}
+        onStepChange={setModalStep}
+        size="lg"
+        footerStatus={
+          settingsSaved ? (
+            <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700">
+              <Check className="w-3.5 h-3.5" />
+              Configurações salvas
+            </span>
+          ) : (
+            <span className="text-xs text-slate-500">
+              {geminiConfigured ? 'Provedor IA pronto' : 'Configure sua chave em Chaves de API'}
+            </span>
+          )
+        }
+        primaryAction={
+          <button
+            type="button"
+            disabled={savingSettings}
+            onClick={() => void saveAssistantSettings()}
+            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-emerald-700 rounded-lg hover:bg-emerald-800 disabled:opacity-60 cursor-pointer whitespace-nowrap"
+          >
+            <Save className="w-3.5 h-3.5" />
+            {savingSettings ? 'Salvando...' : 'Salvar configurações'}
+          </button>
+        }
+      >
+        {modalStep === 0 && (
+          <div className="space-y-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="space-y-1.5">
+                <label htmlFor="set-company" className="block text-xs font-medium text-slate-700">
+                  Nome da empresa (exibido nos cards PNG)
+                </label>
+                <input
+                  id="set-company"
+                  type="text"
+                  value={companyName}
+                  onChange={(e) => {
+                    setCompanyName(e.target.value);
+                    setSettingsSaved(false);
+                  }}
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label htmlFor="set-niche" className="block text-xs font-medium text-slate-700">
+                  Descrição do nicho ativo
+                </label>
+                <input
+                  id="set-niche"
+                  type="text"
+                  value={botNiche}
+                  onChange={(e) => {
+                    setBotNiche(e.target.value);
+                    setSettingsSaved(false);
+                  }}
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                />
+              </div>
             </div>
 
             <div className="space-y-1.5">
@@ -513,7 +934,10 @@ export function WhatsAppSettingsView({
               <select
                 id="set-model"
                 value={geminiModel}
-                onChange={(e) => setGeminiModel(e.target.value)}
+                onChange={(e) => {
+                  setGeminiModel(e.target.value);
+                  setSettingsSaved(false);
+                }}
                 className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
               >
                 <option value="gemini-4-hydrogen">gemini-4-hydrogen (Recomendado multimodal)</option>
@@ -522,51 +946,56 @@ export function WhatsAppSettingsView({
             </div>
 
             <div className="space-y-1.5">
-              <label htmlFor="set-voice" className="block text-xs font-medium text-slate-700">
-                Voz para envio de áudios PTT (Gemini TTS)
+              <label htmlFor="set-prompt" className="block text-xs font-medium text-slate-700">
+                Instruções do sistema (Prompt do assistente)
               </label>
-              <select
-                id="set-voice"
-                value={ttsVoice}
+              <textarea
+                id="set-prompt"
+                rows={5}
+                value={systemPrompt}
                 onChange={(e) => {
-                  setTtsVoice(e.target.value as TtsVoiceName);
+                  setSystemPrompt(e.target.value);
                   setSettingsSaved(false);
                 }}
-                className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
-              >
-                <option value="Kore">Kore (Feminina clara e consultiva)</option>
-                <option value="Puck">Puck (Masculina dinâmica)</option>
-                <option value="Zephyr">Zephyr (Neutra suave)</option>
-                <option value="Fenrir">Fenrir (Masculina grave)</option>
-              </select>
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              />
             </div>
           </div>
+        )}
 
-          {/* Voice Tone & Speed Controls for AI-Generated Audios */}
-          <div className="bg-slate-50/70 border border-slate-200 rounded-lg p-5 space-y-5">
-            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-3 border-b border-slate-200">
-              <div>
-                <h3 className="text-sm font-semibold text-slate-900">
-                  Tom e Velocidade da Voz IA (Áudios PTT)
-                </h3>
-                <p className="text-xs text-slate-500">
-                  Personalize a entonação e o ritmo de fala aplicados nos áudios gerados pela IA no WhatsApp.
-                </p>
+        {modalStep === 1 && (
+          <div className="space-y-5">
+            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+              <div className="flex-1 space-y-1.5">
+                <label htmlFor="set-voice" className="block text-xs font-medium text-slate-700">
+                  Voz para envio de áudios PTT (Gemini TTS)
+                </label>
+                <select
+                  id="set-voice"
+                  value={ttsVoice}
+                  onChange={(e) => {
+                    setTtsVoice(e.target.value as TtsVoiceName);
+                    setSettingsSaved(false);
+                  }}
+                  className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                >
+                  <option value="Kore">Kore (Feminina clara e consultiva)</option>
+                  <option value="Puck">Puck (Masculina dinâmica)</option>
+                  <option value="Zephyr">Zephyr (Neutra suave)</option>
+                  <option value="Fenrir">Fenrir (Masculina grave)</option>
+                </select>
               </div>
-              <span className="text-xs font-mono tabular-nums text-slate-600 whitespace-nowrap">
-                {ttsVoice} · {TTS_VOICE_TONE_SPECS.find((t) => t.id === ttsTone)?.label ?? ttsTone} ·{' '}
-                {ttsSpeed.toFixed(2)}x
+              <span className="text-xs font-mono tabular-nums text-slate-600 whitespace-nowrap pb-2">
+                {ttsVoice} · {toneLabel} · {ttsSpeed.toFixed(2)}x
               </span>
             </div>
 
             <div className="space-y-2">
-              <span className="block text-xs font-medium text-slate-700">
-                Tom de voz da IA
-              </span>
+              <span className="block text-xs font-medium text-slate-700">Tom de voz da IA</span>
               <div
                 role="group"
                 aria-label="Selecionar tom de voz da IA"
-                className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5"
+                className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5"
               >
                 {TTS_VOICE_TONE_SPECS.map((spec) => {
                   const selected = spec.id === ttsTone;
@@ -581,8 +1010,8 @@ export function WhatsAppSettingsView({
                       }}
                       className={`text-left p-3 rounded-lg border transition-colors cursor-pointer ${
                         selected
-                          ? 'border-emerald-700 ring-1 ring-emerald-700 bg-white'
-                          : 'border-slate-200 bg-white/80 hover:border-slate-300'
+                          ? 'border-emerald-700 ring-1 ring-emerald-700 bg-emerald-50/30'
+                          : 'border-slate-200 bg-white hover:border-slate-300'
                       }`}
                     >
                       <div className="flex items-center justify-between gap-1">
@@ -604,8 +1033,8 @@ export function WhatsAppSettingsView({
               </div>
             </div>
 
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-end pt-1">
-              <div className="lg:col-span-7 space-y-2.5">
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-end pt-1">
+              <div className="md:col-span-7 space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <label htmlFor="set-tts-speed" className="text-xs font-medium text-slate-700">
                     Velocidade de fala
@@ -628,16 +1057,14 @@ export function WhatsAppSettingsView({
                   className="w-full accent-emerald-700 cursor-pointer"
                 />
                 <div className="flex items-center justify-between text-[11px] font-mono tabular-nums text-slate-500">
-                  <span>0.75x Mais pausado</span>
+                  <span>0.75x Pausado</span>
                   <span>1.00x Natural</span>
                   <span>1.50x Rápido</span>
                 </div>
               </div>
 
-              <div className="lg:col-span-5 space-y-2">
-                <span className="block text-xs font-medium text-slate-700">
-                  Atalhos de velocidade
-                </span>
+              <div className="md:col-span-5 space-y-2">
+                <span className="block text-xs font-medium text-slate-700">Atalhos rápidos</span>
                 <div
                   role="group"
                   aria-label="Atalhos rápidos de velocidade da voz"
@@ -669,20 +1096,15 @@ export function WhatsAppSettingsView({
             </div>
 
             <div className="pt-3 border-t border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-3">
-                <button
-                  type="button"
-                  disabled={previewLoading}
-                  onClick={() => void handlePreviewVoice()}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-800 bg-white border border-slate-300 rounded-md hover:bg-slate-100 disabled:opacity-60 whitespace-nowrap cursor-pointer"
-                >
-                  <Volume2 className="w-3.5 h-3.5 text-emerald-700" />
-                  {previewLoading ? 'Gerando amostra...' : 'Testar voz configurada'}
-                </button>
-                <span className="text-[11px] text-slate-500">
-                  Gera um áudio real de demonstração com voz, tom e velocidade selecionados.
-                </span>
-              </div>
+              <button
+                type="button"
+                disabled={previewLoading}
+                onClick={() => void handlePreviewVoice()}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-800 bg-white border border-slate-300 rounded-md hover:bg-slate-100 disabled:opacity-60 whitespace-nowrap cursor-pointer self-start"
+              >
+                <Volume2 className="w-3.5 h-3.5 text-emerald-700" />
+                {previewLoading ? 'Gerando amostra...' : 'Testar voz configurada'}
+              </button>
 
               {previewAudioUrl && (
                 <audio
@@ -703,7 +1125,10 @@ export function WhatsAppSettingsView({
                 {onOpenApiKeys && (
                   <button
                     type="button"
-                    onClick={onOpenApiKeys}
+                    onClick={() => {
+                      closeModal();
+                      onOpenApiKeys();
+                    }}
                     className="text-xs font-semibold text-red-800 underline hover:text-red-900 whitespace-nowrap self-start sm:self-auto cursor-pointer"
                   >
                     Ir para Chaves de API
@@ -712,108 +1137,111 @@ export function WhatsAppSettingsView({
               </div>
             )}
           </div>
+        )}
 
-          <div className="space-y-1.5">
-            <label htmlFor="set-prompt" className="block text-xs font-medium text-slate-700">
-              Instruções do sistema (Prompt do assistente)
-            </label>
-            <textarea
-              id="set-prompt"
-              rows={4}
-              value={systemPrompt}
-              onChange={(e) => setSystemPrompt(e.target.value)}
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+        {modalStep === 2 && (
+          <div className="space-y-5">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="space-y-1.5">
+                <label htmlFor="set-url" className="block text-xs font-medium text-slate-700">
+                  URL pública do servidor (faturas e webhooks)
+                </label>
+                <input
+                  id="set-url"
+                  type="url"
+                  value={publicBaseUrl}
+                  onChange={(e) => {
+                    setPublicBaseUrl(e.target.value);
+                    setSettingsSaved(false);
+                  }}
+                  className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label htmlFor="set-followup" className="block text-xs font-medium text-slate-700">
+                  Follow-up automático (horas sem resposta)
+                </label>
+                <input
+                  id="set-followup"
+                  type="number"
+                  min={1}
+                  max={168}
+                  value={autoFollowUpHours}
+                  onChange={(e) => {
+                    setAutoFollowUpHours(Number(e.target.value));
+                    setSettingsSaved(false);
+                  }}
+                  className="w-full px-3 py-2 text-sm font-mono tabular-nums border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-3 pt-2 border-t border-slate-200">
+              <p className="text-xs font-semibold text-slate-800">Comportamento no atendimento</p>
+              <label className="flex items-center gap-2.5 text-sm text-slate-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={replyAudioWithAudio}
+                  onChange={(e) => {
+                    setReplyAudioWithAudio(e.target.checked);
+                    setSettingsSaved(false);
+                  }}
+                  className="w-4 h-4 rounded border-slate-300 text-emerald-700 focus:ring-emerald-600"
+                />
+                Responder automaticamente em áudio (PTT) quando o cliente enviar mensagem de voz
+              </label>
+
+              <label className="flex items-center gap-2.5 text-sm text-slate-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={simulateTyping}
+                  onChange={(e) => {
+                    setSimulateTyping(e.target.checked);
+                    setSettingsSaved(false);
+                  }}
+                  className="w-4 h-4 rounded border-slate-300 text-emerald-700 focus:ring-emerald-600"
+                />
+                Simular status &ldquo;digitando...&rdquo; e &ldquo;gravando áudio...&rdquo; no WhatsApp
+              </label>
+
+              <label className="flex items-center gap-2.5 text-sm text-slate-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={ignoreGroups}
+                  onChange={(e) => {
+                    setIgnoreGroups(e.target.checked);
+                    setSettingsSaved(false);
+                  }}
+                  className="w-4 h-4 rounded border-slate-300 text-emerald-700 focus:ring-emerald-600"
+                />
+                Ignorar mensagens recebidas em grupos do WhatsApp (@g.us)
+              </label>
+            </div>
+          </div>
+        )}
+      </GuidedConfigModal>
+
+      {/* MODAL 4: Company Intelligence (Website & Social Scan) */}
+      {hasKnowledgeHandlers && activeTenant && onSaveTenantKnowledge && onScanTenantKnowledge && (
+        <GuidedConfigModal
+          open={activeModal === 'knowledge'}
+          onClose={closeModal}
+          title="Inteligência da Empresa (Site & Redes Sociais)"
+          subtitle="Preencha os canais oficiais e execute a varredura para atualizar a memória operacional da IA."
+          size="xl"
+          finishLabel="Concluir"
+        >
+          <div className="[&>section]:border-0 [&>section]:rounded-none">
+            <TenantIntelligencePanel
+              tenantId={activeTenant.id}
+              companyName={activeTenant.companyName}
+              knowledgeBase={activeTenant.knowledgeBase}
+              onSaveKnowledge={onSaveTenantKnowledge}
+              onScanKnowledge={onScanTenantKnowledge}
             />
           </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-center">
-            <div className="space-y-1.5">
-              <label htmlFor="set-url" className="block text-xs font-medium text-slate-700">
-                URL pública do servidor (faturas e webhooks)
-              </label>
-              <input
-                id="set-url"
-                type="url"
-                value={publicBaseUrl}
-                onChange={(e) => setPublicBaseUrl(e.target.value)}
-                className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <label htmlFor="set-followup" className="block text-xs font-medium text-slate-700">
-                Follow-up automático (horas sem resposta)
-              </label>
-              <input
-                id="set-followup"
-                type="number"
-                min={1}
-                max={168}
-                value={autoFollowUpHours}
-                onChange={(e) => setAutoFollowUpHours(Number(e.target.value))}
-                className="w-full px-3 py-2 text-sm font-mono tabular-nums border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
-              />
-            </div>
-          </div>
-
-          <div className="space-y-2.5 pt-1">
-            <label className="flex items-center gap-2.5 text-sm text-slate-700 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={replyAudioWithAudio}
-                onChange={(e) => setReplyAudioWithAudio(e.target.checked)}
-                className="w-4 h-4 rounded border-slate-300 text-emerald-700 focus:ring-emerald-600"
-              />
-              Responder automaticamente em áudio (PTT) quando o cliente enviar mensagem de voz
-            </label>
-
-            <label className="flex items-center gap-2.5 text-sm text-slate-700 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={simulateTyping}
-                onChange={(e) => setSimulateTyping(e.target.checked)}
-                className="w-4 h-4 rounded border-slate-300 text-emerald-700 focus:ring-emerald-600"
-              />
-              Simular status &ldquo;digitando...&rdquo; e &ldquo;gravando áudio...&rdquo; no WhatsApp
-            </label>
-
-            <label className="flex items-center gap-2.5 text-sm text-slate-700 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={ignoreGroups}
-                onChange={(e) => setIgnoreGroups(e.target.checked)}
-                className="w-4 h-4 rounded border-slate-300 text-emerald-700 focus:ring-emerald-600"
-              />
-              Ignorar mensagens recebidas em grupos do WhatsApp (@g.us)
-            </label>
-          </div>
-
-          <div className="pt-2 flex items-center gap-4">
-            <button
-              type="submit"
-              disabled={savingSettings}
-              className="px-4 py-2 text-sm font-medium text-white bg-emerald-700 rounded-lg hover:bg-emerald-800 disabled:opacity-60 cursor-pointer"
-            >
-              {savingSettings ? 'Salvando...' : 'Salvar configurações'}
-            </button>
-            {settingsSaved && (
-              <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700">
-                <Check className="w-4 h-4" />
-                Configurações atualizadas
-              </span>
-            )}
-          </div>
-        </form>
-      </section>
-
-      {activeTenant && onSaveTenantKnowledge && onScanTenantKnowledge && (
-        <TenantIntelligencePanel
-          tenantId={activeTenant.id}
-          companyName={activeTenant.companyName}
-          knowledgeBase={activeTenant.knowledgeBase}
-          onSaveKnowledge={onSaveTenantKnowledge}
-          onScanKnowledge={onScanTenantKnowledge}
-        />
+        </GuidedConfigModal>
       )}
     </div>
   );
