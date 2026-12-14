@@ -83,15 +83,15 @@
         ]
       },
       "telemetry": {
-        "messagesText": 0,
+        "messagesText": 2,
         "audiosProcessed": 0,
-        "imagesProcessed": 0,
+        "imagesProcessed": 1,
         "leadsTotal": 2,
         "activeSessions": 0,
         "aiRepliesCount": 0,
         "avgLatencyMs": 420,
         "uptimePercent": 100,
-        "lastHeartbeatAt": "2026-12-13T14:10:00.859Z",
+        "lastHeartbeatAt": "2026-12-14T10:38:01.614Z",
         "agentVersion": "2.5.0"
       },
       "aiKeys": [],
@@ -184,7 +184,7 @@
       "pixWebhookConfig": {
         "enabled": true,
         "provider": "efi",
-        "maskedSecret": "pixwh_81••••••••0dfe",
+        "maskedSecret": "pixwh_b1••••••••7016",
         "secretConfigured": true,
         "autoMarkInvoicePaid": true,
         "autoMoveLeadToClosed": true,
@@ -420,7 +420,7 @@
         ],
         "mcp": {
           "enabled": true,
-          "tokenMasked": "mcp_live••••517c",
+          "tokenMasked": "mcp_live••••1b85",
           "allowedTools": [
             "list_conversations",
             "read_messages",
@@ -456,12 +456,34 @@
             "scheduledAtIso": "2026-12-14T10:00:00",
             "timezone": "America/Sao_Paulo",
             "throttleDelaySec": 5,
-            "status": "agendada",
+            "status": "concluida",
             "createdAt": "2026-12-13T14:10:00.866Z",
             "totalTargeted": 2,
-            "sentCount": 0,
+            "sentCount": 2,
             "deliveredCount": 0,
-            "recipientLogs": []
+            "recipientLogs": [
+              {
+                "leadId": "eco-101",
+                "leadName": "Larissa Gomes",
+                "leadPhone": "+55 11 96610-3320",
+                "stage": "proposta",
+                "renderedMessage": "Oi *Larissa*! Passando para avisar que sua condição de *Pedidos Atacado* no valor de *R$ 3.800,00* (prazo de 3 meses) na *Loja Bot Principal Teste* continua reservada.\n\nConseguimos liberar uma condição especial para fechamento nesta semana. Quer que eu atualize sua proposta agora?",
+                "status": "sent",
+                "whatsappDelivered": false,
+                "sentAt": "2026-12-14T10:18:03.060Z"
+              },
+              {
+                "leadId": "eco-102",
+                "leadName": "Bruno Carvalho",
+                "leadPhone": "+55 11 98211-4409",
+                "stage": "simulacao",
+                "renderedMessage": "Oi *Bruno*! Passando para avisar que sua condição de *Eletrônicos* no valor de *R$ 1.890,00* (prazo de 6 meses) na *Loja Bot Principal Teste* continua reservada.\n\nConseguimos liberar uma condição especial para fechamento nesta semana. Quer que eu atualize sua proposta agora?",
+                "status": "sent",
+                "whatsappDelivered": false,
+                "sentAt": "2026-12-14T10:18:03.060Z"
+              }
+            ],
+            "dispatchedAt": "2026-12-14T10:18:03.060Z"
           },
           {
             "id": "camp-sched-2-ecommerce",
@@ -611,7 +633,41 @@
           "lastTestOk": true,
           "lastTestMessage": "Consulta em tempo real concluída (12ms · catálogo + fornecedores)."
         }
-      }
+      },
+      "installSerial": "SER-LRDD-HAA5-XJCL",
+      "webhooks": [],
+      "webhookDeliveries": [
+        {
+          "id": "whdel_1797244670645_ab0a69",
+          "webhookId": "wh-1797244619373-103",
+          "webhookName": "ERP Automação Teste",
+          "tenantId": "tenant-loja-bot-principal-teste-0852",
+          "event": "pedido.aprovado",
+          "targetUrl": "https://hooks.example.com/zapsaas/custom",
+          "status": "failed",
+          "httpStatus": null,
+          "latencyMs": 5,
+          "triggeredBy": "manual",
+          "occurredAt": "2026-12-14T10:37:50.646Z",
+          "responsePreview": "Não foi possível resolver o domínio externo \"hooks.example.com\".",
+          "payloadPreview": "{\"id\":\"whdel_1797244670645_ab0a69\",\"event\":\"pedido.aprovado\",\"occurredAt\":\"2026-12-14T10:37:50.646Z\",\"tenant\":{\"id\":\"tenant-loja-bot-principal-teste-0852\",\"slug\":\"loja-bot-principal-teste-0852\",\"companyName\":\"Loja Bot Principal Teste\",\"nicheId\":\"ecommerce\"},\"data\":{\"orderId\":\"PED-2026-4821\",\"customerName\":\"Mariana Costa\",\"totalBRL\":1490,\"paymentMethod\":\"pix\",\"approvedBy\":\"operador_painel\"}}"
+        },
+        {
+          "id": "whdel_1797244557512_e11173",
+          "webhookId": "wh-1797244533355-49",
+          "webhookName": "ERP Automação Teste",
+          "tenantId": "tenant-loja-bot-principal-teste-0852",
+          "event": "pedido.aprovado",
+          "targetUrl": "https://hooks.example.com/zapsaas/custom",
+          "status": "failed",
+          "httpStatus": null,
+          "latencyMs": 31,
+          "triggeredBy": "manual",
+          "occurredAt": "2026-12-14T10:35:57.512Z",
+          "responsePreview": "Não foi possível resolver o domínio externo \"hooks.example.com\".",
+          "payloadPreview": "{\"id\":\"whdel_1797244557512_e11173\",\"event\":\"pedido.aprovado\",\"occurredAt\":\"2026-12-14T10:35:57.512Z\",\"tenant\":{\"id\":\"tenant-loja-bot-principal-teste-0852\",\"slug\":\"loja-bot-principal-teste-0852\",\"companyName\":\"Loja Bot Principal Teste\",\"nicheId\":\"ecommerce\"},\"data\":{\"orderId\":\"PED-2026-4821\",\"customerName\":\"Mariana Costa\",\"totalBRL\":1490,\"paymentMethod\":\"pix\",\"approvedBy\":\"operador_painel\"}}"
+        }
+      ]
     },
     {
       "id": "tenant-loja-viva",
@@ -1167,7 +1223,8 @@
         "commanderNumbers": [],
         "commanderInstructions": [],
         "commandHistory": []
-      }
+      },
+      "installSerial": "SER-TJA3-Y4ZR-T4HX"
     },
     {
       "id": "tenant-odonto-prime",
@@ -1196,7 +1253,8 @@
         "uptimePercent": 99.8,
         "lastHeartbeatAt": "2026-12-13T13:40:17.282Z",
         "agentVersion": "2.5.0"
-      }
+      },
+      "installSerial": "SER-8QT2-UWV2-KG4H"
     },
     {
       "id": "tenant-horizonte-imoveis",
@@ -1225,7 +1283,8 @@
         "uptimePercent": 99.95,
         "lastHeartbeatAt": "2026-12-13T13:43:17.282Z",
         "agentVersion": "2.5.0"
-      }
+      },
+      "installSerial": "SER-5FXA-BJ2Z-5XUX"
     },
     {
       "id": "tenant-solar-sul",
@@ -1252,7 +1311,8 @@
         "uptimePercent": 99.2,
         "lastHeartbeatAt": "2026-12-13T13:30:17.282Z",
         "agentVersion": "2.4.8"
-      }
+      },
+      "installSerial": "SER-M3ES-55DU-X8UL"
     },
     {
       "id": "tenant-autoveloce",
@@ -1279,7 +1339,8 @@
         "uptimePercent": 100,
         "lastHeartbeatAt": "2026-12-13T13:38:17.282Z",
         "agentVersion": "2.5.0"
-      }
+      },
+      "installSerial": "SER-KXCF-RDM3-5CFQ"
     },
     {
       "id": "tenant-silva-advocacia",
@@ -1306,11 +1367,60 @@
         "uptimePercent": 97.4,
         "lastHeartbeatAt": "2026-12-12T09:44:17.282Z",
         "agentVersion": "2.4.5"
-      }
+      },
+      "installSerial": "SER-Z6J9-M7FS-XC59"
     }
   ],
   "activeTenantId": "tenant-loja-bot-principal-teste-0852",
   "telemetryEvents": [
+    {
+      "id": "evt-1797244681614-100",
+      "tenantId": "tenant-loja-bot-principal-teste-0852",
+      "companyName": "Loja Bot Principal Teste",
+      "type": "webhook_delivery",
+      "summary": "Webhook removido: ERP Automação Teste",
+      "timestamp": "2026-12-14T10:38:01.614Z"
+    },
+    {
+      "id": "evt-1797244681182-592",
+      "tenantId": "tenant-loja-bot-principal-teste-0852",
+      "companyName": "Loja Bot Principal Teste",
+      "type": "webhook_delivery",
+      "summary": "Webhook removido: ERP Automação Teste",
+      "timestamp": "2026-12-14T10:38:01.182Z"
+    },
+    {
+      "id": "evt-1797244619373-365",
+      "tenantId": "tenant-loja-bot-principal-teste-0852",
+      "companyName": "Loja Bot Principal Teste",
+      "type": "webhook_delivery",
+      "summary": "Novo webhook cadastrado: ERP Automação Teste (RD Station CRM · 4 eventos)",
+      "timestamp": "2026-12-14T10:36:59.373Z"
+    },
+    {
+      "id": "evt-1797244533356-123",
+      "tenantId": "tenant-loja-bot-principal-teste-0852",
+      "companyName": "Loja Bot Principal Teste",
+      "type": "webhook_delivery",
+      "summary": "Novo webhook cadastrado: ERP Automação Teste (RD Station CRM · 4 eventos)",
+      "timestamp": "2026-12-14T10:35:33.356Z"
+    },
+    {
+      "id": "evt-1797243604308-538",
+      "tenantId": "tenant-loja-bot-principal-teste-0852",
+      "companyName": "Loja Bot Principal Teste",
+      "type": "image_card",
+      "summary": "Card PNG de proposta (Moda & Calçados) gerado para Larissa Gomes",
+      "timestamp": "2026-12-14T10:20:04.308Z"
+    },
+    {
+      "id": "evt-1797243483063-152",
+      "tenantId": "tenant-loja-bot-principal-teste-0852",
+      "companyName": "Loja Bot Principal Teste",
+      "type": "message_text",
+      "summary": "Campanha \"Retomada de Carrinho & Aguardando PIX\" transmitida para 2 lead(s) do funil",
+      "timestamp": "2026-12-14T10:18:03.063Z"
+    },
     {
       "id": "evt-1797171000859-49",
       "tenantId": "tenant-loja-bot-principal-teste-0852",
@@ -1928,7 +2038,7 @@
         "executionKind": "extend_grace",
         "requiresApproval": false,
         "status": "pendente",
-        "createdAt": "2026-12-13T14:38:37.823Z"
+        "createdAt": "2026-12-14T10:33:59.550Z"
       },
       {
         "id": "act_watchdog_tenant_loja_bot_principal_teste_0852_off",
@@ -1946,7 +2056,7 @@
         "executionKind": "send_heartbeat_check",
         "requiresApproval": false,
         "status": "pendente",
-        "createdAt": "2026-12-13T14:38:37.823Z"
+        "createdAt": "2026-12-14T10:33:59.550Z"
       },
       {
         "id": "act_trial_convert_tenant_autoveloce",
@@ -1965,7 +2075,7 @@
         "executionKind": "upgrade_plan",
         "requiresApproval": true,
         "status": "pendente",
-        "createdAt": "2026-12-13T14:38:37.823Z"
+        "createdAt": "2026-12-14T10:33:59.550Z"
       },
       {
         "id": "act_upsell_tenant_solar_sul_pro",
@@ -1984,7 +2094,7 @@
         "executionKind": "upgrade_plan",
         "requiresApproval": true,
         "status": "pendente",
-        "createdAt": "2026-12-13T14:38:37.823Z"
+        "createdAt": "2026-12-14T10:33:59.550Z"
       },
       {
         "id": "act_commission_comm_tx_2026_12_01",
@@ -2002,7 +2112,7 @@
         "executionKind": "approve_commission",
         "requiresApproval": false,
         "status": "pendente",
-        "createdAt": "2026-12-13T14:38:37.823Z"
+        "createdAt": "2026-12-14T10:33:59.550Z"
       },
       {
         "id": "act_commission_comm_tx_2026_12_02",
@@ -2020,7 +2130,7 @@
         "executionKind": "approve_commission",
         "requiresApproval": false,
         "status": "pendente",
-        "createdAt": "2026-12-13T14:38:37.823Z"
+        "createdAt": "2026-12-14T10:33:59.550Z"
       },
       {
         "id": "act_commission_comm_tx_2026_12_03",
@@ -2038,7 +2148,7 @@
         "executionKind": "approve_commission",
         "requiresApproval": false,
         "status": "pendente",
-        "createdAt": "2026-12-13T14:38:37.823Z"
+        "createdAt": "2026-12-14T10:33:59.550Z"
       }
     ],
     "auditLog": [],

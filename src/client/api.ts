@@ -687,7 +687,7 @@ export async function addTenantWebhookApi(
     name: string;
     targetSystem: WebhookSystemPresetId;
     url: string;
-    events: WebhookEventType[];
+    events: string[];
     secret?: string;
     headers?: WebhookHeaderEntry[];
   },
@@ -715,7 +715,7 @@ export async function updateTenantWebhookApi(
     name: string;
     targetSystem: WebhookSystemPresetId;
     url: string;
-    events: WebhookEventType[];
+    events: string[];
     headers: WebhookHeaderEntry[];
     enabled: boolean;
     rotateSecret: boolean;
@@ -757,7 +757,7 @@ export async function deleteTenantWebhookApi(
 export async function testTenantWebhookApi(
   tenantId: string,
   webhookId: string,
-  event?: WebhookEventType,
+  event?: string,
 ): Promise<{ delivery: WebhookDeliveryRecord; state: AppStateResponse }> {
   const res = await authFetch(
     `/api/tenants/${encodeURIComponent(tenantId)}/webhooks/${encodeURIComponent(webhookId)}/test`,
@@ -768,6 +768,55 @@ export async function testTenantWebhookApi(
     },
   );
   return parseJson<{ delivery: WebhookDeliveryRecord; state: AppStateResponse }>(res);
+}
+
+export async function dispatchTenantWebhookEventApi(
+  tenantId: string,
+  payload: {
+    event: string;
+    data: Record<string, unknown>;
+    headers?: WebhookHeaderEntry[];
+    webhookIds?: string[];
+    sendToAllEnabled?: boolean;
+  },
+): Promise<{
+  event: string;
+  deliveries: WebhookDeliveryRecord[];
+  matchedCount: number;
+  deliveredCount: number;
+  failedCount: number;
+  state: AppStateResponse;
+}> {
+  const res = await authFetch(`/api/tenants/${encodeURIComponent(tenantId)}/webhooks/dispatch`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson(res);
+}
+
+export async function dispatchSingleWebhookEventApi(
+  tenantId: string,
+  webhookId: string,
+  payload: {
+    event: string;
+    data: Record<string, unknown>;
+    headers?: WebhookHeaderEntry[];
+  },
+): Promise<{
+  event: string;
+  delivery: WebhookDeliveryRecord;
+  state: AppStateResponse;
+}> {
+  const res = await authFetch(
+    `/api/tenants/${encodeURIComponent(tenantId)}/webhooks/${encodeURIComponent(webhookId)}/dispatch`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    },
+  );
+  return parseJson(res);
 }
 
 export async function retryTenantWebhookDeliveryApi(
@@ -1999,6 +2048,52 @@ export async function deleteBotCommanderInstructionApi(index: number): Promise<{
   state: AppStateResponse;
 }> {
   const res = await authFetch(`/api/whatsapp/bot-mode/instructions/${index}`, {
+    method: 'DELETE',
+  });
+  return parseJson(res);
+}
+
+export interface AdminEnvSnapshotResponse {
+  envFileExists: boolean;
+  envFileUpdatedAt: string | null;
+  categories: import('../shared/envConfig').EnvCategoryMeta[];
+  items: import('../shared/envConfig').EnvVarPublicItem[];
+  summary: {
+    total: number;
+    configured: number;
+    secretsConfigured: number;
+    customCount: number;
+  };
+}
+
+export async function fetchAdminEnvVarsApi(): Promise<AdminEnvSnapshotResponse> {
+  const res = await authFetch('/api/admin/env');
+  return parseJson<AdminEnvSnapshotResponse>(res);
+}
+
+export async function updateAdminEnvVarsApi(payload: {
+  updates?: Record<string, string | null>;
+  clearKeys?: string[];
+}): Promise<
+  AdminEnvSnapshotResponse & {
+    appliedKeys: string[];
+    clearedKeys: string[];
+    requiresRestartKeys: string[];
+    state: AppStateResponse;
+  }
+> {
+  const res = await authFetch('/api/admin/env', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson(res);
+}
+
+export async function deleteAdminEnvVarApi(
+  key: string,
+): Promise<AdminEnvSnapshotResponse & { state: AppStateResponse }> {
+  const res = await authFetch(`/api/admin/env/${encodeURIComponent(key)}`, {
     method: 'DELETE',
   });
   return parseJson(res);

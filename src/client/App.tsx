@@ -60,6 +60,8 @@ import {
   recordCatalogItemEventApi,
   requestLeadCopilotApi,
   retryTenantWebhookDeliveryApi,
+  dispatchSingleWebhookEventApi,
+  dispatchTenantWebhookEventApi,
   rotatePixWebhookSecretApi,
   saveSettings,
   scanTenantKnowledgeApi,
@@ -1825,6 +1827,22 @@ export function App() {
                     const res = await testTenantWebhookApi(tenantId, webhookId, event);
                     setState(res.state);
                     return res.delivery;
+                  }}
+                  onDispatchSingleWebhook={async (tenantId, webhookId, payload) => {
+                    const res = await dispatchSingleWebhookEventApi(tenantId, webhookId, payload);
+                    setState(res.state);
+                    return res.delivery;
+                  }}
+                  onDispatchBroadcastWebhook={async (tenantId, payload) => {
+                    const res = await dispatchTenantWebhookEventApi(tenantId, payload);
+                    setState(res.state);
+                    return {
+                      event: res.event,
+                      deliveries: res.deliveries,
+                      matchedCount: res.matchedCount,
+                      deliveredCount: res.deliveredCount,
+                      failedCount: res.failedCount,
+                    };
                   }}
                   onRetryDelivery={async (tenantId, webhookId, deliveryId) => {
                     const res = await retryTenantWebhookDeliveryApi(

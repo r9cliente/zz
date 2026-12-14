@@ -402,6 +402,103 @@
 .crm-typing-dot-2 { animation-delay: 140ms; }
 .crm-typing-dot-3 { animation-delay: 280ms; }
 
+/* Smooth compositor-only entrances for CRM Kanban board & Proposal cards */
+@keyframes crm-card-in {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0) scale(0.985);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes crm-kanban-col-in {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes crm-kanban-card-land {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.97);
+    box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.35);
+  }
+  65% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+    box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.18);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+    box-shadow: 0 0 0 0 rgba(16, 185, 129, 0);
+  }
+}
+
+@keyframes proposal-card-in {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 16px, 0) scale(0.975);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes proposal-metric-in {
+  0% {
+    opacity: 0.45;
+    transform: translate3d(0, 5px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.crm-card-enter {
+  will-change: transform, opacity;
+  animation: crm-card-in 320ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.crm-kanban-col-enter {
+  will-change: transform, opacity;
+  animation: crm-kanban-col-in 340ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.crm-kanban-card-moved {
+  will-change: transform, opacity;
+  animation: crm-kanban-card-land 440ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.proposal-card-reveal {
+  will-change: transform, opacity;
+  animation: proposal-card-in 380ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.proposal-metric-shift {
+  animation: proposal-metric-in 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.crm-enter-delay-0 { animation-delay: 0ms; }
+.crm-enter-delay-1 { animation-delay: 40ms; }
+.crm-enter-delay-2 { animation-delay: 80ms; }
+.crm-enter-delay-3 { animation-delay: 120ms; }
+.crm-enter-delay-4 { animation-delay: 160ms; }
+.crm-enter-delay-5 { animation-delay: 200ms; }
+.crm-enter-delay-6 { animation-delay: 240ms; }
+.crm-enter-delay-7 { animation-delay: 280ms; }
+.crm-enter-delay-8 { animation-delay: 320ms; }
+
 @media (prefers-reduced-motion: reduce) {
   .agent-face_face__VtBD_[data-locomotion="running"] .agent-face_foot__left,
   .agent-face_face__VtBD_[data-locomotion="running"] .agent-face_foot__right,
@@ -411,9 +508,15 @@
   .crm-msg-enter-internal,
   .crm-thread-switch,
   .crm-jump-enter,
-  .crm-typing-dot {
+  .crm-typing-dot,
+  .crm-card-enter,
+  .crm-kanban-col-enter,
+  .crm-kanban-card-moved,
+  .proposal-card-reveal,
+  .proposal-metric-shift {
     animation: none;
   }
 }
+
 
 

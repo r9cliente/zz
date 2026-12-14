@@ -48,6 +48,10 @@ export function getFirebaseProjectId(): string {
   return '';
 }
 
+export function resetFirebaseProjectIdCache(): void {
+  cachedProjectId = null;
+}
+
 export function getSuperAdminEmails(): Set<string> {
   const raw = process.env.SUPER_ADMIN_EMAILS || 'r9cliente@gmail.com';
   const emails = raw

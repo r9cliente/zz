@@ -37,7 +37,7 @@ import {
   maskWebhookSecret,
   type TenantWebhookPublic,
   type WebhookDeliveryRecord,
-  type WebhookEventType,
+  type WebhookEventName,
   type WebhookHeaderEntry,
   type WebhookSystemPresetId,
 } from '../shared/webhooks.js';
@@ -1685,7 +1685,7 @@ export function addTenantWebhook(
     name: string;
     targetSystem: WebhookSystemPresetId;
     url: string;
-    events: WebhookEventType[];
+    events: WebhookEventName[];
     secret?: string;
     headers: WebhookHeaderEntry[];
   },
@@ -1741,7 +1741,7 @@ export function updateTenantWebhook(
     name: string;
     targetSystem: WebhookSystemPresetId;
     url: string;
-    events: WebhookEventType[];
+    events: WebhookEventName[];
     headers: WebhookHeaderEntry[];
     enabled: boolean;
     rotateSecret: boolean;

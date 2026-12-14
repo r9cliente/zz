@@ -1,14 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  CUSTOM_WEBHOOK_EVENT_TEMPLATES,
   WEBHOOK_EVENT_SPECS,
   WEBHOOK_SYSTEM_PRESETS,
   buildSamplePayloadForEvent,
   isPrivateOrReservedIp,
+  isValidWebhookEventName,
   maskWebhookSecret,
+  validateCustomWebhookDispatchInput,
   validateNewWebhookInput,
   validateWebhookHeaders,
   validateWebhookUrl,
+  webhookMatchesEvent,
 } from './webhooks';
 
 test('exposes CRM/ERP webhook events and integration presets', () => {
@@ -18,6 +22,7 @@ test('exposes CRM/ERP webhook events and integration presets', () => {
   assert.ok(WEBHOOK_EVENT_SPECS.some((e) => e.id === 'invoice.paid'));
   assert.ok(WEBHOOK_SYSTEM_PRESETS.some((p) => p.id === 'bling_erp'));
   assert.ok(WEBHOOK_SYSTEM_PRESETS.some((p) => p.id === 'rd_station'));
+  assert.ok(CUSTOM_WEBHOOK_EVENT_TEMPLATES.length >= 4);
 });
 
 test('blocks non-HTTPS, local, private, metadata, and obfuscated IPs for webhook URLs', () => {
@@ -96,13 +101,13 @@ test('validates new webhook input, masks secrets, and builds event sample envelo
     name: 'ERP Bling Financeiro',
     targetSystem: 'bling_erp',
     url: 'https://erp.empresa.com.br/webhook',
-    events: ['invoice.created', 'invoice.paid', 'invoice.paid'],
+    events: ['invoice.created', 'invoice.paid', 'invoice.paid', 'pedido.aprovado', '*'],
     secret: 'whsec_minhachavesupersecreta2026',
     headers: [{ key: 'X-Client-Id', value: 'bling-01' }],
   });
   assert.equal(valid.valid, true);
   if (valid.valid) {
-    assert.deepEqual(valid.data.events, ['invoice.created', 'invoice.paid']);
+    assert.deepEqual(valid.data.events, ['invoice.created', 'invoice.paid', 'pedido.aprovado', '*']);
     assert.equal(valid.data.headers.length, 1);
   }
 
@@ -119,4 +124,69 @@ test('validates new webhook input, masks secrets, and builds event sample envelo
   assert.equal(sample.event, 'invoice.paid');
   assert.equal(sample.tenant.companyName, 'Acme Ltda');
   assert.equal(sample.data.status, 'pago');
+
+  const customSample = buildSamplePayloadForEvent('pedido.aprovado', {
+    id: 'tenant-1',
+    slug: 'acme',
+    companyName: 'Acme Ltda',
+    nicheId: 'ecommerce',
+  });
+  assert.equal(customSample.event, 'pedido.aprovado');
+  assert.equal(customSample.data.orderId, 'PED-2026-4821');
+});
+
+test('validates custom webhook event names, wildcard matching, and customizable dispatch payloads', () => {
+  assert.equal(isValidWebhookEventName('pedido.aprovado'), true);
+  assert.equal(isValidWebhookEventName('crm.vip_alert-v2'), true);
+  assert.equal(isValidWebhookEventName('*', { allowWildcard: true }), true);
+  assert.equal(isValidWebhookEventName('*', { allowWildcard: false }), false);
+  assert.equal(isValidWebhookEventName('invalid event with spaces'), false);
+  assert.equal(isValidWebhookEventName('singleword'), false);
+  assert.equal(isValidWebhookEventName('a.b;drop'), false);
+
+  assert.equal(webhookMatchesEvent(['lead.created', 'pedido.aprovado'], 'pedido.aprovado'), true);
+  assert.equal(webhookMatchesEvent(['*'], 'estoque.baixo_alerta'), true);
+  assert.equal(webhookMatchesEvent(['lead.created'], 'estoque.baixo_alerta'), false);
+
+  const validDispatch = validateCustomWebhookDispatchInput({
+    event: 'Pedido.Aprovado',
+    data: '{"orderId": "PED-90", "totalBRL": 599.9}',
+    headers: [{ key: 'X-Correlation-Id', value: 'corr-123' }],
+    sendToAllEnabled: true,
+  });
+  assert.equal(validDispatch.valid, true);
+  if (validDispatch.valid) {
+    assert.equal(validDispatch.data.event, 'pedido.aprovado');
+    assert.equal(validDispatch.data.payloadData.orderId, 'PED-90');
+    assert.equal(validDispatch.data.sendToAllEnabled, true);
+    assert.equal(validDispatch.data.headers.length, 1);
+  }
+
+  // Blocks prototype pollution keys
+  const protoAttempt = validateCustomWebhookDispatchInput({
+    event: 'pedido.aprovado',
+    data: '{"__proto__": {"polluted": true}}',
+  });
+  assert.equal(protoAttempt.valid, false);
+
+  // Blocks non-object JSON payload
+  const arrayPayload = validateCustomWebhookDispatchInput({
+    event: 'pedido.aprovado',
+    data: '[1, 2, 3]',
+  });
+  assert.equal(arrayPayload.valid, false);
+
+  // Blocks invalid JSON string
+  const badJson = validateCustomWebhookDispatchInput({
+    event: 'pedido.aprovado',
+    data: '{invalid',
+  });
+  assert.equal(badJson.valid, false);
+
+  // Blocks oversized payload (>32KB)
+  const huge = validateCustomWebhookDispatchInput({
+    event: 'pedido.aprovado',
+    data: { blob: 'x'.repeat(35_000) },
+  });
+  assert.equal(huge.valid, false);
 });

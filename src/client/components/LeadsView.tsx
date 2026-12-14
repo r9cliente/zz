@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { GreenMascot } from './BrandMascots';
 import {
   ChevronLeft,
@@ -79,6 +79,16 @@ export function LeadsView({
   const [selectedLeadId, setSelectedLeadId] = useState<string | null>(null);
   const [draggingLeadId, setDraggingLeadId] = useState<string | null>(null);
   const [dragOverStage, setDragOverStage] = useState<LeadStage | null>(null);
+  const [recentlyMovedLeadId, setRecentlyMovedLeadId] = useState<string | null>(null);
+  const movedTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (movedTimerRef.current !== null) {
+        window.clearTimeout(movedTimerRef.current);
+      }
+    };
+  }, []);
 
   const categoryLabelMap = useMemo(() => {
     const map: Record<string, string> = {};
@@ -118,8 +128,19 @@ export function LeadsView({
 
   const handleStage = async (leadId: string, stage: LeadStage) => {
     setBusyId(leadId);
+    setRecentlyMovedLeadId(leadId);
+    if (movedTimerRef.current !== null) {
+      window.clearTimeout(movedTimerRef.current);
+    }
     try {
       await onStageChange(leadId, stage);
+      movedTimerRef.current = window.setTimeout(() => {
+        setRecentlyMovedLeadId((current) => (current === leadId ? null : current));
+        movedTimerRef.current = null;
+      }, 650);
+    } catch (err) {
+      setRecentlyMovedLeadId((current) => (current === leadId ? null : current));
+      throw err;
     } finally {
       setBusyId(null);
     }
@@ -171,7 +192,7 @@ export function LeadsView({
   return (
     <div className="space-y-6">
       <section aria-label="Indicadores comerciais" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white border border-slate-200 rounded-xl p-5 flex items-start justify-between gap-3">
+        <div className="bg-white border border-slate-200 rounded-xl p-5 flex items-start justify-between gap-3 crm-card-enter crm-enter-delay-0">
           <div>
             <p className="text-xs font-medium text-slate-500">Pipeline em negociação</p>
             <p className="mt-2 text-2xl font-bold text-slate-900 font-mono tabular-nums">
@@ -184,7 +205,7 @@ export function LeadsView({
           <GreenMascot size={32} status="respondendo" interactive={false} className="shrink-0" />
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-lg p-5">
+        <div className="bg-white border border-slate-200 rounded-lg p-5 crm-card-enter crm-enter-delay-1">
           <p className="text-xs font-medium text-slate-500">Vendas / Fechamentos</p>
           <p className="mt-2 text-2xl font-semibold text-emerald-700 font-mono tabular-nums">
             {formatBRL(metrics.closedCreditVolume)}
@@ -192,7 +213,7 @@ export function LeadsView({
           <p className="mt-1 text-xs text-slate-500">Ambiente {activeNiche.name}</p>
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-lg p-5">
+        <div className="bg-white border border-slate-200 rounded-lg p-5 crm-card-enter crm-enter-delay-2">
           <p className="text-xs font-medium text-slate-500">Faturas PIX recebidas</p>
           <p className="mt-2 text-2xl font-semibold text-slate-900 font-mono tabular-nums">
             {formatBRL(metrics.paidInvoicesAmount)}
@@ -200,7 +221,7 @@ export function LeadsView({
           <p className="mt-1 text-xs text-slate-500">Liquidações confirmadas</p>
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-lg p-5">
+        <div className="bg-white border border-slate-200 rounded-lg p-5 crm-card-enter crm-enter-delay-3">
           <p className="text-xs font-medium text-slate-500">A receber (em aberto)</p>
           <p className="mt-2 text-2xl font-semibold text-amber-700 font-mono tabular-nums">
             {formatBRL(metrics.pendingInvoicesAmount)}
@@ -371,8 +392,9 @@ export function LeadsView({
                 data-testid="crm-kanban-board"
                 className="grid grid-cols-1 md:grid-cols-3 xl:grid-cols-5 gap-3 min-w-0"
               >
-                {kanbanColumns.map((col) => {
+                {kanbanColumns.map((col, colIndex) => {
                   const isDropTarget = dragOverStage === col.stage;
+                  const colDelayClass = `crm-enter-delay-${Math.min(colIndex, 4)}`;
                   return (
                     <div
                       key={col.stage}
@@ -387,9 +409,9 @@ export function LeadsView({
                         e.preventDefault();
                         handleDropOnStage(col.stage);
                       }}
-                      className={`rounded-lg border transition-colors flex flex-col min-h-[280px] min-w-0 ${
+                      className={`rounded-lg border transition-all duration-200 ease-out flex flex-col min-h-[280px] min-w-0 crm-kanban-col-enter ${colDelayClass} ${
                         isDropTarget
-                          ? 'border-emerald-500 bg-emerald-50/40'
+                          ? 'border-emerald-500 bg-emerald-50/40 ring-2 ring-emerald-500/20'
                           : 'border-slate-200 bg-white'
                       }`}
                     >
@@ -411,27 +433,35 @@ export function LeadsView({
                       {/* Cards */}
                       <div className="p-2.5 space-y-2.5 flex-1">
                         {col.leads.length === 0 ? (
-                          <div className="h-24 border border-dashed border-slate-200 rounded-md flex items-center justify-center px-3 text-center">
+                          <div className="h-24 border border-dashed border-slate-200 rounded-md flex items-center justify-center px-3 text-center transition-colors duration-200">
                             <span className="text-[11px] text-slate-400">
                               Arraste um lead para {col.label}
                             </span>
                           </div>
                         ) : (
-                          col.leads.map((lead) => {
+                          col.leads.map((lead, cardIndex) => {
                             const prevStage = getAdjacentStage(lead.stage, 'prev');
                             const nextStage = getAdjacentStage(lead.stage, 'next');
                             const lastMsg = lead.messages[lead.messages.length - 1];
+                            const isRecentlyMoved = recentlyMovedLeadId === lead.id;
+                            const cardDelayClass = isRecentlyMoved
+                              ? 'crm-enter-delay-0'
+                              : `crm-enter-delay-${Math.min(colIndex + cardIndex, 8)}`;
                             return (
                               <article
-                                key={lead.id}
+                                key={`${lead.id}-${lead.stage}`}
                                 draggable
                                 onDragStart={() => setDraggingLeadId(lead.id)}
                                 onDragEnd={() => {
                                   setDraggingLeadId(null);
                                   setDragOverStage(null);
                                 }}
-                                className={`bg-white border border-slate-200 rounded-md p-2.5 space-y-2 hover:border-slate-300 transition-colors cursor-grab active:cursor-grabbing overflow-hidden ${
-                                  draggingLeadId === lead.id ? 'opacity-50' : ''
+                                className={`bg-white border border-slate-200 rounded-md p-2.5 space-y-2 hover:border-slate-300 hover:-translate-y-0.5 hover:shadow-xs transition-all duration-200 ease-out cursor-grab active:cursor-grabbing overflow-hidden ${
+                                  isRecentlyMoved
+                                    ? 'crm-kanban-card-moved border-emerald-300'
+                                    : `crm-card-enter ${cardDelayClass}`
+                                } ${
+                                  draggingLeadId === lead.id ? 'opacity-50 scale-[0.98]' : ''
                                 }`}
                               >
                                 <div className="flex items-start justify-between gap-2">
@@ -557,7 +587,7 @@ export function LeadsView({
             </div>
           </div>
         ) : (
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto crm-thread-switch">
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50 text-xs font-medium text-slate-500">
@@ -570,8 +600,11 @@ export function LeadsView({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200 text-sm">
-                {filteredLeads.map((lead) => (
-                  <tr key={lead.id} className="hover:bg-slate-50/80 transition-colors">
+                {filteredLeads.map((lead, rowIndex) => (
+                  <tr
+                    key={lead.id}
+                    className={`hover:bg-slate-50/80 transition-colors crm-card-enter crm-enter-delay-${Math.min(rowIndex, 8)}`}
+                  >
                     <td className="py-3.5 px-4">
                       <button
                         type="button"

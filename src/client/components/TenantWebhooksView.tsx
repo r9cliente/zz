@@ -17,13 +17,17 @@ import {
   Trash2,
   Webhook,
   X,
+  Zap,
 } from 'lucide-react';
 import {
   WEBHOOK_EVENT_MAP,
   WEBHOOK_PRESET_MAP,
   buildSamplePayloadForEvent,
+  isValidWebhookEventName,
+  normalizeWebhookEventName,
   type TenantWebhookPublic,
   type WebhookDeliveryRecord,
+  type WebhookEventName,
   type WebhookEventSpec,
   type WebhookEventType,
   type WebhookHeaderEntry,
@@ -32,6 +36,10 @@ import {
 } from '../../shared/webhooks';
 import type { TenantRecord } from '../../shared/tenants';
 import { GuidedConfigModal, type GuidedModalStep } from './GuidedConfigModal';
+import {
+  WebhookDispatchModal,
+  type CustomWebhookDispatchOutcome,
+} from './WebhookDispatchModal';
 
 interface TenantWebhooksViewProps {
   tenants: TenantRecord[];
@@ -45,7 +53,7 @@ interface TenantWebhooksViewProps {
       name: string;
       targetSystem: WebhookSystemPresetId;
       url: string;
-      events: WebhookEventType[];
+      events: WebhookEventName[];
       secret?: string;
       headers?: WebhookHeaderEntry[];
     },
@@ -63,8 +71,27 @@ interface TenantWebhooksViewProps {
   onTestWebhook: (
     tenantId: string,
     webhookId: string,
-    event?: WebhookEventType,
+    event?: WebhookEventName,
   ) => Promise<WebhookDeliveryRecord>;
+  onDispatchSingleWebhook: (
+    tenantId: string,
+    webhookId: string,
+    payload: {
+      event: string;
+      data: Record<string, unknown>;
+      headers?: WebhookHeaderEntry[];
+    },
+  ) => Promise<WebhookDeliveryRecord>;
+  onDispatchBroadcastWebhook: (
+    tenantId: string,
+    payload: {
+      event: string;
+      data: Record<string, unknown>;
+      headers?: WebhookHeaderEntry[];
+      webhookIds?: string[];
+      sendToAllEnabled?: boolean;
+    },
+  ) => Promise<CustomWebhookDispatchOutcome>;
   onRetryDelivery: (
     tenantId: string,
     webhookId: string,
@@ -121,24 +148,29 @@ export function TenantWebhooksView({
   onUpdateWebhook,
   onDeleteWebhook,
   onTestWebhook,
+  onDispatchSingleWebhook,
+  onDispatchBroadcastWebhook,
   onRetryDelivery,
 }: TenantWebhooksViewProps) {
   const [targetTenantId, setTargetTenantId] = useState<string>(activeTenantId);
   const [activeListTab, setActiveListTab] = useState<'endpoints' | 'history'>('endpoints');
   const [createModalOpen, setCreateModalOpen] = useState(false);
   const [modalStep, setModalStep] = useState(0);
+  const [dispatchModalOpen, setDispatchModalOpen] = useState(false);
+  const [dispatchTargetWebhookId, setDispatchTargetWebhookId] = useState<string | null>(null);
 
   const [targetSystem, setTargetSystem] = useState<WebhookSystemPresetId>('rd_station');
   const [name, setName] = useState('');
   const [url, setUrl] = useState('');
-  const [selectedEvents, setSelectedEvents] = useState<WebhookEventType[]>(
+  const [selectedEvents, setSelectedEvents] = useState<WebhookEventName[]>(
     WEBHOOK_PRESET_MAP.rd_station.defaultEvents,
   );
+  const [customEventDraft, setCustomEventDraft] = useState('');
   const [secret, setSecret] = useState('');
   const [showSecret, setShowSecret] = useState(false);
   const [headers, setHeaders] = useState<WebhookHeaderEntry[]>([]);
 
-  const [previewEvent, setPreviewEvent] = useState<WebhookEventType>('lead.created');
+  const [previewEvent, setPreviewEvent] = useState<WebhookEventName>('lead.created');
   const [copiedPayload, setCopiedPayload] = useState(false);
 
   const [revealedSecret, setRevealedSecret] = useState<{ label: string; secret: string } | null>(
@@ -221,10 +253,29 @@ export function TenantWebhooksView({
     setCreateModalOpen(true);
   };
 
-  const toggleEvent = (eventId: WebhookEventType) => {
+  const toggleEvent = (eventId: WebhookEventName) => {
     setSelectedEvents((prev) =>
       prev.includes(eventId) ? prev.filter((e) => e !== eventId) : [...prev, eventId],
     );
+  };
+
+  const handleAddCustomEventTag = () => {
+    const normalized = normalizeWebhookEventName(customEventDraft);
+    if (!normalized) return;
+    if (!isValidWebhookEventName(normalized, { allowWildcard: true })) {
+      setErrorMsg(
+        'Nome de evento personalizado inválido. Use slug minúsculo (ex: pedido.aprovado) ou "*" para todos.',
+      );
+      return;
+    }
+    setErrorMsg(null);
+    setSelectedEvents((prev) => (prev.includes(normalized) ? prev : [...prev, normalized]));
+    setCustomEventDraft('');
+  };
+
+  const openDispatchModal = (webhookId?: string | null) => {
+    setDispatchTargetWebhookId(webhookId ?? null);
+    setDispatchModalOpen(true);
   };
 
   const addHeaderRow = () => {
@@ -415,6 +466,16 @@ export function TenantWebhooksView({
               })}
             </select>
           )}
+
+          <button
+            type="button"
+            data-testid="open-dispatch-webhook-modal"
+            onClick={() => openDispatchModal(null)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+          >
+            <Zap className="w-3.5 h-3.5" />
+            Disparar evento
+          </button>
 
           <button
             type="button"
@@ -611,6 +672,17 @@ export function TenantWebhooksView({
                         <button
                           type="button"
                           disabled={isTesting || isBusy}
+                          aria-label={`Disparar evento personalizado para ${wh.name}`}
+                          onClick={() => openDispatchModal(wh.id)}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-md whitespace-nowrap cursor-pointer"
+                        >
+                          <Zap className="w-3.5 h-3.5" />
+                          Disparar
+                        </button>
+
+                        <button
+                          type="button"
+                          disabled={isTesting || isBusy}
                           aria-label={`Testar envio para ${wh.name}`}
                           onClick={() => void handleTest(wh)}
                           className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-emerald-800 bg-emerald-50 hover:bg-emerald-100 rounded-md whitespace-nowrap cursor-pointer"
@@ -759,12 +831,16 @@ export function TenantWebhooksView({
                                 {d.event}
                               </span>
                               <span className="block text-[11px] text-slate-500">
-                                {WEBHOOK_EVENT_MAP[d.event]?.label ?? d.event} ·{' '}
+                                {WEBHOOK_EVENT_MAP[d.event as WebhookEventType]?.label ??
+                                  'Evento personalizado'}{' '}
+                                ·{' '}
                                 {d.triggeredBy === 'test'
                                   ? 'Teste'
                                   : d.triggeredBy === 'retry'
                                     ? 'Reenvio'
-                                    : 'Automático'}
+                                    : d.triggeredBy === 'manual'
+                                      ? 'Manual'
+                                      : 'Automático'}
                               </span>
                             </td>
                             <td className="py-3 px-4 max-w-[240px]">
@@ -1056,6 +1132,62 @@ export function TenantWebhooksView({
                     );
                   })}
                 </div>
+
+                {/* Custom events subscription */}
+                <div className="pt-2 border-t border-slate-200 space-y-2">
+                  <label
+                    htmlFor="webhook-custom-event-input"
+                    className="block text-xs font-medium text-slate-700"
+                  >
+                    Eventos personalizados ou curinga (<span className="font-mono">*</span> para receber todos)
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      id="webhook-custom-event-input"
+                      type="text"
+                      value={customEventDraft}
+                      onChange={(e) => setCustomEventDraft(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          handleAddCustomEventTag();
+                        }
+                      }}
+                      placeholder="Ex: pedido.aprovado ou *"
+                      className="flex-1 px-3 py-1.5 text-xs font-mono bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleAddCustomEventTag}
+                      className="px-3 py-1.5 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg cursor-pointer whitespace-nowrap"
+                    >
+                      Adicionar evento
+                    </button>
+                  </div>
+
+                  {selectedEvents.some((evt) => !eventSpecs.some((s) => s.id === evt)) && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {selectedEvents
+                        .filter((evt) => !eventSpecs.some((s) => s.id === evt))
+                        .map((customEvt) => (
+                          <span
+                            key={customEvt}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-mono font-medium bg-emerald-50 text-emerald-800 border border-emerald-200 rounded-md"
+                          >
+                            {customEvt}
+                            <button
+                              type="button"
+                              aria-label={`Remover evento ${customEvt}`}
+                              onClick={() => toggleEvent(customEvt)}
+                              className="text-emerald-700 hover:text-red-700 cursor-pointer"
+                            >
+                              <X className="w-3 h-3" />
+                            </button>
+                          </span>
+                        ))}
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
           )}
@@ -1149,6 +1281,19 @@ export function TenantWebhooksView({
           )}
         </form>
       </GuidedConfigModal>
+
+      {/* Custom Event Dispatch Modal */}
+      <WebhookDispatchModal
+        open={dispatchModalOpen}
+        onClose={() => setDispatchModalOpen(false)}
+        tenant={targetTenant}
+        webhooks={webhooks}
+        eventSpecs={eventSpecs}
+        initialWebhookId={dispatchTargetWebhookId}
+        onDispatchSingle={onDispatchSingleWebhook}
+        onDispatchBroadcast={onDispatchBroadcastWebhook}
+        onViewHistory={() => setActiveListTab('history')}
+      />
     </div>
   );
 }

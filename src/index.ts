@@ -36,10 +36,13 @@ import {
   WEBHOOK_EVENT_SPECS,
   WEBHOOK_SYSTEM_PRESETS,
   buildSamplePayloadForEvent,
+  isValidWebhookEventName,
+  normalizeWebhookEventName,
+  validateCustomWebhookDispatchInput,
   validateNewWebhookInput,
   validateWebhookHeaders,
   validateWebhookUrl,
-  type WebhookEventType,
+  type WebhookEventName,
   type WebhookSystemPresetId,
 } from './shared/webhooks.js';
 import {
@@ -316,9 +319,15 @@ import {
 import { attachAuthMiddleware, requireSuperAdmin } from './server/auth.js';
 import { buildZipBuffer } from './server/zipBuilder.js';
 import {
+  dispatchCustomWebhookEvent,
   dispatchWebhookToEndpoint,
   emitTenantWebhookEvent,
 } from './server/webhookDispatcher.js';
+import {
+  deleteSuperAdminEnvVar,
+  listSuperAdminEnvVars,
+  updateSuperAdminEnvVars,
+} from './server/envManager.js';
 import { whatsappManager } from './server/whatsapp.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -2565,6 +2574,47 @@ export async function createApp() {
     res.json(buildStatePayload({ isSuperAdmin: true }));
   });
 
+  app.get('/api/admin/env', requireSuperAdmin, (_req: Request, res: Response) => {
+    res.json(listSuperAdminEnvVars());
+  });
+
+  app.put('/api/admin/env', requireSuperAdmin, (req: Request, res: Response) => {
+    const body = req.body as Record<string, unknown>;
+    const result = updateSuperAdminEnvVars({
+      updates:
+        body?.updates && typeof body.updates === 'object' && !Array.isArray(body.updates)
+          ? (body.updates as Record<string, unknown>)
+          : undefined,
+      clearKeys: Array.isArray(body?.clearKeys) ? body.clearKeys : undefined,
+    });
+
+    if (!result.ok) {
+      res.status(400).json({ error: result.error });
+      return;
+    }
+
+    res.json({
+      ...result.snapshot,
+      appliedKeys: result.appliedKeys,
+      clearedKeys: result.clearedKeys,
+      requiresRestartKeys: result.requiresRestartKeys,
+      state: buildStatePayload({ isSuperAdmin: true }),
+    });
+  });
+
+  app.delete('/api/admin/env/:key', requireSuperAdmin, (req: Request, res: Response) => {
+    const rawKey = Array.isArray(req.params.key) ? req.params.key[0] : req.params.key;
+    const result = deleteSuperAdminEnvVar(rawKey ?? '');
+    if (!result.ok) {
+      res.status(400).json({ error: result.error });
+      return;
+    }
+    res.json({
+      ...result.snapshot,
+      state: buildStatePayload({ isSuperAdmin: true }),
+    });
+  });
+
   app.put('/api/admin/billing/gateways/:id', requireSuperAdmin, (req: Request, res: Response) => {
     const gatewayId = (Array.isArray(req.params.id) ? req.params.id[0] : req.params.id) as string;
     if (gatewayId !== 'stripe' && gatewayId !== 'mercadopago') {
@@ -3853,17 +3903,21 @@ export async function createApp() {
       urlPatch = check.normalizedUrl;
     }
 
-    let eventsPatch: WebhookEventType[] | undefined;
+    let eventsPatch: WebhookEventName[] | undefined;
     if (Array.isArray(body.events)) {
-      const validIds = new Set<string>(WEBHOOK_EVENT_SPECS.map((e) => e.id));
-      const filtered = body.events.filter(
-        (evt): evt is WebhookEventType => typeof evt === 'string' && validIds.has(evt),
-      );
+      const filtered: WebhookEventName[] = [];
+      for (const evt of body.events) {
+        if (typeof evt !== 'string') continue;
+        const normalized = normalizeWebhookEventName(evt);
+        if (isValidWebhookEventName(normalized, { allowWildcard: true }) && !filtered.includes(normalized)) {
+          filtered.push(normalized);
+        }
+      }
       if (filtered.length === 0) {
         res.status(400).json({ error: 'Selecione ao menos um evento válido para o webhook.' });
         return;
       }
-      eventsPatch = Array.from(new Set(filtered));
+      eventsPatch = filtered;
     }
 
     let headersPatch = undefined;
@@ -3934,6 +3988,102 @@ export async function createApp() {
     });
   });
 
+  app.post('/api/tenants/:id/webhooks/dispatch', async (req: Request, res: Response) => {
+    const tenantId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    if (!assertTenantAccess(req, res, tenantId)) return;
+
+    const tenant = store.tenants.find((t) => t.id === tenantId);
+    if (!tenant) {
+      res.status(404).json({ error: 'Tenant não encontrado.' });
+      return;
+    }
+
+    const body = req.body as Record<string, unknown>;
+    const validation = validateCustomWebhookDispatchInput({
+      event: body.event,
+      data: body.data,
+      headers: Array.isArray(body.headers)
+        ? (body.headers as Array<{ key?: unknown; value?: unknown }>)
+        : [],
+      webhookIds: body.webhookIds,
+      sendToAllEnabled: body.sendToAllEnabled,
+    });
+
+    if (!validation.valid) {
+      res.status(400).json({ error: validation.error });
+      return;
+    }
+
+    const outcome = await dispatchCustomWebhookEvent(tenant, {
+      event: validation.data.event,
+      data: validation.data.payloadData,
+      webhookIds: validation.data.webhookIds,
+      sendToAllEnabled: validation.data.sendToAllEnabled,
+      extraHeaders: validation.data.headers,
+    });
+
+    if (outcome.matchedCount === 0) {
+      res.status(404).json({
+        error:
+          'Nenhum endpoint de webhook ativo compatível encontrado para este evento. Cadastre um endpoint ou selecione "Enviar para todos os ativos".',
+      });
+      return;
+    }
+
+    res.json({
+      event: validation.data.event,
+      ...outcome,
+      state: buildStatePayload({ isSuperAdmin: Boolean(req.authUser?.isSuperAdmin) }),
+    });
+  });
+
+  app.post(
+    '/api/tenants/:id/webhooks/:webhookId/dispatch',
+    async (req: Request, res: Response) => {
+      const tenantId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+      if (!assertTenantAccess(req, res, tenantId)) return;
+      const webhookId = Array.isArray(req.params.webhookId)
+        ? req.params.webhookId[0]
+        : req.params.webhookId;
+
+      const tenant = store.tenants.find((t) => t.id === tenantId);
+      const webhook = getTenantWebhooks(tenantId ?? '').find((w) => w.id === webhookId);
+      if (!tenant || !webhook) {
+        res.status(404).json({ error: 'Webhook não encontrado para este tenant.' });
+        return;
+      }
+
+      const body = req.body as Record<string, unknown>;
+      const validation = validateCustomWebhookDispatchInput({
+        event: body.event ?? webhook.events[0] ?? 'lead.created',
+        data: body.data,
+        headers: Array.isArray(body.headers)
+          ? (body.headers as Array<{ key?: unknown; value?: unknown }>)
+          : [],
+      });
+
+      if (!validation.valid) {
+        res.status(400).json({ error: validation.error });
+        return;
+      }
+
+      const delivery = await dispatchWebhookToEndpoint(
+        tenant,
+        webhook,
+        validation.data.event,
+        validation.data.payloadData,
+        'manual',
+        validation.data.headers,
+      );
+
+      res.json({
+        event: validation.data.event,
+        delivery,
+        state: buildStatePayload({ isSuperAdmin: Boolean(req.authUser?.isSuperAdmin) }),
+      });
+    },
+  );
+
   app.post('/api/tenants/:id/webhooks/:webhookId/test', async (req: Request, res: Response) => {
     const tenantId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
     if (!assertTenantAccess(req, res, tenantId)) return;
@@ -3948,11 +4098,12 @@ export async function createApp() {
     }
 
     const body = req.body as Record<string, unknown>;
-    const validIds = new Set<string>(WEBHOOK_EVENT_SPECS.map((e) => e.id));
-    const event: WebhookEventType =
-      typeof body.event === 'string' && validIds.has(body.event)
-        ? (body.event as WebhookEventType)
-        : webhook.events[0] ?? 'lead.created';
+    const rawCandidate = typeof body.event === 'string' ? normalizeWebhookEventName(body.event) : '';
+    const fallbackEvent = webhook.events.find((e) => e !== '*') ?? 'lead.created';
+    const event: WebhookEventName =
+      rawCandidate && isValidWebhookEventName(rawCandidate, { allowWildcard: false })
+        ? rawCandidate
+        : fallbackEvent;
 
     const sample = buildSamplePayloadForEvent(event, {
       id: tenant.id,

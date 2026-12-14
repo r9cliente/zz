@@ -1,0 +1,692 @@
+export type EnvVarCategoryId =
+  | 'server'
+  | 'ai'
+  | 'whatsapp_license'
+  | 'security'
+  | 'payments'
+  | 'database_deploy'
+  | 'custom';
+
+export type EnvVarInputType =
+  | 'text'
+  | 'password'
+  | 'select'
+  | 'number'
+  | 'boolean'
+  | 'url'
+  | 'textarea'
+  | 'email_list';
+
+export interface EnvVarSpec {
+  key: string;
+  label: string;
+  description: string;
+  category: Exclude<EnvVarCategoryId, 'custom'>;
+  isSecret: boolean;
+  inputType: EnvVarInputType;
+  options?: Array<{ value: string; label: string }>;
+  defaultValue?: string;
+  placeholder: string;
+  requiresRestart?: boolean;
+  minNumber?: number;
+  maxNumber?: number;
+}
+
+export type EnvVarSource = 'env_file' | 'process_env' | 'default' | 'unset';
+
+export interface EnvVarPublicItem {
+  key: string;
+  label: string;
+  description: string;
+  category: EnvVarCategoryId;
+  isSecret: boolean;
+  isCustom: boolean;
+  inputType: EnvVarInputType;
+  options?: Array<{ value: string; label: string }>;
+  defaultValue?: string;
+  placeholder: string;
+  requiresRestart: boolean;
+  configured: boolean;
+  source: EnvVarSource;
+  /** Empty string when isSecret === true (plaintext secrets never leave the server). */
+  value: string;
+  /** Masked preview when isSecret === true && configured === true. */
+  maskedValue: string;
+}
+
+export interface EnvCategoryMeta {
+  id: EnvVarCategoryId;
+  label: string;
+  description: string;
+}
+
+export const ENV_CATEGORY_LIST: EnvCategoryMeta[] = [
+  {
+    id: 'server',
+    label: 'Servidor & Ambiente',
+    description: 'Porta HTTP, modo de execução, URL pública e Firebase.',
+  },
+  {
+    id: 'ai',
+    label: 'IA & Modelos',
+    description: 'Chaves e modelos do Gemini e OpenAI usados nos atendimentos.',
+  },
+  {
+    id: 'whatsapp_license',
+    label: 'WhatsApp & Licenças',
+    description: 'Sessões padrão Baileys, política de licença e período de carência.',
+  },
+  {
+    id: 'security',
+    label: 'Super Admin & Segurança',
+    description: 'Controle de acesso do Super Admin e chave de criptografia do cofre.',
+  },
+  {
+    id: 'payments',
+    label: 'Pagamentos & Webhooks',
+    description: 'Credenciais e segredos HMAC de Stripe, Mercado Pago e PIX.',
+  },
+  {
+    id: 'database_deploy',
+    label: 'Banco & Deploy',
+    description: 'Credenciais do Supabase e token do GitHub para deploys/OTA.',
+  },
+  {
+    id: 'custom',
+    label: 'Variáveis Customizadas',
+    description: 'Variáveis extras definidas manualmente no arquivo .env.',
+  },
+];
+
+export const ENV_VAR_SPECS: EnvVarSpec[] = [
+  // Server & Runtime
+  {
+    key: 'NODE_ENV',
+    label: 'Ambiente Node.js',
+    description: 'Define o modo de execução do servidor (production ou development).',
+    category: 'server',
+    isSecret: false,
+    inputType: 'select',
+    options: [
+      { value: 'production', label: 'production (Produção)' },
+      { value: 'development', label: 'development (Desenvolvimento)' },
+      { value: 'test', label: 'test (Testes)' },
+    ],
+    defaultValue: 'production',
+    placeholder: 'production',
+    requiresRestart: true,
+  },
+  {
+    key: 'PORT',
+    label: 'Porta HTTP do Servidor',
+    description: 'Porta TCP onde o Express e o painel web escutam requisições.',
+    category: 'server',
+    isSecret: false,
+    inputType: 'number',
+    defaultValue: '3000',
+    placeholder: '3000',
+    requiresRestart: true,
+    minNumber: 1,
+    maxNumber: 65535,
+  },
+  {
+    key: 'SUPER_ADMIN_URL',
+    label: 'URL Pública do Painel',
+    description: 'Endereço HTTPS público usado nos instaladores, callbacks e webhooks.',
+    category: 'server',
+    isSecret: false,
+    inputType: 'url',
+    defaultValue: '',
+    placeholder: 'https://painel.seudominio.com.br',
+  },
+  {
+    key: 'FIREBASE_PROJECT_ID',
+    label: 'Firebase Project ID',
+    description: 'Identificador do projeto Firebase para validação de tokens de login Google.',
+    category: 'server',
+    isSecret: false,
+    inputType: 'text',
+    defaultValue: '',
+    placeholder: 'seu-projeto-firebase',
+  },
+
+  // AI & Models
+  {
+    key: 'AI_SELECTED',
+    label: 'Provedor de IA Padrão',
+    description: 'Motor principal de inteligência artificial selecionado para novos workspaces.',
+    category: 'ai',
+    isSecret: false,
+    inputType: 'select',
+    options: [
+      { value: 'GEMINI', label: 'GEMINI (Google Gemini)' },
+      { value: 'OPENAI', label: 'OPENAI (OpenAI GPT)' },
+    ],
+    defaultValue: 'GEMINI',
+    placeholder: 'GEMINI',
+  },
+  {
+    key: 'BOT_NICHE',
+    label: 'Nicho Padrão do Bot',
+    description: 'Segmento inicial carregado ao iniciar um ambiente sem nicho explícito.',
+    category: 'ai',
+    isSecret: false,
+    inputType: 'text',
+    defaultValue: 'consorcio',
+    placeholder: 'consorcio',
+  },
+  {
+    key: 'GEMINI_API_KEY',
+    label: 'Chave API Google Gemini',
+    description: 'Chave secreta do Google AI Studio / Gemini para chat, áudio, visão e copiloto.',
+    category: 'ai',
+    isSecret: true,
+    inputType: 'password',
+    placeholder: 'AIza...',
+  },
+  {
+    key: 'GEMINI_MODEL',
+    label: 'Modelo Gemini Padrão',
+    description: 'Alias do modelo Gemini utilizado nas respostas automáticas.',
+    category: 'ai',
+    isSecret: false,
+    inputType: 'text',
+    defaultValue: 'gemini-4-hydrogen',
+    placeholder: 'gemini-4-hydrogen',
+  },
+  {
+    key: 'GEMINI_PROMPT',
+    label: 'Prompt Base Global (Gemini)',
+    description: 'Instrução de sistema opcional aplicada como fallback quando o tenant não customiza.',
+    category: 'ai',
+    isSecret: false,
+    inputType: 'textarea',
+    defaultValue: '',
+    placeholder: 'Você é um consultor comercial especialista em WhatsApp...',
+  },
+  {
+    key: 'OPENAI_KEY',
+    label: 'Chave API OpenAI',
+    description: 'Chave secreta da OpenAI para fallback ou operação em modo OPENAI.',
+    category: 'ai',
+    isSecret: true,
+    inputType: 'password',
+    placeholder: 'sk-...',
+  },
+  {
+    key: 'OPENAI_ASSISTANT',
+    label: 'OpenAI Assistant ID',
+    description: 'Identificador opcional de um Assistant configurado na plataforma OpenAI.',
+    category: 'ai',
+    isSecret: false,
+    inputType: 'text',
+    defaultValue: '',
+    placeholder: 'asst_...',
+  },
+  {
+    key: 'OPENAI_MODEL',
+    label: 'Modelo OpenAI Padrão',
+    description: 'Nome do modelo OpenAI usado quando o provedor OPENAI está ativo.',
+    category: 'ai',
+    isSecret: false,
+    inputType: 'text',
+    defaultValue: '',
+    placeholder: 'gpt-4o-mini',
+  },
+
+  // WhatsApp & Licensing
+  {
+    key: 'SESSIONS',
+    label: 'Sessões WhatsApp Iniciais',
+    description: 'Nomes das sessões Baileys separadas por vírgula inicializadas no servidor.',
+    category: 'whatsapp_license',
+    isSecret: false,
+    inputType: 'text',
+    defaultValue: 'principal',
+    placeholder: 'principal,comercial',
+    requiresRestart: true,
+  },
+  {
+    key: 'LICENSE_REQUIRED',
+    label: 'Exigir Licença Ativa',
+    description: 'Bloqueia operações de tenants sem licença validada quando definido como true.',
+    category: 'whatsapp_license',
+    isSecret: false,
+    inputType: 'boolean',
+    defaultValue: 'false',
+    placeholder: 'false',
+  },
+  {
+    key: 'LICENSE_KEY',
+    label: 'Chave de Licença da Instância',
+    description: 'Serial de licença vinculada à instância local ou servidor dedicado.',
+    category: 'whatsapp_license',
+    isSecret: true,
+    inputType: 'password',
+    placeholder: 'ZAP-XXXX-XXXX-XXXX',
+  },
+  {
+    key: 'LICENSE_GRACE_HOURS',
+    label: 'Carência Offline da Licença (horas)',
+    description: 'Tempo máximo que o agente continua operando caso fique sem comunicação de rede.',
+    category: 'whatsapp_license',
+    isSecret: false,
+    inputType: 'number',
+    defaultValue: '72',
+    placeholder: '72',
+    minNumber: 0,
+    maxNumber: 8760,
+  },
+
+  // Super Admin & Security
+  {
+    key: 'SUPER_ADMIN_ENABLED',
+    label: 'Habilitar Módulo Super Admin',
+    description: 'Controla se as rotas e o console administrativo estão ativos neste servidor.',
+    category: 'security',
+    isSecret: false,
+    inputType: 'boolean',
+    defaultValue: 'true',
+    placeholder: 'true',
+  },
+  {
+    key: 'SUPER_ADMIN_EMAILS',
+    label: 'E-mails Autorizados (Super Admin)',
+    description: 'Lista de e-mails Google (separados por vírgula) com acesso exclusivo ao painel Super Admin.',
+    category: 'security',
+    isSecret: false,
+    inputType: 'email_list',
+    defaultValue: 'r9cliente@gmail.com',
+    placeholder: 'admin@empresa.com.br,socio@empresa.com.br',
+  },
+  {
+    key: 'TENANT_KEY_ENCRYPTION_SECRET',
+    label: 'Chave Mestra de Criptografia (Cofre AES-256)',
+    description: 'Segredo de no mínimo 16 caracteres usado para criptografar chaves e segredos de webhooks em disco.',
+    category: 'security',
+    isSecret: true,
+    inputType: 'password',
+    placeholder: 'Mínimo 16 caracteres aleatórios',
+    requiresRestart: true,
+  },
+
+  // Payments & Webhooks
+  {
+    key: 'STRIPE_SECRET_KEY',
+    label: 'Stripe Secret Key',
+    description: 'Chave privada da conta Stripe para criação de sessões de checkout e cobranças.',
+    category: 'payments',
+    isSecret: true,
+    inputType: 'password',
+    placeholder: 'sk_live_... ou sk_test_...',
+  },
+  {
+    key: 'STRIPE_WEBHOOK_SECRET',
+    label: 'Stripe Webhook Secret',
+    description: 'Segredo de assinatura (whsec_...) para validar eventos recebidos do Stripe.',
+    category: 'payments',
+    isSecret: true,
+    inputType: 'password',
+    placeholder: 'whsec_...',
+  },
+  {
+    key: 'MERCADOPAGO_ACCESS_TOKEN',
+    label: 'Mercado Pago Access Token',
+    description: 'Token de acesso privado do Mercado Pago para checkout e cobranças PIX/cartão.',
+    category: 'payments',
+    isSecret: true,
+    inputType: 'password',
+    placeholder: 'APP_USR-...',
+  },
+  {
+    key: 'MERCADOPAGO_WEBHOOK_SECRET',
+    label: 'Mercado Pago Webhook Secret',
+    description: 'Chave secreta para validação HMAC das notificações enviadas pelo Mercado Pago.',
+    category: 'payments',
+    isSecret: true,
+    inputType: 'password',
+    placeholder: 'Segredo do webhook Mercado Pago',
+  },
+  {
+    key: 'PIX_WEBHOOK_SECRET',
+    label: 'Segredo Webhook PIX Instantâneo',
+    description: 'Chave HMAC usada na validação de baixas automáticas de pagamentos PIX.',
+    category: 'payments',
+    isSecret: true,
+    inputType: 'password',
+    placeholder: 'Segredo HMAC para PIX',
+  },
+
+  // Database & Deploy
+  {
+    key: 'SUPABASE_URL',
+    label: 'Supabase Project URL',
+    description: 'Endereço HTTPS do projeto Supabase para sincronização de tenants e instaladores.',
+    category: 'database_deploy',
+    isSecret: false,
+    inputType: 'url',
+    defaultValue: '',
+    placeholder: 'https://seuprojeto.supabase.co',
+  },
+  {
+    key: 'SUPABASE_ANON_KEY',
+    label: 'Supabase Anon Key',
+    description: 'Chave pública anônima (JWT) utilizada pelos instaladores e consultas cliente.',
+    category: 'database_deploy',
+    isSecret: true,
+    inputType: 'password',
+    placeholder: 'eyJhbGciOi...',
+  },
+  {
+    key: 'SUPABASE_SERVICE_ROLE_KEY',
+    label: 'Supabase Service Role Key',
+    description: 'Chave administrativa privilegiada usada apenas no backend para sincronização total.',
+    category: 'database_deploy',
+    isSecret: true,
+    inputType: 'password',
+    placeholder: 'eyJhbGciOi...',
+  },
+  {
+    key: 'GITHUB_TOKEN',
+    label: 'GitHub Personal Access Token',
+    description: 'Token para sincronização de commits, releases e deploys OTA no Studio.',
+    category: 'database_deploy',
+    isSecret: true,
+    inputType: 'password',
+    placeholder: 'ghp_... ou github_pat_...',
+  },
+];
+
+export const ENV_VAR_SPEC_MAP: Record<string, EnvVarSpec> = ENV_VAR_SPECS.reduce(
+  (acc, spec) => {
+    acc[spec.key] = spec;
+    return acc;
+  },
+  {} as Record<string, EnvVarSpec>,
+);
+
+/** System/runtime variables that must NEVER be modified from the web panel. */
+export const BLOCKED_ENV_KEYS = new Set<string>([
+  'PATH',
+  'HOME',
+  'USER',
+  'LOGNAME',
+  'SHELL',
+  'PWD',
+  'OLDPWD',
+  'TMPDIR',
+  'TEMP',
+  'TMP',
+  'IFS',
+  'ENV',
+  'BASH_ENV',
+  'LD_PRELOAD',
+  'LD_LIBRARY_PATH',
+  'LD_AUDIT',
+  'DYLD_INSERT_LIBRARIES',
+  'DYLD_LIBRARY_PATH',
+  'NODE_OPTIONS',
+  'NODE_PATH',
+  'NODE_EXTRA_CA_CERTS',
+  'NODE_TLS_REJECT_UNAUTHORIZED',
+  'ELECTRON_RUN_AS_NODE',
+  'UV_THREADPOOL_SIZE',
+  'GOOGLE_APPLICATION_CREDENTIALS',
+  'K_SERVICE',
+  'K_REVISION',
+  'K_CONFIGURATION',
+  'CLOUD_RUN_JOB',
+  'HTTP_PROXY',
+  'HTTPS_PROXY',
+  'ALL_PROXY',
+  'NO_PROXY',
+]);
+
+const VALID_ENV_KEY_REGEX = /^[A-Z][A-Z0-9_]{1,63}$/;
+const SENSITIVE_KEY_PATTERN =
+  /(SECRET|KEY|TOKEN|PASSWORD|PASS|PRIVATE|CREDENTIAL|AUTH|JWT|CERT|SIGNING)/i;
+const SIMPLE_EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+export function isValidEnvVarKey(rawKey: string): boolean {
+  return VALID_ENV_KEY_REGEX.test(rawKey.trim());
+}
+
+export function isBlockedEnvKey(rawKey: string): boolean {
+  const upper = rawKey.trim().toUpperCase();
+  if (BLOCKED_ENV_KEYS.has(upper)) return true;
+  if (upper.startsWith('LD_') || upper.startsWith('DYLD_') || upper.startsWith('NPM_')) {
+    return true;
+  }
+  return false;
+}
+
+export function isSensitiveEnvKey(key: string): boolean {
+  const spec = ENV_VAR_SPEC_MAP[key];
+  if (spec) return spec.isSecret;
+  return SENSITIVE_KEY_PATTERN.test(key);
+}
+
+export function maskEnvSecretValue(value: string): string {
+  const trimmed = value.trim();
+  if (!trimmed) return '';
+  if (trimmed.length <= 8) {
+    return '••••••••';
+  }
+  return `${trimmed.slice(0, 4)}••••${trimmed.slice(-4)}`;
+}
+
+export function validateEnvVarValue(
+  key: string,
+  rawValue: string,
+): { valid: true; value: string } | { valid: false; error: string } {
+  if (typeof rawValue !== 'string') {
+    return { valid: false, error: `Valor inválido para ${key}.` };
+  }
+  if (rawValue.includes('\0')) {
+    return { valid: false, error: `O valor de ${key} contém caractere nulo inválido.` };
+  }
+  if (rawValue.length > 8192) {
+    return { valid: false, error: `O valor de ${key} excede o limite de 8192 caracteres.` };
+  }
+
+  const spec = ENV_VAR_SPEC_MAP[key];
+  const value = spec?.inputType === 'textarea' ? rawValue : rawValue.trim();
+
+  if (!value) {
+    return { valid: true, value: '' };
+  }
+
+  if (!spec) {
+    return { valid: true, value };
+  }
+
+  if (spec.inputType === 'boolean') {
+    const lower = value.toLowerCase();
+    if (lower !== 'true' && lower !== 'false') {
+      return { valid: false, error: `${key} aceita apenas "true" ou "false".` };
+    }
+    return { valid: true, value: lower };
+  }
+
+  if (spec.inputType === 'select' && spec.options?.length) {
+    const allowed = new Set(spec.options.map((o) => o.value));
+    if (!allowed.has(value)) {
+      return {
+        valid: false,
+        error: `${key} deve ser um dos valores permitidos: ${Array.from(allowed).join(', ')}.`,
+      };
+    }
+    return { valid: true, value };
+  }
+
+  if (spec.inputType === 'number') {
+    const parsed = Number(value);
+    if (!Number.isInteger(parsed)) {
+      return { valid: false, error: `${key} deve ser um número inteiro válido.` };
+    }
+    if (spec.minNumber !== undefined && parsed < spec.minNumber) {
+      return { valid: false, error: `${key} não pode ser menor que ${spec.minNumber}.` };
+    }
+    if (spec.maxNumber !== undefined && parsed > spec.maxNumber) {
+      return { valid: false, error: `${key} não pode ser maior que ${spec.maxNumber}.` };
+    }
+    return { valid: true, value: String(parsed) };
+  }
+
+  if (spec.inputType === 'url') {
+    try {
+      const parsed = new URL(value);
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+        return { valid: false, error: `${key} deve começar com http:// ou https://.` };
+      }
+      return { valid: true, value: parsed.toString().replace(/\/$/, '') };
+    } catch {
+      return { valid: false, error: `${key} deve ser uma URL válida (ex: https://seudominio.com.br).` };
+    }
+  }
+
+  if (spec.inputType === 'email_list') {
+    const emails = value
+      .split(',')
+      .map((e) => e.trim().toLowerCase())
+      .filter(Boolean);
+    if (emails.length === 0) {
+      return { valid: false, error: `${key} deve conter ao menos um e-mail válido.` };
+    }
+    for (const email of emails) {
+      if (!SIMPLE_EMAIL_REGEX.test(email)) {
+        return { valid: false, error: `E-mail inválido em ${key}: "${email}".` };
+      }
+    }
+    return { valid: true, value: Array.from(new Set(emails)).join(',') };
+  }
+
+  if (key === 'TENANT_KEY_ENCRYPTION_SECRET' && value.length < 16) {
+    return {
+      valid: false,
+      error: 'TENANT_KEY_ENCRYPTION_SECRET deve ter no mínimo 16 caracteres para criptografia AES-256.',
+    };
+  }
+
+  return { valid: true, value };
+}
+
+export function formatDotEnvValue(value: string): string {
+  if (value === '') return '';
+  const needsQuotes =
+    /[\s#"'`\\=\n\r]/.test(value) || value.startsWith(' ') || value.endsWith(' ');
+  if (!needsQuotes) return value;
+  const escaped = value
+    .replace(/\\/g, '\\\\')
+    .replace(/"/g, '\\"')
+    .replace(/\r/g, '\\r')
+    .replace(/\n/g, '\\n');
+  return `"${escaped}"`;
+}
+
+export function parseDotEnvContent(content: string): Record<string, string> {
+  const result: Record<string, string> = {};
+  const lines = content.split(/\r?\n/);
+
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith('#')) continue;
+    const cleanedLine = line.startsWith('export ') ? line.slice(7).trim() : line;
+    const eqIndex = cleanedLine.indexOf('=');
+    if (eqIndex <= 0) continue;
+
+    const key = cleanedLine.slice(0, eqIndex).trim();
+    if (!VALID_ENV_KEY_REGEX.test(key)) continue;
+
+    let rawVal = cleanedLine.slice(eqIndex + 1).trim();
+    if (rawVal.startsWith('"') && rawVal.endsWith('"') && rawVal.length >= 2) {
+      rawVal = rawVal
+        .slice(1, -1)
+        .replace(/\\n/g, '\n')
+        .replace(/\\r/g, '\r')
+        .replace(/\\"/g, '"')
+        .replace(/\\\\/g, '\\');
+    } else if (rawVal.startsWith("'") && rawVal.endsWith("'") && rawVal.length >= 2) {
+      rawVal = rawVal.slice(1, -1);
+    } else {
+      const hashIdx = rawVal.indexOf(' #');
+      if (hashIdx !== -1) {
+        rawVal = rawVal.slice(0, hashIdx).trim();
+      }
+    }
+
+    result[key] = rawVal;
+  }
+
+  return result;
+}
+
+export function serializeDotEnvUpdate(
+  existingContent: string,
+  updates: Record<string, string>,
+  clearKeys: string[] = [],
+): string {
+  const clearSet = new Set(clearKeys);
+  const remainingUpdates = new Map<string, string>(Object.entries(updates));
+  const lines = existingContent ? existingContent.split(/\r?\n/) : [];
+  const outputLines: string[] = [];
+
+  for (const rawLine of lines) {
+    const trimmed = rawLine.trim();
+    if (!trimmed || trimmed.startsWith('#')) {
+      outputLines.push(rawLine);
+      continue;
+    }
+
+    const withoutExport = trimmed.startsWith('export ') ? trimmed.slice(7).trim() : trimmed;
+    const eqIndex = withoutExport.indexOf('=');
+    if (eqIndex <= 0) {
+      outputLines.push(rawLine);
+      continue;
+    }
+
+    const key = withoutExport.slice(0, eqIndex).trim();
+    if (clearSet.has(key)) {
+      if (ENV_VAR_SPEC_MAP[key]) {
+        outputLines.push(`${key}=`);
+      }
+      // Custom keys in clearSet are omitted completely
+      remainingUpdates.delete(key);
+      continue;
+    }
+
+    if (remainingUpdates.has(key)) {
+      const nextValue = remainingUpdates.get(key) ?? '';
+      outputLines.push(`${key}=${formatDotEnvValue(nextValue)}`);
+      remainingUpdates.delete(key);
+      continue;
+    }
+
+    outputLines.push(rawLine);
+  }
+
+  // Trim trailing blank lines before appending new keys
+  while (outputLines.length > 0 && outputLines[outputLines.length - 1] === '') {
+    outputLines.pop();
+  }
+
+  for (const [key, value] of remainingUpdates.entries()) {
+    outputLines.push(`${key}=${formatDotEnvValue(value)}`);
+  }
+
+  return `${outputLines.join('\n')}\n`;
+}
+
+export function buildSanitizedEnvTemplate(items: EnvVarPublicItem[]): string {
+  const lines: string[] = [
+    '# ZapSaaSPro — Snapshot sanitizado do .env (segredos mascarados)',
+  ];
+  for (const item of items) {
+    if (item.isSecret) {
+      lines.push(`${item.key}=${item.configured ? item.maskedValue || '••••••••' : ''}`);
+    } else {
+      lines.push(`${item.key}=${formatDotEnvValue(item.value)}`);
+    }
+  }
+  return `${lines.join('\n')}\n`;
+}

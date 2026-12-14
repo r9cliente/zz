@@ -42,6 +42,7 @@ export function SimulatorView({
   const [generatingCard, setGeneratingCard] = useState(false);
   const [savedMessage, setSavedMessage] = useState<string | null>(null);
   const [generatedCardUrl, setGeneratedCardUrl] = useState<string | null>(null);
+  const [cardRevealKey, setCardRevealKey] = useState(0);
 
   useEffect(() => {
     const def = activeNiche.categories[0];
@@ -141,6 +142,7 @@ export function SimulatorView({
         embeddedBidPercent,
       });
       setGeneratedCardUrl(res.imageUrl);
+      setCardRevealKey((prev) => prev + 1);
       const lead = leads.find((l) => l.id === targetId);
       setSavedMessage(
         res.whatsappDelivered
@@ -155,7 +157,7 @@ export function SimulatorView({
   return (
     <div className="space-y-6">
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        <section className="lg:col-span-7 bg-white border border-slate-200 rounded-lg p-6 space-y-6">
+        <section className="lg:col-span-7 bg-white border border-slate-200 rounded-lg p-6 space-y-6 crm-card-enter crm-enter-delay-0">
           <div className="space-y-1.5">
             <h2 className="text-base font-semibold text-slate-900">
               {isConsorcio ? 'Simulador de carta de crédito' : `Gerador de orçamento — ${activeNiche.name}`}
@@ -287,7 +289,11 @@ export function SimulatorView({
           </div>
         </section>
 
-        <section className="lg:col-span-5 bg-white border border-slate-200 rounded-lg p-6 space-y-5">
+        <section className="lg:col-span-5 bg-white border border-slate-200 rounded-lg p-6 space-y-5 crm-card-enter crm-enter-delay-2">
+          <div
+            key={category}
+            className="space-y-5 proposal-metric-shift"
+          >
           <div className="flex items-baseline justify-between border-b border-slate-200 pb-4">
             <div>
               <p className="text-xs font-medium text-slate-500">
@@ -337,6 +343,7 @@ export function SimulatorView({
               <dd className="font-mono tabular-nums font-medium text-slate-900">{formatBRL(result.postBidInstallment)}</dd>
             </div>
           </dl>
+          </div>
 
           {leads.length > 0 && (
             <div className="pt-3 border-t border-slate-200 space-y-3">
@@ -385,7 +392,7 @@ export function SimulatorView({
               </div>
 
               {savedMessage && (
-                <p className="flex items-center gap-1.5 text-xs text-emerald-700 font-medium">
+                <p className="flex items-center gap-1.5 text-xs text-emerald-700 font-medium crm-jump-enter">
                   <Check className="w-4 h-4 shrink-0" />
                   {savedMessage}
                 </p>
@@ -396,13 +403,17 @@ export function SimulatorView({
       </div>
 
       {generatedCardUrl && (
-        <section className="bg-white border border-slate-200 rounded-lg p-6 space-y-3">
+        <section
+          key={cardRevealKey}
+          data-testid="generated-proposal-card"
+          className="bg-white border border-slate-200 rounded-lg p-6 space-y-3 proposal-card-reveal"
+        >
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-semibold text-slate-900">Card PNG da proposta gerado</h3>
             <a
               href={generatedCardUrl}
               download="proposta-comercial.png"
-              className="text-xs font-medium text-emerald-700 hover:underline"
+              className="text-xs font-medium text-emerald-700 hover:underline transition-colors"
             >
               Baixar imagem PNG
             </a>
@@ -410,7 +421,7 @@ export function SimulatorView({
           <img
             src={generatedCardUrl}
             alt="Prévia do card PNG da proposta comercial"
-            className="w-full max-w-2xl rounded-lg border border-slate-200"
+            className="w-full max-w-2xl rounded-lg border border-slate-200 transition-transform duration-300 ease-out hover:scale-[1.005]"
           />
         </section>
       )}

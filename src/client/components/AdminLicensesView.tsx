@@ -8,6 +8,7 @@ import {
   CreditCard,
   Download,
   ExternalLink,
+  FileCode2,
   Handshake,
   KeyRound,
   Laptop,
@@ -58,6 +59,7 @@ import type { TenantInstallerExeMetadata } from '../../shared/tenantInstaller';
 import { AdminAiCommandCenter } from './AdminAiCommandCenter';
 import { AdminSiteAnalyticsPanel } from './AdminSiteAnalyticsPanel';
 import { AdminStudioSuite } from './AdminStudioSuite';
+import { AdminEnvConfigPanel } from './AdminEnvConfigPanel';
 import {
   CompanyIntelligenceFields,
   createEmptyCompanyIntelligenceDraft,
@@ -93,7 +95,8 @@ type AdminTabKey =
   | 'mrr'
   | 'gateways'
   | 'comissoes'
-  | 'instalador';
+  | 'instalador'
+  | 'env_config';
 
 interface AdminLicensesViewProps {
   tenants: TenantRecord[];
@@ -796,6 +799,7 @@ export function AdminLicensesView({
             { key: 'gateways', label: 'Gateways (Stripe & MP)', icon: CreditCard, count: 0 },
             { key: 'comissoes', label: 'Comissões & Parceiros', icon: Handshake, count: 0 },
             { key: 'instalador', label: 'Instalador & Supabase', icon: Laptop, count: 0 },
+            { key: 'env_config', label: 'Variáveis (.env)', icon: FileCode2, count: 0 },
           ] as const
         ).map((tab) => {
           const Icon = tab.icon;
@@ -923,6 +927,10 @@ export function AdminLicensesView({
           onFetchInstallerMetadata={onFetchInstallerMetadata}
           onFetchSupabaseSql={onFetchSupabaseSql}
         />
+      )}
+
+      {activeTab === 'env_config' && (
+        <AdminEnvConfigPanel onEnvChanged={onRefreshState} />
       )}
 
       {activeTab === 'tenants' && (

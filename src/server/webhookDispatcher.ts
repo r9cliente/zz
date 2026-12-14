@@ -4,9 +4,11 @@ import {
   buildWebhookEnvelope,
   isPrivateOrReservedIp,
   validateWebhookUrl,
+  webhookMatchesEvent,
   type TenantWebhookPublic,
   type WebhookDeliveryRecord,
-  type WebhookEventType,
+  type WebhookEventName,
+  type WebhookHeaderEntry,
 } from '../shared/webhooks.js';
 import type { TenantRecord } from '../shared/tenants.js';
 import { getTenantKeySecret } from './keyVault.js';
@@ -87,9 +89,10 @@ async function readBoundedText(response: Response, maxChars: number): Promise<st
 export async function dispatchWebhookToEndpoint(
   tenant: TenantRecord,
   webhook: TenantWebhookPublic,
-  event: WebhookEventType,
+  event: WebhookEventName,
   data: Record<string, unknown>,
-  triggeredBy: 'event' | 'test' | 'retry' = 'event',
+  triggeredBy: 'event' | 'test' | 'retry' | 'manual' = 'event',
+  extraHeaders?: WebhookHeaderEntry[],
 ): Promise<WebhookDeliveryRecord> {
   const deliveryId = `whdel_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
   const occurredAt = new Date().toISOString();
@@ -118,18 +121,7 @@ export async function dispatchWebhookToEndpoint(
 
   try {
     const safeUrl = await assertPublicDestinationUrl(webhook.url);
-    const headers: Record<string, string> = {
-      'Content-Type': 'application/json; charset=utf-8',
-      'User-Agent': 'ZapSaaSPro-Webhooks/1.0',
-      'X-ZapSaaS-Event': event,
-      'X-ZapSaaS-Delivery': deliveryId,
-      'X-ZapSaaS-Timestamp': timestamp,
-      'X-ZapSaaS-Tenant': tenant.slug,
-    };
-
-    if (signature) {
-      headers['X-ZapSaaS-Signature-256'] = signature;
-    }
+    const headers: Record<string, string> = {};
 
     const rawHeadersJson = getTenantKeySecret(webhookHeadersVaultKey(webhook.id));
     if (rawHeadersJson) {
@@ -146,6 +138,27 @@ export async function dispatchWebhookToEndpoint(
       } catch {
         // ignore corrupt header entry
       }
+    }
+
+    if (Array.isArray(extraHeaders)) {
+      for (const extra of extraHeaders) {
+        if (extra?.key && extra?.value) {
+          headers[extra.key] = extra.value;
+        }
+      }
+    }
+
+    // Apply system-authoritative headers last so custom headers can never spoof them
+    headers['Content-Type'] = 'application/json; charset=utf-8';
+    headers['User-Agent'] = 'ZapSaaSPro-Webhooks/1.0';
+    headers['X-ZapSaaS-Event'] = event;
+    headers['X-ZapSaaS-Delivery'] = deliveryId;
+    headers['X-ZapSaaS-Timestamp'] = timestamp;
+    headers['X-ZapSaaS-Tenant'] = tenant.slug;
+    headers['X-ZapSaaS-Trigger'] = triggeredBy;
+
+    if (signature) {
+      headers['X-ZapSaaS-Signature-256'] = signature;
     }
 
     const controller = new AbortController();
@@ -211,16 +224,71 @@ export async function dispatchWebhookToEndpoint(
   return delivery;
 }
 
+export async function dispatchCustomWebhookEvent(
+  tenant: TenantRecord,
+  options: {
+    event: WebhookEventName;
+    data: Record<string, unknown>;
+    webhookIds?: string[];
+    sendToAllEnabled?: boolean;
+    extraHeaders?: WebhookHeaderEntry[];
+  },
+): Promise<{
+  deliveries: WebhookDeliveryRecord[];
+  matchedCount: number;
+  deliveredCount: number;
+  failedCount: number;
+}> {
+  const allWebhooks = getTenantWebhooks(tenant.id);
+  let targets: TenantWebhookPublic[];
+
+  if (options.webhookIds && options.webhookIds.length > 0) {
+    const idSet = new Set(options.webhookIds);
+    targets = allWebhooks.filter((w) => idSet.has(w.id));
+  } else if (options.sendToAllEnabled) {
+    targets = allWebhooks.filter((w) => w.enabled);
+  } else {
+    targets = allWebhooks.filter((w) => w.enabled && webhookMatchesEvent(w.events, options.event));
+  }
+
+  if (targets.length === 0) {
+    return { deliveries: [], matchedCount: 0, deliveredCount: 0, failedCount: 0 };
+  }
+
+  const deliveries = await Promise.all(
+    targets.map((webhook) =>
+      dispatchWebhookToEndpoint(
+        tenant,
+        webhook,
+        options.event,
+        options.data,
+        'manual',
+        options.extraHeaders,
+      ),
+    ),
+  );
+
+  const deliveredCount = deliveries.filter((d) => d.status === 'delivered').length;
+  const failedCount = deliveries.length - deliveredCount;
+
+  return {
+    deliveries,
+    matchedCount: targets.length,
+    deliveredCount,
+    failedCount,
+  };
+}
+
 export function emitTenantWebhookEvent(
   tenantId: string,
-  event: WebhookEventType,
+  event: WebhookEventName,
   data: Record<string, unknown>,
 ): void {
   const tenant = store.tenants.find((t) => t.id === tenantId);
   if (!tenant) return;
 
   const matching = getTenantWebhooks(tenantId).filter(
-    (w) => w.enabled && w.events.includes(event),
+    (w) => w.enabled && webhookMatchesEvent(w.events, event),
   );
   if (matching.length === 0) return;
 

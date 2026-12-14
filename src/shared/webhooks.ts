@@ -8,6 +8,8 @@ export type WebhookEventType =
   | 'invoice.paid'
   | 'whatsapp.session_updated';
 
+export type WebhookEventName = WebhookEventType | (string & {});
+
 export type WebhookSystemPresetId =
   | 'rd_station'
   | 'hubspot'
@@ -22,12 +24,19 @@ export interface WebhookEventSpec {
   description: string;
 }
 
+export interface CustomWebhookEventTemplate {
+  event: string;
+  label: string;
+  description: string;
+  sampleData: Record<string, unknown>;
+}
+
 export interface WebhookSystemPreset {
   id: WebhookSystemPresetId;
   name: string;
   category: string;
   urlPlaceholder: string;
-  defaultEvents: WebhookEventType[];
+  defaultEvents: WebhookEventName[];
   hint: string;
 }
 
@@ -42,7 +51,7 @@ export interface TenantWebhookPublic {
   name: string;
   targetSystem: WebhookSystemPresetId;
   url: string;
-  events: WebhookEventType[];
+  events: WebhookEventName[];
   headers: WebhookHeaderEntry[];
   maskedSecret: string;
   enabled: boolean;
@@ -60,12 +69,12 @@ export interface WebhookDeliveryRecord {
   webhookId: string;
   webhookName: string;
   tenantId: string;
-  event: WebhookEventType;
+  event: WebhookEventName;
   targetUrl: string;
   status: 'delivered' | 'failed';
   httpStatus: number | null;
   latencyMs: number;
-  triggeredBy: 'event' | 'test' | 'retry';
+  triggeredBy: 'event' | 'test' | 'retry' | 'manual';
   occurredAt: string;
   responsePreview: string;
   payloadPreview: string;
@@ -403,6 +412,220 @@ export function validateWebhookHeaders(
   return { valid: true, headers: cleaned };
 }
 
+export const CUSTOM_WEBHOOK_EVENT_TEMPLATES: CustomWebhookEventTemplate[] = [
+  {
+    event: 'pedido.aprovado',
+    label: 'Pedido aprovado',
+    description: 'Notifica ERP ou logística quando um pedido comercial é aprovado manualmente.',
+    sampleData: {
+      orderId: 'PED-2026-4821',
+      customerName: 'Mariana Costa',
+      totalBRL: 1490.0,
+      paymentMethod: 'pix',
+      approvedBy: 'operador_painel',
+    },
+  },
+  {
+    event: 'cliente.vip_identificado',
+    label: 'Cliente VIP identificado',
+    description: 'Dispara alertas no CRM ou Slack para contas de alto potencial.',
+    sampleData: {
+      leadId: 'lead-vip-309',
+      customerName: 'Carlos Eduardo Lima',
+      phone: '+55 11 99123-4567',
+      ticketEstimadoBRL: 250000,
+      priority: 'alta',
+    },
+  },
+  {
+    event: 'estoque.baixo_alerta',
+    label: 'Alerta de estoque baixo',
+    description: 'Avisa fornecedores ou automações n8n/Make para reposição imediata.',
+    sampleData: {
+      sku: 'SKU-PRO-042',
+      productName: 'Kit Premium Automação',
+      availableUnits: 2,
+      minThreshold: 5,
+    },
+  },
+  {
+    event: 'agendamento.confirmado',
+    label: 'Agendamento confirmado',
+    description: 'Sincroniza reuniões ou visitas confirmadas com agendas e CRMs externos.',
+    sampleData: {
+      meetingId: 'MTG-9012',
+      customerName: 'Fernanda Alves',
+      scheduledFor: '2026-12-16T15:00:00-03:00',
+      channel: 'whatsapp',
+    },
+  },
+];
+
+const CUSTOM_EVENT_SLUG_REGEX = /^[a-z][a-z0-9]*(?:[._-][a-z0-9]+){1,4}$/;
+const MAX_CUSTOM_PAYLOAD_BYTES = 32 * 1024;
+const FORBIDDEN_PAYLOAD_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+export function normalizeWebhookEventName(raw: string): string {
+  return raw.trim().toLowerCase();
+}
+
+export function isValidWebhookEventName(
+  raw: string,
+  options?: { allowWildcard?: boolean },
+): boolean {
+  const normalized = normalizeWebhookEventName(raw);
+  if (!normalized || normalized.length > 64) return false;
+  if (normalized === '*') {
+    return Boolean(options?.allowWildcard);
+  }
+  if (VALID_EVENT_SET.has(normalized)) return true;
+  if (normalized.length < 3) return false;
+  return CUSTOM_EVENT_SLUG_REGEX.test(normalized);
+}
+
+export function webhookMatchesEvent(subscribedEvents: string[], event: string): boolean {
+  const normalized = normalizeWebhookEventName(event);
+  if (!normalized) return false;
+  return subscribedEvents.some((sub) => {
+    const cleanSub = normalizeWebhookEventName(sub);
+    return cleanSub === '*' || cleanSub === normalized;
+  });
+}
+
+function sanitizeJsonValue(value: unknown, depth = 0): { ok: true; value: unknown } | { ok: false; error: string } {
+  if (depth > 8) {
+    return { ok: false, error: 'O payload JSON excedeu a profundidade máxima permitida (8 níveis).' };
+  }
+  if (
+    value === null ||
+    typeof value === 'string' ||
+    typeof value === 'boolean'
+  ) {
+    return { ok: true, value };
+  }
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) {
+      return { ok: false, error: 'O payload JSON contém número inválido (NaN/Infinity).' };
+    }
+    return { ok: true, value };
+  }
+  if (Array.isArray(value)) {
+    const out: unknown[] = [];
+    for (const item of value) {
+      const checked = sanitizeJsonValue(item, depth + 1);
+      if (!checked.ok) return checked;
+      out.push(checked.value);
+    }
+    return { ok: true, value: out };
+  }
+  if (typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [key, val] of Object.entries(value as Record<string, unknown>)) {
+      if (FORBIDDEN_PAYLOAD_KEYS.has(key)) {
+        return {
+          ok: false,
+          error: `A propriedade "${key}" não é permitida no payload JSON por segurança.`,
+        };
+      }
+      const checked = sanitizeJsonValue(val, depth + 1);
+      if (!checked.ok) return checked;
+      out[key] = checked.value;
+    }
+    return { ok: true, value: out };
+  }
+  return { ok: false, error: 'Tipo de dado não suportado no payload JSON.' };
+}
+
+export function validateCustomWebhookDispatchInput(input: {
+  event?: unknown;
+  data?: unknown;
+  headers?: Array<{ key?: unknown; value?: unknown }>;
+  webhookIds?: unknown;
+  sendToAllEnabled?: unknown;
+}):
+  | {
+      valid: true;
+      data: {
+        event: string;
+        payloadData: Record<string, unknown>;
+        headers: WebhookHeaderEntry[];
+        webhookIds?: string[];
+        sendToAllEnabled: boolean;
+      };
+    }
+  | { valid: false; error: string } {
+  const rawEvent = typeof input.event === 'string' ? normalizeWebhookEventName(input.event) : '';
+  if (!isValidWebhookEventName(rawEvent, { allowWildcard: false })) {
+    return {
+      valid: false,
+      error:
+        'Nome de evento inválido. Use um evento padrão ou slug minúsculo com ponto/hífen/underscore (ex: pedido.aprovado).',
+    };
+  }
+
+  let parsedData: unknown = input.data ?? {};
+  if (typeof parsedData === 'string') {
+    const trimmed = parsedData.trim();
+    if (!trimmed) {
+      parsedData = {};
+    } else {
+      try {
+        parsedData = JSON.parse(trimmed);
+      } catch {
+        return { valid: false, error: 'Payload JSON inválido. Verifique a sintaxe antes de disparar.' };
+      }
+    }
+  }
+
+  if (!parsedData || typeof parsedData !== 'object' || Array.isArray(parsedData)) {
+    return { valid: false, error: 'O payload de dados deve ser um objeto JSON (ex: {"pedidoId": "123"}).' };
+  }
+
+  const sanitized = sanitizeJsonValue(parsedData);
+  if (!sanitized.ok) {
+    return { valid: false, error: sanitized.error };
+  }
+
+  const serializedSize = new TextEncoder().encode(JSON.stringify(sanitized.value)).length;
+  if (serializedSize > MAX_CUSTOM_PAYLOAD_BYTES) {
+    return {
+      valid: false,
+      error: `O payload excede o limite de ${Math.floor(MAX_CUSTOM_PAYLOAD_BYTES / 1024)} KB.`,
+    };
+  }
+
+  const headersCheck = validateWebhookHeaders(input.headers);
+  if (!headersCheck.valid) {
+    return { valid: false, error: headersCheck.error };
+  }
+
+  let webhookIds: string[] | undefined;
+  if (Array.isArray(input.webhookIds)) {
+    const cleanedIds = Array.from(
+      new Set(
+        input.webhookIds
+          .filter((id): id is string => typeof id === 'string')
+          .map((id) => id.trim())
+          .filter(Boolean),
+      ),
+    );
+    if (cleanedIds.length > 0) {
+      webhookIds = cleanedIds;
+    }
+  }
+
+  return {
+    valid: true,
+    data: {
+      event: rawEvent,
+      payloadData: sanitized.value as Record<string, unknown>,
+      headers: headersCheck.headers,
+      webhookIds,
+      sendToAllEnabled: Boolean(input.sendToAllEnabled),
+    },
+  };
+}
+
 export function validateNewWebhookInput(input: {
   name?: unknown;
   targetSystem?: unknown;
@@ -417,7 +640,7 @@ export function validateNewWebhookInput(input: {
         name: string;
         targetSystem: WebhookSystemPresetId;
         url: string;
-        events: WebhookEventType[];
+        events: WebhookEventName[];
         secret?: string;
         headers: WebhookHeaderEntry[];
       };
@@ -440,14 +663,16 @@ export function validateNewWebhookInput(input: {
   }
 
   const eventsRaw = Array.isArray(input.events) ? input.events : [];
-  const events: WebhookEventType[] = [];
+  const events: WebhookEventName[] = [];
   for (const evt of eventsRaw) {
-    if (typeof evt === 'string' && VALID_EVENT_SET.has(evt) && !events.includes(evt as WebhookEventType)) {
-      events.push(evt as WebhookEventType);
+    if (typeof evt !== 'string') continue;
+    const normalized = normalizeWebhookEventName(evt);
+    if (isValidWebhookEventName(normalized, { allowWildcard: true }) && !events.includes(normalized)) {
+      events.push(normalized);
     }
   }
   if (events.length === 0) {
-    return { valid: false, error: 'Selecione ao menos um evento para disparar neste webhook.' };
+    return { valid: false, error: 'Selecione ao menos um evento válido para disparar neste webhook.' };
   }
 
   let secret: string | undefined;
@@ -485,7 +710,7 @@ export function validateNewWebhookInput(input: {
 
 export interface WebhookPayloadEnvelope {
   id: string;
-  event: WebhookEventType;
+  event: WebhookEventName;
   occurredAt: string;
   tenant: {
     id: string;
@@ -498,7 +723,7 @@ export interface WebhookPayloadEnvelope {
 
 export function buildWebhookEnvelope(params: {
   deliveryId: string;
-  event: WebhookEventType;
+  event: WebhookEventName;
   tenant: { id: string; slug: string; companyName: string; nicheId: string };
   data: Record<string, unknown>;
   occurredAt?: string;
@@ -518,7 +743,7 @@ export function buildWebhookEnvelope(params: {
 }
 
 export function buildSamplePayloadForEvent(
-  event: WebhookEventType,
+  event: WebhookEventName,
   tenant: { id: string; slug: string; companyName: string; nicheId: string },
 ): WebhookPayloadEnvelope {
   const sampleDataByEvent: Record<WebhookEventType, Record<string, unknown>> = {
@@ -583,11 +808,22 @@ export function buildSamplePayloadForEvent(
     },
   };
 
+  const normalized = normalizeWebhookEventName(event);
+  const customTemplate = CUSTOM_WEBHOOK_EVENT_TEMPLATES.find((t) => t.event === normalized);
+  const data =
+    (sampleDataByEvent as Record<string, Record<string, unknown>>)[normalized] ??
+    customTemplate?.sampleData ?? {
+      source: 'painel_manual',
+      referenceId: 'evt-custom-001',
+      status: 'disparado',
+      notes: 'Evento personalizado disparado diretamente pelo painel.',
+    };
+
   return buildWebhookEnvelope({
     deliveryId: 'whdel_exemplo_01',
-    event,
+    event: normalized || 'lead.created',
     tenant,
     occurredAt: '2026-12-09T19:00:00.000Z',
-    data: sampleDataByEvent[event],
+    data,
   });
 }
