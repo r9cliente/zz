@@ -414,6 +414,202 @@
         "enterprisePriceId",
         "updatedAt"
       ]
+    },
+    "AdminControlSnapshot": {
+      "title": "AdminControlSnapshot",
+      "description": "Snapshot operacional sem segredos do Super Admin (produção, alertas, hub de automações, túnel público e telemetria) persistido nativamente no Firestore.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "enum": [
+            "production_config",
+            "license_tunnel_public",
+            "alert_rules_summary",
+            "automation_hub_summary",
+            "telemetry_summary"
+          ]
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "production_config",
+            "license_tunnel_public",
+            "alert_rules_summary",
+            "automation_hub_summary",
+            "telemetry_summary"
+          ]
+        },
+        "environment": {
+          "type": "string",
+          "enum": ["production", "staging", "maintenance"]
+        },
+        "version": {
+          "type": "number"
+        },
+        "activeCount": {
+          "type": "number"
+        },
+        "totalCount": {
+          "type": "number"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["synced", "degraded", "paused"]
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "configMap": {
+          "type": "object",
+          "description": "Mapa nativo Firestore contendo apenas parâmetros públicos e não-sensíveis."
+        },
+        "updatedByUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "updatedByEmail": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 180
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "environment",
+        "version",
+        "activeCount",
+        "totalCount",
+        "status",
+        "label",
+        "configMap",
+        "updatedByUid",
+        "updatedByEmail",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AutomationBlueprintDoc": {
+      "title": "AutomationBlueprintDoc",
+      "description": "Receita de automação multi-empresa do Hub de Automações (n8n, Make, Zapier, Typebot, WhatsApp IA, ERP/PIX) sem segredos brutos.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "name": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 120
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "providerCompany": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "platform": {
+          "type": "string",
+          "enum": [
+            "n8n",
+            "make",
+            "zapier",
+            "typebot",
+            "whatsapp_ai",
+            "crm_erp",
+            "billing_pix",
+            "webhook_https"
+          ]
+        },
+        "category": {
+          "type": "string",
+          "enum": [
+            "atendimento",
+            "crm_vendas",
+            "financeiro",
+            "erp_ops",
+            "integracoes",
+            "operacoes"
+          ]
+        },
+        "triggerEvent": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "webhookHost": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "scope": {
+          "type": "string",
+          "enum": ["all_tenants", "selected_tenants"]
+        },
+        "targetTenantIds": {
+          "type": "array",
+          "description": "Lista limitada (máx. 100) de tenant IDs quando scope=selected_tenants."
+        },
+        "deployedCount": {
+          "type": "number"
+        },
+        "autoProvisionNewTenants": {
+          "type": "boolean"
+        },
+        "offerTier": {
+          "type": "string",
+          "enum": ["incluso", "addon_pro", "enterprise"]
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "createdByUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "description",
+        "providerCompany",
+        "platform",
+        "category",
+        "triggerEvent",
+        "webhookHost",
+        "scope",
+        "targetTenantIds",
+        "deployedCount",
+        "autoProvisionNewTenants",
+        "offerTier",
+        "enabled",
+        "createdByUid",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -444,6 +640,14 @@
     "/gatewaySettings/{gatewayId}": {
       "schema": { "$ref": "#/entities/GatewayConfigDoc" },
       "description": "Preferências não-sensíveis dos gateways Stripe e Mercado Pago."
+    },
+    "/adminControlSnapshots/{snapshotId}": {
+      "schema": { "$ref": "#/entities/AdminControlSnapshot" },
+      "description": "Snapshots operacionais sem segredos (produção, alertas, hub de automações, túnel e telemetria) restritos a Super Admins."
+    },
+    "/automationBlueprints/{blueprintId}": {
+      "schema": { "$ref": "#/entities/AutomationBlueprintDoc" },
+      "description": "Catálogo de automações multi-empresa (n8n, Make, Zapier, Typebot, IA, ERP/PIX) sincronizado na nuvem pelo Super Admin."
     }
   }
 }

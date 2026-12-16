@@ -53,6 +53,7 @@ export interface SidebarSearchOutput {
 
 export const SIDEBAR_NAV_KEYWORDS: Record<string, string[]> = {
   dashboard_ia: ['painel', 'inicio', 'home', 'metricas', 'kpi', 'resumo', 'treino', 'ia'],
+  adestrar_mascote: ['adestrar', 'mascote', 'treinar', 'livros', 'arquivos', 'pdf', 'sites', 'textos', 'comandar', 'vendas', 'closer', 'objecoes', 'arena', 'conversao', 'pix', 'caixa'],
   editor_agente: ['agente', 'estudio', 'bot', 'prompt', 'mascote', 'empresa', 'local', 'cep', 'cidade', 'conhecimento'],
   followup: ['follow-up', 'retorno', 'cadencia', 'lembrete', 'recuperacao', 'reengajamento'],
   campanhas: ['disparo', 'broadcast', 'massa', 'envio', 'lista', 'campanha'],

@@ -187,6 +187,76 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidAdminControlSnapshot(data) {
+      return data.keys().hasAll([
+          'id', 'kind', 'environment', 'version', 'activeCount', 'totalCount',
+          'status', 'label', 'configMap', 'updatedByUid', 'updatedByEmail',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'kind', 'environment', 'version', 'activeCount', 'totalCount',
+          'status', 'label', 'configMap', 'updatedByUid', 'updatedByEmail',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.id in [
+          'production_config', 'license_tunnel_public', 'alert_rules_summary',
+          'automation_hub_summary', 'telemetry_summary'
+        ] &&
+        data.kind == data.id &&
+        data.environment in ['production', 'staging', 'maintenance'] &&
+        data.version is int && data.version >= 1 && data.version <= 1000000 &&
+        data.activeCount is int && data.activeCount >= 0 && data.activeCount <= 100000 &&
+        data.totalCount is int && data.totalCount >= 0 && data.totalCount <= 100000 &&
+        data.status in ['synced', 'degraded', 'paused'] &&
+        isValidString(data.label, 1, 160) &&
+        data.configMap is map && data.configMap.size() <= 40 &&
+        isValidId(data.updatedByUid) &&
+        data.updatedByUid == request.auth.uid &&
+        isValidString(data.updatedByEmail, 5, 180) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAutomationBlueprint(data) {
+      return data.keys().hasAll([
+          'id', 'name', 'description', 'providerCompany', 'platform', 'category',
+          'triggerEvent', 'webhookHost', 'scope', 'targetTenantIds', 'deployedCount',
+          'autoProvisionNewTenants', 'offerTier', 'enabled', 'createdByUid',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'name', 'description', 'providerCompany', 'platform', 'category',
+          'triggerEvent', 'webhookHost', 'scope', 'targetTenantIds', 'deployedCount',
+          'autoProvisionNewTenants', 'offerTier', 'enabled', 'createdByUid',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidString(data.name, 3, 120) &&
+        isValidString(data.description, 0, 400) &&
+        isValidString(data.providerCompany, 2, 120) &&
+        data.platform in [
+          'n8n', 'make', 'zapier', 'typebot', 'whatsapp_ai',
+          'crm_erp', 'billing_pix', 'webhook_https'
+        ] &&
+        data.category in [
+          'atendimento', 'crm_vendas', 'financeiro', 'erp_ops',
+          'integracoes', 'operacoes'
+        ] &&
+        isValidString(data.triggerEvent, 2, 80) &&
+        isValidString(data.webhookHost, 2, 120) &&
+        data.scope in ['all_tenants', 'selected_tenants'] &&
+        data.targetTenantIds is list &&
+        data.targetTenantIds.size() <= 100 &&
+        (data.targetTenantIds.size() == 0 || isValidId(data.targetTenantIds[0])) &&
+        data.deployedCount is int && data.deployedCount >= 0 && data.deployedCount <= 10000 &&
+        data.autoProvisionNewTenants is bool &&
+        data.offerTier in ['incluso', 'addon_pro', 'enterprise'] &&
+        data.enabled is bool &&
+        isValidId(data.createdByUid) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     // --- /users/{userId} ---
     match /users/{userId} {
       allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
@@ -403,6 +473,66 @@ service cloud.firestore {
         ]);
 
       allow delete: if isAdmin() && isValidId(gatewayId);
+    }
+
+    // --- /adminControlSnapshots/{snapshotId} ---
+    match /adminControlSnapshots/{snapshotId} {
+      allow get: if isValidId(snapshotId) && isAdmin();
+      allow list: if isAdmin();
+
+      allow create: if isVerifiedUser() &&
+        isValidId(snapshotId) &&
+        isValidAdminControlSnapshot(incoming()) &&
+        incoming().id == snapshotId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isAdmin();
+
+      allow update: if isVerifiedUser() &&
+        isValidId(snapshotId) &&
+        isValidAdminControlSnapshot(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().kind == existing().kind &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'environment', 'version', 'activeCount', 'totalCount', 'status',
+          'label', 'configMap', 'updatedByUid', 'updatedByEmail', 'updatedAt'
+        ]) &&
+        isAdmin();
+
+      allow delete: if isValidId(snapshotId) && isAdmin();
+    }
+
+    // --- /automationBlueprints/{blueprintId} ---
+    match /automationBlueprints/{blueprintId} {
+      allow get: if isValidId(blueprintId) && isAdmin();
+      allow list: if isAdmin();
+
+      allow create: if isVerifiedUser() &&
+        isValidId(blueprintId) &&
+        isValidAutomationBlueprint(incoming()) &&
+        incoming().id == blueprintId &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isAdmin();
+
+      allow update: if isVerifiedUser() &&
+        isValidId(blueprintId) &&
+        isValidAutomationBlueprint(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'description', 'providerCompany', 'platform', 'category',
+          'triggerEvent', 'webhookHost', 'scope', 'targetTenantIds', 'deployedCount',
+          'autoProvisionNewTenants', 'offerTier', 'enabled', 'updatedAt'
+        ]) &&
+        isAdmin();
+
+      allow delete: if isValidId(blueprintId) && isAdmin();
     }
   }
 }

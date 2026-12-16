@@ -2125,5 +2125,828 @@ export async function deleteAdminEnvVarApi(
   return parseJson(res);
 }
 
+export interface LicenseTunnelSnapshotResponse {
+  config: import('../shared/licenseTunnel').LicenseTunnelPublicConfig;
+  machines: import('../shared/licenseTunnel').CompanyLicenseMachine[];
+  lastProbe: import('../shared/licenseTunnel').LicenseTunnelProbeResult | null;
+  localRuntime: {
+    hostname: string;
+    platform: string;
+    port: number;
+    licenseOnlyMode: boolean;
+  };
+}
+
+export async function fetchLicenseTunnelConfigApi(): Promise<LicenseTunnelSnapshotResponse> {
+  const res = await authFetch('/api/admin/license-tunnel/config');
+  return parseJson<LicenseTunnelSnapshotResponse>(res);
+}
+
+export async function saveLicenseTunnelConfigApi(payload: {
+  enabled?: boolean;
+  hostMode?: import('../shared/licenseTunnel').LicenseNodeHostMode;
+  deployProvider?: import('../shared/licenseDeployProviders').LicenseDeployProviderId;
+  subdomain?: string;
+  tunnelAuthMode?: import('../shared/licenseTunnel').CloudflareTunnelAuthMode;
+  tunnelName?: string;
+  localPort?: number;
+  licenseOnlyMode?: boolean;
+  requireNodeToken?: boolean;
+  autoStopAfterValidation?: boolean;
+  repoUrl?: string;
+  syncSuperAdminUrl?: string;
+  activeMachineId?: string | null;
+  cloudflareTunnelToken?: string;
+  clearCloudflareToken?: boolean;
+}): Promise<LicenseTunnelSnapshotResponse> {
+  const res = await authFetch('/api/admin/license-tunnel/config', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson<LicenseTunnelSnapshotResponse>(res);
+}
+
+export async function rotateLicenseNodeTokenApi(): Promise<{
+  ok: true;
+  tokenPreview: string;
+  newTokenOnce: string;
+  snapshot: LicenseTunnelSnapshotResponse;
+}> {
+  const res = await authFetch('/api/admin/license-tunnel/token/rotate', {
+    method: 'POST',
+  });
+  return parseJson(res);
+}
+
+export async function addCompanyLicenseMachineApi(payload: {
+  label: string;
+  hostname?: string;
+  os: import('../shared/licenseTunnel').CompanyMachineOs;
+  role: 'primary' | 'backup' | 'ondemand';
+  localPort: number;
+  notes?: string;
+}): Promise<{
+  ok: true;
+  machine: import('../shared/licenseTunnel').CompanyLicenseMachine;
+  snapshot: LicenseTunnelSnapshotResponse;
+}> {
+  const res = await authFetch('/api/admin/license-tunnel/machines', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson(res);
+}
+
+export async function deleteCompanyLicenseMachineApi(machineId: string): Promise<{
+  deleted: boolean;
+  snapshot: LicenseTunnelSnapshotResponse;
+}> {
+  const res = await authFetch(`/api/admin/license-tunnel/machines/${encodeURIComponent(machineId)}`, {
+    method: 'DELETE',
+  });
+  return parseJson(res);
+}
+
+export async function probeLicenseTunnelSubdomainApi(subdomain?: string): Promise<{
+  probe: import('../shared/licenseTunnel').LicenseTunnelProbeResult;
+  snapshot: LicenseTunnelSnapshotResponse;
+}> {
+  const res = await authFetch('/api/admin/license-tunnel/probe', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(subdomain ? { subdomain } : {}),
+  });
+  return parseJson(res);
+}
+
+export async function downloadLicenseNodeScriptApi(
+  target: import('../shared/licenseDeployProviders').ExtendedLicenseScriptTarget,
+): Promise<{ filename: string; content: string; contentType: string }> {
+  const res = await authFetch(`/api/admin/license-tunnel/script?target=${encodeURIComponent(target)}`);
+  return parseJson(res);
+}
+
+export async function fetchInstaboxStatusApi(
+  live = true,
+): Promise<import('../shared/instabox').InstaboxStatusResponse> {
+  const res = await authFetch(`/api/admin/instabox/status?live=${live ? '1' : '0'}`);
+  return parseJson(res);
+}
+
+export async function startInstaboxMachineApi(payload?: {
+  machineId?: string;
+  machineName?: string;
+  autoStopAfterSec?: number;
+}): Promise<{
+  ok: true;
+  started: boolean;
+  action: 'start' | 'resume' | 'already_running';
+  machine: import('../shared/instabox').InstaboxMachineInfo;
+  durationMs: number;
+  status: import('../shared/instabox').InstaboxStatusResponse;
+}> {
+  const res = await authFetch('/api/admin/instabox/start', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload ?? {}),
+  });
+  return parseJson(res);
+}
+
+export async function stopInstaboxMachineApi(payload?: {
+  machineId?: string;
+  machineName?: string;
+  mode?: import('../shared/instabox').InstaboxShutdownMode;
+}): Promise<{
+  ok: true;
+  stopped: boolean;
+  action: 'stop' | 'suspend' | 'already_stopped';
+  machine: import('../shared/instabox').InstaboxMachineInfo;
+  durationMs: number;
+  status: import('../shared/instabox').InstaboxStatusResponse;
+}> {
+  const res = await authFetch('/api/admin/instabox/stop', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload ?? {}),
+  });
+  return parseJson(res);
+}
+
+export async function validateLicenseViaInstaboxApi(payload: {
+  licenseKey: string;
+  installSerial?: string;
+}): Promise<{
+  found: boolean;
+  serialVerified: boolean;
+  tenant: TenantRecord | null;
+  validation: LicenseValidationResult;
+  instabox: import('../shared/instabox').InstaboxLifecycleReceipt;
+  status: import('../shared/instabox').InstaboxStatusResponse;
+}> {
+  const res = await authFetch('/api/admin/instabox/validate-license', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson(res);
+}
+
+export async function fetchLicenseFleetAuditApi(): Promise<{
+  report: import('../shared/licenseFleetAudit').LicenseFleetAuditReport | null;
+  snapshot: LicenseTunnelSnapshotResponse;
+}> {
+  const res = await authFetch('/api/admin/license-tunnel/audit');
+  return parseJson(res);
+}
+
+export async function runLicenseFleetAuditApi(options?: {
+  liveProbe?: boolean;
+  liveInstabox?: boolean;
+}): Promise<{
+  report: import('../shared/licenseFleetAudit').LicenseFleetAuditReport;
+  snapshot: LicenseTunnelSnapshotResponse;
+}> {
+  const res = await authFetch('/api/admin/license-tunnel/audit', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(options ?? {}),
+  });
+  return parseJson(res);
+}
+
+// =========================================================================
+// Production Environment Control Center APIs
+// =========================================================================
+export interface ProductionControlSnapshotResponse {
+  config: import('../shared/productionControl').ProductionControlConfig;
+  publicStatus: import('../shared/productionControl').PublicProductionStatus;
+  metrics: import('../shared/productionControl').ProductionRuntimeMetrics;
+  readiness: import('../shared/productionControl').ProductionReadinessReport;
+  auditLog: import('../shared/productionControl').ProductionChangeEvent[];
+  backups: import('../shared/productionControl').ProductionBackupRecord[];
+}
+
+export async function fetchPublicProductionStatusApi(): Promise<
+  import('../shared/productionControl').PublicProductionStatus
+> {
+  const res = await fetch('/api/production/status');
+  return parseJson(res);
+}
+
+export async function fetchAdminProductionStateApi(): Promise<ProductionControlSnapshotResponse> {
+  const res = await authFetch('/api/admin/production/state');
+  return parseJson(res);
+}
+
+export async function saveAdminProductionConfigApi(
+  patch: Partial<import('../shared/productionControl').ProductionControlConfig>,
+): Promise<ProductionControlSnapshotResponse> {
+  const res = await authFetch('/api/admin/production/config', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(patch),
+  });
+  return parseJson(res);
+}
+
+export async function toggleAdminMaintenanceModeApi(payload: {
+  maintenanceMode: boolean;
+  maintenanceTitle?: string;
+  maintenanceMessage?: string;
+  maintenanceEta?: string;
+}): Promise<ProductionControlSnapshotResponse> {
+  const res = await authFetch('/api/admin/production/maintenance', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson(res);
+}
+
+export async function updateAdminKillSwitchesApi(
+  payload:
+    | { preset: 'restore_all' | 'emergency_pause_outbound' }
+    | Partial<
+        Record<import('../shared/productionControl').ProductionSubsystemKey, boolean>
+      >,
+): Promise<ProductionControlSnapshotResponse> {
+  const res = await authFetch('/api/admin/production/kill-switches', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson(res);
+}
+
+export async function createAdminProductionBackupApi(): Promise<{
+  record: import('../shared/productionControl').ProductionBackupRecord;
+  snapshot: ProductionControlSnapshotResponse;
+}> {
+  const res = await authFetch('/api/admin/production/backup', {
+    method: 'POST',
+  });
+  return parseJson(res);
+}
+
+export async function downloadAdminProductionBackupApi(filename: string): Promise<void> {
+  const res = await authFetch(`/api/admin/production/backups/${encodeURIComponent(filename)}`);
+  if (!res.ok) {
+    const errBody = await res.json().catch(() => ({ error: 'Falha ao baixar backup.' }));
+    throw new Error(
+      typeof (errBody as { error?: string }).error === 'string'
+        ? (errBody as { error: string }).error
+        : 'Falha ao baixar backup.',
+    );
+  }
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+export async function resetAdminProductionDefaultsApi(): Promise<ProductionControlSnapshotResponse> {
+  const res = await authFetch('/api/admin/production/reset-defaults', {
+    method: 'POST',
+  });
+  return parseJson(res);
+}
+
+// =========================================================================
+// Super Admin Operational Toolkit APIs
+// =========================================================================
+export async function fetchAdminToolsDiagnosticsApi(): Promise<
+  import('../shared/adminTools').AdminDiagnosticsSnapshot
+> {
+  const res = await authFetch('/api/admin/tools/diagnostics');
+  return parseJson(res);
+}
+
+export async function runBulkLicenseToolApi(
+  payload: import('../shared/adminTools').BulkLicenseOperationInput,
+): Promise<{
+  ok: true;
+  dryRun: boolean;
+  appliedCount: number;
+  plan: import('../shared/adminTools').BulkLicensePlanResult;
+}> {
+  const res = await authFetch('/api/admin/tools/bulk-licenses', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson(res);
+}
+
+export async function downloadAdminExportApi(
+  dataset: 'tenants_csv' | 'billing_csv' | 'executive_json',
+): Promise<string> {
+  const res = await authFetch(`/api/admin/tools/export/${encodeURIComponent(dataset)}`);
+  if (!res.ok) {
+    const errBody = await res.json().catch(() => ({ error: 'Falha ao exportar relatório.' }));
+    throw new Error(
+      typeof (errBody as { error?: string }).error === 'string'
+        ? (errBody as { error: string }).error
+        : 'Falha ao exportar relatório.',
+    );
+  }
+  const disp = res.headers.get('content-disposition') || '';
+  const match = disp.match(/filename="([^"]+)"/);
+  const filename = match?.[1] || `zapsaas-${dataset}.${dataset.endsWith('json') ? 'json' : 'csv'}`;
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+  return filename;
+}
+
+export async function runAdminCleanupToolApi(payload: {
+  action: import('../shared/adminTools').AdminCleanupAction;
+  keepLatest?: number;
+  keepPerTenant?: number;
+}): Promise<{
+  ok: true;
+  action: import('../shared/adminTools').AdminCleanupAction;
+  summary: string;
+  removedCount: number;
+  reclaimedBytes: number;
+  diagnostics: import('../shared/adminTools').AdminDiagnosticsSnapshot;
+}> {
+  const res = await authFetch('/api/admin/tools/cleanup', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson(res);
+}
+
+export async function generateAdminSecretApi(
+  preset: import('../shared/adminTools').AdminSecretPreset,
+): Promise<{
+  preset: import('../shared/adminTools').AdminSecretPreset;
+  secret: string;
+  entropyBits: number;
+  generatedAt: string;
+}> {
+  const res = await authFetch('/api/admin/tools/generate-secret', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ preset }),
+  });
+  return parseJson(res);
+}
+
+// =========================================================================
+// Global Telemetry Center APIs
+// =========================================================================
+export async function fetchGlobalTelemetrySnapshotApi(
+  liveInstabox = false,
+): Promise<import('../shared/globalTelemetry').GlobalTelemetrySnapshot> {
+  const res = await authFetch(
+    `/api/admin/telemetry/global?liveInstabox=${liveInstabox ? '1' : '0'}`,
+  );
+  return parseJson(res);
+}
+
+export async function resetGlobalHttpTelemetryApi(): Promise<
+  import('../shared/globalTelemetry').GlobalTelemetrySnapshot
+> {
+  const res = await authFetch('/api/admin/telemetry/reset-http', {
+    method: 'POST',
+  });
+  return parseJson(res);
+}
+
+// =========================================================================
+// Active Alerts & Multi-Company Automation Hub APIs
+// =========================================================================
+export async function fetchAutomationAlertsStateApi(): Promise<
+  import('../shared/automationAlertsHub').AutomationAlertsHubState
+> {
+  const res = await authFetch('/api/admin/automations-alerts/state');
+  return parseJson(res);
+}
+
+export async function updateAutomationAlertsSettingsApi(payload: {
+  techCompanyName?: string;
+  autoEvaluateEnabled?: boolean;
+}): Promise<import('../shared/automationAlertsHub').AutomationAlertsHubState> {
+  const res = await authFetch('/api/admin/automations-alerts/settings', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson(res);
+}
+
+export async function createAlertChannelApi(payload: {
+  name: string;
+  platform: import('../shared/automationAlertsHub').AlertChannelPlatform;
+  endpointUrl: string;
+  minSeverity?: import('../shared/automationAlertsHub').AlertSeverity;
+  secret?: string;
+  enabled?: boolean;
+}): Promise<{
+  channel: import('../shared/automationAlertsHub').AlertChannelRecord;
+  state: import('../shared/automationAlertsHub').AutomationAlertsHubState;
+}> {
+  const res = await authFetch('/api/admin/automations-alerts/channels', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson(res);
+}
+
+export async function updateAlertChannelApi(
+  id: string,
+  payload: {
+    name?: string;
+    enabled?: boolean;
+    minSeverity?: import('../shared/automationAlertsHub').AlertSeverity;
+    endpointUrl?: string;
+    secret?: string;
+    clearSecret?: boolean;
+  },
+): Promise<{
+  channel: import('../shared/automationAlertsHub').AlertChannelRecord;
+  state: import('../shared/automationAlertsHub').AutomationAlertsHubState;
+}> {
+  const res = await authFetch(`/api/admin/automations-alerts/channels/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson(res);
+}
+
+export async function deleteAlertChannelApi(id: string): Promise<{
+  ok: true;
+  state: import('../shared/automationAlertsHub').AutomationAlertsHubState;
+}> {
+  const res = await authFetch(`/api/admin/automations-alerts/channels/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+  return parseJson(res);
+}
+
+export async function testAlertChannelApi(id: string): Promise<{
+  channel: import('../shared/automationAlertsHub').AlertChannelRecord;
+  delivery: import('../shared/automationAlertsHub').AlertDeliveryLogItem;
+  state: import('../shared/automationAlertsHub').AutomationAlertsHubState;
+}> {
+  const res = await authFetch(
+    `/api/admin/automations-alerts/channels/${encodeURIComponent(id)}/test`,
+    { method: 'POST' },
+  );
+  return parseJson(res);
+}
+
+export async function updateAlertRuleApi(
+  id: string,
+  payload: {
+    enabled?: boolean;
+    threshold?: number;
+    cooldownMinutes?: number;
+    severity?: import('../shared/automationAlertsHub').AlertSeverity;
+  },
+): Promise<{
+  rule: import('../shared/automationAlertsHub').AlertRuleRecord;
+  state: import('../shared/automationAlertsHub').AutomationAlertsHubState;
+}> {
+  const res = await authFetch(`/api/admin/automations-alerts/rules/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson(res);
+}
+
+export async function evaluateActiveAlertsApi(dryRun = false): Promise<{
+  evaluatedAt: string;
+  findings: import('../shared/automationAlertsHub').EvaluatedAlertFinding[];
+  dispatchedCount: number;
+  deliveries: import('../shared/automationAlertsHub').AlertDeliveryLogItem[];
+  state: import('../shared/automationAlertsHub').AutomationAlertsHubState;
+}> {
+  const res = await authFetch('/api/admin/automations-alerts/evaluate', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ dryRun }),
+  });
+  return parseJson(res);
+}
+
+export async function createAutomationBlueprintApi(payload: {
+  name: string;
+  description: string;
+  providerCompany?: string;
+  platform: import('../shared/automationAlertsHub').AutomationPlatformId;
+  category: import('../shared/automationAlertsHub').AutomationCategoryId;
+  triggerEvent: string;
+  endpointUrl: string;
+  scope?: import('../shared/automationAlertsHub').AutomationScope;
+  targetTenantIds?: string[];
+  autoProvisionNewTenants?: boolean;
+  offerTier?: import('../shared/automationAlertsHub').AutomationOfferTier;
+  secret?: string;
+  enabled?: boolean;
+}): Promise<{
+  blueprint: import('../shared/automationAlertsHub').AutomationHubBlueprint;
+  state: import('../shared/automationAlertsHub').AutomationAlertsHubState;
+}> {
+  const res = await authFetch('/api/admin/automations-alerts/blueprints', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson(res);
+}
+
+export async function updateAutomationBlueprintApi(
+  id: string,
+  payload: {
+    name?: string;
+    description?: string;
+    providerCompany?: string;
+    endpointUrl?: string;
+    triggerEvent?: string;
+    scope?: import('../shared/automationAlertsHub').AutomationScope;
+    targetTenantIds?: string[];
+    autoProvisionNewTenants?: boolean;
+    offerTier?: import('../shared/automationAlertsHub').AutomationOfferTier;
+    enabled?: boolean;
+    secret?: string;
+    clearSecret?: boolean;
+  },
+): Promise<{
+  blueprint: import('../shared/automationAlertsHub').AutomationHubBlueprint;
+  state: import('../shared/automationAlertsHub').AutomationAlertsHubState;
+}> {
+  const res = await authFetch(
+    `/api/admin/automations-alerts/blueprints/${encodeURIComponent(id)}`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    },
+  );
+  return parseJson(res);
+}
+
+export async function deleteAutomationBlueprintApi(id: string): Promise<{
+  ok: true;
+  state: import('../shared/automationAlertsHub').AutomationAlertsHubState;
+}> {
+  const res = await authFetch(
+    `/api/admin/automations-alerts/blueprints/${encodeURIComponent(id)}`,
+    { method: 'DELETE' },
+  );
+  return parseJson(res);
+}
+
+export async function deployAutomationBlueprintApi(
+  id: string,
+  payload?: { forceAllTenants?: boolean; targetTenantIds?: string[] },
+): Promise<{
+  blueprint: import('../shared/automationAlertsHub').AutomationHubBlueprint;
+  deployedCount: number;
+  tenantNames: string[];
+  state: import('../shared/automationAlertsHub').AutomationAlertsHubState;
+}> {
+  const res = await authFetch(
+    `/api/admin/automations-alerts/blueprints/${encodeURIComponent(id)}/deploy`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload ?? {}),
+    },
+  );
+  return parseJson(res);
+}
+
+export async function testAutomationBlueprintApi(id: string): Promise<{
+  blueprint: import('../shared/automationAlertsHub').AutomationHubBlueprint;
+  delivery: import('../shared/automationAlertsHub').AlertDeliveryLogItem;
+  state: import('../shared/automationAlertsHub').AutomationAlertsHubState;
+}> {
+  const res = await authFetch(
+    `/api/admin/automations-alerts/blueprints/${encodeURIComponent(id)}/test`,
+    { method: 'POST' },
+  );
+  return parseJson(res);
+}
+
+export async function fetchCloudSyncBundleApi(): Promise<{
+  generatedAt: string;
+  snapshots: import('../shared/automationAlertsHub').CloudControlSnapshotPayload[];
+  blueprints: import('../shared/automationAlertsHub').CloudAutomationBlueprintPayload[];
+}> {
+  const res = await authFetch('/api/admin/automations-alerts/cloud-sync-bundle');
+  return parseJson(res);
+}
+
+// =========================================================================
+// Tenant Mascot Sales Trainer & Conversion Brain APIs
+// =========================================================================
+export type MascotBrainResponse = {
+  brain: import('../shared/mascotSalesBrain').TenantMascotSalesBrain;
+  readiness: import('../shared/mascotSalesBrain').MascotReadinessReport;
+};
+
+export async function fetchMascotBrainApi(): Promise<MascotBrainResponse> {
+  const res = await authFetch('/api/mascot-brain');
+  return parseJson(res);
+}
+
+export async function updateMascotProfileApi(
+  patch: Partial<import('../shared/mascotSalesBrain').MascotSalesProfile>,
+): Promise<MascotBrainResponse> {
+  const res = await authFetch('/api/mascot-brain/profile', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(patch),
+  });
+  return parseJson(res);
+}
+
+export async function addMascotCommandApi(payload: {
+  commandText: string;
+  priority?: import('../shared/mascotSalesBrain').MascotCommandPriority;
+  category?: import('../shared/mascotSalesBrain').MascotCommandCategory;
+}): Promise<
+  MascotBrainResponse & { command: import('../shared/mascotSalesBrain').MascotDirectCommand }
+> {
+  const res = await authFetch('/api/mascot-brain/commands', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson(res);
+}
+
+export async function updateMascotCommandApi(
+  id: string,
+  patch: {
+    active?: boolean;
+    priority?: import('../shared/mascotSalesBrain').MascotCommandPriority;
+    commandText?: string;
+  },
+): Promise<MascotBrainResponse> {
+  const res = await authFetch(`/api/mascot-brain/commands/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(patch),
+  });
+  return parseJson(res);
+}
+
+export async function deleteMascotCommandApi(id: string): Promise<MascotBrainResponse> {
+  const res = await authFetch(`/api/mascot-brain/commands/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+  return parseJson(res);
+}
+
+export async function addMascotTextMaterialApi(payload: {
+  presetId?: string;
+  title?: string;
+  type?: import('../shared/mascotSalesBrain').TrainingMaterialType;
+  summary?: string;
+  content?: string;
+}): Promise<
+  MascotBrainResponse & { material: import('../shared/mascotSalesBrain').MascotTrainingMaterial }
+> {
+  const res = await authFetch('/api/mascot-brain/materials/text', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson(res);
+}
+
+export async function uploadMascotFileMaterialApi(payload: {
+  fileName: string;
+  mimeType?: string;
+  base64Content: string;
+  title?: string;
+  type?: import('../shared/mascotSalesBrain').TrainingMaterialType;
+}): Promise<
+  MascotBrainResponse & { material: import('../shared/mascotSalesBrain').MascotTrainingMaterial }
+> {
+  const res = await authFetch('/api/mascot-brain/materials/file', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson(res);
+}
+
+export async function ingestMascotUrlMaterialApi(payload: {
+  url: string;
+  title?: string;
+  type?: import('../shared/mascotSalesBrain').TrainingMaterialType;
+}): Promise<
+  MascotBrainResponse & { material: import('../shared/mascotSalesBrain').MascotTrainingMaterial }
+> {
+  const res = await authFetch('/api/mascot-brain/materials/url', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson(res);
+}
+
+export async function toggleMascotMaterialApi(
+  id: string,
+  enabled: boolean,
+): Promise<MascotBrainResponse> {
+  const res = await authFetch(`/api/mascot-brain/materials/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ enabled }),
+  });
+  return parseJson(res);
+}
+
+export async function deleteMascotMaterialApi(id: string): Promise<MascotBrainResponse> {
+  const res = await authFetch(`/api/mascot-brain/materials/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+  return parseJson(res);
+}
+
+export async function addMascotObjectionApi(payload: {
+  triggerPhrase: string;
+  triggerKeywords?: string[];
+  winningResponse: string;
+  closingQuestion?: string;
+}): Promise<
+  MascotBrainResponse & { objection: import('../shared/mascotSalesBrain').SalesObjectionPlaybook }
+> {
+  const res = await authFetch('/api/mascot-brain/objections', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson(res);
+}
+
+export async function toggleMascotObjectionApi(
+  id: string,
+  enabled: boolean,
+): Promise<MascotBrainResponse> {
+  const res = await authFetch(`/api/mascot-brain/objections/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ enabled }),
+  });
+  return parseJson(res);
+}
+
+export async function deleteMascotObjectionApi(id: string): Promise<MascotBrainResponse> {
+  const res = await authFetch(`/api/mascot-brain/objections/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+  return parseJson(res);
+}
+
+export async function runMascotSparringApi(payload: {
+  buyerMessage: string;
+  buyerName?: string;
+}): Promise<
+  MascotBrainResponse & { turn: import('../shared/mascotSalesBrain').SparringTurnRecord }
+> {
+  const res = await authFetch('/api/mascot-brain/sparring', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson(res);
+}
+
+export async function clearMascotSparringApi(): Promise<MascotBrainResponse> {
+  const res = await authFetch('/api/mascot-brain/sparring', {
+    method: 'DELETE',
+  });
+  return parseJson(res);
+}
+
+
+
+
+
 
 

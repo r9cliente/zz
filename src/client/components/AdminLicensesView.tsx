@@ -6,6 +6,7 @@ import {
   Bot,
   Check,
   CheckCheck,
+  Cloud,
   Copy,
   Cpu,
   CreditCard,
@@ -26,9 +27,12 @@ import {
   Server,
   ShieldAlert,
   ShieldCheck,
+  SlidersHorizontal,
   Trash2,
   TrendingUp,
   Wifi,
+  Workflow,
+  Wrench,
   X,
 } from 'lucide-react';
 import { MascotDuo } from './BrandMascots';
@@ -66,6 +70,11 @@ import { AdminAiCommandCenter } from './AdminAiCommandCenter';
 import { AdminSiteAnalyticsPanel } from './AdminSiteAnalyticsPanel';
 import { AdminStudioSuite } from './AdminStudioSuite';
 import { AdminEnvConfigPanel } from './AdminEnvConfigPanel';
+import { AdminLicenseTunnelPanel } from './AdminLicenseTunnelPanel';
+import { AdminProductionControlPanel } from './AdminProductionControlPanel';
+import { AdminToolsPanel } from './AdminToolsPanel';
+import { AdminGlobalTelemetryPanel } from './AdminGlobalTelemetryPanel';
+import { AdminAutomationsAlertsPanel } from './AdminAutomationsAlertsPanel';
 import {
   CompanyIntelligenceFields,
   createEmptyCompanyIntelligenceDraft,
@@ -98,10 +107,15 @@ import {
 } from '../../shared/adminNotifications';
 
 type AdminTabKey =
+  | 'global_telemetry'
+  | 'automations_alerts'
+  | 'production'
+  | 'admin_tools'
   | 'ai_command'
   | 'studio'
   | 'analytics'
   | 'tenants'
+  | 'license_tunnel'
   | 'mrr'
   | 'gateways'
   | 'comissoes'
@@ -1064,10 +1078,15 @@ export function AdminLicensesView({
       <div className="bg-white border border-slate-200/90 rounded-2xl p-1.5 shadow-xs flex flex-wrap items-center gap-1">
         {(
           [
+            { key: 'global_telemetry', label: 'Telemetria Geral', icon: Radar, count: 0 },
+            { key: 'automations_alerts', label: 'Automações & Alertas', icon: Workflow, count: 0 },
+            { key: 'production', label: 'Ambiente de Produção', icon: SlidersHorizontal, count: 0 },
+            { key: 'admin_tools', label: 'Ferramentas Admin', icon: Wrench, count: 0 },
             { key: 'ai_command', label: 'Central IA (Comando)', icon: Cpu, count: pendingAiCount },
             { key: 'studio', label: 'Studio, Deploy & VPS', icon: Rocket, count: 0 },
             { key: 'analytics', label: 'Métricas do Site', icon: BarChart3, count: 0 },
             { key: 'tenants', label: 'Tenants & Licenças', icon: ShieldCheck, count: tenants.length },
+            { key: 'license_tunnel', label: 'Tunnel & Servidor (Licenças)', icon: Cloud, count: 0 },
             { key: 'mrr', label: 'Faturamento (MRR)', icon: TrendingUp, count: 0 },
             { key: 'gateways', label: 'Gateways (Stripe & MP)', icon: CreditCard, count: 0 },
             { key: 'comissoes', label: 'Comissões & Parceiros', icon: Handshake, count: 0 },
@@ -1103,6 +1122,29 @@ export function AdminLicensesView({
           );
         })}
       </div>
+
+      {activeTab === 'global_telemetry' && (
+        <AdminGlobalTelemetryPanel
+          onOpenAdminTab={(tab) => setActiveTab(tab)}
+        />
+      )}
+
+      {activeTab === 'automations_alerts' && (
+        <AdminAutomationsAlertsPanel tenants={tenants} />
+      )}
+
+      {activeTab === 'production' && (
+        <AdminProductionControlPanel
+          onOpenAdminTab={(tab) => setActiveTab(tab)}
+        />
+      )}
+
+      {activeTab === 'admin_tools' && (
+        <AdminToolsPanel
+          tenants={tenants}
+          onDataChanged={onRefreshState}
+        />
+      )}
 
       {activeTab === 'ai_command' && superAdminAi && superAdminDiagnostics && (
         <AdminAiCommandCenter
@@ -1204,6 +1246,13 @@ export function AdminLicensesView({
 
       {activeTab === 'env_config' && (
         <AdminEnvConfigPanel onEnvChanged={onRefreshState} />
+      )}
+
+      {activeTab === 'license_tunnel' && (
+        <AdminLicenseTunnelPanel
+          sampleLicenseKey={tenants[0]?.licenseKey}
+          onOpenEnvTab={() => setActiveTab('env_config')}
+        />
       )}
 
       {activeTab === 'tenants' && (

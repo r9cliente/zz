@@ -184,7 +184,7 @@
       "pixWebhookConfig": {
         "enabled": true,
         "provider": "efi",
-        "maskedSecret": "pixwh_d8••••••••6efb",
+        "maskedSecret": "pixwh_ea••••••••2dbf",
         "secretConfigured": true,
         "autoMarkInvoicePaid": true,
         "autoMoveLeadToClosed": true,
@@ -421,7 +421,7 @@
         ],
         "mcp": {
           "enabled": true,
-          "tokenMasked": "mcp_live••••45c7",
+          "tokenMasked": "mcp_live••••52e7",
           "allowedTools": [
             "list_conversations",
             "read_messages",
@@ -502,12 +502,13 @@
             "scheduledAtIso": "2026-12-15T14:30:00",
             "timezone": "America/Sao_Paulo",
             "throttleDelaySec": 8,
-            "status": "agendada",
+            "status": "concluida",
             "createdAt": "2026-12-13T14:10:00.866Z",
             "totalTargeted": 0,
             "sentCount": 0,
             "deliveredCount": 0,
-            "recipientLogs": []
+            "recipientLogs": [],
+            "dispatchedAt": "2026-12-15T23:23:38.591Z"
           },
           {
             "id": "camp-done-1-ecommerce",
@@ -2048,22 +2049,22 @@
     ],
     "actions": [
       {
-        "id": "act_grace_tenant_solar_sul_carencia",
-        "fingerprint": "grace:tenant-solar-sul:carencia",
-        "category": "churn_prevention",
+        "id": "act_suspend_tenant_solar_sul_expirada",
+        "fingerprint": "suspend:tenant-solar-sul:expirada",
+        "category": "compliance",
         "severity": "critico",
-        "title": "Proteger MRR de Solar Sul Engenharia (R$ 197,00/mês)",
-        "rationale": "Solar Sul Engenharia entrou em carência. Estender carência inteligente de 48h evita interrupção abrupta do atendimento enquanto o pagamento compensa.",
-        "suggestedNextStep": "Estender carência segura (+48h) e registrar alerta preventivo.",
+        "title": "Suspender licença expirada — Solar Sul Engenharia",
+        "rationale": "Solar Sul Engenharia está com a licença expirada (Licença expirada após término da carência. Renove para liberar envios e IA.). Suspender impede consumo extra de API até regularização.",
+        "suggestedNextStep": "Suspender licença e disparar link de renovação imediata.",
         "impactBRL": 197,
-        "confidencePercent": 94,
+        "confidencePercent": 97,
         "tenantId": "tenant-solar-sul",
         "tenantName": "Solar Sul Engenharia",
-        "mandateId": "auto_grace_vip",
-        "executionKind": "extend_grace",
-        "requiresApproval": false,
+        "mandateId": "compliance_suspend_expired",
+        "executionKind": "suspend_tenant",
+        "requiresApproval": true,
         "status": "pendente",
-        "createdAt": "2026-12-14T23:08:26.333Z"
+        "createdAt": "2026-12-16T00:51:53.210Z"
       },
       {
         "id": "act_watchdog_tenant_loja_bot_principal_teste_0852_off",
@@ -2081,7 +2082,7 @@
         "executionKind": "send_heartbeat_check",
         "requiresApproval": false,
         "status": "pendente",
-        "createdAt": "2026-12-14T23:08:26.333Z"
+        "createdAt": "2026-12-16T00:51:53.210Z"
       },
       {
         "id": "act_watchdog_tenant_horizonte_imoveis_hb",
@@ -2099,7 +2100,7 @@
         "executionKind": "send_heartbeat_check",
         "requiresApproval": false,
         "status": "pendente",
-        "createdAt": "2026-12-14T23:08:26.333Z"
+        "createdAt": "2026-12-16T00:51:53.210Z"
       },
       {
         "id": "act_watchdog_tenant_loja_viva_hb",
@@ -2117,7 +2118,7 @@
         "executionKind": "send_heartbeat_check",
         "requiresApproval": false,
         "status": "pendente",
-        "createdAt": "2026-12-14T23:08:26.333Z"
+        "createdAt": "2026-12-16T00:51:53.210Z"
       },
       {
         "id": "act_watchdog_tenant_odonto_prime_hb",
@@ -2135,25 +2136,7 @@
         "executionKind": "send_heartbeat_check",
         "requiresApproval": false,
         "status": "pendente",
-        "createdAt": "2026-12-14T23:08:26.333Z"
-      },
-      {
-        "id": "act_watchdog_tenant_solar_sul_hb",
-        "fingerprint": "watchdog:tenant-solar-sul:hb",
-        "category": "stability",
-        "severity": "atencao",
-        "title": "Diagnóstico de estabilidade — Solar Sul Engenharia",
-        "rationale": "Solar Sul Engenharia não envia heartbeat há mais de 24h.",
-        "suggestedNextStep": "Executar pulso de diagnóstico & telemetria no agente.",
-        "impactBRL": 197,
-        "confidencePercent": 93,
-        "tenantId": "tenant-solar-sul",
-        "tenantName": "Solar Sul Engenharia",
-        "mandateId": "health_heartbeat_watchdog",
-        "executionKind": "send_heartbeat_check",
-        "requiresApproval": false,
-        "status": "pendente",
-        "createdAt": "2026-12-14T23:08:26.333Z"
+        "createdAt": "2026-12-16T00:51:53.210Z"
       },
       {
         "id": "act_watchdog_tenant_autoveloce_hb",
@@ -2171,7 +2154,7 @@
         "executionKind": "send_heartbeat_check",
         "requiresApproval": false,
         "status": "pendente",
-        "createdAt": "2026-12-14T23:08:26.333Z"
+        "createdAt": "2026-12-16T00:51:53.210Z"
       },
       {
         "id": "act_trial_convert_tenant_autoveloce",
@@ -2179,7 +2162,7 @@
         "category": "upsell",
         "severity": "oportunidade",
         "title": "Converter Trial quente — AutoVeloce Multimarcas",
-        "rationale": "AutoVeloce Multimarcas já processou 185 mensagens e 27 leads no trial (9d restantes). Alta propensão para ativar o plano Pro.",
+        "rationale": "AutoVeloce Multimarcas já processou 185 mensagens e 27 leads no trial (8d restantes). Alta propensão para ativar o plano Pro.",
         "suggestedNextStep": "Ativar assinatura Pro (R$ 497,00/mês) com 30 dias.",
         "impactBRL": 497,
         "confidencePercent": 88,
@@ -2190,26 +2173,7 @@
         "executionKind": "upgrade_plan",
         "requiresApproval": true,
         "status": "pendente",
-        "createdAt": "2026-12-14T23:08:26.333Z"
-      },
-      {
-        "id": "act_upsell_tenant_solar_sul_pro",
-        "fingerprint": "upsell:tenant-solar-sul:pro",
-        "category": "upsell",
-        "severity": "oportunidade",
-        "title": "Upgrade sugerido: Solar Sul Engenharia → Pro",
-        "rationale": "Solar Sul Engenharia já utilizou 76% da cota mensal no plano Starter. Migrar para Pro adiciona R$ 300,00/mês no MRR.",
-        "suggestedNextStep": "Promover plano para Pro (+R$ 300,00/mês).",
-        "impactBRL": 300,
-        "confidencePercent": 91,
-        "tenantId": "tenant-solar-sul",
-        "tenantName": "Solar Sul Engenharia",
-        "targetPlanId": "pro",
-        "mandateId": "upsell_quota_detector",
-        "executionKind": "upgrade_plan",
-        "requiresApproval": true,
-        "status": "pendente",
-        "createdAt": "2026-12-14T23:08:26.333Z"
+        "createdAt": "2026-12-16T00:51:53.210Z"
       },
       {
         "id": "act_commission_comm_tx_2026_12_01",
@@ -2227,7 +2191,7 @@
         "executionKind": "approve_commission",
         "requiresApproval": false,
         "status": "pendente",
-        "createdAt": "2026-12-14T23:08:26.333Z"
+        "createdAt": "2026-12-16T00:51:53.210Z"
       },
       {
         "id": "act_commission_comm_tx_2026_12_02",
@@ -2245,7 +2209,7 @@
         "executionKind": "approve_commission",
         "requiresApproval": false,
         "status": "pendente",
-        "createdAt": "2026-12-14T23:08:26.333Z"
+        "createdAt": "2026-12-16T00:51:53.210Z"
       },
       {
         "id": "act_commission_comm_tx_2026_12_03",
@@ -2263,7 +2227,7 @@
         "executionKind": "approve_commission",
         "requiresApproval": false,
         "status": "pendente",
-        "createdAt": "2026-12-14T23:08:26.333Z"
+        "createdAt": "2026-12-16T00:51:53.210Z"
       }
     ],
     "auditLog": [],

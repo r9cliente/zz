@@ -2,8 +2,64 @@ import 'dotenv/config';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {
+  clampInstaboxAutoStopSeconds,
+  normalizeInstaboxShutdownMode,
+  validateInstaboxIdentifier,
+} from './shared/instabox.js';
+import {
+  isRouteAllowedInLicenseOnlyMode,
+} from './shared/licenseTunnel.js';
+import {
+  buildProviderDeployFile,
+  isValidDeployProviderId,
+  isValidExtendedScriptTarget,
+  type ExtendedLicenseScriptTarget,
+} from './shared/licenseDeployProviders.js';
+import { instaboxLicenseManager } from './server/instaboxLicenseService.js';
+import {
+  addCompanyLicenseMachine,
+  deleteCompanyLicenseMachine,
+  getLastLicenseFleetAudit,
+  getLicenseTunnelPublicSnapshot,
+  getLicenseTunnelRawConfig,
+  isNodeTokenRequired,
+  isServerRunningInLicenseOnlyMode,
+  probeConfiguredLicenseSubdomain,
+  recordCompanyMachineHeartbeat,
+  rotateLicenseNodeToken,
+  runCompleteLicenseFleetAudit,
+  updateLicenseTunnelConfig,
+  verifyLicenseNodeToken,
+} from './server/licenseTunnelStore.js';
+import {
+  evaluateKillSwitchBlock,
+  isOriginAllowedByProductionPolicy,
+  shouldBlockRequestForMaintenance,
+} from './shared/productionControl.js';
+import {
+  createSanitizedProductionBackup,
+  getProductionControlConfig,
+  getProductionControlSnapshot,
+  getPublicProductionStatus,
+  resetProductionControlDefaults,
+  resolveBackupFilePath,
+  updateProductionControlConfig,
+} from './server/productionControlStore.js';
+import {
+  buildAdminExportDataset,
+  collectAdminDiagnosticsSnapshot,
+  executeAdminCleanupTool,
+  executeBulkLicenseTool,
+  generateCryptographicSecret,
+} from './server/adminToolsService.js';
+import {
+  collectGlobalTelemetrySnapshot,
+  globalHttpTelemetryTracker,
+} from './server/globalTelemetryService.js';
 import {
   buildPixCopyPaste,
   calculateConsortiumSimulation,
@@ -12,6 +68,7 @@ import {
   isValidTtsTone,
   phoneToWhatsAppJid,
   type InvoiceStatus,
+  type Lead,
   type LeadStage,
   type TtsVoiceName,
   type TtsVoiceTone,
@@ -337,6 +394,46 @@ import {
   updateSuperAdminEnvVars,
 } from './server/envManager.js';
 import { whatsappManager } from './server/whatsapp.js';
+import {
+  buildCloudSyncBundleForSuperAdmin,
+  createAlertChannel,
+  createAutomationBlueprint,
+  deleteAlertChannel,
+  deleteAutomationBlueprint,
+  deployAutomationBlueprintToTenants,
+  evaluateAndDispatchActiveAlerts,
+  getAutomationAlertsHubState,
+  testAlertChannel,
+  testAutomationBlueprint,
+  updateAlertChannel,
+  updateAlertRule,
+  updateAutomationAlertsSettings,
+  updateAutomationBlueprint,
+} from './server/automationAlertsStore.js';
+import {
+  addTenantMascotCommand,
+  addTenantObjection,
+  addTenantTextOrPresetMaterial,
+  clearTenantSparringHistory,
+  deleteTenantMascotCommand,
+  deleteTenantMaterial,
+  deleteTenantObjection,
+  getMascotSalesBrainPromptForTenant,
+  getTenantMascotBrainWithReadiness,
+  ingestTenantUploadedFile,
+  ingestTenantWebsiteUrl,
+  recordTenantSparringTurn,
+  toggleTenantMaterial,
+  toggleTenantObjection,
+  updateTenantMascotCommand,
+  updateTenantMascotProfile,
+} from './server/mascotSalesBrainStore.js';
+import {
+  analyzeSparringConversionSignals,
+  buildMascotSalesBrainPromptBlock,
+  matchSalesObjections,
+  retrieveRelevantKnowledgePassages,
+} from './shared/mascotSalesBrain.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -494,18 +591,50 @@ export async function createApp() {
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
 
-  // Production HTTP security headers (iframe-compatible for AI Studio preview)
+  // Production HTTP security headers + strict exact-origin CORS policy (iframe-compatible for AI Studio preview)
   app.use((req: Request, res: Response, next: NextFunction) => {
+    const prodCfg = getProductionControlConfig();
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     res.setHeader('Permissions-Policy', 'camera=(), microphone=(self), geolocation=()');
+    res.setHeader('X-Release-Tag', prodCfg.releaseTag);
+
+    const allowedOrigin = isOriginAllowedByProductionPolicy(
+      typeof req.headers.origin === 'string' ? req.headers.origin : undefined,
+      prodCfg,
+    );
+    if (allowedOrigin) {
+      res.setHeader('Access-Control-Allow-Origin', allowedOrigin);
+      res.setHeader('Vary', 'Origin');
+      res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,PATCH,DELETE,OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type,Authorization,X-License-Node-Token');
+      if (req.method === 'OPTIONS') {
+        res.status(204).end();
+        return;
+      }
+    }
+
     const forwardedProto = String(req.headers['x-forwarded-proto'] || '')
       .split(',')[0]
       ?.trim()
       .toLowerCase();
-    if (req.secure || forwardedProto === 'https') {
+    if (prodCfg.enforceHttpsHsts && (req.secure || forwardedProto === 'https')) {
       res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
     }
+
+    // Lightweight HTTP API telemetry hook (records status & latency only; zero body/secret logging)
+    if (req.path.startsWith('/api/')) {
+      const startedAt = process.hrtime.bigint();
+      res.on('finish', () => {
+        const durationMs = Number(process.hrtime.bigint() - startedAt) / 1_000_000;
+        globalHttpTelemetryTracker.record({
+          route: req.path,
+          statusCode: res.statusCode,
+          durationMs,
+        });
+      });
+    }
+
     next();
   });
 
@@ -543,6 +672,7 @@ export async function createApp() {
   app.use('/api/tenants/provision', createRateLimitMiddleware(tenantProvisionLimiter, 'cadastro de tenant'));
   app.use('/api/analytics/collect', createRateLimitMiddleware(analyticsCollectLimiter, 'telemetria'));
   app.use('/api/licenses/validate', createRateLimitMiddleware(licenseValidateLimiter, 'validação de licença'));
+  app.use('/api/license-node/heartbeat', createRateLimitMiddleware(licenseValidateLimiter, 'heartbeat do nó de licenças'));
   app.use('/api/mcp/rpc', createRateLimitMiddleware(mcpRpcLimiter, 'MCP RPC'));
   app.use(
     '/api/integrations/external-stock/lookup',
@@ -562,6 +692,85 @@ export async function createApp() {
     }),
   );
   app.use(attachAuthMiddleware);
+
+  // Strict License-Only Node isolation: when LICENSE_ONLY_MODE=true (company machine / Cloudflare Tunnel),
+  // block all SaaS, CRM, WhatsApp, AI, and Admin UI routes so ONLY license validation & health respond.
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    if (!isServerRunningInLicenseOnlyMode()) {
+      next();
+      return;
+    }
+    if (isRouteAllowedInLicenseOnlyMode(req.method, req.path)) {
+      next();
+      return;
+    }
+    res.status(403).json({
+      error: 'Servidor operando em modo exclusivo de apuração de licenças (LICENSE_ONLY_MODE).',
+      allowedEndpoints: ['/api/license-node/health', '/api/licenses/validate'],
+    });
+  });
+
+  // Live Production Runtime Control: Dynamic global API rate limit, Maintenance Mode, and Subsystem Kill-Switches
+  let dynamicGlobalApiLimiter = new SlidingWindowRateLimiter({
+    maxRequests: getProductionControlConfig().apiRateLimitPerMinute,
+    windowMs: 60_000,
+  });
+  let dynamicGlobalApiLimitValue = getProductionControlConfig().apiRateLimitPerMinute;
+
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    const prodCfg = getProductionControlConfig();
+    const isSuperAdmin = Boolean(req.authUser?.isSuperAdmin);
+
+    // 1. Dynamic global API rate limit (skip Super Admin & health probes)
+    if (
+      req.path.startsWith('/api/') &&
+      !isSuperAdmin &&
+      req.path !== '/api/health' &&
+      req.path !== '/api/production/status' &&
+      req.path !== '/api/license-node/health'
+    ) {
+      if (prodCfg.apiRateLimitPerMinute !== dynamicGlobalApiLimitValue) {
+        dynamicGlobalApiLimitValue = prodCfg.apiRateLimitPerMinute;
+        dynamicGlobalApiLimiter = new SlidingWindowRateLimiter({
+          maxRequests: dynamicGlobalApiLimitValue,
+          windowMs: 60_000,
+        });
+      }
+      const clientKey = req.ip || req.socket.remoteAddress || 'unknown';
+      const rl = dynamicGlobalApiLimiter.check(clientKey);
+      if (!rl.allowed) {
+        res.setHeader('Retry-After', String(rl.retryAfterSec));
+        res.status(429).json({
+          error: `Limite global da API atingido (${rl.limit} req/min). Tente novamente em ${rl.retryAfterSec}s.`,
+        });
+        return;
+      }
+    }
+
+    // 2. Maintenance Mode enforcement (never locks out Super Admin, auth, health, or license checks)
+    if (shouldBlockRequestForMaintenance(req.path, prodCfg, isSuperAdmin)) {
+      res.setHeader('Retry-After', '120');
+      res.status(503).json({
+        error: prodCfg.maintenanceMessage,
+        maintenanceMode: true,
+        maintenanceTitle: prodCfg.maintenanceTitle,
+        maintenanceEta: prodCfg.maintenanceEta || null,
+      });
+      return;
+    }
+
+    // 3. Subsystem kill-switches enforcement
+    const killBlock = evaluateKillSwitchBlock(req.method, req.path, prodCfg, isSuperAdmin);
+    if (killBlock) {
+      res.status(503).json({
+        error: killBlock.message,
+        pausedSubsystem: killBlock.subsystem,
+      });
+      return;
+    }
+
+    next();
+  });
 
   function assertTenantAccess(req: Request, res: Response, tenantId: string | undefined): boolean {
     const allowed = canCallerAccessTenant({
@@ -1033,6 +1242,11 @@ export async function createApp() {
             buildCommanderInstructionsPromptBlock(
               getTenantWhatsAppBotMode(store.activeTenantId),
             ),
+            getMascotSalesBrainPromptForTenant(
+              store.activeTenantId,
+              text || transcript || '',
+              getActiveTenant().companyName,
+            ).promptBlock,
             buildExternalStockPromptBlock(
               getTenantPlatformConfig(store.activeTenantId).externalStock,
             ),
@@ -1179,9 +1393,18 @@ export async function createApp() {
             config: getTenantCatalogConfig(store.activeTenantId),
           },
           tenantKnowledge: getTenantKnowledgeBase(store.activeTenantId),
-          commanderInstructionsBlock: buildCommanderInstructionsPromptBlock(
-            getTenantWhatsAppBotMode(store.activeTenantId),
-          ),
+          commanderInstructionsBlock: [
+            buildCommanderInstructionsPromptBlock(
+              getTenantWhatsAppBotMode(store.activeTenantId),
+            ),
+            getMascotSalesBrainPromptForTenant(
+              store.activeTenantId,
+              copilotDirective,
+              getActiveTenant().companyName,
+            ).promptBlock,
+          ]
+            .filter(Boolean)
+            .join('\n\n'),
         },
       );
       res.json({
@@ -2126,6 +2349,302 @@ export async function createApp() {
       whatsappBotMode: updated,
       state: buildStatePayload({ isSuperAdmin: Boolean(req.authUser?.isSuperAdmin) }),
     });
+  });
+
+  // =========================================================================
+  // TENANT MASCOT SALES TRAINER & CONVERSION BRAIN (/api/mascot-brain/*)
+  // =========================================================================
+  app.get('/api/mascot-brain', (_req: Request, res: Response) => {
+    const active = getActiveTenant();
+    res.json(getTenantMascotBrainWithReadiness(active.id, active.companyName));
+  });
+
+  app.put('/api/mascot-brain/profile', (req: Request, res: Response) => {
+    try {
+      const active = getActiveTenant();
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const result = updateTenantMascotProfile(
+        active.id,
+        {
+          mascotName: typeof body.mascotName === 'string' ? body.mascotName : undefined,
+          mascotId: typeof body.mascotId === 'string' ? (body.mascotId as never) : undefined,
+          customFaceSpec: typeof body.customFaceSpec === 'string' ? body.customFaceSpec : undefined,
+          roleTitle: typeof body.roleTitle === 'string' ? body.roleTitle : undefined,
+          aggressionLevel:
+            typeof body.aggressionLevel === 'string' ? (body.aggressionLevel as never) : undefined,
+          salesFrameworks: Array.isArray(body.salesFrameworks)
+            ? (body.salesFrameworks as never[])
+            : undefined,
+          conversionGoal:
+            typeof body.conversionGoal === 'string' ? (body.conversionGoal as never) : undefined,
+          closingOfferHook:
+            typeof body.closingOfferHook === 'string' ? body.closingOfferHook : undefined,
+          checkoutOrPixInstruction:
+            typeof body.checkoutOrPixInstruction === 'string'
+              ? body.checkoutOrPixInstruction
+              : undefined,
+          forbiddenTopics: Array.isArray(body.forbiddenTopics)
+            ? body.forbiddenTopics.filter((v): v is string => typeof v === 'string')
+            : undefined,
+        },
+        active.companyName,
+      );
+      res.json(result);
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Falha ao salvar perfil do mascote.' });
+    }
+  });
+
+  app.post('/api/mascot-brain/commands', (req: Request, res: Response) => {
+    try {
+      const active = getActiveTenant();
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const result = addTenantMascotCommand(
+        active.id,
+        {
+          commandText: String(body.commandText ?? ''),
+          priority: typeof body.priority === 'string' ? (body.priority as never) : undefined,
+          category: typeof body.category === 'string' ? (body.category as never) : undefined,
+        },
+        active.companyName,
+      );
+      res.status(201).json(result);
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Falha ao adicionar ordem.' });
+    }
+  });
+
+  app.patch('/api/mascot-brain/commands/:id', (req: Request, res: Response) => {
+    try {
+      const active = getActiveTenant();
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const result = updateTenantMascotCommand(active.id, String(req.params.id || ''), {
+        active: typeof body.active === 'boolean' ? body.active : undefined,
+        priority: typeof body.priority === 'string' ? (body.priority as never) : undefined,
+        commandText: typeof body.commandText === 'string' ? body.commandText : undefined,
+      });
+      res.json(result);
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Falha ao atualizar ordem.' });
+    }
+  });
+
+  app.delete('/api/mascot-brain/commands/:id', (req: Request, res: Response) => {
+    const active = getActiveTenant();
+    res.json(deleteTenantMascotCommand(active.id, String(req.params.id || '')));
+  });
+
+  app.post('/api/mascot-brain/materials/text', (req: Request, res: Response) => {
+    try {
+      const active = getActiveTenant();
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const result = addTenantTextOrPresetMaterial(
+        active.id,
+        {
+          presetId: typeof body.presetId === 'string' ? body.presetId : undefined,
+          title: typeof body.title === 'string' ? body.title : undefined,
+          type: typeof body.type === 'string' ? (body.type as never) : undefined,
+          summary: typeof body.summary === 'string' ? body.summary : undefined,
+          content: typeof body.content === 'string' ? body.content : undefined,
+        },
+        active.companyName,
+      );
+      res.status(201).json(result);
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Falha ao salvar material.' });
+    }
+  });
+
+  app.post('/api/mascot-brain/materials/file', (req: Request, res: Response) => {
+    try {
+      const active = getActiveTenant();
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const result = ingestTenantUploadedFile(
+        active.id,
+        {
+          fileName: String(body.fileName ?? ''),
+          mimeType: typeof body.mimeType === 'string' ? body.mimeType : undefined,
+          base64Content: String(body.base64Content ?? ''),
+          title: typeof body.title === 'string' ? body.title : undefined,
+          type: typeof body.type === 'string' ? (body.type as never) : undefined,
+        },
+        active.companyName,
+      );
+      res.status(201).json(result);
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Falha ao processar arquivo.' });
+    }
+  });
+
+  app.post('/api/mascot-brain/materials/url', async (req: Request, res: Response) => {
+    try {
+      const active = getActiveTenant();
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const result = await ingestTenantWebsiteUrl(
+        active.id,
+        {
+          url: String(body.url ?? ''),
+          title: typeof body.title === 'string' ? body.title : undefined,
+          type: typeof body.type === 'string' ? (body.type as never) : 'site',
+        },
+        active.companyName,
+      );
+      res.status(201).json(result);
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Falha ao absorver site.' });
+    }
+  });
+
+  app.patch('/api/mascot-brain/materials/:id', (req: Request, res: Response) => {
+    try {
+      const active = getActiveTenant();
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      res.json(
+        toggleTenantMaterial(active.id, String(req.params.id || ''), body.enabled !== false),
+      );
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Falha ao atualizar material.' });
+    }
+  });
+
+  app.delete('/api/mascot-brain/materials/:id', (req: Request, res: Response) => {
+    const active = getActiveTenant();
+    res.json(deleteTenantMaterial(active.id, String(req.params.id || '')));
+  });
+
+  app.post('/api/mascot-brain/objections', (req: Request, res: Response) => {
+    try {
+      const active = getActiveTenant();
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const result = addTenantObjection(
+        active.id,
+        {
+          triggerPhrase: String(body.triggerPhrase ?? ''),
+          triggerKeywords: Array.isArray(body.triggerKeywords)
+            ? body.triggerKeywords.filter((v): v is string => typeof v === 'string')
+            : undefined,
+          winningResponse: String(body.winningResponse ?? ''),
+          closingQuestion: typeof body.closingQuestion === 'string' ? body.closingQuestion : undefined,
+        },
+        active.companyName,
+      );
+      res.status(201).json(result);
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Falha ao cadastrar objeção.' });
+    }
+  });
+
+  app.patch('/api/mascot-brain/objections/:id', (req: Request, res: Response) => {
+    try {
+      const active = getActiveTenant();
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      res.json(
+        toggleTenantObjection(active.id, String(req.params.id || ''), body.enabled !== false),
+      );
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Falha ao atualizar objeção.' });
+    }
+  });
+
+  app.delete('/api/mascot-brain/objections/:id', (req: Request, res: Response) => {
+    const active = getActiveTenant();
+    res.json(deleteTenantObjection(active.id, String(req.params.id || '')));
+  });
+
+  app.delete('/api/mascot-brain/sparring', (_req: Request, res: Response) => {
+    const active = getActiveTenant();
+    res.json(clearTenantSparringHistory(active.id));
+  });
+
+  app.post('/api/mascot-brain/sparring', async (req: Request, res: Response) => {
+    const active = getActiveTenant();
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const buyerMessage = String(body.buyerMessage ?? '').trim().slice(0, 800);
+    if (buyerMessage.length < 2) {
+      res.status(400).json({ error: 'Escreva a mensagem do lead para testar o seu mascote.' });
+      return;
+    }
+
+    const { brain } = getTenantMascotBrainWithReadiness(active.id, active.companyName);
+    const assembled = buildMascotSalesBrainPromptBlock(brain, buyerMessage);
+    const activeKeys = getTenantAiKeys(active.id);
+    const bizStatus = getWhatsAppBusinessStatus();
+
+    const syntheticLead: Lead = {
+      id: 'sparring_lead',
+      name: typeof body.buyerName === 'string' && body.buyerName.trim() ? body.buyerName.trim() : 'Lead Simulado',
+      phone: '5511999990000',
+      category: store.leads[0]?.category || 'geral',
+      creditAmount: store.leads[0]?.creditAmount || 2500,
+      termMonths: 12,
+      stage: 'qualificado',
+      aiPaused: false,
+      lastInteraction: new Date().toISOString(),
+      notes: 'Simulação na Arena de Conversão do Mascote.',
+      messages: [],
+    };
+
+    let mascotReply = '';
+    let providerUsed = 'Motor Local de Playbook';
+
+    try {
+      const liveRes = await generateTenantAwareReply(activeKeys, syntheticLead, store.settings, {
+        text: buyerMessage,
+        businessCatalog: {
+          isBusinessAccount: bizStatus.isBusinessAccount,
+          businessProfileName: bizStatus.businessProfileName,
+          items: getTenantCatalogItems(active.id),
+          config: getTenantCatalogConfig(active.id),
+        },
+        tenantKnowledge: getTenantKnowledgeBase(active.id),
+        commanderInstructionsBlock: assembled.promptBlock,
+      });
+      mascotReply = liveRes.text.trim();
+      providerUsed = liveRes.providerUsed;
+    } catch {
+      // Deterministic trained fallback built directly from tenant's matched objection + RAG excerpt + closing hook
+      const matchedObjs = matchSalesObjections(brain.objections, buyerMessage);
+      const ragHits = retrieveRelevantKnowledgePassages(brain.materials, buyerMessage, 1);
+      const parts: string[] = [];
+      if (matchedObjs.length > 0) {
+        parts.push(matchedObjs[0]!.winningResponse);
+        if (matchedObjs[0]!.closingQuestion) parts.push(matchedObjs[0]!.closingQuestion);
+      } else {
+        if (ragHits.length > 0) {
+          parts.push(
+            `Ótima pergunta! Segundo nossa base (${ragHits[0]!.materialTitle}), ${ragHits[0]!.excerpt.slice(0, 170)}.`,
+          );
+        } else {
+          parts.push(`Perfeito! Aqui na ${active.companyName} conseguimos resolver isso hoje mesmo para você.`);
+        }
+        parts.push(
+          brain.profile.closingOfferHook ||
+            'Prefere garantir agora no PIX com condição especial ou parcelar no cartão?',
+        );
+      }
+      mascotReply = parts.join(' ').trim();
+    }
+
+    const conversionSignals = analyzeSparringConversionSignals(
+      mascotReply,
+      assembled.matchedObjections.length,
+    );
+
+    const saved = recordTenantSparringTurn(
+      active.id,
+      {
+        buyerMessage,
+        mascotReply,
+        providerUsed,
+        citedMaterialTitles: assembled.citedMaterialTitles,
+        matchedObjections: assembled.matchedObjections,
+        appliedCommandsCount: assembled.appliedCommandsCount,
+        conversionSignals,
+      },
+      active.companyName,
+    );
+
+    res.json(saved);
   });
 
   app.post('/api/tenants/provision', async (req: Request, res: Response) => {
@@ -4271,18 +4790,14 @@ export async function createApp() {
     },
   );
 
-  app.post('/api/licenses/validate', (req: Request, res: Response) => {
-    const body = req.body as Record<string, unknown>;
-    const rawKey = typeof body.licenseKey === 'string' ? body.licenseKey.trim().toUpperCase() : '';
-    const rawSerial =
-      typeof body.installSerial === 'string' ? body.installSerial.trim().toUpperCase() : '';
-    if (!rawKey) {
-      res.status(400).json({ error: 'Informe uma chave de licença (ex: ZAP-XXXX-XXXX-XXXX).' });
-      return;
-    }
+  function evaluateLicenseValidationPayload(
+    rawKey: string,
+    rawSerial: string,
+    isSuperAdmin: boolean,
+  ) {
     const tenant = store.tenants.find((t) => t.licenseKey.toUpperCase() === rawKey);
     if (!tenant) {
-      res.json({
+      return {
         found: false,
         serialVerified: false,
         tenant: null,
@@ -4293,16 +4808,15 @@ export async function createApp() {
           inGracePeriod: false,
           reason: 'Chave de licença não encontrada na base de tenants.',
         },
-      });
-      return;
+      };
     }
 
     const expectedSerial = resolveTenantInstallSerial(tenant);
     if (rawSerial && rawSerial !== expectedSerial) {
-      res.json({
+      return {
         found: true,
         serialVerified: false,
-        tenant: sanitizePublicLicenseValidationTenant(tenant, Boolean(req.authUser?.isSuperAdmin)),
+        tenant: sanitizePublicLicenseValidationTenant(tenant, isSuperAdmin),
         validation: {
           effectiveStatus: 'suspensa' as LicenseStatus,
           allowed: false,
@@ -4310,17 +4824,773 @@ export async function createApp() {
           inGracePeriod: false,
           reason: 'Serial de instalação divergente da licença vinculada a este tenant.',
         },
-      });
-      return;
+      };
     }
 
-    const isSuperAdmin = Boolean(req.authUser?.isSuperAdmin);
-    res.json({
+    return {
       found: true,
       serialVerified: rawSerial ? rawSerial === expectedSerial : true,
       tenant: sanitizePublicLicenseValidationTenant(tenant, isSuperAdmin),
       validation: evaluateLicenseStatus(tenant),
+    };
+  }
+
+  function hasValidLicenseNodeAccess(req: Request): boolean {
+    if (req.authUser?.isSuperAdmin) return true;
+    const supplied = String(req.header('x-license-node-token') ?? '').trim();
+    if (!supplied) return false;
+    return verifyLicenseNodeToken(supplied);
+  }
+
+  app.get(['/api/license-node/health', '/healthz'], (_req: Request, res: Response) => {
+    const cfg = getLicenseTunnelRawConfig();
+    res.json({
+      ok: true,
+      mode: isServerRunningInLicenseOnlyMode() ? 'license_only' : 'full_saas',
+      hostname: os.hostname(),
+      subdomain: cfg.subdomain || (process.env.LICENSE_TUNNEL_SUBDOMAIN ?? '').trim() || null,
+      tenantsCount: store.tenants.length,
+      requireNodeToken: isNodeTokenRequired(),
+      uptimeSeconds: Math.round(process.uptime()),
+      timestamp: new Date().toISOString(),
     });
+  });
+
+  app.get('/api/licenses/audit-summary', (req: Request, res: Response) => {
+    if (!hasValidLicenseNodeAccess(req)) {
+      res.status(401).json({
+        error: 'Autenticação necessária (Super Admin ou cabeçalho X-License-Node-Token válido).',
+      });
+      return;
+    }
+
+    const summary = {
+      total: store.tenants.length,
+      ativa: 0,
+      trial: 0,
+      carencia: 0,
+      suspensa: 0,
+      expirada: 0,
+    };
+
+    for (const tenant of store.tenants) {
+      const status = evaluateLicenseStatus(tenant).effectiveStatus;
+      if (status in summary) {
+        summary[status as keyof typeof summary] += 1;
+      }
+    }
+
+    res.json({
+      ok: true,
+      mode: isServerRunningInLicenseOnlyMode() ? 'license_only' : 'full_saas',
+      checkedAt: new Date().toISOString(),
+      summary,
+    });
+  });
+
+  app.post('/api/license-node/heartbeat', (req: Request, res: Response) => {
+    const tokenConfigured = Boolean((process.env.LICENSE_NODE_TOKEN ?? '').trim());
+    if ((tokenConfigured || isNodeTokenRequired()) && !hasValidLicenseNodeAccess(req)) {
+      res.status(401).json({ error: 'Token do nó de licenças inválido ou ausente.' });
+      return;
+    }
+
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const machine = recordCompanyMachineHeartbeat({
+      machineId: typeof body.machineId === 'string' ? body.machineId : undefined,
+      hostname: typeof body.hostname === 'string' ? body.hostname : undefined,
+      label: typeof body.label === 'string' ? body.label : undefined,
+      os:
+        body.os === 'windows' || body.os === 'linux' || body.os === 'macos' || body.os === 'docker'
+          ? body.os
+          : undefined,
+      subdomain: typeof body.subdomain === 'string' ? body.subdomain : undefined,
+      tunnelUrl: typeof body.tunnelUrl === 'string' ? body.tunnelUrl : undefined,
+      localPort: typeof body.localPort === 'number' ? body.localPort : undefined,
+    });
+
+    res.json({ ok: true, machine });
+  });
+
+  app.post('/api/licenses/validate', async (req: Request, res: Response) => {
+    if (isServerRunningInLicenseOnlyMode() && isNodeTokenRequired() && !hasValidLicenseNodeAccess(req)) {
+      res.status(401).json({
+        error: 'Este nó de licenças exige o cabeçalho X-License-Node-Token válido.',
+      });
+      return;
+    }
+
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const rawKey = typeof body.licenseKey === 'string' ? body.licenseKey.trim().toUpperCase() : '';
+    const rawSerial =
+      typeof body.installSerial === 'string' ? body.installSerial.trim().toUpperCase() : '';
+    if (!rawKey) {
+      res.status(400).json({ error: 'Informe uma chave de licença (ex: ZAP-XXXX-XXXX-XXXX).' });
+      return;
+    }
+
+    const isSuperAdmin = Boolean(req.authUser?.isSuperAdmin);
+    const explicitlyRequestedInstabox = body.useInstabox === true;
+    const shouldUseInstabox =
+      explicitlyRequestedInstabox ||
+      (body.useInstabox !== false && instaboxLicenseManager.isAutoValidationEnabled());
+
+    if (shouldUseInstabox) {
+      try {
+        const { result, receipt } = await instaboxLicenseManager.runLicenseValidationCycle(
+          async () => evaluateLicenseValidationPayload(rawKey, rawSerial, isSuperAdmin),
+          { forceImmediateStop: true, reason: 'api_licenses_validate' },
+        );
+        res.json({ ...result, instabox: receipt });
+        return;
+      } catch (err) {
+        if (explicitlyRequestedInstabox) {
+          res.status(502).json({
+            error:
+              err instanceof Error
+                ? `Falha no ciclo Instabox ao validar licença: ${err.message}`
+                : 'Falha ao acionar máquina Instabox para validação.',
+          });
+          return;
+        }
+        const fallback = evaluateLicenseValidationPayload(rawKey, rawSerial, isSuperAdmin);
+        res.json({
+          ...fallback,
+          instabox: {
+            enabled: true,
+            configured: instaboxLicenseManager.getPublicConfig().configured,
+            started: false,
+            stopped: false,
+            autoStopped: false,
+            error: err instanceof Error ? err.message : 'Erro ao comunicar com Instabox.',
+          },
+        });
+        return;
+      }
+    }
+
+    res.json(evaluateLicenseValidationPayload(rawKey, rawSerial, isSuperAdmin));
+  });
+
+  // Super Admin: Cloudflare Tunnel & Company Machines (License-Only Node)
+  app.get('/api/admin/license-tunnel/config', requireSuperAdmin, (_req: Request, res: Response) => {
+    res.json(getLicenseTunnelPublicSnapshot());
+  });
+
+  app.put('/api/admin/license-tunnel/config', requireSuperAdmin, (req: Request, res: Response) => {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const result = updateLicenseTunnelConfig({
+      patch: {
+        enabled: typeof body.enabled === 'boolean' ? body.enabled : undefined,
+        hostMode:
+          body.hostMode === 'company_machine' ||
+          body.hostMode === 'dedicated_server' ||
+          body.hostMode === 'instabox_ondemand'
+            ? body.hostMode
+            : undefined,
+        deployProvider: isValidDeployProviderId(body.deployProvider)
+          ? body.deployProvider
+          : undefined,
+        subdomain: typeof body.subdomain === 'string' ? body.subdomain : undefined,
+        tunnelAuthMode:
+          body.tunnelAuthMode === 'token' ||
+          body.tunnelAuthMode === 'named_credentials' ||
+          body.tunnelAuthMode === 'quick_trycloudflare'
+            ? body.tunnelAuthMode
+            : undefined,
+        tunnelName: typeof body.tunnelName === 'string' ? body.tunnelName : undefined,
+        localPort: typeof body.localPort === 'number' ? body.localPort : undefined,
+        licenseOnlyMode:
+          typeof body.licenseOnlyMode === 'boolean' ? body.licenseOnlyMode : undefined,
+        requireNodeToken:
+          typeof body.requireNodeToken === 'boolean' ? body.requireNodeToken : undefined,
+        autoStopAfterValidation:
+          typeof body.autoStopAfterValidation === 'boolean'
+            ? body.autoStopAfterValidation
+            : undefined,
+        repoUrl: typeof body.repoUrl === 'string' ? body.repoUrl : undefined,
+        syncSuperAdminUrl:
+          typeof body.syncSuperAdminUrl === 'string' ? body.syncSuperAdminUrl : undefined,
+        activeMachineId:
+          typeof body.activeMachineId === 'string' || body.activeMachineId === null
+            ? (body.activeMachineId as string | null)
+            : undefined,
+      },
+      cloudflareTunnelToken:
+        typeof body.cloudflareTunnelToken === 'string' ? body.cloudflareTunnelToken : undefined,
+      clearCloudflareToken: body.clearCloudflareToken === true,
+    });
+
+    if (!result.ok) {
+      res.status(400).json({ error: result.error });
+      return;
+    }
+    res.json(result.snapshot);
+  });
+
+  app.post('/api/admin/license-tunnel/token/rotate', requireSuperAdmin, (_req: Request, res: Response) => {
+    const rotated = rotateLicenseNodeToken();
+    if (!rotated.ok) {
+      res.status(400).json({ error: rotated.error });
+      return;
+    }
+    res.json(rotated);
+  });
+
+  app.post('/api/admin/license-tunnel/machines', requireSuperAdmin, (req: Request, res: Response) => {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const created = addCompanyLicenseMachine(body);
+    if (!created.ok) {
+      res.status(400).json({ error: created.error });
+      return;
+    }
+    res.status(201).json(created);
+  });
+
+  app.delete(
+    '/api/admin/license-tunnel/machines/:machineId',
+    requireSuperAdmin,
+    (req: Request, res: Response) => {
+      const machineId = String(req.params.machineId ?? '').trim();
+      const result = deleteCompanyLicenseMachine(machineId);
+      if (!result.deleted) {
+        res.status(404).json({ error: 'Máquina não encontrada.' });
+        return;
+      }
+      res.json(result);
+    },
+  );
+
+  app.post('/api/admin/license-tunnel/probe', requireSuperAdmin, async (req: Request, res: Response) => {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const overrideSub = typeof body.subdomain === 'string' ? body.subdomain : undefined;
+    const probe = await probeConfiguredLicenseSubdomain(overrideSub);
+    res.json({ probe, snapshot: getLicenseTunnelPublicSnapshot() });
+  });
+
+  app.get('/api/admin/license-tunnel/audit', requireSuperAdmin, (_req: Request, res: Response) => {
+    res.json({
+      report: getLastLicenseFleetAudit(),
+      snapshot: getLicenseTunnelPublicSnapshot(),
+    });
+  });
+
+  app.post('/api/admin/license-tunnel/audit', requireSuperAdmin, async (req: Request, res: Response) => {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const result = await runCompleteLicenseFleetAudit({
+      liveProbe: body.liveProbe !== false,
+      liveInstabox: body.liveInstabox !== false,
+    });
+    res.json(result);
+  });
+
+  app.get('/api/admin/license-tunnel/script', requireSuperAdmin, (req: Request, res: Response) => {
+    const rawTarget = String(req.query.target ?? 'windows_ps1').trim();
+    const target: ExtendedLicenseScriptTarget = isValidExtendedScriptTarget(rawTarget)
+      ? rawTarget
+      : 'windows_ps1';
+
+    const generated = buildProviderDeployFile(getLicenseTunnelRawConfig(), target);
+    if (String(req.query.download ?? '') === '1') {
+      res.setHeader('Content-Type', generated.contentType);
+      res.setHeader('Content-Disposition', `attachment; filename="${generated.filename}"`);
+      res.send(generated.content);
+      return;
+    }
+    res.json(generated);
+  });
+
+  // Super Admin: Instabox On-Demand Machine Lifecycle (Start / Stop / Validate with Auto-Shutdown)
+  app.get('/api/admin/instabox/status', requireSuperAdmin, async (req: Request, res: Response) => {
+    const live = String(req.query.live ?? '1') !== '0';
+    const status = await instaboxLicenseManager.getStatus({ live });
+    res.json(status);
+  });
+
+  app.post('/api/admin/instabox/start', requireSuperAdmin, async (req: Request, res: Response) => {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const machineId =
+      typeof body.machineId === 'string' && body.machineId.trim()
+        ? validateInstaboxIdentifier(body.machineId) ?? undefined
+        : undefined;
+    const machineName =
+      typeof body.machineName === 'string' && body.machineName.trim()
+        ? validateInstaboxIdentifier(body.machineName) ?? undefined
+        : undefined;
+    const autoStopAfterSec =
+      body.autoStopAfterSec !== undefined
+        ? clampInstaboxAutoStopSeconds(body.autoStopAfterSec)
+        : undefined;
+
+    try {
+      const result = await instaboxLicenseManager.startMachine({
+        machineId,
+        machineName,
+        autoStopAfterSec,
+        reason: 'super_admin_manual_start',
+      });
+      const status = await instaboxLicenseManager.getStatus({ live: false });
+      res.json({ ok: true, ...result, status });
+    } catch (err) {
+      res.status(502).json({
+        error: err instanceof Error ? err.message : 'Falha ao ligar máquina Instabox.',
+      });
+    }
+  });
+
+  app.post('/api/admin/instabox/stop', requireSuperAdmin, async (req: Request, res: Response) => {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const machineId =
+      typeof body.machineId === 'string' && body.machineId.trim()
+        ? validateInstaboxIdentifier(body.machineId) ?? undefined
+        : undefined;
+    const machineName =
+      typeof body.machineName === 'string' && body.machineName.trim()
+        ? validateInstaboxIdentifier(body.machineName) ?? undefined
+        : undefined;
+    const mode = body.mode ? normalizeInstaboxShutdownMode(body.mode) : undefined;
+
+    try {
+      const result = await instaboxLicenseManager.stopMachine({
+        machineId,
+        machineName,
+        mode,
+        reason: 'super_admin_manual_stop',
+      });
+      const status = await instaboxLicenseManager.getStatus({ live: false });
+      res.json({ ok: true, ...result, status });
+    } catch (err) {
+      res.status(502).json({
+        error: err instanceof Error ? err.message : 'Falha ao desligar máquina Instabox.',
+      });
+    }
+  });
+
+  app.post(
+    '/api/admin/instabox/validate-license',
+    requireSuperAdmin,
+    async (req: Request, res: Response) => {
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const rawKey = typeof body.licenseKey === 'string' ? body.licenseKey.trim().toUpperCase() : '';
+      const rawSerial =
+        typeof body.installSerial === 'string' ? body.installSerial.trim().toUpperCase() : '';
+      if (!rawKey) {
+        res.status(400).json({ error: 'Informe uma chave de licença para validar via Instabox.' });
+        return;
+      }
+
+      try {
+        const { result, receipt } = await instaboxLicenseManager.runLicenseValidationCycle(
+          async () => evaluateLicenseValidationPayload(rawKey, rawSerial, true),
+          { forceImmediateStop: true, reason: 'super_admin_validate_license' },
+        );
+        const status = await instaboxLicenseManager.getStatus({ live: false });
+        res.json({ ...result, instabox: receipt, status });
+      } catch (err) {
+        res.status(502).json({
+          error:
+            err instanceof Error
+              ? err.message
+              : 'Falha ao executar validação de licença via Instabox.',
+        });
+      }
+    },
+  );
+
+  // =========================================================================
+  // PRODUCTION ENVIRONMENT CONTROL CENTER (Public Status + Super Admin Control)
+  // =========================================================================
+  app.get('/api/production/status', (_req: Request, res: Response) => {
+    res.json(getPublicProductionStatus());
+  });
+
+  app.get('/api/admin/production/state', requireSuperAdmin, (_req: Request, res: Response) => {
+    res.json(getProductionControlSnapshot());
+  });
+
+  app.put('/api/admin/production/config', requireSuperAdmin, (req: Request, res: Response) => {
+    const actor = req.authUser?.email || 'superadmin';
+    const updated = updateProductionControlConfig(req.body, actor, 'config_updated');
+    if (!updated.ok) {
+      res.status(400).json({ error: updated.error });
+      return;
+    }
+    res.json(updated.snapshot);
+  });
+
+  app.post('/api/admin/production/maintenance', requireSuperAdmin, (req: Request, res: Response) => {
+    const actor = req.authUser?.email || 'superadmin';
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const updated = updateProductionControlConfig(
+      {
+        maintenanceMode: Boolean(body.maintenanceMode),
+        ...(body.maintenanceTitle !== undefined ? { maintenanceTitle: body.maintenanceTitle } : {}),
+        ...(body.maintenanceMessage !== undefined ? { maintenanceMessage: body.maintenanceMessage } : {}),
+        ...(body.maintenanceEta !== undefined ? { maintenanceEta: body.maintenanceEta } : {}),
+      },
+      actor,
+      Boolean(body.maintenanceMode) ? 'maintenance_enabled' : 'maintenance_disabled',
+    );
+    if (!updated.ok) {
+      res.status(400).json({ error: updated.error });
+      return;
+    }
+    res.json(updated.snapshot);
+  });
+
+  app.post('/api/admin/production/kill-switches', requireSuperAdmin, (req: Request, res: Response) => {
+    const actor = req.authUser?.email || 'superadmin';
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const preset = typeof body.preset === 'string' ? body.preset : '';
+    const patch: Record<string, unknown> =
+      preset === 'restore_all'
+        ? {
+            allowNewTenantSignups: true,
+            allowAiReplies: true,
+            allowWhatsappDispatch: true,
+            allowBroadcastCampaigns: true,
+            allowWebhooksOutbound: true,
+            allowPublicVisualSearch: true,
+            strictLicenseEnforcement: true,
+          }
+        : preset === 'emergency_pause_outbound'
+          ? {
+              allowWhatsappDispatch: false,
+              allowBroadcastCampaigns: false,
+              allowWebhooksOutbound: false,
+            }
+          : {
+              ...(body.allowNewTenantSignups !== undefined
+                ? { allowNewTenantSignups: Boolean(body.allowNewTenantSignups) }
+                : {}),
+              ...(body.allowAiReplies !== undefined ? { allowAiReplies: Boolean(body.allowAiReplies) } : {}),
+              ...(body.allowWhatsappDispatch !== undefined
+                ? { allowWhatsappDispatch: Boolean(body.allowWhatsappDispatch) }
+                : {}),
+              ...(body.allowBroadcastCampaigns !== undefined
+                ? { allowBroadcastCampaigns: Boolean(body.allowBroadcastCampaigns) }
+                : {}),
+              ...(body.allowWebhooksOutbound !== undefined
+                ? { allowWebhooksOutbound: Boolean(body.allowWebhooksOutbound) }
+                : {}),
+              ...(body.allowPublicVisualSearch !== undefined
+                ? { allowPublicVisualSearch: Boolean(body.allowPublicVisualSearch) }
+                : {}),
+              ...(body.strictLicenseEnforcement !== undefined
+                ? { strictLicenseEnforcement: Boolean(body.strictLicenseEnforcement) }
+                : {}),
+            };
+
+    const updated = updateProductionControlConfig(
+      patch,
+      actor,
+      preset ? `killswitch_${preset}` : 'killswitch_toggled',
+    );
+    if (!updated.ok) {
+      res.status(400).json({ error: updated.error });
+      return;
+    }
+    res.json(updated.snapshot);
+  });
+
+  app.post('/api/admin/production/backup', requireSuperAdmin, (req: Request, res: Response) => {
+    const actor = req.authUser?.email || 'superadmin';
+    try {
+      const result = createSanitizedProductionBackup(actor);
+      res.status(201).json(result);
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Falha ao gerar backup operacional.',
+      });
+    }
+  });
+
+  app.get(
+    '/api/admin/production/backups/:filename',
+    requireSuperAdmin,
+    (req: Request, res: Response) => {
+      const filename = String(req.params.filename || '');
+      const resolved = resolveBackupFilePath(filename);
+      if (!resolved || !fs.existsSync(resolved)) {
+        res.status(404).json({ error: 'Arquivo de backup não encontrado.' });
+        return;
+      }
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+      res.sendFile(resolved);
+    },
+  );
+
+  app.post('/api/admin/production/reset-defaults', requireSuperAdmin, (req: Request, res: Response) => {
+    const actor = req.authUser?.email || 'superadmin';
+    const snapshot = resetProductionControlDefaults(actor);
+    res.json(snapshot);
+  });
+
+  // =========================================================================
+  // SUPER ADMIN OPERATIONAL TOOLKIT (/api/admin/tools/*)
+  // =========================================================================
+  app.get('/api/admin/tools/diagnostics', requireSuperAdmin, async (_req: Request, res: Response) => {
+    try {
+      const snapshot = await collectAdminDiagnosticsSnapshot();
+      res.json(snapshot);
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Falha ao coletar diagnóstico administrativo.',
+      });
+    }
+  });
+
+  app.post('/api/admin/tools/bulk-licenses', requireSuperAdmin, (req: Request, res: Response) => {
+    const result = executeBulkLicenseTool(req.body);
+    if (!result.ok) {
+      res.status(400).json({ error: result.error });
+      return;
+    }
+    res.json(result);
+  });
+
+  app.get('/api/admin/tools/export/:dataset', requireSuperAdmin, (req: Request, res: Response) => {
+    const dataset = String(req.params.dataset || '');
+    const built = buildAdminExportDataset(dataset);
+    if (!built) {
+      res.status(400).json({ error: 'Conjunto de exportação inválido.' });
+      return;
+    }
+    res.setHeader('Content-Type', built.contentType);
+    res.setHeader('Content-Disposition', `attachment; filename="${built.filename}"`);
+    res.send(built.content);
+  });
+
+  app.post('/api/admin/tools/cleanup', requireSuperAdmin, async (req: Request, res: Response) => {
+    const result = executeAdminCleanupTool(req.body);
+    if (!result.ok) {
+      res.status(400).json({ error: result.error });
+      return;
+    }
+    const diagnostics = await collectAdminDiagnosticsSnapshot();
+    res.json({ ...result, diagnostics });
+  });
+
+  app.post('/api/admin/tools/generate-secret', requireSuperAdmin, (req: Request, res: Response) => {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    res.json(generateCryptographicSecret(body.preset));
+  });
+
+  // =========================================================================
+  // GLOBAL TELEMETRY CENTER (Servers, Services & Tenants)
+  // =========================================================================
+  app.get('/api/admin/telemetry/global', requireSuperAdmin, async (req: Request, res: Response) => {
+    try {
+      const liveInstabox = req.query.liveInstabox === '1' || req.query.liveInstabox === 'true';
+      const snapshot = await collectGlobalTelemetrySnapshot({ liveInstabox });
+      res.json(snapshot);
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Falha ao coletar telemetria global.',
+      });
+    }
+  });
+
+  app.post('/api/admin/telemetry/reset-http', requireSuperAdmin, async (_req: Request, res: Response) => {
+    globalHttpTelemetryTracker.reset();
+    const snapshot = await collectGlobalTelemetrySnapshot({ liveInstabox: false });
+    res.json(snapshot);
+  });
+
+  // =========================================================================
+  // ACTIVE ALERTS & MULTI-COMPANY AUTOMATION HUB (/api/admin/automations-alerts/*)
+  // =========================================================================
+  app.get('/api/admin/automations-alerts/state', requireSuperAdmin, (_req: Request, res: Response) => {
+    res.json(getAutomationAlertsHubState());
+  });
+
+  app.put('/api/admin/automations-alerts/settings', requireSuperAdmin, (req: Request, res: Response) => {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const updated = updateAutomationAlertsSettings({
+      techCompanyName: typeof body.techCompanyName === 'string' ? body.techCompanyName : undefined,
+      autoEvaluateEnabled:
+        typeof body.autoEvaluateEnabled === 'boolean' ? body.autoEvaluateEnabled : undefined,
+    });
+    res.json(updated);
+  });
+
+  app.post('/api/admin/automations-alerts/channels', requireSuperAdmin, (req: Request, res: Response) => {
+    try {
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const channel = createAlertChannel({
+        name: String(body.name ?? ''),
+        platform: String(body.platform ?? 'custom_https') as never,
+        endpointUrl: String(body.endpointUrl ?? ''),
+        minSeverity: typeof body.minSeverity === 'string' ? (body.minSeverity as never) : undefined,
+        secret: typeof body.secret === 'string' ? body.secret : undefined,
+        enabled: typeof body.enabled === 'boolean' ? body.enabled : true,
+      });
+      res.status(201).json({ channel, state: getAutomationAlertsHubState() });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Falha ao criar canal.' });
+    }
+  });
+
+  app.patch('/api/admin/automations-alerts/channels/:id', requireSuperAdmin, (req: Request, res: Response) => {
+    try {
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const channel = updateAlertChannel(String(req.params.id || ''), {
+        name: typeof body.name === 'string' ? body.name : undefined,
+        enabled: typeof body.enabled === 'boolean' ? body.enabled : undefined,
+        minSeverity: typeof body.minSeverity === 'string' ? (body.minSeverity as never) : undefined,
+        endpointUrl: typeof body.endpointUrl === 'string' ? body.endpointUrl : undefined,
+        secret: typeof body.secret === 'string' ? body.secret : undefined,
+        clearSecret: body.clearSecret === true,
+      });
+      res.json({ channel, state: getAutomationAlertsHubState() });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Falha ao atualizar canal.' });
+    }
+  });
+
+  app.delete('/api/admin/automations-alerts/channels/:id', requireSuperAdmin, (req: Request, res: Response) => {
+    const removed = deleteAlertChannel(String(req.params.id || ''));
+    if (!removed) {
+      res.status(404).json({ error: 'Canal de alerta não encontrado.' });
+      return;
+    }
+    res.json({ ok: true, state: getAutomationAlertsHubState() });
+  });
+
+  app.post('/api/admin/automations-alerts/channels/:id/test', requireSuperAdmin, async (req: Request, res: Response) => {
+    try {
+      const result = await testAlertChannel(String(req.params.id || ''));
+      res.json({ ...result, state: getAutomationAlertsHubState() });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Falha ao testar canal.' });
+    }
+  });
+
+  app.put('/api/admin/automations-alerts/rules/:id', requireSuperAdmin, (req: Request, res: Response) => {
+    try {
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const rule = updateAlertRule(String(req.params.id || ''), {
+        enabled: typeof body.enabled === 'boolean' ? body.enabled : undefined,
+        threshold: typeof body.threshold === 'number' ? body.threshold : undefined,
+        cooldownMinutes: typeof body.cooldownMinutes === 'number' ? body.cooldownMinutes : undefined,
+        severity: typeof body.severity === 'string' ? (body.severity as never) : undefined,
+      });
+      res.json({ rule, state: getAutomationAlertsHubState() });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Falha ao atualizar regra.' });
+    }
+  });
+
+  app.post('/api/admin/automations-alerts/evaluate', requireSuperAdmin, async (req: Request, res: Response) => {
+    try {
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const result = await evaluateAndDispatchActiveAlerts({ dryRun: body.dryRun === true });
+      res.json({ ...result, state: getAutomationAlertsHubState() });
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Falha ao avaliar alertas.' });
+    }
+  });
+
+  app.post('/api/admin/automations-alerts/blueprints', requireSuperAdmin, (req: Request, res: Response) => {
+    try {
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const blueprint = createAutomationBlueprint({
+        name: String(body.name ?? ''),
+        description: String(body.description ?? ''),
+        providerCompany: typeof body.providerCompany === 'string' ? body.providerCompany : undefined,
+        platform: String(body.platform ?? 'n8n') as never,
+        category: String(body.category ?? 'atendimento') as never,
+        triggerEvent: String(body.triggerEvent ?? 'lead.created'),
+        endpointUrl: String(body.endpointUrl ?? ''),
+        scope: body.scope === 'selected_tenants' ? 'selected_tenants' : 'all_tenants',
+        targetTenantIds: Array.isArray(body.targetTenantIds)
+          ? body.targetTenantIds.filter((v): v is string => typeof v === 'string')
+          : [],
+        autoProvisionNewTenants: body.autoProvisionNewTenants !== false,
+        offerTier: typeof body.offerTier === 'string' ? (body.offerTier as never) : 'incluso',
+        secret: typeof body.secret === 'string' ? body.secret : undefined,
+        enabled: body.enabled !== false,
+      });
+      res.status(201).json({ blueprint, state: getAutomationAlertsHubState() });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Falha ao criar automação.' });
+    }
+  });
+
+  app.patch('/api/admin/automations-alerts/blueprints/:id', requireSuperAdmin, (req: Request, res: Response) => {
+    try {
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const blueprint = updateAutomationBlueprint(String(req.params.id || ''), {
+        name: typeof body.name === 'string' ? body.name : undefined,
+        description: typeof body.description === 'string' ? body.description : undefined,
+        providerCompany: typeof body.providerCompany === 'string' ? body.providerCompany : undefined,
+        endpointUrl: typeof body.endpointUrl === 'string' ? body.endpointUrl : undefined,
+        triggerEvent: typeof body.triggerEvent === 'string' ? body.triggerEvent : undefined,
+        scope:
+          body.scope === 'all_tenants' || body.scope === 'selected_tenants'
+            ? body.scope
+            : undefined,
+        targetTenantIds: Array.isArray(body.targetTenantIds)
+          ? body.targetTenantIds.filter((v): v is string => typeof v === 'string')
+          : undefined,
+        autoProvisionNewTenants:
+          typeof body.autoProvisionNewTenants === 'boolean'
+            ? body.autoProvisionNewTenants
+            : undefined,
+        offerTier: typeof body.offerTier === 'string' ? (body.offerTier as never) : undefined,
+        enabled: typeof body.enabled === 'boolean' ? body.enabled : undefined,
+        secret: typeof body.secret === 'string' ? body.secret : undefined,
+        clearSecret: body.clearSecret === true,
+      });
+      res.json({ blueprint, state: getAutomationAlertsHubState() });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Falha ao atualizar automação.' });
+    }
+  });
+
+  app.delete('/api/admin/automations-alerts/blueprints/:id', requireSuperAdmin, (req: Request, res: Response) => {
+    const removed = deleteAutomationBlueprint(String(req.params.id || ''));
+    if (!removed) {
+      res.status(404).json({ error: 'Automação não encontrada.' });
+      return;
+    }
+    res.json({ ok: true, state: getAutomationAlertsHubState() });
+  });
+
+  app.post('/api/admin/automations-alerts/blueprints/:id/deploy', requireSuperAdmin, (req: Request, res: Response) => {
+    try {
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const result = deployAutomationBlueprintToTenants(String(req.params.id || ''), {
+        forceAllTenants: body.forceAllTenants === true,
+        targetTenantIds: Array.isArray(body.targetTenantIds)
+          ? body.targetTenantIds.filter((v): v is string => typeof v === 'string')
+          : undefined,
+      });
+      res.json({ ...result, state: getAutomationAlertsHubState() });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Falha ao implantar automação.' });
+    }
+  });
+
+  app.post('/api/admin/automations-alerts/blueprints/:id/test', requireSuperAdmin, async (req: Request, res: Response) => {
+    try {
+      const result = await testAutomationBlueprint(String(req.params.id || ''));
+      res.json({ ...result, state: getAutomationAlertsHubState() });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Falha ao testar automação.' });
+    }
+  });
+
+  app.get('/api/admin/automations-alerts/cloud-sync-bundle', requireSuperAdmin, async (_req: Request, res: Response) => {
+    try {
+      const bundle = await buildCloudSyncBundleForSuperAdmin();
+      res.json(bundle);
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Falha ao montar pacote para sincronização na nuvem.',
+      });
+    }
   });
 
   app.post('/api/telemetry/heartbeat', (req: Request, res: Response) => {

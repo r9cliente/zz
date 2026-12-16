@@ -9,6 +9,7 @@ import {
   FileCheck2,
   FileText,
   Globe,
+  GraduationCap,
   KeyRound,
   Layers,
   LayoutDashboard,
@@ -167,6 +168,7 @@ import { GreenMascot, MascotDuo } from './components/BrandMascots';
 import { FollowUpView } from './components/FollowUpView';
 import { BroadcastCampaignsView } from './components/BroadcastCampaignsView';
 import { AgentStudioView } from './components/AgentStudioView';
+import { MascotSalesTrainerView } from './components/MascotSalesTrainerView';
 import { IntegrationsHubView } from './components/IntegrationsHubView';
 import { MessageTemplatesGalleryView } from './components/MessageTemplatesGalleryView';
 import { LeadsView } from './components/LeadsView';
@@ -187,6 +189,7 @@ import { TenantSignupPage } from './components/TenantSignupPage';
 import { NewLeadModal } from './components/NewLeadModal';
 import { QrMatrix } from './components/QrMatrix';
 import { ThemeToggleButton } from './components/ThemeProvider';
+import { ProductionGlobalStatusBar } from './components/ProductionGlobalStatusBar';
 import { getSectionMotionPreset } from '../shared/theme';
 import type { PublicVerticalPath } from '../shared/ecommercePlaybook';
 
@@ -197,6 +200,7 @@ type SectionKey =
   | 'followup'
   | 'campanhas'
   | 'modelos'
+  | 'adestrar_mascote'
   | 'editor_agente'
   | 'integracoes'
   | 'catalogo'
@@ -244,6 +248,7 @@ const NAV_ITEMS: Array<{
   badgeTone?: 'solid' | 'soft';
 }> = [
   { key: 'dashboard_ia', label: 'Dashboard', icon: LayoutDashboard, group: 'root', badge: 'NOVO', badgeTone: 'solid' },
+  { key: 'adestrar_mascote', label: 'Adestrar Mascote', icon: GraduationCap, group: 'agentes', badge: 'Novo', badgeTone: 'soft' },
   { key: 'editor_agente', label: 'Agentes & Estúdio', icon: Bot, group: 'agentes' },
   { key: 'followup', label: 'Follow-up', icon: Repeat, group: 'agentes', badge: 'Novo', badgeTone: 'soft' },
   { key: 'campanhas', label: 'Campanhas', icon: Megaphone, group: 'agentes' },
@@ -332,6 +337,9 @@ function getInitialRoute(): { surface: AppSurface; section: SectionKey } {
   }
   if (path.startsWith('/modelos')) {
     return { surface: 'workspace', section: 'modelos' };
+  }
+  if (path.startsWith('/adestrar-mascote') || path.startsWith('/mascote')) {
+    return { surface: 'workspace', section: 'adestrar_mascote' };
   }
   if (path.startsWith('/agente')) {
     return { surface: 'workspace', section: 'editor_agente' };
@@ -931,8 +939,10 @@ export function App() {
                 ? '/campanhas'
                 : target === 'modelos'
                   ? '/modelos'
-                  : target === 'editor_agente'
-                    ? '/agente'
+                  : target === 'adestrar_mascote'
+                    ? '/adestrar-mascote'
+                    : target === 'editor_agente'
+                      ? '/agente'
                     : target === 'integracoes'
                       ? '/integracoes'
                       : target === 'catalogo'
@@ -1632,6 +1642,8 @@ export function App() {
           </div>
         </header>
 
+        <ProductionGlobalStatusBar isSuperAdmin={isSuperAdmin} />
+
         <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto space-y-5">
           {/* Welcome banner for newly provisioned tenant */}
           {welcomeTenant && (
@@ -1875,6 +1887,13 @@ export function App() {
                     setSelectedLeadId(leadId);
                     setSection('conversas');
                   }}
+                />
+              )}
+
+              {section === 'adestrar_mascote' && (
+                <MascotSalesTrainerView
+                  tenantId={state.activeTenant.id}
+                  companyName={state.activeTenant.companyName}
                 />
               )}
 

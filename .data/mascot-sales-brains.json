@@ -1,0 +1,206 @@
+{
+  "tenant-loja-bot-principal-teste-0852": {
+    "tenantId": "tenant-loja-bot-principal-teste-0852",
+    "profile": {
+      "mascotName": "Mascote Closer Loja Bot Principal Teste",
+      "mascotId": "emerald",
+      "customFaceSpec": "",
+      "roleTitle": "Consultor de Vendas & Fechamento",
+      "aggressionLevel": "equilibrado",
+      "salesFrameworks": [
+        "spin_selling",
+        "ancoragem_preco",
+        "quebra_objecao_3_passos",
+        "fechamento_assumido"
+      ],
+      "conversionGoal": "fechar_pix_agora",
+      "closingOfferHook": "Condição especial para fechamento hoje no PIX ou parcelamento facilitado com suporte completo na implantação.",
+      "checkoutOrPixInstruction": "Quando o cliente confirmar que quer fechar, confirme nome/e-mail e envie imediatamente a chave PIX ou link de pagamento.",
+      "forbiddenTopics": [
+        "Nunca inventar preços, prazos ou descontos que não estejam na base de conhecimento.",
+        "Nunca encerrar a conversa sem propor o próximo passo comercial."
+      ]
+    },
+    "commands": [
+      {
+        "id": "cmd_default_1",
+        "commandText": "Responda sempre de forma humana, objetiva (máximo 3 frases) e conduza o lead do interesse até o pagamento no caixa.",
+        "priority": "critica",
+        "category": "fechamento",
+        "active": true,
+        "createdAt": "2026-12-16T00:48:26.496Z"
+      },
+      {
+        "id": "cmd_default_2",
+        "commandText": "Antes de passar apenas o preço seco, reforce o benefício principal e pergunte qual objetivo o cliente quer resolver primeiro.",
+        "priority": "alta",
+        "category": "qualificacao",
+        "active": true,
+        "createdAt": "2026-12-16T00:48:26.496Z"
+      }
+    ],
+    "materials": [
+      {
+        "id": "mat_1797382212175_931deb",
+        "title": "Livro: SPIN Selling — Diagnóstico de Alta Conversão",
+        "type": "livro",
+        "sourceLabel": "Playbook inspirado em Neil Rackham",
+        "summary": "Método de 4 camadas de perguntas para transformar leads frios em compradores decididos.",
+        "content": "CAPÍTULO 1 — PERGUNTAS DE SITUAÇÃO: Faça no máximo 2 perguntas rápidas de contexto para entender o cenário atual do comprador sem entediá-lo.\n\nCAPÍTULO 2 — PERGUNTAS DE PROBLEMA: Descubra o gargalo que faz o cliente perder dinheiro, tempo ou clientes hoje. Sem dor clara não existe urgência de compra.\n\nCAPÍTULO 3 — PERGUNTAS DE IMPLICAÇÃO: Conecte o problema ao impacto real no faturamento, na rotina ou no resultado. Exemplo: \"Quanto custa por mês deixar esses leads sem resposta rápida?\"\n\nCAPÍTULO 4 — NECESSIDADE DE SOLUÇÃO: Faça o próprio cliente verbalizar o ganho de resolver o problema agora. Quando o cliente diz o benefício, a objeção de preço cai drasticamente.\n\nREGRA DE OURO: Apresente benefícios ligados diretamente à dor revelada, nunca despeje uma lista genérica de características.",
+        "wordCount": 127,
+        "charCount": 798,
+        "chunks": [
+          {
+            "index": 0,
+            "text": "CAPÍTULO 1 — PERGUNTAS DE SITUAÇÃO: Faça no máximo 2 perguntas rápidas de contexto para entender o cenário atual do comprador sem entediá-lo.\nCAPÍTULO 2 — PERGUNTAS DE PROBLEMA: Descubra o gargalo que faz o cliente perder dinheiro, tempo ou clientes hoje. Sem dor clara não existe urgência de compra.\nCAPÍTULO 3 — PERGUNTAS DE IMPLICAÇÃO: Conecte o problema ao impacto real no faturamento, na rotina ou no resultado. Exemplo: \"Quanto custa por mês deixar esses leads sem resposta rápida?\"\nCAPÍTULO 4 — NECESSIDADE DE SOLUÇÃO: Faça o próprio cliente verbalizar o ganho de resolver o problema agora. Quando o cliente diz o benefício, a objeção de preço cai drasticamente.",
+            "keywords": [
+              "capitulo",
+              "perguntas",
+              "situacao",
+              "faca",
+              "maximo",
+              "rapidas",
+              "contexto",
+              "entender",
+              "cenario",
+              "atual",
+              "comprador",
+              "sem",
+              "entedia",
+              "problema",
+              "descubra",
+              "gargalo",
+              "faz",
+              "cliente",
+              "perder",
+              "dinheiro",
+              "tempo",
+              "clientes",
+              "hoje",
+              "dor",
+              "clara",
+              "existe",
+              "urgencia",
+              "compra"
+            ]
+          },
+          {
+            "index": 1,
+            "text": "REGRA DE OURO: Apresente benefícios ligados diretamente à dor revelada, nunca despeje uma lista genérica de características.",
+            "keywords": [
+              "regra",
+              "ouro",
+              "apresente",
+              "beneficios",
+              "ligados",
+              "diretamente",
+              "dor",
+              "revelada",
+              "nunca",
+              "despeje",
+              "lista",
+              "generica",
+              "caracteristicas"
+            ]
+          }
+        ],
+        "enabled": true,
+        "createdAt": "2026-12-16T00:50:12.175Z",
+        "updatedAt": "2026-12-16T00:50:12.175Z"
+      }
+    ],
+    "objections": [
+      {
+        "id": "obj_caro",
+        "triggerPhrase": "Está caro / fora do orçamento",
+        "triggerKeywords": [
+          "caro",
+          "preco",
+          "orcamento",
+          "grana",
+          "dinheiro",
+          "desconto",
+          "valor"
+        ],
+        "winningResponse": "Entendo totalmente olhar o investimento com cuidado. Na prática, nossos clientes recuperam esse valor rapidamente porque param de perder vendas e economizam tempo logo na primeira semana.",
+        "closingQuestion": "Para facilitar hoje, prefere aproveitar a condição à vista no PIX ou parcelar no cartão?",
+        "enabled": true,
+        "createdAt": "2026-12-16T00:48:26.496Z"
+      },
+      {
+        "id": "obj_pensar",
+        "triggerPhrase": "Vou pensar e depois te aviso",
+        "triggerKeywords": [
+          "pensar",
+          "depois",
+          "aviso",
+          "ver",
+          "calma",
+          "semana",
+          "amanha"
+        ],
+        "winningResponse": "Combinado, respeito seu tempo! Geralmente quando alguém pede para pensar é porque ficou um ponto específico em aberto — seja entrega, garantia ou forma de pagamento.",
+        "closingQuestion": "Qual detalhe eu posso te esclarecer agora em 30 segundos para você decidir com segurança?",
+        "enabled": true,
+        "createdAt": "2026-12-16T00:48:26.496Z"
+      },
+      {
+        "id": "obj_socio",
+        "triggerPhrase": "Preciso falar com meu sócio / esposa",
+        "triggerKeywords": [
+          "socio",
+          "esposa",
+          "marido",
+          "diretor",
+          "equipe",
+          "aprovar",
+          "conversar"
+        ],
+        "winningResponse": "Excelente! Para facilitar sua conversa, já posso te mandar um resumo de 3 pontos com o retorno esperado, o prazo e a garantia para vocês validarem rápido.",
+        "closingQuestion": "Quer que eu deixe a condição de hoje pré-reservada até às 18h enquanto você mostra para ele(a)?",
+        "enabled": true,
+        "createdAt": "2026-12-16T00:48:26.496Z"
+      },
+      {
+        "id": "obj_concorrente",
+        "triggerPhrase": "Já tenho fornecedor / já uso outra solução",
+        "triggerKeywords": [
+          "fornecedor",
+          "concorrente",
+          "ja uso",
+          "ja tenho",
+          "outro",
+          "outra"
+        ],
+        "winningResponse": "Ótimo sinal, isso mostra que você já valoriza investir nisso. A maioria dos nossos clientes veio justamente buscando mais velocidade no atendimento e melhor retorno no caixa.",
+        "closingQuestion": "Se você pudesse melhorar apenas um resultado do seu fornecedor atual hoje, qual seria?",
+        "enabled": true,
+        "createdAt": "2026-12-16T00:48:26.496Z"
+      }
+    ],
+    "sparringHistory": [
+      {
+        "id": "spar_1797382213914_52c253",
+        "createdAt": "2026-12-16T00:50:13.914Z",
+        "buyerMessage": "Achei muito caro! Vou pensar depois.",
+        "mascotReply": "Entendo totalmente olhar o investimento com cuidado. Na prática, nossos clientes recuperam esse valor rapidamente porque param de perder vendas e economizam tempo logo na primeira semana. Para facilitar hoje, prefere aproveitar a condição à vista no PIX ou parcelar no cartão?",
+        "providerUsed": "Motor Local de Playbook",
+        "citedMaterialTitles": [
+          "Livro: SPIN Selling — Diagnóstico de Alta Conversão"
+        ],
+        "matchedObjections": [
+          "Está caro / fora do orçamento",
+          "Vou pensar e depois te aviso"
+        ],
+        "appliedCommandsCount": 2,
+        "conversionSignals": {
+          "addressedObjection": true,
+          "hasClosingCta": true,
+          "hasAdvancingQuestion": true,
+          "conciseForWhatsapp": true
+        }
+      }
+    ],
+    "updatedAt": "2026-12-16T00:50:13.914Z"
+  }
+}

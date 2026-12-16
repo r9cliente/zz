@@ -52,8 +52,12 @@ test('Dirty Dozen security invariants are strictly enforced', () => {
   // 9: Path ID poisoning guard
   assert.match(rulesContent, /id\.size\(\) <= 128 && id\.matches\('\^\[a-zA-Z0-9_\\\\-\]\+\$'\)/);
 
-  // 10 & 11: Billing, Partners, Commissions, Gateways writes strictly gated on isAdmin()
+  // 10 & 11: Billing, Partners, Commissions, Gateways, Cloud Snapshots & Automation Blueprints strictly gated on isAdmin()
   assert.match(rulesContent, /match \/partners\/\{partnerId\}[\s\S]*?allow get: if isAdmin\(\)/);
   assert.match(rulesContent, /match \/commissions\/\{commissionId\}[\s\S]*?allow get: if isAdmin\(\)/);
   assert.match(rulesContent, /match \/gatewaySettings\/\{gatewayId\}[\s\S]*?allow get: if isAdmin\(\)/);
+  assert.match(rulesContent, /match \/adminControlSnapshots\/\{snapshotId\}[\s\S]*?isValidAdminControlSnapshot\(incoming\(\)\)/);
+  assert.match(rulesContent, /match \/automationBlueprints\/\{blueprintId\}[\s\S]*?isValidAutomationBlueprint\(incoming\(\)\)/);
+  assert.match(rulesContent, /data\.targetTenantIds\.size\(\) <= 100/);
+  assert.match(rulesContent, /data\.configMap is map && data\.configMap\.size\(\) <= 40/);
 });

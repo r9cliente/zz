@@ -1,0 +1,1486 @@
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import {
+  Activity,
+  AlertTriangle,
+  Check,
+  CheckCircle2,
+  Cloud,
+  Copy,
+  Download,
+  Globe,
+  Info,
+  KeyRound,
+  Laptop,
+  Play,
+  Plus,
+  Power,
+  RefreshCw,
+  RotateCw,
+  Server,
+  ShieldAlert,
+  ShieldCheck,
+  Terminal,
+  Trash2,
+  Zap,
+} from 'lucide-react';
+import {
+  addCompanyLicenseMachineApi,
+  deleteCompanyLicenseMachineApi,
+  fetchInstaboxStatusApi,
+  fetchLicenseFleetAuditApi,
+  fetchLicenseTunnelConfigApi,
+  probeLicenseTunnelSubdomainApi,
+  rotateLicenseNodeTokenApi,
+  runLicenseFleetAuditApi,
+  saveLicenseTunnelConfigApi,
+  startInstaboxMachineApi,
+  stopInstaboxMachineApi,
+  validateLicenseViaInstaboxApi,
+  type LicenseTunnelSnapshotResponse,
+} from '../api';
+import { AdminLicenseFleetAuditCard } from './AdminLicenseFleetAuditCard';
+import type { LicenseFleetAuditReport } from '../../shared/licenseFleetAudit';
+import {
+  buildPublicLicenseUrls,
+  createDefaultLicenseTunnelConfig,
+  evaluateLicenseTunnelSubdomainField,
+  type CloudflareTunnelAuthMode,
+  type CompanyMachineOs,
+  type LicenseNodeHostMode,
+  type LicenseTunnelConfig,
+} from '../../shared/licenseTunnel';
+import {
+  buildProviderDeployFile,
+  getLicenseDeployProviderSpec,
+  isValidDeployProviderId,
+  LICENSE_DEPLOY_PROVIDERS,
+  type ExtendedLicenseScriptTarget,
+  type LicenseDeployProviderId,
+} from '../../shared/licenseDeployProviders';
+import type {
+  InstaboxLifecycleReceipt,
+  InstaboxStatusResponse,
+} from '../../shared/instabox';
+import { PLAN_SPECS, type LicenseValidationResult, type TenantRecord } from '../../shared/tenants';
+
+interface AdminLicenseTunnelPanelProps {
+  sampleLicenseKey?: string;
+  onOpenEnvTab?: () => void;
+}
+
+const HOST_MODE_OPTIONS: Array<{
+  id: LicenseNodeHostMode;
+  title: string;
+  subtitle: string;
+  icon: typeof Laptop;
+}> = [
+  {
+    id: 'company_machine',
+    title: 'Qualquer Máquina da Empresa',
+    subtitle: 'Rode em um PC Windows, Linux ou Mac disponível na rede local com Cloudflare Tunnel.',
+    icon: Laptop,
+  },
+  {
+    id: 'dedicated_server',
+    title: 'Servidor Dedicado / VPS',
+    subtitle: 'Docker Compose ou serviço contínuo apenas para validar licenças no subdomínio.',
+    icon: Server,
+  },
+  {
+    id: 'instabox_ondemand',
+    title: 'Instabox Sob Demanda',
+    subtitle: 'Liga a máquina só ao validar uma licença e desliga automaticamente ao terminar.',
+    icon: Zap,
+  },
+];
+
+export function AdminLicenseTunnelPanel({
+  sampleLicenseKey,
+  onOpenEnvTab,
+}: AdminLicenseTunnelPanelProps) {
+  const [snapshot, setSnapshot] = useState<LicenseTunnelSnapshotResponse | null>(null);
+  const [instaboxStatus, setInstaboxStatus] = useState<InstaboxStatusResponse | null>(null);
+  const [auditReport, setAuditReport] = useState<LicenseFleetAuditReport | null>(null);
+  const [runningAudit, setRunningAudit] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [probing, setProbing] = useState(false);
+  const [rotatingToken, setRotatingToken] = useState(false);
+  const [instaboxBusy, setInstaboxBusy] = useState<'status' | 'start' | 'stop' | 'validate' | null>(null);
+
+  const [banner, setBanner] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+  const [newNodeTokenOnce, setNewNodeTokenOnce] = useState<string | null>(null);
+
+  // Editable config form state
+  const [enabled, setEnabled] = useState(false);
+  const [hostMode, setHostMode] = useState<LicenseNodeHostMode>('company_machine');
+  const [deployProvider, setDeployProvider] = useState<LicenseDeployProviderId>('company_machine');
+  const [subdomain, setSubdomain] = useState('');
+  const [subdomainTouched, setSubdomainTouched] = useState(false);
+  const subdomainInputRef = useRef<HTMLInputElement | null>(null);
+  const [tunnelAuthMode, setTunnelAuthMode] = useState<CloudflareTunnelAuthMode>('token');
+  const [tunnelName, setTunnelName] = useState('zap-licencas');
+  const [localPort, setLocalPort] = useState(3090);
+  const [licenseOnlyMode, setLicenseOnlyMode] = useState(true);
+  const [requireNodeToken, setRequireNodeToken] = useState(false);
+  const [autoStopAfterValidation, setAutoStopAfterValidation] = useState(true);
+  const [repoUrl, setRepoUrl] = useState('');
+  const [syncSuperAdminUrl, setSyncSuperAdminUrl] = useState('');
+  const [cloudflareTokenInput, setCloudflareTokenInput] = useState('');
+
+  // Company machine registration form
+  const [machineLabel, setMachineLabel] = useState('');
+  const [machineOs, setMachineOs] = useState<CompanyMachineOs>('windows');
+  const [machineRole, setMachineRole] = useState<'primary' | 'backup' | 'ondemand'>('primary');
+  const [machinePort, setMachinePort] = useState(3090);
+  const [machineNotes, setMachineNotes] = useState('');
+  const [addingMachine, setAddingMachine] = useState(false);
+
+  // Script viewer state
+  const [scriptTab, setScriptTab] = useState<ExtendedLicenseScriptTarget>('windows_ps1');
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  // Instabox on-demand validation form
+  const [instaboxLicenseKey, setInstaboxLicenseKey] = useState(sampleLicenseKey ?? '');
+  const [instaboxValidationResult, setInstaboxValidationResult] = useState<{
+    found: boolean;
+    tenant: TenantRecord | null;
+    validation: LicenseValidationResult;
+    instabox: InstaboxLifecycleReceipt;
+  } | null>(null);
+
+  function selectDeployProvider(nextProvider: LicenseDeployProviderId) {
+    setDeployProvider(nextProvider);
+    const spec = getLicenseDeployProviderSpec(nextProvider);
+    if (spec.files.length > 0) {
+      setScriptTab(spec.files[0].target);
+    }
+  }
+
+  function hydrateFormFromSnapshot(data: LicenseTunnelSnapshotResponse) {
+    setSnapshot(data);
+    setEnabled(data.config.enabled);
+    setHostMode(data.config.hostMode);
+    if (isValidDeployProviderId(data.config.deployProvider)) {
+      setDeployProvider(data.config.deployProvider);
+      const spec = getLicenseDeployProviderSpec(data.config.deployProvider);
+      if (spec.files.length > 0) {
+        setScriptTab((curr) =>
+          spec.files.some((f) => f.target === curr) ? curr : spec.files[0].target,
+        );
+      }
+    }
+    setSubdomain(data.config.subdomain);
+    setTunnelAuthMode(data.config.tunnelAuthMode);
+    setTunnelName(data.config.tunnelName);
+    setLocalPort(data.config.localPort);
+    setLicenseOnlyMode(data.config.licenseOnlyMode);
+    setRequireNodeToken(data.config.requireNodeToken);
+    setAutoStopAfterValidation(data.config.autoStopAfterValidation);
+    setRepoUrl(data.config.repoUrl);
+    setSyncSuperAdminUrl(data.config.syncSuperAdminUrl);
+    setMachinePort(data.config.localPort);
+  }
+
+  useEffect(() => {
+    let active = true;
+    async function loadAll() {
+      setLoading(true);
+      try {
+        const [tunnelRes, ibxRes, auditRes] = await Promise.all([
+          fetchLicenseTunnelConfigApi(),
+          fetchInstaboxStatusApi(false),
+          fetchLicenseFleetAuditApi(),
+        ]);
+        if (!active) return;
+        hydrateFormFromSnapshot(tunnelRes);
+        setInstaboxStatus(ibxRes);
+        setAuditReport(auditRes.report);
+      } catch (err) {
+        if (!active) return;
+        setBanner({
+          type: 'error',
+          message:
+            err instanceof Error ? err.message : 'Falha ao carregar configurações de túnel e licenças.',
+        });
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+    void loadAll();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const draftConfig: LicenseTunnelConfig = useMemo(() => {
+    const base = createDefaultLicenseTunnelConfig();
+    return {
+      ...base,
+      enabled,
+      hostMode,
+      deployProvider,
+      subdomain: subdomain.trim(),
+      tunnelAuthMode,
+      tunnelName: tunnelName.trim() || 'zap-licencas',
+      localPort: Number(localPort) || 3090,
+      licenseOnlyMode,
+      requireNodeToken,
+      autoStopAfterValidation,
+      repoUrl: repoUrl.trim(),
+      syncSuperAdminUrl: syncSuperAdminUrl.trim(),
+      activeMachineId: snapshot?.config.activeMachineId ?? null,
+    };
+  }, [
+    enabled,
+    hostMode,
+    deployProvider,
+    subdomain,
+    tunnelAuthMode,
+    tunnelName,
+    localPort,
+    licenseOnlyMode,
+    requireNodeToken,
+    autoStopAfterValidation,
+    repoUrl,
+    syncSuperAdminUrl,
+    snapshot?.config.activeMachineId,
+  ]);
+
+  const activeProviderSpec = useMemo(
+    () => getLicenseDeployProviderSpec(deployProvider),
+    [deployProvider],
+  );
+  const subdomainEvaluation = useMemo(
+    () =>
+      evaluateLicenseTunnelSubdomainField(subdomain, {
+        enabled,
+        tunnelAuthMode,
+      }),
+    [subdomain, enabled, tunnelAuthMode],
+  );
+  const showSubdomainError =
+    subdomainEvaluation.state === 'invalid' && (subdomainTouched || subdomain.trim().length > 0 || enabled);
+  const previewUrls = useMemo(
+    () => buildPublicLicenseUrls(subdomainEvaluation.normalizedHostname),
+    [subdomainEvaluation.normalizedHostname],
+  );
+  const generatedScript = useMemo(
+    () => buildProviderDeployFile(draftConfig, scriptTab),
+    [draftConfig, scriptTab],
+  );
+
+  async function copyText(id: string, text: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedId(id);
+      setTimeout(() => setCopiedId((curr) => (curr === id ? null : curr)), 2000);
+    } catch {
+      setBanner({ type: 'error', message: 'Não foi possível copiar para a área de transferência.' });
+    }
+  }
+
+  function downloadScriptLocally() {
+    const blob = new Blob([generatedScript.content], { type: generatedScript.contentType });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = generatedScript.filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  }
+
+  async function handleSaveConfig(e: FormEvent) {
+    e.preventDefault();
+    setSubdomainTouched(true);
+    if (subdomainEvaluation.state === 'invalid') {
+      setBanner({
+        type: 'error',
+        message: subdomainEvaluation.message ?? 'Subdomínio Cloudflare inválido.',
+      });
+      subdomainInputRef.current?.focus();
+      return;
+    }
+    setSaving(true);
+    setBanner(null);
+    try {
+      const normalizedSub = subdomainEvaluation.normalizedHostname || subdomain.trim();
+      const updated = await saveLicenseTunnelConfigApi({
+        enabled,
+        hostMode,
+        deployProvider,
+        subdomain: normalizedSub,
+        tunnelAuthMode,
+        tunnelName: tunnelName.trim() || 'zap-licencas',
+        localPort: Number(localPort) || 3090,
+        licenseOnlyMode,
+        requireNodeToken,
+        autoStopAfterValidation,
+        repoUrl: repoUrl.trim(),
+        syncSuperAdminUrl: syncSuperAdminUrl.trim(),
+        ...(cloudflareTokenInput.trim() ? { cloudflareTunnelToken: cloudflareTokenInput.trim() } : {}),
+      });
+      hydrateFormFromSnapshot(updated);
+      setCloudflareTokenInput('');
+      setBanner({
+        type: 'success',
+        message: 'Configuração do servidor e Cloudflare Tunnel salva com sucesso.',
+      });
+    } catch (err) {
+      setBanner({
+        type: 'error',
+        message: err instanceof Error ? err.message : 'Erro ao salvar configuração do túnel.',
+      });
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleProbeSubdomain() {
+    setSubdomainTouched(true);
+    if (subdomainEvaluation.state === 'invalid' || !subdomainEvaluation.normalizedHostname) {
+      setBanner({
+        type: 'error',
+        message:
+          subdomainEvaluation.message ??
+          'Informe um subdomínio válido antes de testar a conexão HTTPS do túnel.',
+      });
+      subdomainInputRef.current?.focus();
+      return;
+    }
+    setProbing(true);
+    setBanner(null);
+    try {
+      const res = await probeLicenseTunnelSubdomainApi(
+        subdomainEvaluation.normalizedHostname || undefined,
+      );
+      hydrateFormFromSnapshot(res.snapshot);
+      setBanner({
+        type: res.probe.ok ? 'success' : 'error',
+        message: res.probe.message,
+      });
+    } catch (err) {
+      setBanner({
+        type: 'error',
+        message: err instanceof Error ? err.message : 'Falha ao testar subdomínio.',
+      });
+    } finally {
+      setProbing(false);
+    }
+  }
+
+  async function handleRotateNodeToken() {
+    setRotatingToken(true);
+    setBanner(null);
+    try {
+      const res = await rotateLicenseNodeTokenApi();
+      hydrateFormFromSnapshot(res.snapshot);
+      setNewNodeTokenOnce(res.newTokenOnce);
+      setBanner({
+        type: 'success',
+        message: 'Novo token do nó de licenças gerado. Copie agora e configure na máquina da empresa.',
+      });
+    } catch (err) {
+      setBanner({
+        type: 'error',
+        message: err instanceof Error ? err.message : 'Falha ao rotacionar token do nó.',
+      });
+    } finally {
+      setRotatingToken(false);
+    }
+  }
+
+  async function handleAddMachine(e: FormEvent) {
+    e.preventDefault();
+    if (!machineLabel.trim()) return;
+    setAddingMachine(true);
+    setBanner(null);
+    try {
+      const res = await addCompanyLicenseMachineApi({
+        label: machineLabel.trim(),
+        os: machineOs,
+        role: machineRole,
+        localPort: Number(machinePort) || 3090,
+        notes: machineNotes.trim(),
+      });
+      hydrateFormFromSnapshot(res.snapshot);
+      setMachineLabel('');
+      setMachineNotes('');
+      setBanner({
+        type: 'success',
+        message: `Máquina "${res.machine.label}" cadastrada na frota de apuração de licenças.`,
+      });
+    } catch (err) {
+      setBanner({
+        type: 'error',
+        message: err instanceof Error ? err.message : 'Falha ao cadastrar máquina.',
+      });
+    } finally {
+      setAddingMachine(false);
+    }
+  }
+
+  async function handleDeleteMachine(id: string) {
+    setBanner(null);
+    try {
+      const res = await deleteCompanyLicenseMachineApi(id);
+      hydrateFormFromSnapshot(res.snapshot);
+    } catch (err) {
+      setBanner({
+        type: 'error',
+        message: err instanceof Error ? err.message : 'Falha ao remover máquina.',
+      });
+    }
+  }
+
+  async function handleRefreshInstabox(live = true) {
+    setInstaboxBusy('status');
+    setBanner(null);
+    try {
+      const status = await fetchInstaboxStatusApi(live);
+      setInstaboxStatus(status);
+    } catch (err) {
+      setBanner({
+        type: 'error',
+        message: err instanceof Error ? err.message : 'Falha ao consultar Instabox.',
+      });
+    } finally {
+      setInstaboxBusy(null);
+    }
+  }
+
+  async function handleInstaboxPower(action: 'start' | 'stop') {
+    setInstaboxBusy(action);
+    setBanner(null);
+    try {
+      if (action === 'start') {
+        const res = await startInstaboxMachineApi();
+        setInstaboxStatus(res.status);
+        setBanner({
+          type: 'success',
+          message: `Máquina Instabox "${res.machine.name}" ligada (${res.action}) em ${res.durationMs}ms.`,
+        });
+      } else {
+        const res = await stopInstaboxMachineApi();
+        setInstaboxStatus(res.status);
+        setBanner({
+          type: 'success',
+          message: `Máquina Instabox "${res.machine.name}" desligada (${res.action}) para poupar uso.`,
+        });
+      }
+    } catch (err) {
+      setBanner({
+        type: 'error',
+        message: err instanceof Error ? err.message : `Falha ao ${action === 'start' ? 'ligar' : 'desligar'} máquina Instabox.`,
+      });
+    } finally {
+      setInstaboxBusy(null);
+    }
+  }
+
+  async function handleInstaboxValidate(e: FormEvent) {
+    e.preventDefault();
+    if (!instaboxLicenseKey.trim()) return;
+    setInstaboxBusy('validate');
+    setBanner(null);
+    try {
+      const res = await validateLicenseViaInstaboxApi({
+        licenseKey: instaboxLicenseKey.trim(),
+      });
+      setInstaboxStatus(res.status);
+      setInstaboxValidationResult({
+        found: res.found,
+        tenant: res.tenant,
+        validation: res.validation,
+        instabox: res.instabox,
+      });
+      setBanner({
+        type: 'success',
+        message: res.instabox.stopped
+          ? `Licença apurada via Instabox e máquina desligada automaticamente (${res.instabox.durationMs}ms).`
+          : `Validação executada (${res.instabox.durationMs}ms).`,
+      });
+    } catch (err) {
+      setBanner({
+        type: 'error',
+        message: err instanceof Error ? err.message : 'Falha ao validar licença via Instabox.',
+      });
+    } finally {
+      setInstaboxBusy(null);
+    }
+  }
+
+  async function handleRunFullAudit() {
+    setRunningAudit(true);
+    setBanner(null);
+    try {
+      const res = await runLicenseFleetAuditApi({ liveProbe: true, liveInstabox: true });
+      setAuditReport(res.report);
+      hydrateFormFromSnapshot(res.snapshot);
+      setBanner({
+        type: res.report.summary.criticalCount === 0 ? 'success' : 'error',
+        message: `Auditoria completa concluída: pontuação ${res.report.overallScore}/100 (${res.report.summary.totalMachinesAndNodes} máquinas/nós, ${res.report.summary.criticalCount} crítico(s), ${res.report.summary.warningCount} alerta(s)).`,
+      });
+    } catch (err) {
+      setBanner({
+        type: 'error',
+        message: err instanceof Error ? err.message : 'Falha ao executar auditoria completa da frota.',
+      });
+    } finally {
+      setRunningAudit(false);
+    }
+  }
+
+  const instaboxState = instaboxStatus?.machine?.state ?? 'unknown';
+  const instaboxConfigured = Boolean(instaboxStatus?.config.configured);
+
+  return (
+    <div className="space-y-6">
+      {/* Header Banner */}
+      <section className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div className="space-y-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-50 border border-emerald-200 px-2.5 py-1 text-[11px] font-semibold text-emerald-800">
+              <Cloud className="w-3.5 h-3.5" />
+              Cloudflare Tunnel · Apuração Exclusiva de Licenças
+            </span>
+            <span className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2 py-1 text-[11px] font-mono text-slate-600">
+              {licenseOnlyMode ? 'LICENSE_ONLY_MODE=true' : 'Modo Completo'}
+            </span>
+          </div>
+          <h2 className="text-lg font-bold text-slate-900">
+            Servidor, Máquinas da Empresa & Túnel Cloudflare de Licenças
+          </h2>
+          <p className="text-xs text-slate-600 max-w-3xl">
+            Inicie este projeto em qualquer computador disponível na empresa, em um servidor dedicado
+            ou sob demanda no Instabox, publicando somente o endpoint de apuração de licenças no
+            subdomínio Cloudflare configurado — sem expor o CRM, WhatsApp ou painel administrativo.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => void handleRunFullAudit()}
+            disabled={runningAudit}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-50 transition-colors cursor-pointer"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${runningAudit ? 'animate-spin' : ''}`} />
+            {runningAudit ? 'Auditando frota...' : 'Executar auditoria completa'}
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleProbeSubdomain()}
+            disabled={probing || !subdomain.trim()}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold text-white bg-[#009966] hover:bg-[#007a55] disabled:opacity-50 transition-colors cursor-pointer"
+          >
+            <Activity className="w-3.5 h-3.5" />
+            {probing ? 'Testando subdomínio...' : 'Testar subdomínio agora'}
+          </button>
+          {onOpenEnvTab && (
+            <button
+              type="button"
+              onClick={onOpenEnvTab}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 transition-colors cursor-pointer"
+            >
+              <KeyRound className="w-3.5 h-3.5" />
+              Segredos (.env)
+            </button>
+          )}
+        </div>
+      </section>
+
+      <AdminLicenseFleetAuditCard
+        report={auditReport}
+        running={runningAudit}
+        onRunAudit={() => void handleRunFullAudit()}
+      />
+
+      {banner && (
+        <div
+          role="status"
+          className={`rounded-xl border px-4 py-3 text-xs flex items-center justify-between gap-3 ${
+            banner.type === 'success'
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+              : 'bg-red-50 border-red-200 text-red-900'
+          }`}
+        >
+          <div className="flex items-center gap-2">
+            {banner.type === 'success' ? (
+              <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
+            ) : (
+              <ShieldAlert className="w-4 h-4 text-red-700 shrink-0" />
+            )}
+            <span>{banner.message}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setBanner(null)}
+            className="underline text-[11px] shrink-0 cursor-pointer"
+          >
+            Fechar
+          </button>
+        </div>
+      )}
+
+      {loading && !snapshot ? (
+        <div className="bg-white border border-slate-200 rounded-xl p-8 text-center text-xs text-slate-500">
+          Carregando configurações do servidor de licenças e Cloudflare Tunnel...
+        </div>
+      ) : (
+        <>
+          {/* Main Configuration Form */}
+          <form
+            onSubmit={(e) => void handleSaveConfig(e)}
+            className="bg-white border border-slate-200 rounded-xl p-5 space-y-5"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">
+                  1. Onde rodar & Subdomínio Cloudflare Tunnel
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Defina o subdomínio dedicado (ex: licencas.suaempresa.com.br) e o modo de operação.
+                </p>
+              </div>
+              <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-800 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={enabled}
+                  onChange={(e) => setEnabled(e.target.checked)}
+                  className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-600"
+                />
+                Túnel de licenças habilitado
+              </label>
+            </div>
+
+            {/* Host Mode Selector */}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              {HOST_MODE_OPTIONS.map((option) => {
+                const Icon = option.icon;
+                const selected = hostMode === option.id;
+                return (
+                  <button
+                    key={option.id}
+                    type="button"
+                    onClick={() => setHostMode(option.id)}
+                    className={`text-left p-3.5 rounded-xl border transition-all cursor-pointer ${
+                      selected
+                        ? 'border-emerald-600 bg-emerald-50/70 ring-1 ring-emerald-600/30'
+                        : 'border-slate-200 hover:border-slate-300 bg-white'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2 mb-1">
+                      <Icon
+                        className={`w-4 h-4 ${selected ? 'text-emerald-700' : 'text-slate-500'}`}
+                      />
+                      <span className="text-xs font-bold text-slate-900">{option.title}</span>
+                    </div>
+                    <p className="text-[11px] text-slate-600 leading-relaxed">{option.subtitle}</p>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Subdomain + Tunnel Auth + Port */}
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="space-y-1.5 lg:col-span-2">
+                <div className="flex items-center justify-between gap-2">
+                  <label
+                    htmlFor="license-tunnel-subdomain"
+                    className="block text-xs font-semibold text-slate-700"
+                  >
+                    Subdomínio Cloudflare (apenas licenças)
+                    {enabled && tunnelAuthMode !== 'quick_trycloudflare' && (
+                      <span className="ml-1 text-red-600" aria-hidden="true">
+                        *
+                      </span>
+                    )}
+                  </label>
+                  {subdomainEvaluation.state === 'valid' && (
+                    <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700">
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      Subdomínio válido
+                    </span>
+                  )}
+                  {subdomainEvaluation.state === 'warning' && (
+                    <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-700">
+                      <AlertTriangle className="w-3.5 h-3.5" />
+                      Prefira um subdomínio
+                    </span>
+                  )}
+                  {showSubdomainError && (
+                    <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-red-700">
+                      <ShieldAlert className="w-3.5 h-3.5" />
+                      Formato inválido
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex items-center">
+                  <span
+                    className={`px-2.5 py-2 text-xs font-mono border border-r-0 rounded-l-lg ${
+                      showSubdomainError
+                        ? 'bg-red-50 border-red-400 text-red-700'
+                        : subdomainEvaluation.state === 'warning'
+                          ? 'bg-amber-50 border-amber-400 text-amber-800'
+                          : subdomainEvaluation.state === 'valid'
+                            ? 'bg-emerald-50 border-emerald-400 text-emerald-800'
+                            : 'bg-slate-100 border-slate-300 text-slate-500'
+                    }`}
+                  >
+                    https://
+                  </span>
+                  <input
+                    ref={subdomainInputRef}
+                    id="license-tunnel-subdomain"
+                    name="licenseTunnelSubdomain"
+                    type="text"
+                    autoComplete="off"
+                    spellCheck={false}
+                    value={subdomain}
+                    onChange={(e) => {
+                      setSubdomain(e.target.value);
+                      if (!subdomainTouched) setSubdomainTouched(true);
+                    }}
+                    onBlur={() => {
+                      setSubdomainTouched(true);
+                      if (
+                        (subdomainEvaluation.state === 'valid' || subdomainEvaluation.state === 'warning') &&
+                        subdomainEvaluation.normalizedHostname &&
+                        subdomain !== subdomainEvaluation.normalizedHostname
+                      ) {
+                        setSubdomain(subdomainEvaluation.normalizedHostname);
+                      }
+                    }}
+                    placeholder="licencas.suaempresa.com.br"
+                    aria-invalid={showSubdomainError}
+                    aria-describedby="license-tunnel-subdomain-feedback license-tunnel-subdomain-hint"
+                    className={`w-full px-3 py-2 text-xs font-mono border rounded-r-lg text-slate-900 focus:outline-none focus:ring-2 transition-colors ${
+                      showSubdomainError
+                        ? 'border-red-400 bg-red-50/40 focus:ring-red-500'
+                        : subdomainEvaluation.state === 'warning'
+                          ? 'border-amber-400 bg-amber-50/30 focus:ring-amber-500'
+                          : subdomainEvaluation.state === 'valid'
+                            ? 'border-emerald-400 focus:ring-emerald-600'
+                            : 'border-slate-300 focus:ring-emerald-600'
+                    }`}
+                  />
+                </div>
+
+                {/* Real-time validation feedback */}
+                <div id="license-tunnel-subdomain-feedback" aria-live="polite">
+                  {showSubdomainError && subdomainEvaluation.message && (
+                    <p className="flex items-start gap-1.5 text-[11px] font-medium text-red-700">
+                      <ShieldAlert className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                      <span>{subdomainEvaluation.message}</span>
+                    </p>
+                  )}
+                  {subdomainEvaluation.state === 'warning' && subdomainEvaluation.message && (
+                    <p className="flex items-start gap-1.5 text-[11px] font-medium text-amber-800">
+                      <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                      <span>{subdomainEvaluation.message}</span>
+                    </p>
+                  )}
+                  {subdomainEvaluation.state === 'valid' && previewUrls.validateUrl && (
+                    <div className="space-y-0.5 text-[11px] text-emerald-700">
+                      {subdomainEvaluation.wasNormalized && subdomainEvaluation.message && (
+                        <p className="font-medium">{subdomainEvaluation.message}</p>
+                      )}
+                      <p className="font-mono truncate">
+                        Endpoint público: {previewUrls.validateUrl}
+                      </p>
+                    </div>
+                  )}
+                </div>
+
+                {/* Explanatory setup hint for Cloudflare Tunnel subdomain */}
+                <div
+                  id="license-tunnel-subdomain-hint"
+                  className="rounded-lg bg-slate-50 border border-slate-200 px-3 py-2 text-[11px] text-slate-600 flex items-start gap-2 leading-relaxed"
+                >
+                  <Info className="w-3.5 h-3.5 text-slate-500 shrink-0 mt-0.5" />
+                  <div className="space-y-1">
+                    {tunnelAuthMode === 'quick_trycloudflare' ? (
+                      <p>
+                        <strong className="text-slate-800">Modo Quick Tunnel:</strong> o subdomínio é
+                        opcional — o Cloudflare gera uma URL temporária{' '}
+                        <code className="font-mono text-slate-800">*.trycloudflare.com</code> para testes
+                        rápidos. Para produção, prefira <strong>Token Zero Trust</strong> com subdomínio próprio.
+                      </p>
+                    ) : (
+                      <>
+                        <p>
+                          <strong className="text-slate-800">Como configurar no Cloudflare Zero Trust:</strong>{' '}
+                          digite apenas o subdomínio dedicado (ex.:{' '}
+                          <code className="font-mono text-slate-800">licencas.suaempresa.com.br</code>), sem{' '}
+                          <code className="font-mono text-slate-800">https://</code>, barra ou porta (não aceita{' '}
+                          <code className="font-mono text-slate-800">localhost</code>,{' '}
+                          <code className="font-mono text-slate-800">.local</code> ou IP).
+                        </p>
+                        <p>
+                          No painel <em>Zero Trust → Networks → Tunnels → Public Hostname</em>, aponte esse
+                          subdomínio para{' '}
+                          <code className="font-mono text-slate-800">
+                            http://localhost:{Number(localPort) || 3090}
+                          </code>
+                          ; o Cloudflare cria o DNS CNAME e o certificado HTTPS automaticamente.
+                        </p>
+                      </>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                <label
+                  htmlFor="license-tunnel-auth-mode"
+                  className="block text-xs font-semibold text-slate-700"
+                >
+                  Tipo de Túnel Cloudflare
+                </label>
+                <select
+                  id="license-tunnel-auth-mode"
+                  value={tunnelAuthMode}
+                  onChange={(e) => setTunnelAuthMode(e.target.value as CloudflareTunnelAuthMode)}
+                  className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                >
+                  <option value="token">Token Zero Trust (Recomendado)</option>
+                  <option value="named_credentials">Named Tunnel (config.yml + DNS)</option>
+                  <option value="quick_trycloudflare">Quick Tunnel (trycloudflare.com)</option>
+                </select>
+              </div>
+
+              <div className="space-y-1">
+                <label
+                  htmlFor="license-tunnel-port"
+                  className="block text-xs font-semibold text-slate-700"
+                >
+                  Porta Local do Servidor
+                </label>
+                <input
+                  id="license-tunnel-port"
+                  type="number"
+                  min={1024}
+                  max={65535}
+                  value={localPort}
+                  onChange={(e) => setLocalPort(Number(e.target.value) || 3090)}
+                  className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="space-y-1">
+                <label
+                  htmlFor="license-tunnel-name"
+                  className="block text-xs font-semibold text-slate-700"
+                >
+                  Nome do Túnel / Serviço
+                </label>
+                <input
+                  id="license-tunnel-name"
+                  type="text"
+                  value={tunnelName}
+                  onChange={(e) => setTunnelName(e.target.value)}
+                  placeholder="zap-licencas"
+                  className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label
+                  htmlFor="license-tunnel-cf-token"
+                  className="block text-xs font-semibold text-slate-700"
+                >
+                  Cloudflare Tunnel Token{' '}
+                  {snapshot?.config.cloudflareTokenConfigured && (
+                    <span className="font-mono font-normal text-emerald-700">
+                      (Salvo: {snapshot.config.cloudflareTokenMasked})
+                    </span>
+                  )}
+                </label>
+                <input
+                  id="license-tunnel-cf-token"
+                  type="password"
+                  value={cloudflareTokenInput}
+                  onChange={(e) => setCloudflareTokenInput(e.target.value)}
+                  placeholder={
+                    snapshot?.config.cloudflareTokenConfigured
+                      ? 'Deixe vazio para manter o token atual'
+                      : 'Cole o token do Cloudflare Zero Trust'
+                  }
+                  className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label
+                  htmlFor="license-tunnel-upstream"
+                  className="block text-xs font-semibold text-slate-700"
+                >
+                  URL do Super Admin (para Serverless)
+                </label>
+                <input
+                  id="license-tunnel-upstream"
+                  type="url"
+                  value={syncSuperAdminUrl}
+                  onChange={(e) => setSyncSuperAdminUrl(e.target.value)}
+                  placeholder="https://painel.suaempresa.com.br"
+                  className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label
+                  htmlFor="license-tunnel-repo"
+                  className="block text-xs font-semibold text-slate-700"
+                >
+                  URL do Repositório (opcional)
+                </label>
+                <input
+                  id="license-tunnel-repo"
+                  type="url"
+                  value={repoUrl}
+                  onChange={(e) => setRepoUrl(e.target.value)}
+                  placeholder="https://github.com/suaempresa/projeto"
+                  className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                />
+              </div>
+            </div>
+
+            {/* Security toggles */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
+              <label className="flex items-start gap-2.5 p-3 rounded-lg bg-slate-50 border border-slate-200 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={licenseOnlyMode}
+                  onChange={(e) => setLicenseOnlyMode(e.target.checked)}
+                  className="mt-0.5 rounded border-slate-300 text-emerald-600 focus:ring-emerald-600"
+                />
+                <span className="text-xs text-slate-700">
+                  <strong className="block text-slate-900">
+                    Modo Exclusivo de Licenças (LICENSE_ONLY_MODE)
+                  </strong>
+                  Bloqueia CRM, WhatsApp, IA e painel na máquina iniciada; o subdomínio responde
+                  somente validação e saúde de licenças.
+                </span>
+              </label>
+
+              <div className="flex flex-col justify-between gap-2 p-3 rounded-lg bg-slate-50 border border-slate-200">
+                <label className="flex items-start gap-2.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={requireNodeToken}
+                    onChange={(e) => setRequireNodeToken(e.target.checked)}
+                    className="mt-0.5 rounded border-slate-300 text-emerald-600 focus:ring-emerald-600"
+                  />
+                  <span className="text-xs text-slate-700">
+                    <strong className="block text-slate-900">
+                      Exigir cabeçalho X-License-Node-Token
+                    </strong>
+                    {snapshot?.config.nodeTokenConfigured
+                      ? `Token ativo no servidor (${snapshot.config.nodeTokenMasked}).`
+                      : 'Gere um segredo compartilhado para autenticar o nó de licenças.'}
+                  </span>
+                </label>
+                <div>
+                  <button
+                    type="button"
+                    onClick={() => void handleRotateNodeToken()}
+                    disabled={rotatingToken}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[11px] font-semibold text-slate-800 bg-white border border-slate-300 hover:bg-slate-100 disabled:opacity-50 cursor-pointer"
+                  >
+                    <RotateCw className="w-3 h-3" />
+                    {rotatingToken ? 'Gerando...' : 'Gerar / rotacionar token do nó'}
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {newNodeTokenOnce && (
+              <div className="rounded-lg bg-amber-50 border border-amber-300 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-amber-950">
+                <div className="space-y-0.5 min-w-0">
+                  <p className="font-bold">
+                    Copie agora seu LICENSE_NODE_TOKEN (exibido apenas uma vez):
+                  </p>
+                  <p className="font-mono text-[11px] break-all">{newNodeTokenOnce}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void copyText('node-token', newNodeTokenOnce)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-semibold bg-amber-200/80 hover:bg-amber-200 text-amber-950 shrink-0 cursor-pointer"
+                >
+                  {copiedId === 'node-token' ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                  {copiedId === 'node-token' ? 'Copiado' : 'Copiar token'}
+                </button>
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-200">
+              <div className="text-[11px] text-slate-500">
+                {snapshot?.lastProbe ? (
+                  <span>
+                    Último teste em{' '}
+                    <strong className="font-mono text-slate-700">{snapshot.lastProbe.url || '—'}</strong>:{' '}
+                    <span className={snapshot.lastProbe.ok ? 'text-emerald-700 font-semibold' : 'text-red-700 font-semibold'}>
+                      {snapshot.lastProbe.ok ? 'Online' : 'Offline/Erro'}
+                    </span>{' '}
+                    ({snapshot.lastProbe.latencyMs}ms)
+                  </span>
+                ) : (
+                  <span>Configure o subdomínio e clique em salvar para atualizar os scripts abaixo.</span>
+                )}
+              </div>
+
+              <button
+                type="submit"
+                disabled={saving}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 transition-colors cursor-pointer"
+              >
+                <ShieldCheck className="w-3.5 h-3.5" />
+                {saving ? 'Salvando...' : 'Salvar configuração do túnel'}
+              </button>
+            </div>
+          </form>
+
+          {/* Grid: Instabox On-Demand Control + Company Machines */}
+          <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
+            {/* Instabox On-Demand Card */}
+            <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <Zap className="w-4 h-4 text-emerald-700" />
+                    <h3 className="text-sm font-bold text-slate-900">
+                      2. Instabox Sob Demanda (Liga → Valida → Desliga)
+                    </h3>
+                  </div>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Máquina <span className="font-mono font-semibold text-slate-700">{instaboxStatus?.config.machineName ?? 'cheff'}</span>{' '}
+                    — desligamento automático ({instaboxStatus?.config.shutdownMode ?? 'stop'}) após concluir cada validação para poupar uso.
+                  </p>
+                </div>
+
+                <span
+                  className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-semibold shrink-0 ${
+                    !instaboxConfigured
+                      ? 'bg-amber-50 text-amber-800 border border-amber-200'
+                      : instaboxState === 'running'
+                        ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                        : 'bg-slate-100 text-slate-700 border border-slate-200'
+                  }`}
+                >
+                  {!instaboxConfigured
+                    ? 'Aguardando INSTABOX_API_KEY'
+                    : instaboxState === 'running'
+                      ? 'Ligada'
+                      : instaboxState === 'paused' || instaboxState === 'suspended'
+                        ? 'Pausada'
+                        : instaboxState === 'stopped'
+                          ? 'Desligada (economia)'
+                          : 'Status não consultado'}
+                </span>
+              </div>
+
+              {!instaboxConfigured && (
+                <div className="rounded-lg bg-amber-50 border border-amber-200 p-3 text-xs text-amber-900 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <span>
+                    Configure <code className="font-mono font-semibold">INSTABOX_API_KEY</code> na aba{' '}
+                    <strong>Variáveis (.env)</strong> ou em Settings → Secrets para ativar os endpoints de ligar/desligar.
+                  </span>
+                  {onOpenEnvTab && (
+                    <button
+                      type="button"
+                      onClick={onOpenEnvTab}
+                      className="text-xs font-semibold underline shrink-0 cursor-pointer"
+                    >
+                      Configurar chave
+                    </button>
+                  )}
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void handleInstaboxPower('start')}
+                  disabled={instaboxBusy !== null || !instaboxConfigured}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 cursor-pointer"
+                >
+                  <Play className="w-3.5 h-3.5" />
+                  {instaboxBusy === 'start' ? 'Ligando...' : 'Ligar máquina'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleInstaboxPower('stop')}
+                  disabled={instaboxBusy !== null || !instaboxConfigured}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold text-white bg-slate-800 hover:bg-slate-900 disabled:opacity-50 cursor-pointer"
+                >
+                  <Power className="w-3.5 h-3.5" />
+                  {instaboxBusy === 'stop' ? 'Desligando...' : 'Desligar agora'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleRefreshInstabox(true)}
+                  disabled={instaboxBusy !== null}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 disabled:opacity-50 cursor-pointer"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${instaboxBusy === 'status' ? 'animate-spin' : ''}`} />
+                  Atualizar status
+                </button>
+              </div>
+
+              <form
+                onSubmit={(e) => void handleInstaboxValidate(e)}
+                className="pt-3 border-t border-slate-200 space-y-2"
+              >
+                <label
+                  htmlFor="instabox-validate-key"
+                  className="block text-xs font-semibold text-slate-700"
+                >
+                  Apurar licença com ciclo automático (liga → valida → desliga):
+                </label>
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    id="instabox-validate-key"
+                    type="text"
+                    value={instaboxLicenseKey}
+                    onChange={(e) => setInstaboxLicenseKey(e.target.value)}
+                    placeholder="ZAP-XXXX-XXXX-XXXX"
+                    className="flex-1 min-w-44 px-3 py-2 text-xs font-mono uppercase border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  />
+                  <button
+                    type="submit"
+                    disabled={instaboxBusy !== null || !instaboxLicenseKey.trim()}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold text-white bg-[#009966] hover:bg-[#007a55] disabled:opacity-50 cursor-pointer"
+                  >
+                    <ShieldCheck className="w-3.5 h-3.5" />
+                    {instaboxBusy === 'validate' ? 'Apurando...' : 'Validar via Instabox'}
+                  </button>
+                </div>
+              </form>
+
+              {instaboxValidationResult && (
+                <div
+                  className={`rounded-lg border p-3 text-xs space-y-1 ${
+                    instaboxValidationResult.validation.allowed
+                      ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                      : 'bg-red-50 border-red-200 text-red-900'
+                  }`}
+                >
+                  <p className="font-bold">
+                    {instaboxValidationResult.found && instaboxValidationResult.tenant
+                      ? `${instaboxValidationResult.tenant.companyName} (${PLAN_SPECS[instaboxValidationResult.tenant.planId]?.name ?? instaboxValidationResult.tenant.planId})`
+                      : 'Chave não localizada'}
+                  </p>
+                  <p>{instaboxValidationResult.validation.reason}</p>
+                  <p className="font-mono text-[11px] opacity-85">
+                    Ciclo Instabox: {instaboxValidationResult.instabox.startAction} →{' '}
+                    {instaboxValidationResult.instabox.stopAction} · Estado final:{' '}
+                    {instaboxValidationResult.instabox.finalState} ({instaboxValidationResult.instabox.durationMs}ms)
+                  </p>
+                </div>
+              )}
+
+              {instaboxStatus && instaboxStatus.recentEvents.length > 0 && (
+                <div className="pt-2 border-t border-slate-200 space-y-1.5">
+                  <p className="text-[11px] font-semibold text-slate-600">
+                    Histórico recente de ligar / desligar
+                  </p>
+                  <ul className="space-y-1 max-h-28 overflow-y-auto">
+                    {instaboxStatus.recentEvents.slice(0, 5).map((ev) => (
+                      <li
+                        key={ev.id}
+                        className="text-[11px] flex items-center justify-between gap-2 text-slate-600 bg-slate-50 px-2.5 py-1.5 rounded-md"
+                      >
+                        <span className="truncate">{ev.detail}</span>
+                        <span className="font-mono text-[10px] text-slate-400 shrink-0">
+                          {ev.durationMs}ms
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </section>
+
+            {/* Company Machines Registry */}
+            <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+              <div>
+                <div className="flex items-center gap-2">
+                  <Laptop className="w-4 h-4 text-emerald-700" />
+                  <h3 className="text-sm font-bold text-slate-900">
+                    3. Máquinas Disponíveis na Empresa
+                  </h3>
+                </div>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Cadastre qualquer PC ou servidor da empresa autorizado a assumir o túnel Cloudflare
+                  de licenças.
+                </p>
+              </div>
+
+              <div className="space-y-2 max-h-52 overflow-y-auto pr-1">
+                {(snapshot?.machines ?? []).map((machine) => (
+                  <div
+                    key={machine.id}
+                    className="flex items-center justify-between gap-3 p-3 rounded-lg border border-slate-200 bg-slate-50/70"
+                  >
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-xs font-bold text-slate-900 truncate">
+                          {machine.label}
+                        </span>
+                        <span className="rounded bg-white border border-slate-200 px-1.5 py-0.5 text-[10px] font-mono uppercase text-slate-600">
+                          {machine.os}
+                        </span>
+                        <span
+                          className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                            machine.status === 'online'
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : machine.status === 'standby'
+                                ? 'bg-sky-100 text-sky-800'
+                                : 'bg-slate-200 text-slate-600'
+                          }`}
+                        >
+                          {machine.status === 'online'
+                            ? 'Online'
+                            : machine.status === 'standby'
+                              ? 'Pronta (Standby)'
+                              : 'Offline'}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-500 font-mono truncate">
+                        {machine.hostname} · porta {machine.localPort}
+                        {machine.lastSubdomainReported ? ` · ${machine.lastSubdomainReported}` : ''}
+                      </p>
+                      {machine.notes && (
+                        <p className="text-[11px] text-slate-600 truncate">{machine.notes}</p>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      aria-label={`Remover máquina ${machine.label}`}
+                      onClick={() => void handleDeleteMachine(machine.id)}
+                      className="p-1.5 rounded-lg text-slate-400 hover:text-red-700 hover:bg-red-50 transition-colors cursor-pointer shrink-0"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+
+              <form
+                onSubmit={(e) => void handleAddMachine(e)}
+                className="pt-3 border-t border-slate-200 grid grid-cols-1 sm:grid-cols-2 gap-2.5"
+              >
+                <div className="space-y-1">
+                  <label htmlFor="company-machine-label" className="block text-[11px] font-semibold text-slate-700">
+                    Nome da máquina
+                  </label>
+                  <input
+                    id="company-machine-label"
+                    type="text"
+                    required
+                    value={machineLabel}
+                    onChange={(e) => setMachineLabel(e.target.value)}
+                    placeholder="Ex: PC-Financeiro-01"
+                    className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg text-slate-900"
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="space-y-1">
+                    <label htmlFor="company-machine-os" className="block text-[11px] font-semibold text-slate-700">
+                      Sistema
+                    </label>
+                    <select
+                      id="company-machine-os"
+                      value={machineOs}
+                      onChange={(e) => setMachineOs(e.target.value as CompanyMachineOs)}
+                      className="w-full px-2 py-1.5 text-xs border border-slate-300 rounded-lg bg-white text-slate-900"
+                    >
+                      <option value="windows">Windows</option>
+                      <option value="linux">Linux</option>
+                      <option value="macos">macOS</option>
+                      <option value="docker">Docker</option>
+                    </select>
+                  </div>
+                  <div className="space-y-1">
+                    <label htmlFor="company-machine-role" className="block text-[11px] font-semibold text-slate-700">
+                      Papel
+                    </label>
+                    <select
+                      id="company-machine-role"
+                      value={machineRole}
+                      onChange={(e) =>
+                        setMachineRole(e.target.value as 'primary' | 'backup' | 'ondemand')
+                      }
+                      className="w-full px-2 py-1.5 text-xs border border-slate-300 rounded-lg bg-white text-slate-900"
+                    >
+                      <option value="primary">Principal</option>
+                      <option value="backup">Backup</option>
+                      <option value="ondemand">Sob Demanda</option>
+                    </select>
+                  </div>
+                </div>
+                <div className="sm:col-span-2 flex flex-wrap items-center gap-2">
+                  <input
+                    type="text"
+                    aria-label="Observação da máquina"
+                    value={machineNotes}
+                    onChange={(e) => setMachineNotes(e.target.value)}
+                    placeholder="Observação (ex: Recepção · fica ligada das 08h às 18h)"
+                    className="flex-1 min-w-44 px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg text-slate-900"
+                  />
+                  <button
+                    type="submit"
+                    disabled={addingMachine || !machineLabel.trim()}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-50 cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    {addingMachine ? 'Adicionando...' : 'Adicionar máquina'}
+                  </button>
+                </div>
+              </form>
+            </section>
+          </div>
+
+          {/* Multi-Provider Deploy Kit Generator Card */}
+          <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <div className="flex items-center gap-2">
+                  <Terminal className="w-4 h-4 text-emerald-700" />
+                  <h3 className="text-sm font-bold text-slate-900">
+                    4. Provedores de Nuvem & Kits Prontos de Deploy (Apuração de Licenças)
+                  </h3>
+                </div>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Escolha onde publicar o nó exclusivo de licenças (subdomínio{' '}
+                  <span className="font-mono font-semibold text-slate-700">
+                    {subdomain.trim() || 'licencas.seudominio.com.br'}
+                  </span>
+                  ). Os arquivos abaixo são gerados em tempo real sem embutir segredos.
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => void copyText('script', generatedScript.content)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-800 bg-slate-100 hover:bg-slate-200 cursor-pointer"
+                >
+                  {copiedId === 'script' ? <Check className="w-3.5 h-3.5 text-emerald-700" /> : <Copy className="w-3.5 h-3.5" />}
+                  {copiedId === 'script' ? 'Copiado!' : 'Copiar arquivo'}
+                </button>
+                <button
+                  type="button"
+                  onClick={downloadScriptLocally}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-white bg-[#009966] hover:bg-[#007a55] cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  Baixar {generatedScript.filename}
+                </button>
+              </div>
+            </div>
+
+            {/* 9-Provider Selector Grid */}
+            <div
+              role="radiogroup"
+              aria-label="Selecionar provedor para o servidor de licenças"
+              className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5"
+            >
+              {LICENSE_DEPLOY_PROVIDERS.map((provider) => {
+                const selected = deployProvider === provider.id;
+                return (
+                  <button
+                    key={provider.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={selected}
+                    onClick={() => selectDeployProvider(provider.id)}
+                    className={`text-left p-3 rounded-xl border transition-all cursor-pointer ${
+                      selected
+                        ? 'border-emerald-600 bg-emerald-50/75 ring-1 ring-emerald-600/30'
+                        : 'border-slate-200 hover:border-slate-300 bg-white'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-slate-900">{provider.name}</span>
+                      <span
+                        className={`rounded-md px-1.5 py-0.5 text-[10px] font-semibold shrink-0 ${
+                          selected
+                            ? 'bg-emerald-700 text-white'
+                            : provider.category === 'serverless'
+                              ? 'bg-sky-50 text-sky-800 border border-sky-200'
+                              : provider.category === 'auto_stop'
+                                ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                                : 'bg-slate-100 text-slate-700'
+                        }`}
+                      >
+                        {provider.shortBadge}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-600 mt-1">{provider.costSummary}</p>
+                    <p className="text-[10px] text-slate-400 mt-0.5">
+                      {provider.needsCloudflareTunnel
+                        ? 'Usa Cloudflare Tunnel no subdomínio'
+                        : 'HTTPS nativo no subdomínio (dispensa Tunnel)'}
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Selected Provider Summary + 3 Quick Steps */}
+            <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs font-bold text-slate-900">
+                  {activeProviderSpec.name} — {activeProviderSpec.description}
+                </p>
+                <span className="text-[11px] font-mono text-emerald-700 font-semibold">
+                  {activeProviderSpec.needsCloudflareTunnel ? 'Com Cloudflare Tunnel' : 'HTTPS Direto'}
+                </span>
+              </div>
+              <ol className="list-decimal list-inside space-y-1 text-[11px] text-slate-600">
+                {activeProviderSpec.quickSteps.map((step, idx) => (
+                  <li key={idx}>{step}</li>
+                ))}
+              </ol>
+            </div>
+
+            {/* Provider File Tabs */}
+            <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-200 pb-2">
+              {activeProviderSpec.files.map((fileSpec) => (
+                <button
+                  key={fileSpec.target}
+                  type="button"
+                  onClick={() => setScriptTab(fileSpec.target)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                    scriptTab === fileSpec.target
+                      ? 'bg-slate-900 text-white'
+                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                  }`}
+                >
+                  {fileSpec.label}
+                </button>
+              ))}
+              {previewUrls.healthUrl && (
+                <span className="ml-auto inline-flex items-center gap-1 text-[11px] font-mono text-slate-500">
+                  <Globe className="w-3.5 h-3.5 text-emerald-600" />
+                  Health: {previewUrls.healthUrl}
+                </span>
+              )}
+            </div>
+
+            <pre className="rounded-xl bg-slate-950 text-slate-100 p-4 text-[11px] font-mono leading-relaxed overflow-x-auto max-h-96">
+              <code>{generatedScript.content}</code>
+            </pre>
+          </section>
+        </>
+      )}
+    </div>
+  );
+}
