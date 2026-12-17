@@ -220,17 +220,109 @@ export async function getZapSaaSProWindowsIconSet(): Promise<BuiltWindowsIconSet
   return cachedIconSetPromise;
 }
 
+export interface PeVersionInfoInput {
+  companyName: string;
+  fileDescription: string;
+  fileVersion?: string;
+  productName: string;
+  productVersion?: string;
+  internalName: string;
+  originalFilename: string;
+  legalCopyright?: string;
+}
+
+function padBuffer4(buf: Buffer): Buffer {
+  const rem = buf.length % 4;
+  return rem === 0 ? buf : Buffer.concat([buf, Buffer.alloc(4 - rem, 0)]);
+}
+
+function encodeVersionStruct(
+  key: string,
+  valueBytes: Buffer,
+  isTextValue: boolean,
+  children: Buffer[] = [],
+): Buffer {
+  const keyBuf = Buffer.from(`${key}\0`, 'utf16le');
+  const headerLen = 6 + keyBuf.length;
+  const headerPadded = Math.ceil(headerLen / 4) * 4;
+  const valLenUnits = isTextValue ? Math.floor(valueBytes.length / 2) : valueBytes.length;
+
+  const valSection = valueBytes.length > 0 ? padBuffer4(valueBytes) : Buffer.alloc(0);
+  const childrenBuf = children.length > 0 ? Buffer.concat(children.map((c) => padBuffer4(c))) : Buffer.alloc(0);
+  const totalLen = headerPadded + valSection.length + childrenBuf.length;
+
+  const out = Buffer.alloc(totalLen, 0);
+  out.writeUInt16LE(totalLen, 0);
+  out.writeUInt16LE(valLenUnits, 2);
+  out.writeUInt16LE(isTextValue ? 1 : 0, 4);
+  keyBuf.copy(out, 6);
+  if (valSection.length > 0) valSection.copy(out, headerPadded);
+  if (childrenBuf.length > 0) childrenBuf.copy(out, headerPadded + valSection.length);
+  return out;
+}
+
+function parseQuadVersion(raw?: string): [number, number, number, number] {
+  const nums = String(raw || '4.1.0.0')
+    .split('.')
+    .map((n) => Math.max(0, Math.min(65535, Number.parseInt(n, 10) || 0)));
+  return [nums[0] ?? 4, nums[1] ?? 1, nums[2] ?? 0, nums[3] ?? 0];
+}
+
+export function buildVsVersionInfoPayload(info: PeVersionInfoInput): Buffer {
+  const [fMaj, fMin, fPat, fBld] = parseQuadVersion(info.fileVersion);
+  const [pMaj, pMin, pPat, pBld] = parseQuadVersion(info.productVersion ?? info.fileVersion);
+
+  const fixedInfo = Buffer.alloc(52, 0);
+  fixedInfo.writeUInt32LE(0xfeef04bd, 0); // dwSignature
+  fixedInfo.writeUInt32LE(0x00010000, 4); // dwStrucVersion
+  fixedInfo.writeUInt32LE(((fMaj & 0xffff) << 16) | (fMin & 0xffff), 8);
+  fixedInfo.writeUInt32LE(((fPat & 0xffff) << 16) | (fBld & 0xffff), 12);
+  fixedInfo.writeUInt32LE(((pMaj & 0xffff) << 16) | (pMin & 0xffff), 16);
+  fixedInfo.writeUInt32LE(((pPat & 0xffff) << 16) | (pBld & 0xffff), 20);
+  fixedInfo.writeUInt32LE(0x3f, 24); // dwFileFlagsMask
+  fixedInfo.writeUInt32LE(0, 28); // dwFileFlags
+  fixedInfo.writeUInt32LE(0x00040004, 32); // VOS_NT_WINDOWS32
+  fixedInfo.writeUInt32LE(1, 36); // VFT_APP
+  fixedInfo.writeUInt32LE(0, 40); // VFT2_UNKNOWN
+
+  const strPairs: Array<[string, string]> = [
+    ['CompanyName', info.companyName.slice(0, 120)],
+    ['FileDescription', info.fileDescription.slice(0, 160)],
+    ['FileVersion', info.fileVersion || '4.1.0.0'],
+    ['InternalName', info.internalName.slice(0, 80)],
+    ['LegalCopyright', info.legalCopyright || `© ${new Date().getFullYear()} ${info.companyName}`],
+    ['OriginalFilename', info.originalFilename.slice(0, 120)],
+    ['ProductName', info.productName.slice(0, 120)],
+    ['ProductVersion', info.productVersion || info.fileVersion || '4.1.0.0'],
+  ];
+
+  const stringChildren = strPairs.map(([k, v]) =>
+    encodeVersionStruct(k, Buffer.from(`${v}\0`, 'utf16le'), true),
+  );
+  const langTable = encodeVersionStruct('040904b0', Buffer.alloc(0), true, stringChildren);
+  const stringFileInfo = encodeVersionStruct('StringFileInfo', Buffer.alloc(0), true, [langTable]);
+
+  const translationVal = Buffer.from([0x09, 0x04, 0xb0, 0x04]); // 0x0409, 0x04B0 (Unicode)
+  const varEntry = encodeVersionStruct('Translation', translationVal, false);
+  const varFileInfo = encodeVersionStruct('VarFileInfo', Buffer.alloc(0), true, [varEntry]);
+
+  return encodeVersionStruct('VS_VERSION_INFO', fixedInfo, false, [stringFileInfo, varFileInfo]);
+}
+
 /**
- * Builds a valid Windows PE32+ `.rsrc` Resource Section containing RT_ICON (3) and RT_GROUP_ICON (14)
- * pointing to our multi-resolution ZapSaaSPro Mascot icon entries so Windows Explorer displays
- * our custom mascot icon directly on the `.exe` file!
+ * Builds a valid Windows PE32+ `.rsrc` Resource Section containing RT_ICON (3), RT_GROUP_ICON (14),
+ * and optionally RT_VERSION (16 / VS_VERSION_INFO) so Windows Explorer displays our mascot icon
+ * and rich publisher/product metadata directly on the `.exe` properties dialog.
  */
 export function buildPeIconResourceSection(
   entries: WindowsIconImageEntry[],
   rsrcRva: number,
   fileAlignment = 0x200,
+  versionInfo?: PeVersionInfoInput,
 ): { buffer: Buffer; virtualSize: number } {
   const iconCount = entries.length;
+  const hasVersion = Boolean(versionInfo);
+  const versionPayload = versionInfo ? buildVsVersionInfoPayload(versionInfo) : null;
 
   // Build GRPICONDIR binary payload (6 + iconCount * 14 bytes)
   const grpDir = Buffer.alloc(6 + iconCount * 14, 0);
@@ -251,9 +343,10 @@ export function buildPeIconResourceSection(
   }
 
   // Compute exact offsets inside .rsrc:
-  // Level 1 (Root): 16 + 2*8 = 32 bytes (Type 3 = RT_ICON, Type 14 = RT_GROUP_ICON)
+  // Level 1 (Root): Type 3 (RT_ICON), Type 14 (RT_GROUP_ICON), optionally Type 16 (RT_VERSION)
+  const rootTypeCount = hasVersion ? 3 : 2;
   const rootOff = 0;
-  const rootSize = 16 + 2 * 8;
+  const rootSize = 16 + rootTypeCount * 8;
 
   // Level 2 for RT_ICON: 16 + iconCount*8
   const rtIconDirOff = rootOff + rootSize;
@@ -263,18 +356,24 @@ export function buildPeIconResourceSection(
   const rtGroupDirOff = rtIconDirOff + rtIconDirSize;
   const rtGroupDirSize = 16 + 1 * 8;
 
-  // Level 3 (Language 0x0409) directories: iconCount for RT_ICON + 1 for RT_GROUP_ICON
+  // Level 2 for RT_VERSION (ID 1): 16 + 1*8 = 24
+  const rtVersionDirOff = rtGroupDirOff + rtGroupDirSize;
+  const rtVersionDirSize = hasVersion ? 16 + 1 * 8 : 0;
+
+  // Level 3 (Language 0x0409) directories
   const langDirSize = 16 + 1 * 8; // 24 bytes each
   const rtIconLangOffs: number[] = [];
-  let cursor = rtGroupDirOff + rtGroupDirSize;
+  let cursor = rtVersionDirOff + rtVersionDirSize;
   for (let i = 0; i < iconCount; i += 1) {
     rtIconLangOffs.push(cursor);
     cursor += langDirSize;
   }
   const rtGroupLangOff = cursor;
   cursor += langDirSize;
+  const rtVersionLangOff = hasVersion ? cursor : -1;
+  if (hasVersion) cursor += langDirSize;
 
-  // IMAGE_RESOURCE_DATA_ENTRY structs (16 bytes each): iconCount + 1
+  // IMAGE_RESOURCE_DATA_ENTRY structs (16 bytes each)
   const rtIconDataEntryOffs: number[] = [];
   for (let i = 0; i < iconCount; i += 1) {
     rtIconDataEntryOffs.push(cursor);
@@ -282,6 +381,8 @@ export function buildPeIconResourceSection(
   }
   const rtGroupDataEntryOff = cursor;
   cursor += 16;
+  const rtVersionDataEntryOff = hasVersion ? cursor : -1;
+  if (hasVersion) cursor += 16;
 
   // Align raw resource payloads to 8 bytes
   cursor = Math.ceil(cursor / 8) * 8;
@@ -292,6 +393,10 @@ export function buildPeIconResourceSection(
   }
   const rtGroupPayloadOff = cursor;
   cursor += Math.ceil(grpDir.length / 4) * 4;
+  const rtVersionPayloadOff = versionPayload ? cursor : -1;
+  if (versionPayload) {
+    cursor += Math.ceil(versionPayload.length / 4) * 4;
+  }
 
   const virtualSize = cursor;
   const rawSize = Math.ceil(virtualSize / fileAlignment) * fileAlignment;
@@ -318,10 +423,13 @@ export function buildPeIconResourceSection(
     buf.writeUInt32LE(0, off + 12); // Reserved
   };
 
-  // Level 1: Root (sorted by ID: 3 then 14)
-  writeDirHeader(rootOff, 2);
+  // Level 1: Root (sorted ascending by ID: 3, 14, [16])
+  writeDirHeader(rootOff, rootTypeCount);
   writeDirEntry(rootOff + 16, 3, rtIconDirOff, true); // RT_ICON
   writeDirEntry(rootOff + 24, 14, rtGroupDirOff, true); // RT_GROUP_ICON
+  if (hasVersion) {
+    writeDirEntry(rootOff + 32, 16, rtVersionDirOff, true); // RT_VERSION
+  }
 
   // Level 2: RT_ICON IDs 1..N
   writeDirHeader(rtIconDirOff, iconCount);
@@ -332,6 +440,12 @@ export function buildPeIconResourceSection(
   // Level 2: RT_GROUP_ICON ID 1
   writeDirHeader(rtGroupDirOff, 1);
   writeDirEntry(rtGroupDirOff + 16, 1, rtGroupLangOff, true);
+
+  // Level 2: RT_VERSION ID 1
+  if (hasVersion) {
+    writeDirHeader(rtVersionDirOff, 1);
+    writeDirEntry(rtVersionDirOff + 16, 1, rtVersionLangOff, true);
+  }
 
   // Level 3: Language 0x0409 (en-US) -> Data Entries
   for (let i = 0; i < iconCount; i += 1) {
@@ -345,6 +459,13 @@ export function buildPeIconResourceSection(
   writeDirEntry(rtGroupLangOff + 16, 0x0409, rtGroupDataEntryOff, false);
   writeDataEntry(rtGroupDataEntryOff, rtGroupPayloadOff, grpDir.length);
   grpDir.copy(buf, rtGroupPayloadOff);
+
+  if (versionPayload && rtVersionLangOff >= 0 && rtVersionDataEntryOff >= 0 && rtVersionPayloadOff >= 0) {
+    writeDirHeader(rtVersionLangOff, 1);
+    writeDirEntry(rtVersionLangOff + 16, 0x0409, rtVersionDataEntryOff, false);
+    writeDataEntry(rtVersionDataEntryOff, rtVersionPayloadOff, versionPayload.length);
+    versionPayload.copy(buf, rtVersionPayloadOff);
+  }
 
   return { buffer: buf, virtualSize };
 }

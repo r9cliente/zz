@@ -73,19 +73,19 @@ export const AgentMascotCustomizerModal: React.FC<AgentMascotCustomizerModalProp
       aria-modal="true"
       aria-labelledby="mascot-customizer-title"
       data-testid="agent-mascot-customizer-modal"
-      className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-[2px] flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-[2px] flex items-center justify-center p-4"
     >
-      <div className="bg-white border border-slate-200 rounded-2xl shadow-xl w-full max-w-2xl max-h-[90vh] overflow-y-auto">
-        <div className="flex items-center justify-between gap-3 px-5 py-4 border-b border-slate-200">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xl w-full max-w-2xl max-h-[90vh] overflow-y-auto">
+        <div className="flex items-center justify-between gap-3 px-5 py-4 border-b border-slate-200 dark:border-slate-800">
           <div>
             <h2
               id="mascot-customizer-title"
-              className="text-base font-bold text-slate-900 flex items-center gap-2"
+              className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2"
             >
-              <Sparkles className="w-4 h-4 text-emerald-700" />
+              <Sparkles className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
               Estúdio do Mascote · {agent.name}
             </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
               Personalize cor, formato, expressão e acessório exclusivo para este agente.
             </p>
           </div>
@@ -93,7 +93,7 @@ export const AgentMascotCustomizerModal: React.FC<AgentMascotCustomizerModalProp
             type="button"
             aria-label="Fechar estúdio do mascote"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
+            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -128,7 +128,7 @@ export const AgentMascotCustomizerModal: React.FC<AgentMascotCustomizerModalProp
                 type="button"
                 data-testid="mascot-customizer-shuffle-btn"
                 onClick={handleRandomize}
-                className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-800 bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer"
+                className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-800 dark:text-slate-100 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-lg cursor-pointer"
               >
                 <Shuffle className="w-3.5 h-3.5" />
                 Sortear
@@ -136,7 +136,7 @@ export const AgentMascotCustomizerModal: React.FC<AgentMascotCustomizerModalProp
               <button
                 type="button"
                 onClick={handleResetColorDefault}
-                className="inline-flex items-center justify-center gap-1 px-3 py-2 text-xs font-medium text-slate-600 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg cursor-pointer"
+                className="inline-flex items-center justify-center gap-1 px-3 py-2 text-xs font-medium text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg cursor-pointer"
                 title="Restaurar padrão desta cor"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
@@ -145,7 +145,7 @@ export const AgentMascotCustomizerModal: React.FC<AgentMascotCustomizerModalProp
             </div>
 
             <div className="w-full max-w-[230px] pt-1">
-              <p className="text-[11px] font-medium text-slate-500 mb-2 text-center">
+              <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400 mb-2 text-center">
                 Paleta da Família (10 cores)
               </p>
               <div className="flex flex-wrap justify-center gap-2">
@@ -161,7 +161,7 @@ export const AgentMascotCustomizerModal: React.FC<AgentMascotCustomizerModalProp
                       onClick={() => setTraits((prev) => ({ ...prev, color: code }))}
                       className={`h-7 w-7 rounded-full flex items-center justify-center transition-transform cursor-pointer ${
                         selected
-                          ? 'ring-2 ring-offset-2 ring-slate-900 scale-110'
+                          ? 'ring-2 ring-offset-2 dark:ring-offset-slate-900 ring-slate-900 dark:ring-white scale-110'
                           : 'hover:scale-105'
                       }`}
                       style={{ backgroundColor: preset.colorHex }}
@@ -178,7 +178,7 @@ export const AgentMascotCustomizerModal: React.FC<AgentMascotCustomizerModalProp
           {/* Trait Controls */}
           <div className="md:col-span-7 space-y-4">
             <div>
-              <span className="block text-[11px] font-semibold text-slate-700 mb-1.5">
+              <span className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
                 Formato do Corpo
               </span>
               <div className="flex flex-wrap gap-1.5">
@@ -190,8 +190,8 @@ export const AgentMascotCustomizerModal: React.FC<AgentMascotCustomizerModalProp
                     onClick={() => setTraits((prev) => ({ ...prev, shape: opt.id }))}
                     className={`px-3 py-1.5 text-xs font-medium rounded-lg border transition cursor-pointer whitespace-nowrap ${
                       traits.shape === opt.id
-                        ? 'bg-slate-900 text-white border-slate-900'
-                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                        ? 'bg-slate-900 dark:bg-emerald-600 text-white border-slate-900 dark:border-emerald-500'
+                        : 'bg-white dark:bg-slate-950 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
                     }`}
                   >
                     {opt.label}
@@ -201,7 +201,7 @@ export const AgentMascotCustomizerModal: React.FC<AgentMascotCustomizerModalProp
             </div>
 
             <div>
-              <span className="block text-[11px] font-semibold text-slate-700 mb-1.5">
+              <span className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
                 Olhos
               </span>
               <div className="grid grid-cols-3 gap-1.5">
@@ -213,8 +213,8 @@ export const AgentMascotCustomizerModal: React.FC<AgentMascotCustomizerModalProp
                     onClick={() => setTraits((prev) => ({ ...prev, eyes: opt.id }))}
                     className={`px-2.5 py-1.5 text-xs font-medium rounded-lg border transition cursor-pointer ${
                       traits.eyes === opt.id
-                        ? 'bg-slate-900 text-white border-slate-900'
-                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                        ? 'bg-slate-900 dark:bg-emerald-600 text-white border-slate-900 dark:border-emerald-500'
+                        : 'bg-white dark:bg-slate-950 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
                     }`}
                   >
                     {opt.label}
@@ -224,7 +224,7 @@ export const AgentMascotCustomizerModal: React.FC<AgentMascotCustomizerModalProp
             </div>
 
             <div>
-              <span className="block text-[11px] font-semibold text-slate-700 mb-1.5">
+              <span className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
                 Expressão / Boca
               </span>
               <div className="grid grid-cols-3 sm:grid-cols-5 gap-1.5">
@@ -236,8 +236,8 @@ export const AgentMascotCustomizerModal: React.FC<AgentMascotCustomizerModalProp
                     onClick={() => setTraits((prev) => ({ ...prev, mouth: opt.id }))}
                     className={`px-2 py-1.5 text-xs font-medium rounded-lg border transition cursor-pointer ${
                       traits.mouth === opt.id
-                        ? 'bg-slate-900 text-white border-slate-900'
-                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                        ? 'bg-slate-900 dark:bg-emerald-600 text-white border-slate-900 dark:border-emerald-500'
+                        : 'bg-white dark:bg-slate-950 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
                     }`}
                   >
                     {opt.label}
@@ -247,7 +247,7 @@ export const AgentMascotCustomizerModal: React.FC<AgentMascotCustomizerModalProp
             </div>
 
             <div>
-              <span className="block text-[11px] font-semibold text-slate-700 mb-1.5">
+              <span className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
                 Acessório
               </span>
               <div className="grid grid-cols-4 gap-1.5">
@@ -259,8 +259,8 @@ export const AgentMascotCustomizerModal: React.FC<AgentMascotCustomizerModalProp
                     onClick={() => setTraits((prev) => ({ ...prev, accessory: opt.id }))}
                     className={`px-2 py-1.5 text-xs font-medium rounded-lg border transition cursor-pointer ${
                       traits.accessory === opt.id
-                        ? 'bg-slate-900 text-white border-slate-900'
-                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                        ? 'bg-slate-900 dark:bg-emerald-600 text-white border-slate-900 dark:border-emerald-500'
+                        : 'bg-white dark:bg-slate-950 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
                     }`}
                   >
                     {opt.label}
@@ -271,7 +271,7 @@ export const AgentMascotCustomizerModal: React.FC<AgentMascotCustomizerModalProp
 
             <div className="flex flex-wrap items-end justify-between gap-3 pt-1">
               <div>
-                <span className="block text-[11px] font-semibold text-slate-700 mb-1.5">
+                <span className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
                   Estampa
                 </span>
                 <div className="flex flex-wrap gap-1.5">
@@ -282,8 +282,8 @@ export const AgentMascotCustomizerModal: React.FC<AgentMascotCustomizerModalProp
                       onClick={() => setTraits((prev) => ({ ...prev, pattern: opt.id }))}
                       className={`px-3 py-1.5 text-xs font-medium rounded-lg border transition cursor-pointer whitespace-nowrap ${
                         traits.pattern === opt.id
-                          ? 'bg-slate-900 text-white border-slate-900'
-                          : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                          ? 'bg-slate-900 dark:bg-emerald-600 text-white border-slate-900 dark:border-emerald-500'
+                          : 'bg-white dark:bg-slate-950 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
                       }`}
                     >
                       {opt.label}
@@ -292,24 +292,24 @@ export const AgentMascotCustomizerModal: React.FC<AgentMascotCustomizerModalProp
                 </div>
               </div>
 
-              <label className="inline-flex items-center gap-2.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-xs font-medium text-slate-700 cursor-pointer whitespace-nowrap">
+              <label className="inline-flex items-center gap-2.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs font-medium text-slate-700 dark:text-slate-300 cursor-pointer whitespace-nowrap">
                 <span>Bochechas rosadas</span>
                 <input
                   type="checkbox"
                   checked={traits.blush}
                   onChange={(e) => setTraits((prev) => ({ ...prev, blush: e.target.checked }))}
-                  className="rounded border-slate-300 accent-emerald-700"
+                  className="rounded border-slate-300 dark:border-slate-600 accent-emerald-700"
                 />
               </label>
             </div>
           </div>
         </div>
 
-        <div className="px-5 py-3.5 border-t border-slate-200 bg-slate-50 flex items-center justify-end gap-2">
+        <div className="px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 flex items-center justify-end gap-2">
           <button
             type="button"
             onClick={onClose}
-            className="px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-100 border border-slate-200 rounded-lg cursor-pointer"
+            className="px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 rounded-lg cursor-pointer"
           >
             Cancelar
           </button>

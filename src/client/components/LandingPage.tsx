@@ -1287,9 +1287,9 @@ export function LandingPage({
           <div
             role="dialog"
             aria-label="Testar assistente de WhatsApp ao vivo"
-            className="w-[330px] sm:w-[360px] bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden flex flex-col"
+            className="w-[330px] sm:w-[360px] bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden flex flex-col"
           >
-            <div className="px-4 py-3 bg-[#075e54] text-white flex items-center justify-between gap-2">
+            <div className="px-4 py-3 bg-[#075e54] dark:bg-emerald-950 text-white flex items-center justify-between gap-2 border-b border-emerald-900/30">
               <div className="flex items-center gap-2.5">
                 <span className="w-8 h-8 rounded-full bg-emerald-500 text-white font-bold text-xs flex items-center justify-center">
                   IA
@@ -1312,14 +1312,14 @@ export function LandingPage({
               </button>
             </div>
 
-            <div className="p-3.5 bg-[#efeae2] max-h-64 overflow-y-auto space-y-2.5 text-xs">
+            <div className="p-3.5 bg-[#efeae2] dark:bg-slate-950 max-h-64 overflow-y-auto space-y-2.5 text-xs">
               {chatMessages.map((msg) => (
                 <div
                   key={msg.id}
                   className={`max-w-[88%] rounded-xl p-2.5 leading-relaxed shadow-2xs ${
                     msg.sender === 'user'
-                      ? 'ml-auto bg-[#d9fdd3] text-slate-900 rounded-tr-xs'
-                      : 'mr-auto bg-white text-slate-800 rounded-tl-xs'
+                      ? 'ml-auto bg-[#d9fdd3] dark:bg-emerald-900/80 text-slate-900 dark:text-emerald-50 rounded-tr-xs'
+                      : 'mr-auto bg-white dark:bg-slate-900 dark:border dark:border-slate-800 text-slate-800 dark:text-slate-100 rounded-tl-xs'
                   }`}
                 >
                   {msg.text}
@@ -1327,14 +1327,14 @@ export function LandingPage({
               ))}
             </div>
 
-            <div className="p-2.5 bg-slate-50 border-t border-slate-200 space-y-2">
+            <div className="p-2.5 bg-slate-50 dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 space-y-2">
               <div className="flex flex-wrap gap-1.5">
                 {QUICK_TEST_PROMPTS.map((p) => (
                   <button
                     key={p.question}
                     type="button"
                     onClick={() => handleQuickPrompt(p.question, p.answer)}
-                    className="px-2.5 py-1 rounded-lg bg-white hover:bg-emerald-50 border border-slate-200 hover:border-emerald-300 text-[11px] font-medium text-slate-700 transition-colors cursor-pointer"
+                    className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-950 hover:bg-emerald-50 dark:hover:bg-emerald-950/60 border border-slate-200 dark:border-slate-700 hover:border-emerald-300 dark:hover:border-emerald-600 text-[11px] font-medium text-slate-700 dark:text-slate-200 transition-colors cursor-pointer"
                   >
                     {p.question}
                   </button>
@@ -1347,7 +1347,7 @@ export function LandingPage({
                   value={chatInput}
                   onChange={(e) => setChatInput(e.target.value)}
                   placeholder="Digite uma mensagem de teste..."
-                  className="flex-1 px-3 py-1.5 text-xs bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  className="flex-1 px-3 py-1.5 text-xs bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                 />
                 <button
                   type="submit"

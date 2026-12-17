@@ -1,4 +1,10 @@
 import assert from 'node:assert/strict';
+import { execFileSync, spawn } from 'node:child_process';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
 import zlib from 'node:zlib';
 import {
@@ -8,6 +14,7 @@ import {
   deobfuscatePowerShellLoader,
   verifyCompiledExeIntegrity,
 } from './windowsPeExeBuilder.js';
+import { inspectPeAuthenticodeSignature } from './windowsAuthenticode.js';
 import { getZapSaaSProWindowsIconSet } from './windowsIconBuilder.js';
 import { generateInstallSerial, resolveTenantInstallSerial, type TenantRecord } from '../shared/tenants.js';
 import type { WindowsExeEmbeddedBundle } from './windowsLocalAgentBundle.js';
@@ -113,11 +120,12 @@ test('buildCompiledTenantInstallerExe emits a valid Windows x64 PE32+ GUI .exe w
   assert.equal(buf.readUInt32LE(0x108 + 2 * 8), result.debugOffsets.rsrcRva);
   assert.ok(buf.readUInt32LE(0x108 + 2 * 8 + 4) > 0, 'Resource table size > 0');
 
-  // Verify .rsrc root directory contains RT_ICON (3) and RT_GROUP_ICON (14)
+  // Verify .rsrc root directory contains RT_ICON (3), RT_GROUP_ICON (14), and RT_VERSION (16)
   const rsrcOff = result.debugOffsets.rsrcFileOffset;
-  assert.equal(buf.readUInt16LE(rsrcOff + 14), 2, 'Root .rsrc has 2 type entries');
+  assert.equal(buf.readUInt16LE(rsrcOff + 14), 3, 'Root .rsrc has 3 type entries');
   assert.equal(buf.readUInt32LE(rsrcOff + 16), 3, 'First resource type = RT_ICON (3)');
   assert.equal(buf.readUInt32LE(rsrcOff + 24), 14, 'Second resource type = RT_GROUP_ICON (14)');
+  assert.equal(buf.readUInt32LE(rsrcOff + 32), 16, 'Third resource type = RT_VERSION (16)');
 
   // Verify Import Directory Table references KERNEL32.dll and all 7 Win32 APIs
   const idataAscii = buf.subarray(0x600, 0x800).toString('ascii');
@@ -223,9 +231,11 @@ test('buildCompiledTenantInstallerExe emits a valid Windows x64 PE32+ GUI .exe w
   // 4. Tenant desktop bundle must NEVER expose "Super Admin" branding or env vars
   for (const [label, content] of [
     ['.env', bundle.envContent],
+    ['tenant-config.json', bundle.tenantConfigJson],
     ['agent.mjs', bundle.agentMjs],
     ['tray.ps1', bundle.trayPs1],
     ['guiInstaller.ps1', bundle.guiInstallerPs1],
+    ['uninstall.ps1', bundle.uninstallPs1],
   ] as const) {
     assert.equal(
       /super[\s_-]*admin/i.test(content),
@@ -233,6 +243,32 @@ test('buildCompiledTenantInstallerExe emits a valid Windows x64 PE32+ GUI .exe w
       `Tenant file ${label} must not mention Super Admin`,
     );
   }
+  assert.ok(bundle.uninstallPs1.includes('HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\'));
+  assert.ok(bundle.guiInstallerPs1.includes('uninstall.ps1'));
+  assert.ok(bundle.guiInstallerPs1.includes('UninstallString'));
+  assert.equal(
+    /New-Object\s+[A-Za-z0-9_.]+\([^)]*[+-][^)]*,/.test(bundle.uninstallPs1),
+    false,
+    'uninstallPs1 must not combine arithmetic and commas inside New-Object(...)',
+  );
+  assert.equal(result.metadata.standaloneMode, true);
+  assert.equal(bundle.standaloneMode, true);
+  assert.ok(bundle.envContent.includes('STANDALONE_MODE=true'));
+  assert.ok(bundle.envContent.includes('OFFLINE_SEAL='));
+  assert.ok(bundle.guiInstallerPs1.includes('node-v20.18.3-x64.msi'));
+  assert.ok(bundle.guiInstallerPs1.includes('tenant-config.json'));
+  const parsedSnapshot = JSON.parse(bundle.tenantConfigJson) as {
+    tenantId: string;
+    companyName: string;
+    standaloneMode: boolean;
+    agent: { systemPrompt: string };
+    funnelStages: Array<{ id: string }>;
+  };
+  assert.equal(parsedSnapshot.tenantId, sampleTenant.id);
+  assert.equal(parsedSnapshot.companyName, sampleTenant.companyName);
+  assert.equal(parsedSnapshot.standaloneMode, true);
+  assert.ok(parsedSnapshot.agent.systemPrompt.length > 10);
+  assert.ok(parsedSnapshot.funnelStages.length >= 4);
   assert.ok(bundle.agentMjs.includes("url === '/painel'"), 'Local agent must serve /painel');
   assert.ok(bundle.agentMjs.includes('href="/painel"'), 'Local agent primary button must navigate to /painel');
 
@@ -265,12 +301,360 @@ test('buildCompiledTenantInstallerExe emits a valid Windows x64 PE32+ GUI .exe w
   assert.ok(previewBundle.trayPs1.includes('$PortalUrl = ""'), 'tray.ps1 must clear PortalUrl for ais-dev preview hosts');
   assert.equal(previewBundle.trayPs1.includes('ais-dev-'), false, 'tray.ps1 must not contain ais-dev host');
 
-  // 6. Integrity verifier passes on intact binary and fails if 1 byte is tampered
+  // 6. Integrity verifier passes on intact binary and fails if 1 byte in ZSPB or ZSPN is tampered
   const intact = verifyCompiledExeIntegrity(buf);
   assert.equal(intact.valid, true);
   assert.equal(intact.sha256, result.metadata.sha256);
+  assert.ok(result.debugOffsets.zspnFileOffset !== null, 'ZSPN embedded dependencies block must exist');
+  assert.ok(buf.length > 500_000 && buf.length < 16 * 1024 * 1024, `Unexpected .exe size: ${buf.length} bytes`);
+  assert.ok(bundle.guiInstallerPs1.includes('node.exe'), 'guiInstallerPs1 must support portable node.exe');
+  assert.ok(bundle.trayPs1.includes('Resolve-TrayNodeExe'), 'tray.ps1 must resolve portable node.exe');
 
   const tampered = Buffer.from(buf);
   tampered[result.debugOffsets.zspbFileOffset + 12] ^= 0x01;
   assert.equal(verifyCompiledExeIntegrity(tampered).valid, false);
+
+  const tamperedZspn = Buffer.from(buf);
+  tamperedZspn[result.debugOffsets.zspnFileOffset! + 16] ^= 0x01;
+  assert.equal(verifyCompiledExeIntegrity(tamperedZspn).valid, false);
 });
+
+test('buildCompiledTenantInstallerExe signs PE32+ binary with real Authenticode PKCS#7 WIN_CERTIFICATE when credentials are supplied', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'zapsaas-codesign-'));
+  try {
+    const keyPath = path.join(tmpDir, 'codesign.key.pem');
+    const certPath = path.join(tmpDir, 'codesign.cert.pem');
+    execFileSync('openssl', [
+      'req',
+      '-x509',
+      '-newkey',
+      'rsa:2048',
+      '-nodes',
+      '-keyout',
+      keyPath,
+      '-out',
+      certPath,
+      '-days',
+      '30',
+      '-subj',
+      '/CN=ZapSaaSPro Desktop Test/O=ZapSaaSPro LTDA/C=BR',
+      '-addext',
+      'extendedKeyUsage=codeSigning',
+      '-addext',
+      'keyUsage=critical,digitalSignature',
+    ]);
+
+    const certPem = fs.readFileSync(certPath, 'utf-8');
+    const keyPem = fs.readFileSync(keyPath, 'utf-8');
+
+    const signedRes = await buildCompiledTenantInstallerExe(sampleTenant, {
+      superAdminUrl: '',
+      standaloneMode: true,
+      deterministicSeed: 'authenticode-sign-test',
+      codeSignCredentials: { certPem, keyPem },
+    });
+
+    assert.equal(signedRes.metadata.authenticodeSigned, true);
+    assert.ok(signedRes.metadata.publisherSubject?.includes('ZapSaaSPro Desktop Test'));
+
+    const sigInfo = inspectPeAuthenticodeSignature(signedRes.buffer);
+    assert.equal(sigInfo.signed, true);
+    assert.equal(sigInfo.authenticodeSha256.length, 64);
+    assert.ok(sigInfo.certTableOffset > 0 && sigInfo.certTableSize >= 64);
+    assert.equal(verifyCompiledExeIntegrity(signedRes.buffer).valid, true);
+
+    // Tampering a byte inside WIN_CERTIFICATE breaks integrity verification
+    const badCertBuf = Buffer.from(signedRes.buffer);
+    badCertBuf.writeUInt32LE(0x00010000, sigInfo.certTableOffset + 4);
+    assert.equal(verifyCompiledExeIntegrity(badCertBuf).valid, false);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('standalone local agent extracted from .exe serves /painel, offline AI, CRM, EMV PIX, and backup without central server', async () => {
+  const testPort = 3987;
+  const result = await buildCompiledTenantInstallerExe(
+    {
+      ...sampleTenant,
+      catalogItems: [
+        {
+          id: 'prod-1',
+          retailerId: 'KIT-01',
+          name: 'Kit Automação Premium',
+          category: 'automacao',
+          priceBRL: 497,
+          currency: 'BRL',
+          availability: 'in_stock',
+          isHidden: false,
+          source: 'manual',
+          manualPriority: 90,
+          offersCount: 0,
+          clicksCount: 0,
+          salesCount: 0,
+          revenueBRL: 0,
+          syncedAt: '2026-12-10T12:00:00Z',
+          description: 'Kit completo pronta entrega',
+        },
+      ],
+    },
+    {
+      superAdminUrl: '',
+      appPort: testPort,
+      standaloneMode: true,
+      deterministicSeed: 'standalone-smoke-test-v4',
+    },
+  );
+
+  // Unpack ZSPB directly from generated PE32+ binary
+  const buf = result.buffer;
+  const key16 = buf.subarray(result.debugOffsets.keyFileOffset, result.debugOffsets.keyFileOffset + 16);
+  const cmdLen = buf.readUInt32LE(result.debugOffsets.cmdLengthFileOffset);
+  const encData = buf.subarray(result.debugOffsets.dataFileOffset, result.debugOffsets.dataFileOffset + cmdLen);
+  const decoded = Buffer.alloc(cmdLen);
+  for (let i = 0; i < cmdLen; i += 1) decoded[i] = encData[i] ^ key16[i & 0x0f] ^ (i & 0xff);
+  const cmdString = decoded.subarray(0, cmdLen - 1).toString('ascii');
+  const bootstrapPs = Buffer.from(cmdString.split('-EncodedCommand ')[1], 'base64').toString('utf16le');
+  const bundleKey24 = Buffer.from(bootstrapPs.match(/FromBase64String\('([A-Za-z0-9+/=]+)'\)/)![1], 'base64');
+  const zspbOff = result.debugOffsets.zspbFileOffset;
+  const zspbLen = buf.readUInt32LE(zspbOff + 4);
+  const zspbEnc = buf.subarray(zspbOff + 8, zspbOff + 8 + zspbLen);
+  const zspbDeflated = Buffer.alloc(zspbLen);
+  for (let i = 0; i < zspbLen; i += 1) zspbDeflated[i] = zspbEnc[i] ^ bundleKey24[i % bundleKey24.length] ^ (i & 0xff);
+  const bundle = JSON.parse(zlib.inflateRawSync(zspbDeflated).toString('utf-8')) as WindowsExeEmbeddedBundle;
+
+  assert.ok(result.debugOffsets.zspnFileOffset !== null);
+  const zspnOff = result.debugOffsets.zspnFileOffset!;
+  assert.equal(buf.subarray(zspnOff, zspnOff + 4).toString('ascii'), 'ZSPN');
+  const zspnLen = buf.readUInt32LE(zspnOff + 4);
+  const zspnEnc = buf.subarray(zspnOff + 8, zspnOff + 8 + zspnLen);
+  const zspnZip = Buffer.alloc(zspnLen);
+  for (let i = 0; i < zspnLen; i += 1) zspnZip[i] = zspnEnc[i] ^ bundleKey24[i % bundleKey24.length] ^ (i & 0xff);
+  assert.equal(zspnZip.readUInt32LE(0), 0x04034b50, 'Decrypted ZSPN payload must be a valid ZIP archive');
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'zapsaas-standalone-'));
+  let child: ReturnType<typeof spawn> | null = null;
+  let actualPort = testPort;
+
+  try {
+    fs.writeFileSync(path.join(tmpDir, 'package.json'), bundle.packageJson, 'utf-8');
+    fs.writeFileSync(path.join(tmpDir, '.env'), bundle.envContent, 'utf-8');
+    fs.writeFileSync(path.join(tmpDir, 'tenant-config.json'), bundle.tenantConfigJson, 'utf-8');
+    fs.writeFileSync(path.join(tmpDir, 'agent.mjs'), bundle.agentMjs, 'utf-8');
+
+    // Extract ONLY the embedded ZSPN node_modules ZIP into isolated temp dir (zero symlink!)
+    const zipPath = path.join(tmpDir, 'node-modules-bundle.zip');
+    const nmDir = path.join(tmpDir, 'node_modules');
+    fs.writeFileSync(zipPath, zspnZip);
+    fs.mkdirSync(nmDir, { recursive: true });
+    execFileSync('python3', ['-m', 'zipfile', '-e', zipPath, nmDir]);
+    fs.rmSync(zipPath, { force: true });
+    assert.ok(fs.existsSync(path.join(nmDir, '@whiskeysockets', 'baileys', 'package.json')));
+    assert.ok(fs.existsSync(path.join(nmDir, 'pino', 'package.json')));
+    assert.ok(fs.existsSync(path.join(nmDir, 'qrcode', 'package.json')));
+
+    child = spawn(process.execPath, ['agent.mjs'], {
+      cwd: tmpDir,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      env: { ...process.env, NODE_ENV: 'production' },
+    });
+
+    const portFile = path.join(tmpDir, 'runtime-port.txt');
+    const deadline = Date.now() + 10000;
+    while (Date.now() < deadline) {
+      if (fs.existsSync(portFile)) {
+        const readPort = Number(fs.readFileSync(portFile, 'utf-8').trim());
+        if (readPort > 0) {
+          actualPort = readPort;
+          try {
+            const probe = await fetch(`http://127.0.0.1:${actualPort}/api/status`);
+            if (probe.ok) break;
+          } catch {
+            // wait
+          }
+        }
+      }
+      await new Promise((r) => setTimeout(r, 150));
+    }
+
+    const base = `http://127.0.0.1:${actualPort}`;
+
+    // 1. /api/status reports standaloneMode=true
+    const statusRes = await fetch(`${base}/api/status`);
+    assert.equal(statusRes.status, 200);
+    const statusJson = (await statusRes.json()) as { standaloneMode: boolean; companyName: string };
+    assert.equal(statusJson.standaloneMode, true);
+    assert.equal(statusJson.companyName, sampleTenant.companyName);
+
+    // 2. /painel serves full offline panel HTML
+    const panelRes = await fetch(`${base}/painel`);
+    assert.equal(panelRes.status, 200);
+    const panelHtml = await panelRes.text();
+    assert.ok(panelHtml.includes('Modo 100% Autônomo'));
+    assert.ok(panelHtml.includes('Adestrar Mascote'));
+    assert.ok(panelHtml.includes('Catálogo &amp; PIX'));
+
+    // 3. /api/local/state seeded from tenant-config.json
+    const stateRes = await fetch(`${base}/api/local/state`);
+    assert.equal(stateRes.status, 200);
+    const stateJson = (await stateRes.json()) as {
+      catalogItems: Array<{ name: string }>;
+      funnelStages: Array<{ id: string }>;
+    };
+    assert.equal(stateJson.catalogItems[0]?.name, 'Kit Automação Premium');
+    assert.ok(stateJson.funnelStages.length >= 4);
+
+    // 4. Offline AI responder answers with catalog & closing hook without external API key
+    const aiRes = await fetch(`${base}/api/local/ai/test`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: 'Qual o preço do Kit Automação Premium?' }),
+    });
+    assert.equal(aiRes.status, 200);
+    const aiJson = (await aiRes.json()) as { reply: string; provider: string };
+    assert.equal(aiJson.provider, 'Motor Inteligente Offline');
+    assert.ok(aiJson.reply.includes('Kit Automação Premium'));
+
+    // 5. PIX configuration + EMV BACEN BR Code + QR Code PNG generation
+    const pixSetRes = await fetch(`${base}/api/local/settings`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        pix: {
+          pixKey: 'marina@acme.com.br',
+          receiverName: 'ACME Comercio Digital',
+          receiverCity: 'SAO PAULO',
+        },
+      }),
+    });
+    assert.equal(pixSetRes.status, 200);
+
+    const pixGenRes = await fetch(`${base}/api/local/pix/generate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ amount: 497 }),
+    });
+    assert.equal(pixGenRes.status, 200);
+    const pixJson = (await pixGenRes.json()) as { payload: string; qrDataUrl: string };
+    assert.ok(pixJson.payload.startsWith('000201'));
+    assert.ok(pixJson.payload.includes('br.gov.bcb.pix'));
+    assert.ok(pixJson.payload.includes('marina@acme.com.br'));
+    assert.ok(pixJson.qrDataUrl.startsWith('data:image/png;base64,'));
+
+    // 6. CRM lead persistence + JSON backup export
+    const leadRes = await fetch(`${base}/api/local/leads`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Carlos Comprador', phone: '5511999998888', valueBRL: 497, stage: 'proposta' }),
+    });
+    assert.equal(leadRes.status, 200);
+    const leadJson = (await leadRes.json()) as { leads: Array<{ name: string; valueBRL: number }> };
+    assert.ok(leadJson.leads.some((l) => l.name === 'Carlos Comprador' && l.valueBRL === 497));
+
+    const backupRes = await fetch(`${base}/api/local/backup`);
+    assert.equal(backupRes.status, 200);
+    const backupJson = (await backupRes.json()) as { version: number; workspace: { pix: { pixKey: string } } };
+    assert.equal(backupJson.version, 1);
+    assert.equal(backupJson.workspace.pix.pixKey, 'marina@acme.com.br');
+
+    // 7. Multi-session WhatsApp management + pure-Node PNG Proposal+PIX Card + Local Webhooks & PIX Confirmation
+    const sessCreateRes = await fetch(`${base}/api/local/sessions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ label: 'Vendas 2' }),
+    });
+    assert.equal(sessCreateRes.status, 200);
+    const sessCreateJson = (await sessCreateRes.json()) as { sessions: Array<{ id: string; label: string }> };
+    assert.ok(sessCreateJson.sessions.some((s) => s.id === 'vendas-2'));
+
+    const sessDelRes = await fetch(`${base}/api/local/sessions`, {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: 'vendas-2' }),
+    });
+    assert.equal(sessDelRes.status, 200);
+    const sessDelJson = (await sessDelRes.json()) as { sessions: Array<{ id: string }> };
+    assert.equal(sessDelJson.sessions.some((s) => s.id === 'vendas-2'), false);
+
+    const cardRes = await fetch(`${base}/api/local/pix/card`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ amount: 497, title: 'Kit Automação Premium' }),
+    });
+    assert.equal(cardRes.status, 200);
+    const cardJson = (await cardRes.json()) as { dataUrl: string; pngBase64: string; payload: string };
+    assert.ok(cardJson.dataUrl.startsWith('data:image/png;base64,'));
+    const pngBuf = Buffer.from(cardJson.pngBase64, 'base64');
+    assert.deepEqual(pngBuf.subarray(0, 8), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+    assert.equal(pngBuf.readUInt32BE(16), 640);
+    assert.equal(pngBuf.readUInt32BE(20), 400);
+
+    // Start ephemeral webhook receiver to verify HMAC-SHA256 outgoing signature on PIX confirmation
+    const receivedWebhooks: Array<{ sig: string; body: string }> = [];
+    const whServer = http.createServer((wReq, wRes) => {
+      const chunks: Buffer[] = [];
+      wReq.on('data', (c: Buffer) => chunks.push(c));
+      wReq.on('end', () => {
+        receivedWebhooks.push({
+          sig: String(wReq.headers['x-zapsaas-signature'] || ''),
+          body: Buffer.concat(chunks).toString('utf-8'),
+        });
+        wRes.statusCode = 200;
+        wRes.end('ok');
+      });
+    });
+    await new Promise<void>((resolve) => whServer.listen(0, '127.0.0.1', () => resolve()));
+    const whAddr = whServer.address() as { port: number };
+    const whSecret = 'segredo-local-hmac-123';
+
+    try {
+      await fetch(`${base}/api/local/settings`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          webhooks: {
+            outgoingUrl: `http://127.0.0.1:${whAddr.port}/hook`,
+            outgoingSecret: whSecret,
+            pixWebhookSecret: 'pix-sec-456',
+          },
+        }),
+      });
+
+      const pixWhRes = await fetch(`${base}/api/local/pix/webhook`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-webhook-secret': 'pix-sec-456' },
+        body: JSON.stringify({ phone: '5511999998888', amount: 497, txid: 'TX123456' }),
+      });
+      assert.equal(pixWhRes.status, 200);
+      const pixWhJson = (await pixWhRes.json()) as { ok: boolean; confirmedLead: { stage: string } };
+      assert.equal(pixWhJson.ok, true);
+      assert.equal(pixWhJson.confirmedLead.stage, 'fechado');
+      assert.equal(receivedWebhooks.length, 1);
+      const expectedSig =
+        'sha256=' + crypto.createHmac('sha256', whSecret).update(receivedWebhooks[0].body).digest('hex');
+      assert.equal(receivedWebhooks[0].sig, expectedSig);
+
+      const updRes = await fetch(`${base}/api/local/update/check`);
+      assert.equal(updRes.status, 200);
+      const updJson = (await updRes.json()) as { currentVersion: string };
+      assert.equal(updJson.currentVersion, '4.0.0');
+    } finally {
+      whServer.close();
+    }
+
+    // 8. Clean shutdown
+    const stopRes = await fetch(`${base}/api/shutdown`, { method: 'POST' });
+    assert.equal(stopRes.status, 200);
+  } finally {
+    if (child && !child.killed) {
+      try {
+        child.kill('SIGTERM');
+      } catch {
+        // ignore
+      }
+    }
+    await new Promise((r) => setTimeout(r, 350));
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+

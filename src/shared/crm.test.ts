@@ -1,7 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Lead, LeadStage } from './consortium.js';
-import { buildKanbanColumns, exportLeadsToCsv, getAdjacentStage } from './crm.js';
+import {
+  buildKanbanColumns,
+  countLeadsByQuickStatus,
+  exportLeadsToCsv,
+  getAdjacentStage,
+  isLeadLost,
+  matchesQuickStatusFilter,
+  toggleLeadLostTag,
+} from './crm.js';
 
 const STAGE_LABELS: Record<LeadStage, string> = {
   novo: 'Novo',
@@ -75,4 +83,41 @@ test('exportLeadsToCsv generates UTF-8 BOM CSV and neutralizes spreadsheet formu
   assert.ok(csv.includes("'=SUM(A1:A2)"));
   assert.ok(csv.includes("'+55 11 99812-4410"));
   assert.ok(csv.includes('"Cota aprovada, sem juros"'));
+});
+
+test('matchesQuickStatusFilter and countLeadsByQuickStatus classify Novo, Em Atendimento, Ganho, and Perdido accurately', () => {
+  const leads: Array<Pick<Lead, 'stage' | 'tags'>> = [
+    { stage: 'novo', tags: [] },
+    { stage: 'qualificado', tags: [] },
+    { stage: 'simulacao', tags: ['vip'] },
+    { stage: 'proposta', tags: [] },
+    { stage: 'fechado', tags: [] },
+    { stage: 'proposta', tags: ['Perdido', 'preco'] },
+  ];
+
+  assert.deepEqual(countLeadsByQuickStatus(leads), {
+    todos: 6,
+    novo: 1,
+    em_atendimento: 3,
+    ganho: 1,
+    perdido: 1,
+  });
+
+  assert.equal(matchesQuickStatusFilter(leads[0], 'novo'), true);
+  assert.equal(matchesQuickStatusFilter(leads[0], 'em_atendimento'), false);
+  assert.equal(matchesQuickStatusFilter(leads[2], 'em_atendimento'), true);
+  assert.equal(matchesQuickStatusFilter(leads[4], 'ganho'), true);
+  assert.equal(matchesQuickStatusFilter(leads[5], 'perdido'), true);
+  assert.equal(matchesQuickStatusFilter(leads[5], 'em_atendimento'), false);
+  assert.equal(matchesQuickStatusFilter(leads[5], 'todos'), true);
+});
+
+test('isLeadLost and toggleLeadLostTag detect and toggle perdido tag case-insensitively without duplicating', () => {
+  assert.equal(isLeadLost({ tags: ['Perdido'] }), true);
+  assert.equal(isLeadLost({ tags: ['vip'] }), false);
+  assert.equal(isLeadLost({ tags: undefined }), false);
+
+  assert.deepEqual(toggleLeadLostTag(['vip'], true), ['vip', 'perdido']);
+  assert.deepEqual(toggleLeadLostTag(['vip', 'Perdido'], true), ['vip', 'perdido']);
+  assert.deepEqual(toggleLeadLostTag(['vip', 'Perdido'], false), ['vip']);
 });

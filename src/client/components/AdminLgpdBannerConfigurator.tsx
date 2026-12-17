@@ -859,37 +859,37 @@ export function AdminLgpdBannerConfigurator({
               </div>
             </div>
 
-            <div className="bg-slate-100/90 p-4">
+            <div className="bg-slate-100/90 dark:bg-slate-950 p-4">
               <div
-                className={`mx-auto flex flex-col justify-between overflow-hidden rounded-xl border border-slate-300 bg-gradient-to-b from-white to-slate-100 shadow-inner transition-all ${
+                className={`mx-auto flex flex-col justify-between overflow-hidden rounded-xl border border-slate-300 dark:border-slate-700 bg-gradient-to-b from-white to-slate-100 dark:from-slate-900 dark:to-slate-950 shadow-inner transition-all ${
                   previewViewport === 'mobile' ? 'max-w-[375px] min-h-[460px]' : 'w-full min-h-[420px]'
                 }`}
               >
                 {/* Simulated Page Content Above Footer */}
                 <div className="p-5 space-y-3 opacity-60 select-none">
                   <div className="flex items-center justify-between">
-                    <div className="h-3 w-28 rounded bg-slate-300" />
+                    <div className="h-3 w-28 rounded bg-slate-300 dark:bg-slate-700" />
                     <div className="flex gap-2">
-                      <div className="h-3 w-12 rounded bg-slate-200" />
-                      <div className="h-3 w-12 rounded bg-slate-200" />
+                      <div className="h-3 w-12 rounded bg-slate-200 dark:bg-slate-800" />
+                      <div className="h-3 w-12 rounded bg-slate-200 dark:bg-slate-800" />
                     </div>
                   </div>
                   <div className="pt-4 space-y-2">
-                    <div className="h-5 w-3/4 rounded bg-slate-300" />
-                    <div className="h-3 w-2/3 rounded bg-slate-200" />
-                    <div className="h-3 w-1/2 rounded bg-slate-200" />
+                    <div className="h-5 w-3/4 rounded bg-slate-300 dark:bg-slate-700" />
+                    <div className="h-3 w-2/3 rounded bg-slate-200 dark:bg-slate-800" />
+                    <div className="h-3 w-1/2 rounded bg-slate-200 dark:bg-slate-800" />
                   </div>
                   <div className="grid grid-cols-3 gap-2 pt-3">
-                    <div className="h-14 rounded-lg bg-white border border-slate-200" />
-                    <div className="h-14 rounded-lg bg-white border border-slate-200" />
-                    <div className="h-14 rounded-lg bg-white border border-slate-200" />
+                    <div className="h-14 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800" />
+                    <div className="h-14 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800" />
+                    <div className="h-14 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800" />
                   </div>
                 </div>
 
                 {/* Live Footer Area */}
                 <div className={draft.layout === 'bar' ? '' : 'p-3'}>
                   {!draft.enabled ? (
-                    <div className="m-3 rounded-lg border border-dashed border-slate-300 bg-white/80 p-4 text-center text-xs text-slate-500">
+                    <div className="m-3 rounded-lg border border-dashed border-slate-300 dark:border-slate-700 bg-white/80 dark:bg-slate-900/80 p-4 text-center text-xs text-slate-500 dark:text-slate-400">
                       Banner desativado no site público. Ative a opção &quot;Banner ativo no
                       site&quot; acima para exibi-lo aos visitantes.
                     </div>

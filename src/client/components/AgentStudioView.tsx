@@ -2173,7 +2173,7 @@ export function AgentStudioView({
                     type="button"
                     disabled={saving}
                     onClick={() => void handleSaveAll()}
-                    className="rounded-xl bg-white hover:bg-emerald-50 px-4 py-1.5 text-xs font-bold text-[#063223] shadow-xs transition-colors cursor-pointer disabled:opacity-60"
+                    className="rounded-xl bg-white dark:bg-white hover:bg-emerald-50 dark:hover:bg-emerald-50 px-4 py-1.5 text-xs font-bold text-[#063223] dark:text-[#063223] shadow-xs transition-colors cursor-pointer disabled:opacity-60"
                   >
                     {saving ? 'Salvando...' : 'Salvar'}
                   </button>

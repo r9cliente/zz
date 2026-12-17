@@ -92,45 +92,210 @@ export function createDefaultLicenseTunnelConfig(): LicenseTunnelConfig {
   };
 }
 
+const LOCAL_SUFFIXES = ['.localhost', '.local', '.internal', '.lan', '.home', '.arpa'];
+
+function extractSuggestedSubdomainFix(raw: string): string | null {
+  let candidate = raw.trim().toLowerCase();
+  if (!candidate) return null;
+
+  // Strip protocol if present
+  candidate = candidate.replace(/^[a-z]+:\/\//i, '');
+  // Remove wildcard prefix
+  candidate = candidate.replace(/^\*\./, 'licencas.');
+  // Strip credentials if any
+  if (candidate.includes('@')) {
+    candidate = candidate.slice(candidate.lastIndexOf('@') + 1);
+  }
+  // Strip path, query, hash
+  candidate = candidate.split(/[/?#]/)[0] ?? '';
+  // Strip port
+  candidate = candidate.replace(/:\d+$/, '');
+  // Normalize accents and replace spaces/underscores with hyphen
+  candidate = candidate
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[\s_]+/g, '-')
+    .replace(/\.{2,}/g, '.')
+    .replace(/^\.+|\.+$/g, '')
+    .replace(/[^a-z0-9.-]/g, '');
+
+  // Trim stray leading/trailing hyphens per label
+  candidate = candidate
+    .split('.')
+    .map((label) => label.replace(/^-+|-+$/g, ''))
+    .filter(Boolean)
+    .join('.');
+
+  if (!candidate || candidate === raw.trim().toLowerCase()) return null;
+  const check = validateTunnelSubdomain(candidate);
+  return check.valid && check.hostname ? check.hostname : null;
+}
+
 /**
  * Validates a public Cloudflare Tunnel subdomain (e.g. licencas.empresa.com.br).
- * Rejects protocols, paths, ports, IP literals, localhost, .local/.internal, and shell metacharacters.
+ * Rejects protocols with paths/ports, wildcards, IP literals, localhost, .local/.internal,
+ * accents, invalid hyphens/dots, and shell metacharacters with friendly guidance.
  */
 export function validateTunnelSubdomain(
   raw: string,
-): { valid: true; hostname: string } | { valid: false; error: string } {
-  const cleaned = raw.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/+$/, '');
-  if (!cleaned) {
+): { valid: true; hostname: string } | { valid: false; error: string; code: string } {
+  const trimmed = raw.trim();
+  if (!trimmed) {
     return { valid: true, hostname: '' };
   }
-  if (cleaned.includes('/') || cleaned.includes(':') || cleaned.includes('@') || /\s/.test(cleaned)) {
+
+  const lower = trimmed.toLowerCase();
+  if (SHELL_META_REGEX.test(lower)) {
     return {
       valid: false,
-      error: 'Informe apenas o subdomínio sem caminho ou porta (ex: licencas.suaempresa.com.br).',
+      code: 'unsafe_chars',
+      error: 'O subdomínio contém caracteres não permitidos. Use apenas letras, números, hífen (-) e pontos (.).',
     };
   }
+
+  // Strip optional leading http(s):// and trailing slashes for convenience normalization
+  const cleaned = lower.replace(/^https?:\/\//, '').replace(/\/+$/, '');
+  if (!cleaned) {
+    return {
+      valid: false,
+      code: 'protocol_only',
+      error: 'Informe o subdomínio após https:// (ex: licencas.suaempresa.com.br).',
+    };
+  }
+
+  if (/\s/.test(cleaned)) {
+    return {
+      valid: false,
+      code: 'whitespace',
+      error: 'Remova os espaços em branco do subdomínio (ex: licencas.suaempresa.com.br).',
+    };
+  }
+
+  if (cleaned.includes('*')) {
+    return {
+      valid: false,
+      code: 'wildcard',
+      error: 'Wildcards (*) não são aceitos aqui. Informe um subdomínio exato, como licencas.suaempresa.com.br.',
+    };
+  }
+
+  if (cleaned.includes('@')) {
+    return {
+      valid: false,
+      code: 'userinfo',
+      error: 'Não inclua usuário ou e-mail (@) — informe apenas o endereço DNS do subdomínio.',
+    };
+  }
+
+  if (cleaned.includes('/') || cleaned.includes('?') || cleaned.includes('#')) {
+    return {
+      valid: false,
+      code: 'path_or_query',
+      error: 'Remova o caminho ou parâmetros da URL — informe apenas o host (ex: licencas.suaempresa.com.br).',
+    };
+  }
+
+  if (cleaned.includes(':')) {
+    const portMatch = cleaned.match(/:(\d+)$/);
+    return {
+      valid: false,
+      code: 'port_or_ipv6',
+      error: portMatch
+        ? `Remova a porta (:${portMatch[1]}) do subdomínio — configure a porta no campo "Porta Local".`
+        : 'Não inclua porta ou endereço IPv6 no subdomínio. Informe um host DNS (ex: licencas.suaempresa.com.br).',
+    };
+  }
+
   if (IPV4_REGEX.test(cleaned)) {
-    return { valid: false, error: 'Use um subdomínio DNS válido, não um endereço IP.' };
-  }
-  if (
-    cleaned === 'localhost' ||
-    cleaned.endsWith('.localhost') ||
-    cleaned.endsWith('.local') ||
-    cleaned.endsWith('.internal') ||
-    cleaned.endsWith('.lan')
-  ) {
     return {
       valid: false,
-      error: 'Domínios locais (.local, .internal, localhost) não podem ser usados no Cloudflare Tunnel público.',
+      code: 'ipv4',
+      error: 'Use um subdomínio DNS válido, não um endereço IP (ex: licencas.suaempresa.com.br).',
     };
   }
+
+  if (cleaned === 'localhost' || LOCAL_SUFFIXES.some((suffix) => cleaned.endsWith(suffix))) {
+    return {
+      valid: false,
+      code: 'local_domain',
+      error: 'Domínios locais (localhost, .local, .internal) não podem ser usados em um Cloudflare Tunnel público.',
+    };
+  }
+
+  if (cleaned.startsWith('.') || cleaned.endsWith('.') || cleaned.includes('..')) {
+    return {
+      valid: false,
+      code: 'invalid_dots',
+      error: 'Remova pontos duplicados (..) ou pontos no início/fim do subdomínio.',
+    };
+  }
+
+  if (/[^a-z0-9.-]/.test(cleaned)) {
+    return {
+      valid: false,
+      code: 'invalid_chars',
+      error: 'Use apenas letras sem acento (a-z), números (0-9), hífen (-) e pontos (.).',
+    };
+  }
+
+  if (cleaned.length > 253) {
+    return {
+      valid: false,
+      code: 'too_long',
+      error: 'O subdomínio excede o limite DNS de 253 caracteres.',
+    };
+  }
+
+  const labels = cleaned.split('.');
+  if (labels.length < 2) {
+    return {
+      valid: false,
+      code: 'missing_tld',
+      error: 'Informe o domínio completo com extensão, como licencas.suaempresa.com.br.',
+    };
+  }
+
+  for (const label of labels) {
+    if (label.length > 63) {
+      return {
+        valid: false,
+        code: 'label_too_long',
+        error: `O segmento "${label.slice(0, 18)}..." excede 63 caracteres (limite do padrão DNS).`,
+      };
+    }
+    if (label.startsWith('-') || label.endsWith('-')) {
+      return {
+        valid: false,
+        code: 'invalid_hyphen',
+        error: `O segmento "${label}" não pode começar nem terminar com hífen (-).`,
+      };
+    }
+  }
+
+  const tld = labels[labels.length - 1];
+  if (!/^[a-z]{2,63}$/.test(tld)) {
+    return {
+      valid: false,
+      code: 'invalid_tld',
+      error: 'A extensão final do domínio (TLD) deve conter apenas letras e ter no mínimo 2 caracteres (ex: .com, .br, .io).',
+    };
+  }
+
   if (!FQDN_REGEX.test(cleaned)) {
     return {
       valid: false,
-      error: 'Subdomínio inválido. Exemplo válido: licencas.suaempresa.com.br.',
+      code: 'invalid_format',
+      error: 'Formato de subdomínio inválido. Exemplo válido: licencas.suaempresa.com.br.',
     };
   }
+
   return { valid: true, hostname: cleaned };
+}
+
+export interface SubdomainValidationCheck {
+  id: 'format' | 'public_dns' | 'dedicated_subdomain';
+  label: string;
+  passed: boolean;
 }
 
 export interface SubdomainFieldEvaluation {
@@ -138,6 +303,8 @@ export interface SubdomainFieldEvaluation {
   normalizedHostname: string;
   wasNormalized: boolean;
   message: string | null;
+  suggestedFix: string | null;
+  checks: SubdomainValidationCheck[];
 }
 
 const TWO_PART_PUBLIC_SUFFIX_REGEX =
@@ -146,51 +313,155 @@ const TWO_PART_PUBLIC_SUFFIX_REGEX =
 /**
  * Evaluates the Cloudflare Tunnel subdomain input for real-time UI feedback,
  * including required-when-enabled checks, protocol/case normalization notice,
- * and apex/root-domain warning so admins isolate licenses on a dedicated subdomain.
+ * smart 1-click fix suggestions, live checklist items, and apex/root-domain warning.
  */
 export function evaluateLicenseTunnelSubdomainField(
   raw: string,
   options: { enabled: boolean; tunnelAuthMode: CloudflareTunnelAuthMode },
 ): SubdomainFieldEvaluation {
+  const trimmed = raw.trim();
   const check = validateTunnelSubdomain(raw);
+
   if (!check.valid) {
+    const suggestedFix = extractSuggestedSubdomainFix(raw);
+    const formatCodes = new Set([
+      'whitespace',
+      'wildcard',
+      'userinfo',
+      'path_or_query',
+      'port_or_ipv6',
+      'invalid_dots',
+      'invalid_chars',
+      'invalid_hyphen',
+      'unsafe_chars',
+      'protocol_only',
+      'too_long',
+      'label_too_long',
+      'invalid_format',
+    ]);
+    const publicDnsFailed =
+      check.code === 'ipv4' ||
+      check.code === 'local_domain' ||
+      check.code === 'missing_tld' ||
+      check.code === 'invalid_tld';
+
     return {
       state: 'invalid',
       normalizedHostname: '',
       wasNormalized: false,
       message: check.error,
+      suggestedFix,
+      checks: [
+        {
+          id: 'format',
+          label: 'Caracteres DNS válidos (sem porta, barra ou acento)',
+          passed: !formatCodes.has(check.code),
+        },
+        {
+          id: 'public_dns',
+          label: 'Domínio público com extensão válida',
+          passed: !publicDnsFailed && !formatCodes.has(check.code),
+        },
+        {
+          id: 'dedicated_subdomain',
+          label: 'Subdomínio dedicado (ex: licencas.suaempresa.com.br)',
+          passed: false,
+        },
+      ],
     };
   }
 
   if (!check.hostname) {
-    if (options.enabled && options.tunnelAuthMode !== 'quick_trycloudflare') {
-      return {
-        state: 'invalid',
-        normalizedHostname: '',
-        wasNormalized: false,
-        message:
-          'Obrigatório com o túnel habilitado neste modo. Informe um subdomínio (ex: licencas.suaempresa.com.br) ou selecione Quick Tunnel.',
-      };
-    }
+    const isRequired = options.enabled && options.tunnelAuthMode !== 'quick_trycloudflare';
     return {
-      state: 'empty',
+      state: isRequired ? 'invalid' : 'empty',
       normalizedHostname: '',
       wasNormalized: false,
-      message: null,
+      message: isRequired
+        ? 'Obrigatório com o túnel habilitado neste modo. Informe um subdomínio (ex: licencas.suaempresa.com.br) ou selecione Quick Tunnel.'
+        : null,
+      suggestedFix: null,
+      checks: [
+        {
+          id: 'format',
+          label: 'Caracteres DNS válidos (sem porta, barra ou acento)',
+          passed: false,
+        },
+        {
+          id: 'public_dns',
+          label: 'Domínio público com extensão válida',
+          passed: false,
+        },
+        {
+          id: 'dedicated_subdomain',
+          label: 'Subdomínio dedicado (ex: licencas.suaempresa.com.br)',
+          passed: false,
+        },
+      ],
     };
   }
 
-  const wasNormalized = raw.trim() !== check.hostname;
+  const wasNormalized = trimmed !== check.hostname;
   const labels = check.hostname.split('.');
   const isTwoPartTld = TWO_PART_PUBLIC_SUFFIX_REGEX.test(check.hostname);
   const isApexDomain = isTwoPartTld ? labels.length <= 3 : labels.length <= 2;
 
-  if (isApexDomain) {
+  if (
+    check.hostname.endsWith('.trycloudflare.com') &&
+    options.tunnelAuthMode !== 'quick_trycloudflare'
+  ) {
     return {
       state: 'warning',
       normalizedHostname: check.hostname,
       wasNormalized,
-      message: `Domínio raiz detectado. Prefira um subdomínio dedicado (ex: licencas.${check.hostname}) para não impactar seu site principal.`,
+      message:
+        'Domínio temporário trycloudflare.com detectado. Em modo Token/Named para produção, prefira um subdomínio próprio (ex: licencas.suaempresa.com.br).',
+      suggestedFix: null,
+      checks: [
+        {
+          id: 'format',
+          label: 'Caracteres DNS válidos (sem porta, barra ou acento)',
+          passed: true,
+        },
+        {
+          id: 'public_dns',
+          label: 'Domínio público com extensão válida',
+          passed: true,
+        },
+        {
+          id: 'dedicated_subdomain',
+          label: 'Subdomínio permanente da empresa',
+          passed: false,
+        },
+      ],
+    };
+  }
+
+  if (isApexDomain) {
+    const dedicatedSuggestion = `licencas.${check.hostname}`;
+    return {
+      state: 'warning',
+      normalizedHostname: check.hostname,
+      wasNormalized,
+      message: `Domínio raiz detectado. Prefira um subdomínio dedicado (ex: ${dedicatedSuggestion}) para não impactar seu site principal.`,
+      suggestedFix: dedicatedSuggestion,
+      checks: [
+        {
+          id: 'format',
+          label: 'Caracteres DNS válidos (sem porta, barra ou acento)',
+          passed: true,
+        },
+        {
+          id: 'public_dns',
+          label: 'Domínio público com extensão válida',
+          passed: true,
+        },
+        {
+          id: 'dedicated_subdomain',
+          label: 'Subdomínio dedicado (ex: licencas.suaempresa.com.br)',
+          passed: false,
+        },
+      ],
     };
   }
 
@@ -199,8 +470,26 @@ export function evaluateLicenseTunnelSubdomainField(
     normalizedHostname: check.hostname,
     wasNormalized,
     message: wasNormalized
-      ? `Subdomínio válido — será salvo como ${check.hostname}.`
+      ? `Subdomínio válido — será salvo automaticamente como ${check.hostname}.`
       : 'Subdomínio válido e pronto para apontar no Cloudflare Tunnel.',
+    suggestedFix: null,
+    checks: [
+      {
+        id: 'format',
+        label: 'Caracteres DNS válidos (sem porta, barra ou acento)',
+        passed: true,
+      },
+      {
+        id: 'public_dns',
+        label: 'Domínio público com extensão válida',
+        passed: true,
+      },
+      {
+        id: 'dedicated_subdomain',
+        label: 'Subdomínio dedicado (ex: licencas.suaempresa.com.br)',
+        passed: true,
+      },
+    ],
   };
 }
 

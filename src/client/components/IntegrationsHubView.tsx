@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   ArrowRight,
   Bell,
+  BookOpen,
   Boxes,
   Calendar,
   Check,
@@ -38,6 +39,8 @@ import { ExternalStockConnectorTab } from './ExternalStockConnectorTab';
 import { useFirebaseAuth } from './FirebaseAuthProvider';
 import { GoogleWorkspacePanel } from './GoogleWorkspacePanel';
 import { GuidedConfigModal, type GuidedModalStep } from './GuidedConfigModal';
+import { IntegrationsInteractiveDocs } from './IntegrationsInteractiveDocs';
+import type { IntegrationDocCategory } from '../../shared/integrationsDocs';
 
 interface IntegrationsHubViewProps {
   tenantId?: string;
@@ -199,8 +202,20 @@ export function IntegrationsHubView({
   onDecideBackorderRequest,
 }: IntegrationsHubViewProps) {
   const { hasWorkspaceAuth, grantedWorkspaceScopes } = useFirebaseAuth();
+  const [activeView, setActiveView] = useState<'connectors' | 'docs'>('connectors');
+  const [docsFocusCategory, setDocsFocusCategory] = useState<'all' | IntegrationDocCategory>('all');
+  const [docsFocusId, setDocsFocusId] = useState<string | null>(null);
   const [activeModal, setActiveModal] = useState<IntegrationModalId>(null);
   const [modalStep, setModalStep] = useState(0);
+
+  const openInteractiveDocs = (
+    category: 'all' | IntegrationDocCategory = 'all',
+    docId: string | null = null,
+  ) => {
+    setDocsFocusCategory(category);
+    setDocsFocusId(docId);
+    setActiveView('docs');
+  };
 
   const [calendarDraft, setCalendarDraft] = useState(platformConfig.calendar);
   const [savingCalendar, setSavingCalendar] = useState(false);
@@ -476,20 +491,78 @@ export function IntegrationsHubView({
   return (
     <div className="space-y-5">
       {/* Compact Header */}
-      <header className="bg-white border border-slate-200 rounded-xl px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <header className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl px-5 py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div className="min-w-0">
-          <h1 className="text-base font-semibold tracking-tight text-slate-900">
+          <h1 className="text-base font-semibold tracking-tight text-slate-900 dark:text-slate-100">
             Central de Integrações, Estoque Externo &amp; Claude MCP
           </h1>
-          <p className="mt-0.5 text-xs text-slate-500">
-            Escolha qual integração configurar para abrir o assistente com os passos necessários em janela dedicada.
+          <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+            Configure seus conectores em janelas guiadas ou explore a documentação interativa com payloads JSON e testes ao vivo.
           </p>
         </div>
-        <MascotDuo size={34} status="respondendo" className="shrink-0 self-start sm:self-auto" />
+        <div className="flex items-center gap-3 shrink-0 self-start lg:self-auto max-w-full">
+          <div
+            role="tablist"
+            aria-label="Modo da Central de Integrações"
+            className="inline-flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-lg max-w-full overflow-x-auto"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeView === 'connectors'}
+              data-testid="integrations-view-connectors"
+              onClick={() => setActiveView('connectors')}
+              className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                activeView === 'connectors'
+                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
+                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              Conectores
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeView === 'docs'}
+              data-testid="integrations-view-docs"
+              onClick={() => openInteractiveDocs('all', null)}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                activeView === 'docs'
+                  ? 'bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-400 shadow-xs'
+                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              <BookOpen className="w-3.5 h-3.5" />
+              Documentação &amp; Payloads
+            </button>
+          </div>
+          <div className="hidden sm:block shrink-0">
+            <MascotDuo size={34} status="respondendo" />
+          </div>
+        </div>
       </header>
 
-      {/* Integrations Hub Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+      {activeView === 'docs' ? (
+        <IntegrationsInteractiveDocs
+          origin={origin}
+          companyName={companyName}
+          leads={leads}
+          mcpEnabled={platformConfig.mcp.enabled}
+          mcpTokenMasked={platformConfig.mcp.tokenMasked}
+          revealedMcpToken={revealedToken}
+          initialCategory={docsFocusCategory}
+          initialDocId={docsFocusId}
+          onRotateMcpToken={async () => {
+            const res = await onRotateMcpToken();
+            setRevealedToken(res.token);
+            return res;
+          }}
+          onOpenMcpModal={() => openModal('claude_mcp', 0)}
+          onLookupExternalStock={onLookupExternalStock}
+        />
+      ) : (
+        /* Integrations Hub Grid */
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {/* Card 0: Google Workspace (Sheets, Drive & Apps Script) */}
         <article className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col justify-between gap-4 hover:border-emerald-300 transition-colors md:col-span-2">
           <div className="space-y-3">
@@ -678,19 +751,30 @@ export function IntegrationsHubView({
             </p>
           </div>
 
-          <div className="flex items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-[11px] font-mono text-slate-500 truncate">
               /api/mcp/rpc
             </span>
-            <button
-              type="button"
-              data-testid="integrations-tab-claude_mcp"
-              onClick={() => openModal('claude_mcp', 0)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-900 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
-            >
-              Configurar MCP
-              <ArrowRight className="w-3.5 h-3.5" />
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                data-testid="integrations-mcp-docs-shortcut"
+                onClick={() => openInteractiveDocs('mcp', 'mcp-list-conversations')}
+                className="inline-flex items-center gap-1 px-2.5 py-2 text-xs font-medium text-emerald-700 hover:bg-emerald-50 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <BookOpen className="w-3.5 h-3.5" />
+                Payloads MCP
+              </button>
+              <button
+                type="button"
+                data-testid="integrations-tab-claude_mcp"
+                onClick={() => openModal('claude_mcp', 0)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-900 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+              >
+                Configurar MCP
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
           </div>
         </article>
 
@@ -743,6 +827,7 @@ export function IntegrationsHubView({
           </div>
         </article>
       </div>
+      )}
 
       {/* MODAL 0: Google Sheets, Drive & Apps Script */}
       <GuidedConfigModal

@@ -404,11 +404,13 @@ export function InvoicesView({
             </div>
 
             <div className="flex flex-col sm:flex-row gap-5 items-center">
-              <QrMatrix
-                value={livePreviewInvoice.pixCode}
-                size={148}
-                label={`QR Code PIX da fatura ${livePreviewInvoice.id}`}
-              />
+              <div className="rounded-md bg-white p-1.5 border border-slate-200 dark:border-slate-700 shrink-0">
+                <QrMatrix
+                  value={livePreviewInvoice.pixCode}
+                  size={148}
+                  label={`QR Code PIX da fatura ${livePreviewInvoice.id}`}
+                />
+              </div>
               <div className="flex-1 space-y-2 text-sm w-full">
                 <p className="text-xs text-slate-500">{livePreviewInvoice.description}</p>
                 <p className="text-2xl font-semibold text-slate-900 font-mono tabular-nums">

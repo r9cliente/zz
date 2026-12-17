@@ -262,7 +262,7 @@ export function EcommerceSalesPage({
   };
 
   return (
-    <div className="antialiased min-h-screen bg-white text-slate-900">
+    <div className="antialiased min-h-screen bg-white dark:bg-[#090e1a] text-slate-900 dark:text-slate-100 transition-colors duration-200">
       {/* 3-Zone Editorial Commerce Header */}
       <header className="sticky top-0 z-30 bg-[#070d17]/95 backdrop-blur border-b border-white/10">
         <div className="max-w-6xl mx-auto h-16 px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-6">
@@ -447,18 +447,18 @@ export function EcommerceSalesPage({
         {/* 2. Interactive 4-Scenario WhatsApp Commerce Simulator */}
         <section
           id="ecommerce-conversas"
-          className="scroll-mt-16 bg-slate-50/80 border-b border-slate-200/80 py-16 lg:py-24"
+          className="scroll-mt-16 bg-slate-50/80 dark:bg-slate-900/50 border-b border-slate-200/80 dark:border-slate-800 py-16 lg:py-24"
         >
           <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
             <div className="max-w-3xl space-y-3">
-              <p className="inline-flex items-center gap-2 text-xs font-semibold text-emerald-700">
+              <p className="inline-flex items-center gap-2 text-xs font-semibold text-emerald-700 dark:text-emerald-400">
                 <MessageSquare className="w-4 h-4 shrink-0" />
                 <span>Simulador de Conversas · Venda, Recuperação &amp; Pós-Venda</span>
               </p>
-              <h2 className="text-3xl sm:text-4xl font-bold tracking-tight text-slate-950 [text-wrap:balance]">
+              <h2 className="text-3xl sm:text-4xl font-bold tracking-tight text-slate-950 dark:text-white [text-wrap:balance]">
                 Veja como sua equipe de IA atua em cada etapa da jornada de compra
               </h2>
-              <p className="text-base text-slate-600 leading-relaxed">
+              <p className="text-base text-slate-600 dark:text-slate-300 leading-relaxed">
                 Alterne entre os quatro fluxos que mais geram faturamento e reduzem custos de SAC em
                 lojas virtuais brasileiras.
               </p>
@@ -478,8 +478,8 @@ export function EcommerceSalesPage({
                   onClick={() => setScenarioIdx(idx)}
                   className={`px-4 py-2.5 text-xs sm:text-sm font-semibold rounded-xl border transition-colors whitespace-nowrap cursor-pointer ${
                     scenarioIdx === idx
-                      ? 'bg-slate-950 text-white border-slate-950'
-                      : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                      ? 'bg-slate-950 dark:bg-emerald-500 text-white dark:text-slate-950 border-slate-950 dark:border-emerald-500'
+                      : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
                   }`}
                 >
                   {sc.tabLabel}
@@ -489,7 +489,7 @@ export function EcommerceSalesPage({
 
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
               {/* WhatsApp Conversation Window */}
-              <div className="lg:col-span-7 bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs">
+              <div className="lg:col-span-7 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-xs">
                 <div className="px-5 py-3.5 bg-[#0b4f44] text-white flex items-center justify-between gap-3 text-xs">
                   <div className="min-w-0">
                     <p className="font-semibold truncate">{activeScenario.customerName}</p>
@@ -502,7 +502,7 @@ export function EcommerceSalesPage({
                   </span>
                 </div>
 
-                <div className="p-5 space-y-3 bg-[#f6f5f0]">
+                <div className="p-5 space-y-3 bg-[#f6f5f0] dark:bg-slate-950">
                   {activeScenario.messages.map((msg, idx) => (
                     <div
                       key={`${activeScenario.id}-${idx}`}
@@ -511,24 +511,24 @@ export function EcommerceSalesPage({
                       <div
                         className={`max-w-[88%] rounded-xl px-4 py-2.5 text-xs sm:text-sm leading-relaxed border space-y-2 ${
                           msg.sender === 'ia'
-                            ? 'bg-emerald-50 border-emerald-200 text-slate-900'
-                            : 'bg-white border-slate-200 text-slate-800'
+                            ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200 dark:border-emerald-800/70 text-slate-900 dark:text-emerald-50'
+                            : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-800 dark:text-slate-100'
                         }`}
                       >
                         <p>{msg.text}</p>
                         {msg.card && (
-                          <div className="rounded-lg bg-white border border-slate-200 p-3 space-y-1">
+                          <div className="rounded-lg bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 p-3 space-y-1">
                             <div className="flex items-start justify-between gap-2">
-                              <p className="text-xs font-bold text-slate-900">{msg.card.title}</p>
+                              <p className="text-xs font-bold text-slate-900 dark:text-white">{msg.card.title}</p>
                               {msg.card.priceBRL && (
-                                <span className="text-xs font-bold font-mono tabular-nums text-emerald-700 shrink-0">
+                                <span className="text-xs font-bold font-mono tabular-nums text-emerald-700 dark:text-emerald-400 shrink-0">
                                   {msg.card.priceBRL}
                                 </span>
                               )}
                             </div>
-                            <p className="text-[11px] text-slate-500">{msg.card.subtitle}</p>
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400">{msg.card.subtitle}</p>
                             {msg.card.badge && (
-                              <p className="text-[11px] font-semibold text-emerald-700 pt-0.5">
+                              <p className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 pt-0.5">
                                 {msg.card.badge}
                               </p>
                             )}
@@ -543,51 +543,51 @@ export function EcommerceSalesPage({
                   ))}
                 </div>
 
-                <div className="px-5 py-3.5 bg-white border-t border-slate-200 flex items-start gap-2.5 text-xs text-slate-700">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
+                <div className="px-5 py-3.5 bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 flex items-start gap-2.5 text-xs text-slate-700 dark:text-slate-300">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0 mt-0.5" />
                   <p>
-                    <span className="font-semibold text-slate-900">Automação executada: </span>
+                    <span className="font-semibold text-slate-900 dark:text-white">Automação executada: </span>
                     {activeScenario.automationSummary}
                   </p>
                 </div>
               </div>
 
               {/* Commerce AI Squad Summary */}
-              <div className="lg:col-span-5 bg-white border border-slate-200 rounded-2xl p-6 space-y-5">
+              <div className="lg:col-span-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 space-y-5">
                 <div className="space-y-1.5">
-                  <p className="text-xs font-semibold text-emerald-700">
+                  <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
                     Operação de E-commerce em 3 Agentes
                   </p>
-                  <h3 className="text-lg font-bold text-slate-950">{activeScenario.headline}</h3>
+                  <h3 className="text-lg font-bold text-slate-950 dark:text-white">{activeScenario.headline}</h3>
                 </div>
 
-                <div className="divide-y divide-slate-100 text-xs">
+                <div className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
                   <div className="py-3.5 first:pt-0 space-y-1">
-                    <p className="font-bold text-slate-900 flex items-center gap-2">
-                      <TrendingUp className="w-4 h-4 text-emerald-700 shrink-0" />
+                    <p className="font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                      <TrendingUp className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0" />
                       Recuperador de Carrinho &amp; PIX
                     </p>
-                    <p className="text-slate-600 leading-relaxed">
+                    <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
                       Aciona clientes 15 minutos após o abandono de checkout ou vencimento do PIX,
                       quebra objeções de frete/tamanho e gera novo código na hora.
                     </p>
                   </div>
                   <div className="py-3.5 space-y-1">
-                    <p className="font-bold text-slate-900 flex items-center gap-2">
-                      <Sparkles className="w-4 h-4 text-emerald-700 shrink-0" />
+                    <p className="font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                      <Sparkles className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0" />
                       Consultor de Vitrine Multimodal
                     </p>
-                    <p className="text-slate-600 leading-relaxed">
+                    <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
                       Lê fotos de inspiração, consulta estoque real por SKU, recomenda variações e
                       sugere combos de cross-sell para elevar o ticket médio.
                     </p>
                   </div>
                   <div className="py-3.5 last:pb-0 space-y-1">
-                    <p className="font-bold text-slate-900 flex items-center gap-2">
-                      <Truck className="w-4 h-4 text-emerald-700 shrink-0" />
+                    <p className="font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                      <Truck className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0" />
                       SAC Pós-Venda, Rastreio &amp; Recompra
                     </p>
-                    <p className="text-slate-600 leading-relaxed">
+                    <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
                       Envia atualizações automáticas de entrega, resolve dúvidas de troca com
                       etiqueta reversa e reativa clientes no ciclo de reposição.
                     </p>
@@ -610,26 +610,26 @@ export function EcommerceSalesPage({
         {/* 3. Interactive WhatsApp Storefront & Live Bag Checkout Demo */}
         <section
           id="ecommerce-vitrine"
-          className="scroll-mt-16 bg-white border-b border-slate-200/80 py-16 lg:py-24"
+          className="scroll-mt-16 bg-white dark:bg-[#090e1a] border-b border-slate-200/80 dark:border-slate-800 py-16 lg:py-24"
         >
           <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
             <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
               <div className="max-w-2xl space-y-2.5">
-                <p className="inline-flex items-center gap-2 text-xs font-semibold text-emerald-700">
+                <p className="inline-flex items-center gap-2 text-xs font-semibold text-emerald-700 dark:text-emerald-400">
                   <Package className="w-4 h-4 shrink-0" />
                   <span>Vitrine Interativa no WhatsApp Business</span>
                 </p>
-                <h2 className="text-3xl sm:text-4xl font-bold tracking-tight text-slate-950 [text-wrap:balance]">
+                <h2 className="text-3xl sm:text-4xl font-bold tracking-tight text-slate-950 dark:text-white [text-wrap:balance]">
                   Seu catálogo sincronizado vira um checkout sem fricção dentro da conversa
                 </h2>
-                <p className="text-base text-slate-600">
+                <p className="text-base text-slate-600 dark:text-slate-300">
                   Experimente adicionar produtos à sacola simulada abaixo e veja o resumo automático
                   de PIX que o cliente recebe no WhatsApp.
                 </p>
               </div>
-              <div className="text-xs font-mono tabular-nums text-slate-600 shrink-0">
+              <div className="text-xs font-mono tabular-nums text-slate-600 dark:text-slate-400 shrink-0">
                 Sacola demo:{' '}
-                <strong data-testid="ecommerce-bag-count" className="text-slate-950">
+                <strong data-testid="ecommerce-bag-count" className="text-slate-950 dark:text-white">
                   {bagCount} {bagCount === 1 ? 'item' : 'itens'}
                 </strong>{' '}
                 · {formatBRL(bagSubtotal)}
@@ -643,26 +643,26 @@ export function EcommerceSalesPage({
                   return (
                     <article
                       key={product.id}
-                      className="bg-slate-50/70 border border-slate-200 rounded-2xl p-5 flex flex-col justify-between gap-4"
+                      className="bg-slate-50/70 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 flex flex-col justify-between gap-4"
                     >
                       <div className="space-y-2">
-                        <p className="text-[11px] font-semibold text-emerald-700">{product.tag}</p>
-                        <p className="text-[11px] text-slate-500">{product.category}</p>
-                        <h3 className="text-sm font-bold text-slate-950 leading-snug">
+                        <p className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">{product.tag}</p>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400">{product.category}</p>
+                        <h3 className="text-sm font-bold text-slate-950 dark:text-white leading-snug">
                           {product.name}
                         </h3>
-                        <p className="text-xs text-slate-500">{product.variant}</p>
-                        <p className="text-xs text-slate-600 leading-relaxed pt-1">
+                        <p className="text-xs text-slate-500 dark:text-slate-400">{product.variant}</p>
+                        <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed pt-1">
                           “{product.aiPitch}”
                         </p>
                       </div>
 
-                      <div className="space-y-3 pt-3 border-t border-slate-200/80">
+                      <div className="space-y-3 pt-3 border-t border-slate-200/80 dark:border-slate-800">
                         <div className="space-y-0.5">
-                          <p className="text-lg font-extrabold font-mono tabular-nums text-slate-950 whitespace-nowrap">
+                          <p className="text-lg font-extrabold font-mono tabular-nums text-slate-950 dark:text-white whitespace-nowrap">
                             {formatBRL(product.priceBRL)}
                           </p>
-                          <p className="text-[11px] font-mono text-slate-400 whitespace-nowrap">
+                          <p className="text-[11px] font-mono text-slate-400 dark:text-slate-500 whitespace-nowrap">
                             SKU · {product.sku}
                           </p>
                         </div>
@@ -671,29 +671,29 @@ export function EcommerceSalesPage({
                           <button
                             type="button"
                             onClick={() => adjustBag(product.id, 1)}
-                            className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-xl transition-colors cursor-pointer"
+                            className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-slate-900 dark:bg-slate-800 hover:bg-slate-800 dark:hover:bg-slate-700 rounded-xl transition-colors cursor-pointer"
                           >
                             <Plus className="w-3.5 h-3.5" />
                             Adicionar à sacola
                           </button>
                         ) : (
-                          <div className="flex items-center justify-between bg-white border border-emerald-300 rounded-xl p-1">
+                          <div className="flex items-center justify-between bg-white dark:bg-slate-950 border border-emerald-300 dark:border-emerald-700 rounded-xl p-1">
                             <button
                               type="button"
                               aria-label={`Remover 1 unidade de ${product.name}`}
                               onClick={() => adjustBag(product.id, -1)}
-                              className="p-1.5 text-slate-700 hover:bg-slate-100 rounded-lg cursor-pointer"
+                              className="p-1.5 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg cursor-pointer"
                             >
                               <Minus className="w-3.5 h-3.5" />
                             </button>
-                            <span className="text-xs font-bold font-mono tabular-nums text-emerald-800">
+                            <span className="text-xs font-bold font-mono tabular-nums text-emerald-800 dark:text-emerald-300">
                               {qty} na sacola
                             </span>
                             <button
                               type="button"
                               aria-label={`Adicionar 1 unidade de ${product.name}`}
                               onClick={() => adjustBag(product.id, 1)}
-                              className="p-1.5 text-slate-700 hover:bg-slate-100 rounded-lg cursor-pointer"
+                              className="p-1.5 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg cursor-pointer"
                             >
                               <Plus className="w-3.5 h-3.5" />
                             </button>
@@ -706,61 +706,61 @@ export function EcommerceSalesPage({
               </div>
 
               {/* Simulated WhatsApp Checkout Card */}
-              <div className="lg:col-span-5 bg-white border border-slate-200 rounded-2xl p-6 space-y-5 shadow-xs">
-                <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-100">
+              <div className="lg:col-span-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 space-y-5 shadow-xs">
+                <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
                   <div>
-                    <p className="text-xs font-semibold text-emerald-700">
+                    <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
                       Prévia do Checkout no WhatsApp
                     </p>
-                    <h3 className="text-base font-bold text-slate-950">
+                    <h3 className="text-base font-bold text-slate-950 dark:text-white">
                       Resumo automático enviado pela IA
                     </h3>
                   </div>
-                  <ShoppingBag className="w-5 h-5 text-emerald-700 shrink-0" />
+                  <ShoppingBag className="w-5 h-5 text-emerald-700 dark:text-emerald-400 shrink-0" />
                 </div>
 
                 {bagItems.length === 0 ? (
-                  <p className="text-sm text-slate-500 py-4">
+                  <p className="text-sm text-slate-500 dark:text-slate-400 py-4">
                     Adicione pelo menos 1 produto ao lado para simular o carrinho e o código PIX
                     instantâneo no WhatsApp.
                   </p>
                 ) : (
                   <>
-                    <ul className="divide-y divide-slate-100 text-xs">
+                    <ul className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
                       {bagItems.map(({ item, qty }) => (
                         <li
                           key={item.id}
                           className="py-2.5 first:pt-0 last:pb-0 flex items-center justify-between gap-3"
                         >
                           <div className="min-w-0">
-                            <p className="font-semibold text-slate-900 truncate">
+                            <p className="font-semibold text-slate-900 dark:text-white truncate">
                               {qty}× {item.name}
                             </p>
-                            <p className="text-slate-500">{item.sku}</p>
+                            <p className="text-slate-500 dark:text-slate-400">{item.sku}</p>
                           </div>
-                          <span className="font-mono font-semibold tabular-nums text-slate-900 shrink-0">
+                          <span className="font-mono font-semibold tabular-nums text-slate-900 dark:text-white shrink-0">
                             {formatBRL(item.priceBRL * qty)}
                           </span>
                         </li>
                       ))}
                     </ul>
 
-                    <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5 text-xs">
-                      <div className="flex items-center justify-between text-slate-600">
+                    <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-1.5 text-xs">
+                      <div className="flex items-center justify-between text-slate-600 dark:text-slate-400">
                         <span>Subtotal</span>
                         <span className="font-mono tabular-nums">{formatBRL(bagSubtotal)}</span>
                       </div>
-                      <div className="flex items-center justify-between text-emerald-700 font-semibold">
+                      <div className="flex items-center justify-between text-emerald-700 dark:text-emerald-400 font-semibold">
                         <span>Desconto incentivo PIX (5%)</span>
                         <span className="font-mono tabular-nums">
                           -{formatBRL(bagSubtotal - bagPixTotal)}
                         </span>
                       </div>
-                      <div className="flex items-center justify-between pt-2 border-t border-slate-200 text-sm font-bold text-slate-950">
+                      <div className="flex items-center justify-between pt-2 border-t border-slate-200 dark:border-slate-800 text-sm font-bold text-slate-950 dark:text-white">
                         <span>Total no PIX</span>
                         <span
                           data-testid="ecommerce-bag-pix-total"
-                          className="font-mono tabular-nums text-emerald-700"
+                          className="font-mono tabular-nums text-emerald-700 dark:text-emerald-400"
                         >
                           {formatBRL(bagPixTotal)}
                         </span>
@@ -781,12 +781,12 @@ export function EcommerceSalesPage({
                       <div
                         data-testid="ecommerce-checkout-confirmed"
                         role="status"
-                        className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 space-y-1 text-xs"
+                        className="p-4 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800/80 space-y-1 text-xs"
                       >
-                        <p className="font-bold text-emerald-900">
+                        <p className="font-bold text-emerald-900 dark:text-emerald-200">
                           Pedido #4829 confirmado — PIX aprovado · Preparando envio
                         </p>
-                        <p className="text-emerald-800 leading-relaxed">
+                        <p className="text-emerald-800 dark:text-emerald-300 leading-relaxed">
                           Baixa automática no ERP concluída, NF-e emitida e código de rastreio
                           agendado para disparo no WhatsApp do cliente.
                         </p>
@@ -961,18 +961,18 @@ export function EcommerceSalesPage({
         {/* 5. Native E-commerce Ecosystem Integrations */}
         <section
           id="ecommerce-integracoes"
-          className="scroll-mt-16 bg-white border-b border-slate-200/80 py-16 lg:py-24"
+          className="scroll-mt-16 bg-white dark:bg-[#090e1a] border-b border-slate-200/80 dark:border-slate-800 py-16 lg:py-24"
         >
           <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
             <div className="max-w-3xl space-y-2.5">
-              <p className="inline-flex items-center gap-2 text-xs font-semibold text-emerald-700">
+              <p className="inline-flex items-center gap-2 text-xs font-semibold text-emerald-700 dark:text-emerald-400">
                 <RefreshCw className="w-4 h-4 shrink-0" />
                 <span>Integrações Nativas via Webhook &amp; API</span>
               </p>
-              <h2 className="text-3xl sm:text-4xl font-bold tracking-tight text-slate-950 [text-wrap:balance]">
+              <h2 className="text-3xl sm:text-4xl font-bold tracking-tight text-slate-950 dark:text-white [text-wrap:balance]">
                 Pluga direto na sua plataforma de loja, ERP, gateway de PIX e frete
               </h2>
-              <p className="text-base text-slate-600">
+              <p className="text-base text-slate-600 dark:text-slate-300">
                 Sem planilhas manuais: cada evento da sua loja dispara a conversa certa no momento
                 exato.
               </p>
@@ -982,13 +982,13 @@ export function EcommerceSalesPage({
               {ECOMMERCE_INTEGRATIONS.map((integration) => (
                 <article
                   key={integration.name}
-                  className="bg-slate-50/70 border border-slate-200 rounded-xl p-5 space-y-2"
+                  className="bg-slate-50/70 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-2"
                 >
-                  <p className="text-[11px] font-semibold text-emerald-700">
+                  <p className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
                     {integration.category}
                   </p>
-                  <h3 className="text-base font-bold text-slate-950">{integration.name}</h3>
-                  <p className="text-xs text-slate-600 leading-relaxed">{integration.triggers}</p>
+                  <h3 className="text-base font-bold text-slate-950 dark:text-white">{integration.name}</h3>
+                  <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">{integration.triggers}</p>
                 </article>
               ))}
             </div>
@@ -1022,30 +1022,30 @@ export function EcommerceSalesPage({
         {/* 7. Dedicated E-commerce Provisioning Form */}
         <section
           id="ecommerce-signup"
-          className="scroll-mt-16 bg-slate-50/70 border-y border-slate-200/80 py-16 lg:py-24"
+          className="scroll-mt-16 bg-slate-50/70 dark:bg-slate-900/50 border-y border-slate-200/80 dark:border-slate-800 py-16 lg:py-24"
         >
           <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
             <div className="text-center space-y-2.5">
-              <p className="text-xs font-semibold text-emerald-700">
+              <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
                 Exclusivo para Lojas Virtuais &amp; D2C
               </p>
-              <h2 className="text-3xl sm:text-4xl font-bold tracking-tight text-slate-950 [text-wrap:balance]">
+              <h2 className="text-3xl sm:text-4xl font-bold tracking-tight text-slate-950 dark:text-white [text-wrap:balance]">
                 Ative o WhatsApp Commerce da sua loja em menos de 2 minutos
               </h2>
-              <p className="text-base text-slate-600 leading-relaxed">
+              <p className="text-base text-slate-600 dark:text-slate-300 leading-relaxed">
                 Seu ambiente já nasce configurado com recuperação de carrinho abandonado, PIX Copia
                 e Cola, consulta de rastreio e catálogo sincronizado.
               </p>
             </div>
 
-            <div className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 shadow-xs space-y-5">
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 sm:p-8 shadow-xs space-y-5">
               {ecommerceNiche && (
-                <div className="pb-4 border-b border-slate-200 flex items-center justify-between gap-4">
+                <div className="pb-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-4">
                   <div>
-                    <p className="text-xs font-medium text-emerald-700">Ambiente pré-configurado</p>
-                    <p className="text-base font-bold text-slate-900">{ecommerceNiche.name}</p>
+                    <p className="text-xs font-medium text-emerald-700 dark:text-emerald-400">Ambiente pré-configurado</p>
+                    <p className="text-base font-bold text-slate-900 dark:text-white">{ecommerceNiche.name}</p>
                   </div>
-                  <span className="text-xs text-slate-500 font-mono">14 dias grátis</span>
+                  <span className="text-xs text-slate-500 dark:text-slate-400 font-mono">14 dias grátis</span>
                 </div>
               )}
 
@@ -1054,7 +1054,7 @@ export function EcommerceSalesPage({
                   <div className="space-y-1">
                     <label
                       htmlFor="ecom-signup-company"
-                      className="block text-xs font-medium text-slate-700"
+                      className="block text-xs font-medium text-slate-700 dark:text-slate-300"
                     >
                       Nome da loja virtual
                     </label>
@@ -1065,13 +1065,13 @@ export function EcommerceSalesPage({
                       value={companyName}
                       onChange={(e) => setCompanyName(e.target.value)}
                       placeholder="Ex: Atelier Urbano Store"
-                      className="w-full px-3 py-2.5 text-sm bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                      className="w-full px-3 py-2.5 text-sm bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                     />
                   </div>
                   <div className="space-y-1">
                     <label
                       htmlFor="ecom-signup-owner"
-                      className="block text-xs font-medium text-slate-700"
+                      className="block text-xs font-medium text-slate-700 dark:text-slate-300"
                     >
                       Responsável
                     </label>
@@ -1082,7 +1082,7 @@ export function EcommerceSalesPage({
                       value={ownerName}
                       onChange={(e) => setOwnerName(e.target.value)}
                       placeholder="Ex: Marina Vasconcelos"
-                      className="w-full px-3 py-2.5 text-sm bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                      className="w-full px-3 py-2.5 text-sm bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                     />
                   </div>
                 </div>
@@ -1091,7 +1091,7 @@ export function EcommerceSalesPage({
                   <div className="space-y-1">
                     <label
                       htmlFor="ecom-signup-email"
-                      className="block text-xs font-medium text-slate-700"
+                      className="block text-xs font-medium text-slate-700 dark:text-slate-300"
                     >
                       E-mail da loja
                     </label>
@@ -1102,13 +1102,13 @@ export function EcommerceSalesPage({
                       value={ownerEmail}
                       onChange={(e) => setOwnerEmail(e.target.value)}
                       placeholder="contato@sualoja.com.br"
-                      className="w-full px-3 py-2.5 text-sm bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                      className="w-full px-3 py-2.5 text-sm bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                     />
                   </div>
                   <div className="space-y-1">
                     <label
                       htmlFor="ecom-signup-phone"
-                      className="block text-xs font-medium text-slate-700"
+                      className="block text-xs font-medium text-slate-700 dark:text-slate-300"
                     >
                       WhatsApp comercial
                     </label>
@@ -1119,7 +1119,7 @@ export function EcommerceSalesPage({
                       value={ownerPhone}
                       onChange={(e) => setOwnerPhone(e.target.value)}
                       placeholder="(11) 99999-8888"
-                      className="w-full px-3 py-2.5 text-sm bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                      className="w-full px-3 py-2.5 text-sm bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                     />
                   </div>
                 </div>
@@ -1128,7 +1128,7 @@ export function EcommerceSalesPage({
                   <div className="space-y-1">
                     <label
                       htmlFor="ecom-signup-platform"
-                      className="block text-xs font-medium text-slate-700"
+                      className="block text-xs font-medium text-slate-700 dark:text-slate-300"
                     >
                       Plataforma principal
                     </label>
@@ -1136,7 +1136,7 @@ export function EcommerceSalesPage({
                       id="ecom-signup-platform"
                       value={storePlatform}
                       onChange={(e) => setStorePlatform(e.target.value)}
-                      className="w-full px-3 py-2.5 text-sm bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                      className="w-full px-3 py-2.5 text-sm bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                     >
                       <option value="Shopify">Shopify</option>
                       <option value="Nuvemshop">Nuvemshop</option>
@@ -1150,7 +1150,7 @@ export function EcommerceSalesPage({
                   <div className="space-y-1">
                     <label
                       htmlFor="ecom-signup-plan"
-                      className="block text-xs font-medium text-slate-700"
+                      className="block text-xs font-medium text-slate-700 dark:text-slate-300"
                     >
                       Licença inicial
                     </label>
@@ -1158,7 +1158,7 @@ export function EcommerceSalesPage({
                       id="ecom-signup-plan"
                       value={planId}
                       onChange={(e) => setPlanId(e.target.value as PlanId)}
-                      className="w-full px-3 py-2.5 text-sm bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                      className="w-full px-3 py-2.5 text-sm bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                     >
                       <option value="trial">Trial 14 dias — R$ 0 (300 msgs, 1 WhatsApp)</option>
                       <option value="starter">Starter — R$ 197/mês (2.500 msgs, 1 WhatsApp)</option>
@@ -1170,12 +1170,12 @@ export function EcommerceSalesPage({
                   </div>
                 </div>
 
-                <div className="space-y-3 pt-2 border-t border-slate-200">
+                <div className="space-y-3 pt-2 border-t border-slate-200 dark:border-slate-800">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
                     <div className="space-y-1">
                       <label
                         htmlFor="ecom-signup-stock-origin"
-                        className="block text-xs font-medium text-slate-700"
+                        className="block text-xs font-medium text-slate-700 dark:text-slate-300"
                       >
                         Origem do estoque externo
                       </label>
@@ -1187,7 +1187,7 @@ export function EcommerceSalesPage({
                             e.target.value as ExternalStockConnectorOption['id'],
                           )
                         }
-                        className="w-full px-3 py-2.5 text-sm bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                        className="w-full px-3 py-2.5 text-sm bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                       >
                         {EXTERNAL_STOCK_CONNECTORS.map((connector) => (
                           <option key={connector.id} value={connector.id}>
@@ -1198,19 +1198,19 @@ export function EcommerceSalesPage({
                     </div>
 
                     <div className="flex items-center justify-between sm:justify-end gap-3 text-xs pb-2">
-                      <span className="text-slate-600">
+                      <span className="text-slate-600 dark:text-slate-400">
                         Add-ons incluídos ({selectedAddonsSummary.count}):
                       </span>
                       <span
                         data-testid="signup-addons-summary-total"
-                        className="font-mono tabular-nums font-bold text-emerald-700"
+                        className="font-mono tabular-nums font-bold text-emerald-700 dark:text-emerald-400"
                       >
                         +{formatBRL(selectedAddonsSummary.effectiveTotal)}/mês
                       </span>
                       <button
                         type="button"
                         onClick={() => scrollToSection('ecommerce-addons')}
-                        className="text-slate-600 hover:text-slate-900 underline cursor-pointer whitespace-nowrap"
+                        className="text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white underline cursor-pointer whitespace-nowrap"
                       >
                         Ajustar
                       </button>
@@ -1220,7 +1220,7 @@ export function EcommerceSalesPage({
                   {selectedAddons.length > 0 && (
                     <p
                       data-testid="signup-selected-addons-list"
-                      className="text-xs text-slate-600 leading-relaxed"
+                      className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed"
                     >
                       Módulos ativos:{' '}
                       {ECOMMERCE_ADDONS.filter((a) => selectedAddons.includes(a.id))
@@ -1240,7 +1240,7 @@ export function EcommerceSalesPage({
                 {formError && (
                   <p
                     role="alert"
-                    className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2"
+                    className="text-xs text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-800/70 rounded-lg px-3 py-2"
                   >
                     {formError}
                   </p>
@@ -1256,7 +1256,7 @@ export function EcommerceSalesPage({
                   <ArrowRight className="w-4 h-4" />
                 </button>
 
-                <p className="text-xs text-slate-500 text-center">
+                <p className="text-xs text-slate-500 dark:text-slate-400 text-center">
                   Licença imediata ({PLAN_SPECS[planId].maxSessions} sessão(ões) ·{' '}
                   {PLAN_SPECS[planId].monthlyMessagesLimit.toLocaleString('pt-BR')} msgs/mês).
                 </p>
@@ -1266,13 +1266,13 @@ export function EcommerceSalesPage({
         </section>
 
         {/* 8. Vertical Pricing */}
-        <section id="ecommerce-pricing" className="scroll-mt-16 bg-white py-16 lg:py-24">
+        <section id="ecommerce-pricing" className="scroll-mt-16 bg-white dark:bg-[#090e1a] py-16 lg:py-24">
           <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
             <div className="text-center max-w-2xl mx-auto space-y-4">
-              <h2 className="text-3xl sm:text-4xl font-bold tracking-tight text-slate-950">
+              <h2 className="text-3xl sm:text-4xl font-bold tracking-tight text-slate-950 dark:text-white">
                 Planos para E-commerce e Operações D2C
               </h2>
-              <p className="text-base text-slate-600">
+              <p className="text-base text-slate-600 dark:text-slate-300">
                 Pague com a primeira semana de carrinhos recuperados. Sem comissão sobre suas
                 vendas.
               </p>
@@ -1281,7 +1281,7 @@ export function EcommerceSalesPage({
                 <div
                   role="tablist"
                   aria-label="Ciclo de cobrança"
-                  className="inline-flex items-center gap-1 p-1 bg-slate-100 border border-slate-200 rounded-xl"
+                  className="inline-flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl"
                 >
                   <button
                     type="button"
@@ -1291,7 +1291,7 @@ export function EcommerceSalesPage({
                     className={`px-4 py-1.5 text-xs font-semibold rounded-lg transition-all cursor-pointer ${
                       billingCycle === 'annual'
                         ? 'bg-emerald-600 text-white shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900'
+                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                     }`}
                   >
                     Anual (20% de desconto)
@@ -1304,7 +1304,7 @@ export function EcommerceSalesPage({
                     className={`px-4 py-1.5 text-xs font-semibold rounded-lg transition-all cursor-pointer ${
                       billingCycle === 'monthly'
                         ? 'bg-emerald-600 text-white shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900'
+                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                     }`}
                   >
                     Mensal
@@ -1323,38 +1323,38 @@ export function EcommerceSalesPage({
                 return (
                   <article
                     key={plan.id}
-                    className={`bg-white rounded-2xl p-6 sm:p-7 flex flex-col justify-between gap-6 border transition-all ${
+                    className={`bg-white dark:bg-slate-900 rounded-2xl p-6 sm:p-7 flex flex-col justify-between gap-6 border transition-all ${
                       plan.recommended
-                        ? 'border-emerald-600 ring-1 ring-emerald-600 shadow-lg shadow-emerald-900/5'
-                        : 'border-slate-200'
+                        ? 'border-emerald-600 dark:border-emerald-500 ring-1 ring-emerald-600 dark:ring-emerald-500 shadow-lg shadow-emerald-900/5'
+                        : 'border-slate-200 dark:border-slate-800'
                     }`}
                   >
                     <div className="space-y-4">
                       <div className="flex items-center justify-between gap-2">
-                        <h3 className="text-lg font-bold text-slate-900">{plan.name}</h3>
+                        <h3 className="text-lg font-bold text-slate-900 dark:text-white">{plan.name}</h3>
                         {plan.recommended && (
-                          <span className="text-xs font-semibold text-emerald-700">
+                          <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
                             Ideal para Lojas
                           </span>
                         )}
                       </div>
-                      <p className="text-sm text-slate-600">{plan.audience}</p>
-                      <div className="pt-2 border-t border-slate-100">
+                      <p className="text-sm text-slate-600 dark:text-slate-300">{plan.audience}</p>
+                      <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
                         {billingCycle === 'annual' && (
-                          <p className="text-xs text-slate-400 line-through font-mono">
+                          <p className="text-xs text-slate-400 dark:text-slate-500 line-through font-mono">
                             {formatBRL(plan.monthlyPriceBRL)}/mês
                           </p>
                         )}
-                        <span className="text-3xl sm:text-4xl font-extrabold text-slate-900 font-mono tabular-nums">
+                        <span className="text-3xl sm:text-4xl font-extrabold text-slate-900 dark:text-white font-mono tabular-nums">
                           {formatBRL(effectivePrice)}
                         </span>
-                        <span className="text-xs text-slate-500"> / mês</span>
+                        <span className="text-xs text-slate-500 dark:text-slate-400"> / mês</span>
                       </div>
 
-                      <ul className="space-y-2.5 pt-2 text-sm text-slate-700">
+                      <ul className="space-y-2.5 pt-2 text-sm text-slate-700 dark:text-slate-300">
                         {plan.highlights.map((item) => (
                           <li key={item} className="flex items-start gap-2">
-                            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                            <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
                             <span>{item}</span>
                           </li>
                         ))}
@@ -1368,7 +1368,7 @@ export function EcommerceSalesPage({
                       className={`w-full py-3 px-4 text-sm font-semibold rounded-xl transition-colors whitespace-nowrap cursor-pointer ${
                         plan.recommended
                           ? 'bg-emerald-600 text-white hover:bg-emerald-700'
-                          : 'bg-slate-900 text-white hover:bg-slate-800'
+                          : 'bg-slate-900 dark:bg-slate-800 text-white hover:bg-slate-800 dark:hover:bg-slate-700'
                       }`}
                     >
                       Começar com {plan.name}
@@ -1378,30 +1378,30 @@ export function EcommerceSalesPage({
               })}
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 pt-8 border-t border-slate-200">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 pt-8 border-t border-slate-200 dark:border-slate-800">
               <div className="flex items-start gap-3">
-                <Lock className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+                <Lock className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
                 <div>
-                  <h3 className="text-sm font-bold text-slate-900">Zero Comissão sobre Vendas</h3>
-                  <p className="text-xs text-slate-600 mt-0.5">
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">Zero Comissão sobre Vendas</h3>
+                  <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
                     Assinatura fixa mensal — 100% do GMV recuperado fica na sua loja.
                   </p>
                 </div>
               </div>
               <div className="flex items-start gap-3">
-                <Zap className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+                <Zap className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
                 <div>
-                  <h3 className="text-sm font-bold text-slate-900">Pronto para Black Friday</h3>
-                  <p className="text-xs text-slate-600 mt-0.5">
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">Pronto para Black Friday</h3>
+                  <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
                     Suporte à API Oficial do WhatsApp para picos simultâneos sem fila.
                   </p>
                 </div>
               </div>
               <div className="flex items-start gap-3">
-                <ShieldCheck className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+                <ShieldCheck className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
                 <div>
-                  <h3 className="text-sm font-bold text-slate-900">14 Dias de Teste Real</h3>
-                  <p className="text-xs text-slate-600 mt-0.5">
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">14 Dias de Teste Real</h3>
+                  <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
                     Conecte seus webhooks, meça as vendas recuperadas e decida sem amarras.
                   </p>
                 </div>
@@ -1413,19 +1413,19 @@ export function EcommerceSalesPage({
         {/* 9. E-commerce FAQs */}
         <section
           id="faq"
-          className="scroll-mt-16 bg-slate-50/70 border-t border-slate-200/80 py-16 lg:py-20"
+          className="scroll-mt-16 bg-slate-50/70 dark:bg-slate-900/50 border-t border-slate-200/80 dark:border-slate-800 py-16 lg:py-20"
         >
           <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
             <div className="text-center space-y-2">
-              <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-950">
+              <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-950 dark:text-white">
                 Perguntas frequentes sobre WhatsApp Commerce
               </h2>
-              <p className="text-sm sm:text-base text-slate-600">
+              <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300">
                 Tudo o que lojistas perguntam antes de conectar a loja ao ZapSaaSPro.
               </p>
             </div>
 
-            <div className="divide-y divide-slate-200 border border-slate-200 rounded-2xl bg-white overflow-hidden">
+            <div className="divide-y divide-slate-200 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-2xl bg-white dark:bg-slate-900 overflow-hidden">
               {ECOMMERCE_FAQS.map((item, idx) => {
                 const isOpen = openFaqIdx === idx;
                 return (
@@ -1434,17 +1434,17 @@ export function EcommerceSalesPage({
                       type="button"
                       onClick={() => setOpenFaqIdx(isOpen ? null : idx)}
                       aria-expanded={isOpen}
-                      className="w-full px-6 py-4 text-left flex items-center justify-between gap-4 hover:bg-slate-50 transition-colors cursor-pointer"
+                      className="w-full px-6 py-4 text-left flex items-center justify-between gap-4 hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-colors cursor-pointer"
                     >
-                      <span className="text-sm font-semibold text-slate-900">{item.question}</span>
+                      <span className="text-sm font-semibold text-slate-900 dark:text-slate-100">{item.question}</span>
                       <ChevronDown
-                        className={`w-4 h-4 text-slate-500 shrink-0 transition-transform ${
-                          isOpen ? 'rotate-180' : ''
+                        className={`w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0 transition-transform ${
+                          isOpen ? 'rotate-180 text-emerald-600 dark:text-emerald-400' : ''
                         }`}
                       />
                     </button>
                     {isOpen && (
-                      <div className="px-6 pb-5 text-sm text-slate-600 leading-relaxed">
+                      <div className="px-6 pb-5 text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
                         {item.answer}
                       </div>
                     )}
@@ -1457,12 +1457,12 @@ export function EcommerceSalesPage({
       </main>
 
       {/* Clean Footer */}
-      <footer className="bg-white border-t border-slate-200">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-10 flex flex-col md:flex-row items-center justify-between gap-6 text-xs text-slate-500">
+      <footer className="bg-white dark:bg-[#090e1a] border-t border-slate-200 dark:border-slate-800">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-10 flex flex-col md:flex-row items-center justify-between gap-6 text-xs text-slate-500 dark:text-slate-400">
           <div className="flex flex-wrap items-center justify-center md:justify-start gap-3">
             <span className="text-base font-extrabold tracking-tight">
-              <span className="text-emerald-600">Zap</span>
-              <span className="text-slate-900">SaaSPro</span>
+              <span className="text-emerald-600 dark:text-emerald-400">Zap</span>
+              <span className="text-slate-900 dark:text-white">SaaSPro</span>
             </span>
             <span aria-hidden="true">·</span>
             <span>WhatsApp Commerce &amp; Recuperação de Carrinho com IA para E-commerce</span>
@@ -1475,23 +1475,23 @@ export function EcommerceSalesPage({
                 e.preventDefault();
                 onNavigateHome();
               }}
-              className="hover:text-slate-900 transition-colors"
+              className="hover:text-slate-900 dark:hover:text-white transition-colors"
             >
               Página Geral (Todos os Negócios)
             </a>
-            <a href="#ecommerce-conversas" className="hover:text-slate-900 transition-colors">
+            <a href="#ecommerce-conversas" className="hover:text-slate-900 dark:hover:text-white transition-colors">
               Recuperação IA
             </a>
-            <a href="#ecommerce-roi" className="hover:text-slate-900 transition-colors">
+            <a href="#ecommerce-roi" className="hover:text-slate-900 dark:hover:text-white transition-colors">
               Calculadora GMV
             </a>
-            <a href="#ecommerce-pricing" className="hover:text-slate-900 transition-colors">
+            <a href="#ecommerce-pricing" className="hover:text-slate-900 dark:hover:text-white transition-colors">
               Planos
             </a>
             <button
               type="button"
               onClick={onOpenWorkspace}
-              className="text-emerald-700 hover:text-emerald-800 transition-colors cursor-pointer"
+              className="text-emerald-700 dark:text-emerald-400 hover:text-emerald-800 dark:hover:text-emerald-300 transition-colors cursor-pointer"
             >
               Acessar meu Painel
             </button>

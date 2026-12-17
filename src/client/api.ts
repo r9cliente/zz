@@ -530,12 +530,13 @@ export async function fetchSupabaseSchemaSql(): Promise<string> {
 export async function downloadTenantInstallerZip(
   tenantId: string,
   slug: string,
-  options?: { superAdminUrl?: string; supabaseUrl?: string; port?: number },
+  options?: { superAdminUrl?: string; supabaseUrl?: string; port?: number; standalone?: boolean },
 ): Promise<void> {
   const params = new URLSearchParams();
   if (options?.superAdminUrl?.trim()) params.set('superAdminUrl', options.superAdminUrl.trim());
   if (options?.supabaseUrl?.trim()) params.set('supabaseUrl', options.supabaseUrl.trim());
   if (options?.port) params.set('port', String(options.port));
+  if (options?.standalone !== undefined) params.set('standalone', options.standalone ? '1' : '0');
 
   const queryStr = params.toString();
   const url = `/api/tenants/${encodeURIComponent(tenantId)}/installer.zip${queryStr ? `?${queryStr}` : ''}`;
@@ -563,12 +564,13 @@ export async function downloadTenantInstallerZip(
 
 export async function fetchTenantInstallerMetadataApi(
   tenantId: string,
-  options?: { superAdminUrl?: string; supabaseUrl?: string; port?: number },
+  options?: { superAdminUrl?: string; supabaseUrl?: string; port?: number; standalone?: boolean },
 ): Promise<import('../shared/tenantInstaller').TenantInstallerExeMetadata> {
   const params = new URLSearchParams();
   if (options?.superAdminUrl?.trim()) params.set('superAdminUrl', options.superAdminUrl.trim());
   if (options?.supabaseUrl?.trim()) params.set('supabaseUrl', options.supabaseUrl.trim());
   if (options?.port) params.set('port', String(options.port));
+  if (options?.standalone !== undefined) params.set('standalone', options.standalone ? '1' : '0');
 
   const queryStr = params.toString();
   const url = `/api/tenants/${encodeURIComponent(tenantId)}/installer/metadata${queryStr ? `?${queryStr}` : ''}`;
@@ -592,12 +594,13 @@ export async function fetchTenantInstallerMetadataApi(
 export async function downloadTenantInstallerExe(
   tenantId: string,
   slug: string,
-  options?: { superAdminUrl?: string; supabaseUrl?: string; port?: number },
+  options?: { superAdminUrl?: string; supabaseUrl?: string; port?: number; standalone?: boolean },
 ): Promise<{ filename: string; installSerial: string; sha256: string }> {
   const params = new URLSearchParams();
   if (options?.superAdminUrl?.trim()) params.set('superAdminUrl', options.superAdminUrl.trim());
   if (options?.supabaseUrl?.trim()) params.set('supabaseUrl', options.supabaseUrl.trim());
   if (options?.port) params.set('port', String(options.port));
+  if (options?.standalone !== undefined) params.set('standalone', options.standalone ? '1' : '0');
 
   const queryStr = params.toString();
   const url = `/api/tenants/${encodeURIComponent(tenantId)}/installer.exe${queryStr ? `?${queryStr}` : ''}`;
@@ -2942,6 +2945,122 @@ export async function clearMascotSparringApi(): Promise<MascotBrainResponse> {
     method: 'DELETE',
   });
   return parseJson(res);
+}
+
+// =========================================================================
+// Developer Portal, Docs, Scoped Tokens & Add-ons API
+// =========================================================================
+export async function fetchDevPortalStateApi(): Promise<
+  import('../shared/devPortal').DevPortalStatePayload
+> {
+  const res = await authFetch('/api/dev-portal/state');
+  return parseJson(res);
+}
+
+export async function updateDevPortalSettingsApi(
+  patch: Partial<import('../shared/devPortal').DevEnvironmentSettings>,
+): Promise<import('../shared/devPortal').DevPortalStatePayload> {
+  const res = await authFetch('/api/dev-portal/settings', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(patch),
+  });
+  return parseJson(res);
+}
+
+export async function createDevTokenApi(payload: {
+  name: string;
+  scopes: import('../shared/devPortal').DevTokenScope[];
+  environment?: import('../shared/devPortal').DevEnvironmentMode;
+}): Promise<
+  import('../shared/devPortal').DevPortalStatePayload & {
+    token: import('../shared/devPortal').DevApiTokenSummary;
+    plaintextTokenOnce: string;
+  }
+> {
+  const res = await authFetch('/api/dev-portal/tokens', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson(res);
+}
+
+export async function deleteDevTokenApi(
+  id: string,
+): Promise<import('../shared/devPortal').DevPortalStatePayload> {
+  const res = await authFetch(`/api/dev-portal/tokens/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+  return parseJson(res);
+}
+
+export async function createDevAddonApi(
+  payload: import('../shared/devPortal').DevAddonInput,
+): Promise<
+  import('../shared/devPortal').DevPortalStatePayload & {
+    addon: import('../shared/devPortal').DevAddonRecord;
+    signingSecretOnce: string;
+  }
+> {
+  const res = await authFetch('/api/dev-portal/addons', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson(res);
+}
+
+export async function updateDevAddonApi(
+  id: string,
+  patch: Partial<import('../shared/devPortal').DevAddonInput> & { enabled?: boolean },
+): Promise<import('../shared/devPortal').DevPortalStatePayload> {
+  const res = await authFetch(`/api/dev-portal/addons/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(patch),
+  });
+  return parseJson(res);
+}
+
+export async function deleteDevAddonApi(
+  id: string,
+): Promise<import('../shared/devPortal').DevPortalStatePayload> {
+  const res = await authFetch(`/api/dev-portal/addons/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+  return parseJson(res);
+}
+
+export async function testDevAddonApi(
+  id: string,
+): Promise<
+  import('../shared/devPortal').DevPortalStatePayload & {
+    result: import('../shared/devPortal').DevAddonTestResult;
+  }
+> {
+  const res = await authFetch(`/api/dev-portal/addons/${encodeURIComponent(id)}/test`, {
+    method: 'POST',
+  });
+  return parseJson(res);
+}
+
+export async function executeSafeGetEndpointApi(
+  path: string,
+): Promise<{ status: number; ok: boolean; latencyMs: number; body: unknown }> {
+  if (!path.startsWith('/api/')) {
+    throw new Error('Apenas rotas internas /api/* podem ser testadas ao vivo.');
+  }
+  const startedAt = performance.now();
+  const res = await authFetch(path);
+  const latencyMs = Math.round(performance.now() - startedAt);
+  let body: unknown = null;
+  try {
+    body = await res.json();
+  } catch {
+    body = await res.text();
+  }
+  return { status: res.status, ok: res.ok, latencyMs, body };
 }
 
 

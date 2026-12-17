@@ -330,8 +330,8 @@ export function TenantSignupPage({
                 <span
                   className={`px-3 text-xs shrink-0 ${
                     darkTheme
-                      ? 'bg-[#0f172a] text-slate-500'
-                      : 'bg-white text-slate-400'
+                      ? 'bg-[#0f172a] text-slate-400'
+                      : 'bg-white text-slate-500'
                   }`}
                 >
                   ou
@@ -469,7 +469,7 @@ export function TenantSignupPage({
                     type="submit"
                     data-testid="cadastro-submit-btn"
                     disabled={submitting}
-                    className="w-full h-11 mt-1 rounded-xl bg-[#00bd7e] hover:bg-[#00a970] text-white font-semibold text-sm shadow-md shadow-emerald-600/20 transition-colors cursor-pointer disabled:opacity-60"
+                    className="w-full h-11 mt-1 rounded-xl bg-emerald-700 hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white font-semibold text-sm shadow-md shadow-emerald-600/20 transition-colors cursor-pointer disabled:opacity-60"
                   >
                     {submitting ? 'Criando seu espaço...' : 'Criar conta grátis'}
                   </button>
@@ -499,7 +499,9 @@ export function TenantSignupPage({
                 <button
                   type="button"
                   onClick={() => switchMode('login')}
-                  className="font-semibold text-[#10d38e] hover:underline cursor-pointer"
+                  className={`font-semibold hover:underline cursor-pointer ${
+                    darkTheme ? 'text-[#2be09b]' : 'text-emerald-700'
+                  }`}
                 >
                   Entrar
                 </button>
@@ -565,7 +567,7 @@ export function TenantSignupPage({
 
                 <button
                   type="submit"
-                  className="w-full h-11 rounded-xl bg-[#00bd7e] hover:bg-[#00a970] text-white font-semibold text-sm shadow-md shadow-emerald-600/20 transition-colors cursor-pointer"
+                  className="w-full h-11 rounded-xl bg-emerald-700 hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white font-semibold text-sm shadow-md shadow-emerald-600/20 transition-colors cursor-pointer"
                 >
                   Entrar
                 </button>
@@ -580,8 +582,8 @@ export function TenantSignupPage({
                 <span
                   className={`px-3 text-xs shrink-0 ${
                     darkTheme
-                      ? 'bg-[#0f172a] text-slate-500'
-                      : 'bg-white text-slate-400'
+                      ? 'bg-[#0f172a] text-slate-400'
+                      : 'bg-white text-slate-500'
                   }`}
                 >
                   ou
@@ -612,7 +614,9 @@ export function TenantSignupPage({
                 <button
                   type="button"
                   onClick={() => switchMode('cadastro')}
-                  className="font-semibold text-[#10d38e] hover:underline cursor-pointer"
+                  className={`font-semibold hover:underline cursor-pointer ${
+                    darkTheme ? 'text-[#2be09b]' : 'text-emerald-700'
+                  }`}
                 >
                   Criar conta grátis
                 </button>

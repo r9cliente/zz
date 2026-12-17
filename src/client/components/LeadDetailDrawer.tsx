@@ -11,6 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import { formatBRL, type Invoice, type Lead, type LeadStage } from '../../shared/consortium';
+import { isLeadLost, toggleLeadLostTag } from '../../shared/crm';
 import type { NichePreset } from '../../shared/niches';
 
 interface LeadDetailDrawerProps {
@@ -29,6 +30,7 @@ interface LeadDetailDrawerProps {
       notes: string;
       creditAmount: number;
       termMonths: number;
+      tags: string[];
     }>,
   ) => Promise<void>;
   onSelectConversation: (leadId: string) => void;
@@ -145,22 +147,22 @@ export function LeadDetailDrawer({
       role="dialog"
       aria-modal="true"
       aria-labelledby="lead-drawer-title"
-      className="fixed inset-0 z-50 bg-slate-900/40 flex justify-end"
+      className="fixed inset-0 z-50 bg-slate-950/55 flex justify-end"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="bg-white w-full max-w-xl h-full border-l border-slate-200 flex flex-col overflow-hidden">
+      <div className="bg-white dark:bg-slate-900 w-full max-w-xl h-full border-l border-slate-200 dark:border-slate-800 flex flex-col overflow-hidden">
         {/* Drawer header */}
-        <div className="px-6 py-4 border-b border-slate-200 flex items-start justify-between gap-4 shrink-0">
+        <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-4 shrink-0">
           <div className="min-w-0">
-            <p className="text-[11px] font-mono uppercase tracking-wide text-slate-400">
+            <p className="text-[11px] font-mono uppercase tracking-wide text-slate-400 dark:text-slate-500">
               Ficha CRM · {lead.id}
             </p>
-            <h2 id="lead-drawer-title" className="text-base font-semibold text-slate-900 truncate">
+            <h2 id="lead-drawer-title" className="text-base font-semibold text-slate-900 dark:text-white truncate">
               {lead.name}
             </h2>
-            <p className="text-xs text-slate-500 font-mono tabular-nums mt-0.5">
+            <p className="text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums mt-0.5">
               {lead.phone} · Última interação: {lead.lastInteraction}
             </p>
           </div>
@@ -168,14 +170,14 @@ export function LeadDetailDrawer({
             type="button"
             onClick={onClose}
             aria-label="Fechar ficha do lead"
-            className="p-1.5 text-slate-400 hover:text-slate-700 rounded-md cursor-pointer"
+            className="p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded-md cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         {/* Quick actions strip */}
-        <div className="px-6 py-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center gap-2 shrink-0">
+        <div className="px-6 py-3 bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={() => {
@@ -191,12 +193,12 @@ export function LeadDetailDrawer({
           <button
             type="button"
             onClick={() => void onUpdateLead(lead.id, { aiPaused: !lead.aiPaused })}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 whitespace-nowrap cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-md hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap cursor-pointer"
           >
             {lead.aiPaused ? (
-              <Play className="w-3.5 h-3.5 text-emerald-700" />
+              <Play className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
             ) : (
-              <Pause className="w-3.5 h-3.5 text-amber-700" />
+              <Pause className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400" />
             )}
             {lead.aiPaused ? 'Retomar IA' : 'Pausar IA'}
           </button>
@@ -204,10 +206,25 @@ export function LeadDetailDrawer({
           <button
             type="button"
             onClick={() => setShowInvoiceForm((prev) => !prev)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 whitespace-nowrap cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-md hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap cursor-pointer"
           >
-            <Receipt className="w-3.5 h-3.5 text-emerald-700" />
+            <Receipt className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
             Gerar PIX
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              const nextLost = !isLeadLost(lead);
+              void onUpdateLead(lead.id, { tags: toggleLeadLostTag(lead.tags, nextLost) });
+            }}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border rounded-md whitespace-nowrap cursor-pointer ${
+              isLeadLost(lead)
+                ? 'text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 border-emerald-300 dark:border-emerald-800 hover:bg-emerald-100'
+                : 'text-rose-700 dark:text-rose-300 bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-700 hover:bg-rose-50 dark:hover:bg-rose-950/40'
+            }`}
+          >
+            {isLeadLost(lead) ? 'Reabrir Lead' : 'Marcar Perdido'}
           </button>
         </div>
 
@@ -216,7 +233,7 @@ export function LeadDetailDrawer({
           {error && (
             <p
               role="alert"
-              className="text-xs px-3 py-2 rounded-md bg-red-50 border border-red-200 text-red-700"
+              className="text-xs px-3 py-2 rounded-md bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-900 text-red-700 dark:text-red-300"
             >
               {error}
             </p>
@@ -226,16 +243,16 @@ export function LeadDetailDrawer({
           {showInvoiceForm && (
             <form
               onSubmit={(e) => void handleQuickInvoice(e)}
-              className="border border-emerald-200 bg-emerald-50/40 rounded-lg p-4 space-y-3"
+              className="border border-emerald-200 dark:border-emerald-800/70 bg-emerald-50/40 dark:bg-emerald-950/40 rounded-lg p-4 space-y-3"
             >
               <div className="flex items-center justify-between">
-                <p className="text-xs font-semibold text-emerald-900">
+                <p className="text-xs font-semibold text-emerald-900 dark:text-emerald-200">
                   Nova cobrança PIX vinculada ao lead
                 </p>
                 <button
                   type="button"
                   onClick={() => setShowInvoiceForm(false)}
-                  className="text-xs text-slate-500 hover:text-slate-800 cursor-pointer"
+                  className="text-xs text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 cursor-pointer"
                 >
                   Cancelar
                 </button>
@@ -243,7 +260,7 @@ export function LeadDetailDrawer({
 
               <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
                 <div className="sm:col-span-6 space-y-1">
-                  <label htmlFor="drawer-inv-desc" className="block text-[11px] font-medium text-slate-700">
+                  <label htmlFor="drawer-inv-desc" className="block text-[11px] font-medium text-slate-700 dark:text-slate-300">
                     Descrição
                   </label>
                   <input
@@ -251,11 +268,11 @@ export function LeadDetailDrawer({
                     type="text"
                     value={invDesc}
                     onChange={(e) => setInvDesc(e.target.value)}
-                    className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md text-slate-900"
+                    className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100"
                   />
                 </div>
                 <div className="sm:col-span-3 space-y-1">
-                  <label htmlFor="drawer-inv-val" className="block text-[11px] font-medium text-slate-700">
+                  <label htmlFor="drawer-inv-val" className="block text-[11px] font-medium text-slate-700 dark:text-slate-300">
                     Valor (R$)
                   </label>
                   <input
@@ -265,11 +282,11 @@ export function LeadDetailDrawer({
                     step="0.01"
                     value={invAmount}
                     onChange={(e) => setInvAmount(e.target.value)}
-                    className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-white border border-slate-300 rounded-md text-slate-900"
+                    className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100"
                   />
                 </div>
                 <div className="sm:col-span-3 space-y-1">
-                  <label htmlFor="drawer-inv-due" className="block text-[11px] font-medium text-slate-700">
+                  <label htmlFor="drawer-inv-due" className="block text-[11px] font-medium text-slate-700 dark:text-slate-300">
                     Vencimento
                   </label>
                   <input
@@ -277,7 +294,7 @@ export function LeadDetailDrawer({
                     type="date"
                     value={invDueDate}
                     onChange={(e) => setInvDueDate(e.target.value)}
-                    className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-white border border-slate-300 rounded-md text-slate-900"
+                    className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100"
                   />
                 </div>
               </div>
@@ -296,13 +313,13 @@ export function LeadDetailDrawer({
 
           {/* Editable CRM fields */}
           <form onSubmit={(e) => void handleSave(e)} className="space-y-4">
-            <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
               Dados comerciais &amp; qualificação
             </h3>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <div className="space-y-1">
-                <label htmlFor="drawer-name" className="block text-xs font-medium text-slate-700">
+                <label htmlFor="drawer-name" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
                   Nome do cliente
                 </label>
                 <input
@@ -310,12 +327,12 @@ export function LeadDetailDrawer({
                   type="text"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                 />
               </div>
 
               <div className="space-y-1">
-                <label htmlFor="drawer-phone" className="block text-xs font-medium text-slate-700">
+                <label htmlFor="drawer-phone" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
                   WhatsApp
                 </label>
                 <input
@@ -323,19 +340,19 @@ export function LeadDetailDrawer({
                   type="text"
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
-                  className="w-full px-3 py-2 text-sm font-mono tabular-nums border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                 />
               </div>
 
               <div className="space-y-1">
-                <label htmlFor="drawer-stage" className="block text-xs font-medium text-slate-700">
+                <label htmlFor="drawer-stage" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
                   Etapa do funil
                 </label>
                 <select
                   id="drawer-stage"
                   value={stage}
                   onChange={(e) => setStage(e.target.value as LeadStage)}
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  className="w-full px-3 py-2 text-sm border border-slate-300 dark:border-slate-700 rounded-md bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                 >
                   {(Object.entries(activeNiche.stageLabels) as Array<[LeadStage, string]>).map(
                     ([key, label]) => (
@@ -348,14 +365,14 @@ export function LeadDetailDrawer({
               </div>
 
               <div className="space-y-1">
-                <label htmlFor="drawer-cat" className="block text-xs font-medium text-slate-700">
+                <label htmlFor="drawer-cat" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
                   Categoria
                 </label>
                 <select
                   id="drawer-cat"
                   value={category}
                   onChange={(e) => setCategory(e.target.value)}
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  className="w-full px-3 py-2 text-sm border border-slate-300 dark:border-slate-700 rounded-md bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                 >
                   {activeNiche.categories.map((cat) => (
                     <option key={cat.id} value={cat.id}>
@@ -366,7 +383,7 @@ export function LeadDetailDrawer({
               </div>
 
               <div className="space-y-1">
-                <label htmlFor="drawer-val" className="block text-xs font-medium text-slate-700">
+                <label htmlFor="drawer-val" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
                   {activeNiche.valueLabel} (R$)
                 </label>
                 <input
@@ -376,12 +393,12 @@ export function LeadDetailDrawer({
                   step="1"
                   value={creditAmount}
                   onChange={(e) => setCreditAmount(e.target.value)}
-                  className="w-full px-3 py-2 text-sm font-mono tabular-nums border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                 />
               </div>
 
               <div className="space-y-1">
-                <label htmlFor="drawer-term" className="block text-xs font-medium text-slate-700">
+                <label htmlFor="drawer-term" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
                   Prazo / Parcelas
                 </label>
                 <input
@@ -390,13 +407,13 @@ export function LeadDetailDrawer({
                   min={1}
                   value={termMonths}
                   onChange={(e) => setTermMonths(e.target.value)}
-                  className="w-full px-3 py-2 text-sm font-mono tabular-nums border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                 />
               </div>
             </div>
 
             <div className="space-y-1">
-              <label htmlFor="drawer-notes" className="block text-xs font-medium text-slate-700">
+              <label htmlFor="drawer-notes" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
                 Observações e contexto de negociação
               </label>
               <textarea
@@ -405,7 +422,7 @@ export function LeadDetailDrawer({
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
                 placeholder="Ex: Interesse no produto/serviço principal, prefere contato após 18h..."
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-600"
               />
             </div>
 
@@ -415,7 +432,7 @@ export function LeadDetailDrawer({
                 onClick={() => {
                   void onDeleteLead(lead.id).then(onClose);
                 }}
-                className="inline-flex items-center gap-1.5 text-xs font-medium text-red-700 hover:underline cursor-pointer"
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-red-700 dark:text-red-400 hover:underline cursor-pointer"
               >
                 <Trash2 className="w-3.5 h-3.5" />
                 Excluir lead
@@ -433,35 +450,35 @@ export function LeadDetailDrawer({
           </form>
 
           {/* Linked invoices */}
-          <div className="border-t border-slate-200 pt-5 space-y-3">
+          <div className="border-t border-slate-200 dark:border-slate-800 pt-5 space-y-3">
             <div className="flex items-center justify-between">
-              <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+              <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
                 Faturas PIX vinculadas
               </h3>
-              <span className="text-xs font-mono tabular-nums text-slate-500">
+              <span className="text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400">
                 {leadInvoices.length}
               </span>
             </div>
 
             {leadInvoices.length === 0 ? (
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-slate-500 dark:text-slate-400">
                 Nenhuma fatura vinculada a este lead ainda.
               </p>
             ) : (
-              <div className="divide-y divide-slate-200 border border-slate-200 rounded-md">
+              <div className="divide-y divide-slate-200 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-md">
                 {leadInvoices.map((inv) => (
                   <div key={inv.id} className="px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs">
                     <div className="min-w-0">
                       <div className="flex items-center gap-2">
                         <FileText className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                        <span className="font-mono font-medium text-slate-800">{inv.id}</span>
+                        <span className="font-mono font-medium text-slate-800 dark:text-slate-200">{inv.id}</span>
                         <span
                           className={`font-medium ${
                             inv.status === 'pago'
-                              ? 'text-emerald-700'
+                              ? 'text-emerald-700 dark:text-emerald-400'
                               : inv.status === 'vencido'
-                                ? 'text-red-700'
-                                : 'text-amber-700'
+                                ? 'text-red-700 dark:text-red-400'
+                                : 'text-amber-700 dark:text-amber-400'
                           }`}
                         >
                           {inv.status === 'pago'
@@ -473,11 +490,11 @@ export function LeadDetailDrawer({
                               : 'Pendente'}
                         </span>
                       </div>
-                      <p className="text-[11px] text-slate-500 truncate mt-0.5">{inv.description}</p>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">{inv.description}</p>
                     </div>
                     <div className="text-right font-mono tabular-nums shrink-0">
-                      <div className="font-medium text-slate-900">{formatBRL(inv.amount)}</div>
-                      <div className="text-[11px] text-slate-400">{inv.dueDate}</div>
+                      <div className="font-medium text-slate-900 dark:text-white">{formatBRL(inv.amount)}</div>
+                      <div className="text-[11px] text-slate-400 dark:text-slate-500">{inv.dueDate}</div>
                     </div>
                   </div>
                 ))}
@@ -486,12 +503,12 @@ export function LeadDetailDrawer({
           </div>
 
           {/* Recent chat snippet */}
-          <div className="border-t border-slate-200 pt-5 space-y-3">
-            <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+          <div className="border-t border-slate-200 dark:border-slate-800 pt-5 space-y-3">
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
               Últimas interações WhatsApp
             </h3>
             {recentMessages.length === 0 ? (
-              <p className="text-xs text-slate-500">Sem mensagens registradas ainda.</p>
+              <p className="text-xs text-slate-500 dark:text-slate-400">Sem mensagens registradas ainda.</p>
             ) : (
               <div className="space-y-2">
                 {recentMessages.map((msg) => (
@@ -499,12 +516,12 @@ export function LeadDetailDrawer({
                     key={msg.id}
                     className={`p-3 rounded-md border text-xs ${
                       msg.sender === 'cliente'
-                        ? 'bg-slate-50 border-slate-200 text-slate-800'
-                        : 'bg-emerald-50/50 border-emerald-200 text-slate-800'
+                        ? 'bg-slate-50 dark:bg-slate-950 border-slate-200 dark:border-slate-800 text-slate-800 dark:text-slate-200'
+                        : 'bg-emerald-50/50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-800/60 text-slate-800 dark:text-emerald-50'
                     }`}
                   >
-                    <div className="flex items-center justify-between text-[11px] text-slate-500 mb-1">
-                      <span className="font-medium text-slate-700">
+                    <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 mb-1">
+                      <span className="font-medium text-slate-700 dark:text-slate-200">
                         {msg.sender === 'cliente'
                           ? lead.name
                           : msg.sender === 'ia'

@@ -61,6 +61,7 @@ export const SIDEBAR_NAV_KEYWORDS: Record<string, string[]> = {
   integracoes: ['google', 'calendar', 'agenda', 'reuniao', 'mcp', 'claude', 'ferramentas', 'estoque', 'fornecedor'],
   webhooks: ['evento', 'disparar', 'api', 'http', 'integracao', 'callback', 'notificacao'],
   chaves: ['api key', 'gemini', 'openai', 'token', 'credencial', 'cofre', 'chave'],
+  dev_portal: ['dev', 'desenvolvedor', 'docs', 'documentacao', 'api', 'openapi', 'swagger', 'sdk', 'addons', 'add-ons', 'plugins', 'extensoes', 'conexoes', 'implementacoes', 'sandbox', 'hmac', 'mcp', 'scaffold'],
   configuracoes: ['whatsapp', 'numero', 'qr', 'qrcode', 'baileys', 'sessao', 'voz', 'audio', 'tts', 'instalador'],
   conversas: ['chat', 'inbox', 'mensagens', 'atendimento', 'whatsapp', 'cliente', 'lead', 'conversa'],
   crm: ['kanban', 'funil', 'pipeline', 'lead', 'leads', 'etapa', 'negocio', 'oportunidade', 'vendas'],

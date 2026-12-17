@@ -73,7 +73,7 @@ import {
   type TtsVoiceName,
   type TtsVoiceTone,
 } from './shared/consortium.js';
-import { NICHE_PRESETS } from './shared/niches.js';
+import { getNichePreset, NICHE_PRESETS } from './shared/niches.js';
 import {
   TEMPLATE_CATEGORY_LABELS,
   TEMPLATE_TONE_LABELS,
@@ -146,6 +146,24 @@ import {
   SlidingWindowRateLimiter,
   resolveSafeMediaPath,
 } from './shared/securityGuards.js';
+import {
+  DEV_API_ENDPOINTS,
+  buildOpenApiSpecDocument,
+  type DevAddonInput,
+  type DevEnvironmentMode,
+  type DevEnvironmentSettings,
+  type DevTokenScope,
+} from './shared/devPortal.js';
+import {
+  createTenantDevAddon,
+  createTenantDevToken,
+  deleteTenantDevAddon,
+  deleteTenantDevToken,
+  getTenantDevPortalSnapshot,
+  testTenantDevAddonEndpoint,
+  updateTenantDevAddon,
+  updateTenantDevSettings,
+} from './server/devPortalStore.js';
 import type {
   AgentCreatorProvisionMeta,
   TenantAuthMethod,
@@ -373,6 +391,7 @@ import {
 } from './shared/billing.js';
 import {
   buildTenantInstallerFiles,
+  type StandaloneTenantSnapshot,
   type SupabasePublicConfig,
 } from './shared/tenantInstaller.js';
 import { buildCompiledTenantInstallerExe } from './server/windowsPeExeBuilder.js';
@@ -2647,6 +2666,151 @@ export async function createApp() {
     res.json(saved);
   });
 
+  // =========================================================================
+  // Developer Portal, API Docs, OpenAPI 3.1, Scoped Tokens & Add-ons Studio
+  // =========================================================================
+  const buildDevPortalResponse = (req: Request) => {
+    const active = getActiveTenant();
+    const proto = req.header('x-forwarded-proto') || req.protocol || 'http';
+    const host = req.header('x-forwarded-host') || req.get('host') || `localhost:${PORT}`;
+    const fallbackBaseUrl = process.env.APP_URL?.trim() || `${proto}://${host}`;
+    const snapshot = getTenantDevPortalSnapshot(active.id, fallbackBaseUrl);
+    const platformCfg = getTenantPlatformConfig(active.id);
+    const pixCfg = getTenantPixWebhookConfig(active.id);
+    const hasFirebaseCfg = fs.existsSync(path.resolve(process.cwd(), 'firebase-applet-config.json'));
+
+    return {
+      ...snapshot,
+      diagnostics: {
+        nodeVersion: process.version,
+        platform: process.platform,
+        activeTenantId: active.id,
+        activeTenantSlug: active.slug,
+        activeCompanyName: active.companyName,
+        registeredEndpointsCount: DEV_API_ENDPOINTS.length,
+        mcpEndpointPath: '/api/mcp/rpc',
+        openApiSpecPath: '/api/dev-portal/openapi.json',
+        integrationsConfigured: {
+          geminiApiKey: Boolean(process.env.GEMINI_API_KEY?.trim()),
+          firebaseWebConfig: hasFirebaseCfg,
+          whatsappConnected: store.sessions.some((s) => s.status === 'conectado'),
+          mcpEnabled: Boolean(platformCfg.mcp?.enabled),
+          externalStockConfigured: Boolean(platformCfg.externalStock?.apiUrl?.trim()),
+          pixWebhookConfigured: Boolean(pixCfg.enabled),
+        },
+      },
+    };
+  };
+
+  app.get('/api/dev-portal/state', (req: Request, res: Response) => {
+    res.json(buildDevPortalResponse(req));
+  });
+
+  app.get('/api/dev-portal/openapi.json', (req: Request, res: Response) => {
+    const active = getActiveTenant();
+    const proto = req.header('x-forwarded-proto') || req.protocol || 'http';
+    const host = req.header('x-forwarded-host') || req.get('host') || `localhost:${PORT}`;
+    const fallbackBaseUrl = process.env.APP_URL?.trim() || `${proto}://${host}`;
+    const snapshot = getTenantDevPortalSnapshot(active.id, fallbackBaseUrl);
+    const baseUrl = snapshot.settings.publicBaseUrl || fallbackBaseUrl;
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.json(buildOpenApiSpecDocument(baseUrl));
+  });
+
+  app.put('/api/dev-portal/settings', (req: Request, res: Response) => {
+    const active = getActiveTenant();
+    const body = (req.body ?? {}) as Partial<DevEnvironmentSettings>;
+    const updated = updateTenantDevSettings(active.id, body);
+    if (!updated.ok) {
+      res.status(400).json({ error: updated.errors.join(' '), errors: updated.errors });
+      return;
+    }
+    res.json(buildDevPortalResponse(req));
+  });
+
+  app.post('/api/dev-portal/tokens', (req: Request, res: Response) => {
+    const active = getActiveTenant();
+    const body = (req.body ?? {}) as {
+      name?: string;
+      scopes?: DevTokenScope[];
+      environment?: DevEnvironmentMode;
+    };
+    const created = createTenantDevToken(active.id, {
+      name: String(body.name ?? ''),
+      scopes: Array.isArray(body.scopes) ? body.scopes : [],
+      environment: body.environment,
+    });
+    if (!created.ok) {
+      res.status(400).json({ error: created.error });
+      return;
+    }
+    res.status(201).json({
+      token: created.token,
+      plaintextTokenOnce: created.plaintextTokenOnce,
+      ...buildDevPortalResponse(req),
+    });
+  });
+
+  app.delete('/api/dev-portal/tokens/:id', (req: Request, res: Response) => {
+    const active = getActiveTenant();
+    const deleted = deleteTenantDevToken(active.id, String(req.params.id || ''));
+    if (!deleted) {
+      res.status(404).json({ error: 'Chave dev não encontrada.' });
+      return;
+    }
+    res.json({ deleted: true, ...buildDevPortalResponse(req) });
+  });
+
+  app.post('/api/dev-portal/addons', (req: Request, res: Response) => {
+    const active = getActiveTenant();
+    const body = (req.body ?? {}) as DevAddonInput;
+    const created = createTenantDevAddon(active.id, body);
+    if (!created.ok) {
+      res.status(400).json({ error: created.errors.join(' '), errors: created.errors });
+      return;
+    }
+    res.status(201).json({
+      addon: created.addon,
+      signingSecretOnce: created.signingSecretOnce,
+      ...buildDevPortalResponse(req),
+    });
+  });
+
+  app.patch('/api/dev-portal/addons/:id', (req: Request, res: Response) => {
+    const active = getActiveTenant();
+    const body = (req.body ?? {}) as Partial<DevAddonInput> & { enabled?: boolean };
+    const updated = updateTenantDevAddon(active.id, String(req.params.id || ''), body);
+    if (!updated.ok) {
+      res.status(400).json({ error: updated.errors.join(' '), errors: updated.errors });
+      return;
+    }
+    res.json({ addon: updated.addon, ...buildDevPortalResponse(req) });
+  });
+
+  app.delete('/api/dev-portal/addons/:id', (req: Request, res: Response) => {
+    const active = getActiveTenant();
+    const deleted = deleteTenantDevAddon(active.id, String(req.params.id || ''));
+    if (!deleted) {
+      res.status(404).json({ error: 'Add-on não encontrado.' });
+      return;
+    }
+    res.json({ deleted: true, ...buildDevPortalResponse(req) });
+  });
+
+  app.post('/api/dev-portal/addons/:id/test', async (req: Request, res: Response) => {
+    const active = getActiveTenant();
+    const tested = await testTenantDevAddonEndpoint(active.id, String(req.params.id || ''));
+    if (!tested.ok) {
+      res.status(404).json({ error: tested.error });
+      return;
+    }
+    res.json({
+      addon: tested.addon,
+      result: tested.result,
+      ...buildDevPortalResponse(req),
+    });
+  });
+
   app.post('/api/tenants/provision', async (req: Request, res: Response) => {
     const body = req.body as Record<string, unknown>;
     const validation = validateTenantSignupInput({
@@ -3005,6 +3169,160 @@ export async function createApp() {
     res.json({ deleted: true, state: buildStatePayload({ isSuperAdmin: true }) });
   });
 
+  function buildTenantStandaloneSnapshot(
+    tenant: typeof store.tenants[number],
+    standaloneMode: boolean,
+  ): StandaloneTenantSnapshot {
+    const niche = getNichePreset(tenant.nicheId);
+    const workspace = getTenantWorkspaceData(tenant.id);
+    const platformCfg = getTenantPlatformConfig(tenant.id);
+    const { brain } = getTenantMascotBrainWithReadiness(tenant.id, tenant.companyName);
+    const kb = getTenantKnowledgeBase(tenant.id);
+    const catalogItems = getTenantCatalogItems(tenant.id);
+    const botMode = getTenantWhatsAppBotMode(tenant.id);
+    const entryAgent =
+      platformCfg.agentTeam.find((a) => a.enabled && a.isEntryAgent) ??
+      platformCfg.agentTeam.find((a) => a.enabled);
+
+    const commanderDirectives = (botMode.commanderInstructions ?? []).map((txt, idx) => ({
+      id: `cmd-bot-${idx}`,
+      commandText: txt,
+      priority: 'alta',
+      category: 'comando_whatsapp',
+      active: true,
+    }));
+
+    const brainNotes = brain.materials
+      .filter((m) => m.enabled)
+      .slice(0, 20)
+      .map((m) => ({
+        id: m.id,
+        title: m.title,
+        summary: m.summary,
+        content: m.content.slice(0, 4000),
+      }));
+
+    const kbNotes = kb.operationalBriefing
+      ? [
+          {
+            id: 'kb-dossier',
+            title: `Briefing Operacional — ${tenant.companyName}`,
+            summary: kb.operationalBriefing.slice(0, 240),
+            content: kb.operationalBriefing.slice(0, 4000),
+          },
+          ...kb.sources
+            .filter((s) => s.excerpt || s.description)
+            .slice(0, 8)
+            .map((s) => ({
+              id: s.id,
+              title: s.title || s.label || s.url,
+              summary: (s.description || s.excerpt || '').slice(0, 240),
+              content: (s.excerpt || s.description || '').slice(0, 2500),
+            })),
+        ]
+      : [];
+
+    return {
+      tenantId: tenant.id,
+      slug: tenant.slug,
+      companyName: tenant.companyName,
+      nicheId: tenant.nicheId,
+      nicheName: niche.name,
+      planId: tenant.planId,
+      installSerial: resolveTenantInstallSerial(tenant),
+      licenseKey: tenant.licenseKey,
+      licenseStatus: tenant.licenseStatus,
+      standaloneMode,
+      generatedAt: new Date().toISOString(),
+      agent: {
+        assistantName: entryAgent?.name || brain.profile.mascotName || 'Lumi',
+        role: entryAgent?.role || brain.profile.roleTitle || 'Consultor Comercial',
+        systemPrompt:
+          workspace?.settings.systemPrompt ||
+          entryAgent?.prompt ||
+          niche.systemPrompt,
+        welcomeMessage:
+          niche.quickReplies[0] ||
+          `Olá! Seja bem-vindo(a) à ${tenant.companyName}. Como posso te ajudar hoje?`,
+        aiProvider: 'local_rules',
+        model: platformCfg.aiRuntime.selectedModel || 'gemini-2.5-flash',
+        responseDelaySec: platformCfg.aiRuntime.responseDelaySec ?? 3,
+        singleMessageMode: platformCfg.aiRuntime.singleMessageMode ?? true,
+        cancelOnNewMessage: platformCfg.aiRuntime.cancelOnNewMessage ?? true,
+        includeContactName: platformCfg.aiRuntime.includeContactName ?? true,
+        autoReplyEnabled: true,
+      },
+      mascot: {
+        mascotName: brain.profile.mascotName || entryAgent?.name || 'Mascote Vendedor',
+        roleTitle: brain.profile.roleTitle || 'Fechador Comercial',
+        aggressionLevel: brain.profile.aggressionLevel || 'consultivo',
+        conversionGoal: brain.profile.conversionGoal || 'fechar_pix_agora',
+        closingOfferHook:
+          brain.profile.closingOfferHook ||
+          niche.quickReplies[1] ||
+          'Posso gerar seu PIX agora mesmo para garantir seu pedido.',
+        checkoutOrPixInstruction:
+          brain.profile.checkoutOrPixInstruction ||
+          'Informe seu nome completo ou item escolhido para emitirmos o PIX.',
+        commands: [
+          ...brain.commands.map((c) => ({
+            id: c.id,
+            commandText: c.commandText,
+            priority: c.priority,
+            category: c.category,
+            active: c.active,
+          })),
+          ...commanderDirectives,
+        ].slice(0, 40),
+        objections: brain.objections.map((o) => ({
+          id: o.id,
+          triggerPhrase: o.triggerPhrase,
+          triggerKeywords: o.triggerKeywords,
+          winningResponse: o.winningResponse,
+          closingQuestion: o.closingQuestion,
+          enabled: o.enabled,
+        })),
+        knowledgeNotes: [...brainNotes, ...kbNotes].slice(0, 25),
+      },
+      catalogItems: catalogItems.slice(0, 100).map((item) => ({
+        id: item.id,
+        name: item.name,
+        sku: item.retailerId || item.externalProductId || '',
+        category: item.category,
+        priceBRL: item.priceBRL,
+        stock: item.availability === 'in_stock' ? 99 : 0,
+        unit: 'un',
+        description: item.description,
+      })),
+      funnelStages: platformCfg.customFunnel
+        .slice()
+        .sort((a, b) => a.order - b.order)
+        .map((s) => ({
+          id: s.id,
+          name: s.name,
+          color: s.color,
+        })),
+      templates: (platformCfg.customMessageTemplates ?? []).slice(0, 30).map((t) => ({
+        id: t.id,
+        title: t.title,
+        category: t.category,
+        body: t.body,
+      })),
+      pix: {
+        pixKey: '',
+        receiverName: tenant.companyName.slice(0, 25),
+        receiverCity: 'SAO PAULO',
+      },
+      followUp: {
+        enabled: Boolean(platformCfg.followUp?.enabled),
+        delayMinutes: Math.max(15, (platformCfg.followUp?.stalledThresholdHours ?? 2) * 60),
+        maxAttempts: platformCfg.followUp?.maxAttempts ?? 2,
+        message:
+          `Olá {nome}! Passando para saber se restou alguma dúvida sobre sua proposta na ${tenant.companyName}.`,
+      },
+    };
+  }
+
   // Per-tenant compiled & obfuscated Windows .exe installer metadata
   app.get('/api/tenants/:id/installer/metadata', async (req: Request, res: Response) => {
     const tenantId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
@@ -3026,6 +3344,7 @@ export async function createApp() {
       persistTenantsState();
     }
 
+    const standaloneMode = req.query.standalone !== '0';
     const customUrl = typeof req.query.superAdminUrl === 'string' ? req.query.superAdminUrl : '';
     const customSupabaseUrl = typeof req.query.supabaseUrl === 'string' ? req.query.supabaseUrl : '';
     const customPort = Number(req.query.port || 3845);
@@ -3033,9 +3352,15 @@ export async function createApp() {
     const resolvedAdminUrl = customUrl || resolvePublicBaseUrl(req);
     const resolvedSupaUrl = customSupabaseUrl || supabaseCfg.projectUrl;
     const resolvedPort = Number.isFinite(customPort) ? customPort : 3845;
+    const standaloneSnapshot = buildTenantStandaloneSnapshot(tenant, standaloneMode);
+    const snapshotHash = crypto
+      .createHash('sha256')
+      .update(JSON.stringify(standaloneSnapshot))
+      .digest('hex')
+      .slice(0, 16);
     const buildSeed = crypto
-      .createHmac('sha256', process.env.TENANT_KEY_ENCRYPTION_SECRET || 'zapsaaspro-pe-build-v3')
-      .update(`${tenant.id}|${tenant.installSerial}|${tenant.licenseKey}|${resolvedAdminUrl}|${resolvedSupaUrl}|${resolvedPort}`)
+      .createHmac('sha256', process.env.TENANT_KEY_ENCRYPTION_SECRET || 'zapsaaspro-pe-build-v4')
+      .update(`${tenant.id}|${tenant.installSerial}|${tenant.licenseKey}|${resolvedAdminUrl}|${resolvedSupaUrl}|${resolvedPort}|${standaloneMode}|${snapshotHash}`)
       .digest('hex');
 
     const compiled = await buildCompiledTenantInstallerExe(tenant, {
@@ -3043,6 +3368,8 @@ export async function createApp() {
       supabaseUrl: resolvedSupaUrl,
       supabaseAnonKey: process.env.SUPABASE_ANON_KEY || '',
       appPort: resolvedPort,
+      standaloneMode,
+      standaloneSnapshot,
       deterministicSeed: buildSeed,
     });
 
@@ -3071,6 +3398,7 @@ export async function createApp() {
       persistTenantsState();
     }
 
+    const standaloneMode = req.query.standalone !== '0';
     const customUrl = typeof req.query.superAdminUrl === 'string' ? req.query.superAdminUrl : '';
     const customSupabaseUrl = typeof req.query.supabaseUrl === 'string' ? req.query.supabaseUrl : '';
     const customPort = Number(req.query.port || 3845);
@@ -3078,9 +3406,15 @@ export async function createApp() {
     const resolvedAdminUrl = customUrl || resolvePublicBaseUrl(req);
     const resolvedSupaUrl = customSupabaseUrl || supabaseCfg.projectUrl;
     const resolvedPort = Number.isFinite(customPort) ? customPort : 3845;
+    const standaloneSnapshot = buildTenantStandaloneSnapshot(tenant, standaloneMode);
+    const snapshotHash = crypto
+      .createHash('sha256')
+      .update(JSON.stringify(standaloneSnapshot))
+      .digest('hex')
+      .slice(0, 16);
     const buildSeed = crypto
-      .createHmac('sha256', process.env.TENANT_KEY_ENCRYPTION_SECRET || 'zapsaaspro-pe-build-v3')
-      .update(`${tenant.id}|${tenant.installSerial}|${tenant.licenseKey}|${resolvedAdminUrl}|${resolvedSupaUrl}|${resolvedPort}`)
+      .createHmac('sha256', process.env.TENANT_KEY_ENCRYPTION_SECRET || 'zapsaaspro-pe-build-v4')
+      .update(`${tenant.id}|${tenant.installSerial}|${tenant.licenseKey}|${resolvedAdminUrl}|${resolvedSupaUrl}|${resolvedPort}|${standaloneMode}|${snapshotHash}`)
       .digest('hex');
 
     const compiled = await buildCompiledTenantInstallerExe(tenant, {
@@ -3088,6 +3422,8 @@ export async function createApp() {
       supabaseUrl: resolvedSupaUrl,
       supabaseAnonKey: process.env.SUPABASE_ANON_KEY || '',
       appPort: resolvedPort,
+      standaloneMode,
+      standaloneSnapshot,
       deterministicSeed: buildSeed,
     });
 
@@ -3124,15 +3460,19 @@ export async function createApp() {
       persistTenantsState();
     }
 
+    const standaloneMode = req.query.standalone !== '0';
     const customUrl = typeof req.query.superAdminUrl === 'string' ? req.query.superAdminUrl : '';
     const customSupabaseUrl = typeof req.query.supabaseUrl === 'string' ? req.query.supabaseUrl : '';
     const customPort = Number(req.query.port || 3845);
     const supabaseCfg = getSupabasePublicConfig();
+    const standaloneSnapshot = buildTenantStandaloneSnapshot(tenant, standaloneMode);
     const bundleOptions = {
       superAdminUrl: customUrl || resolvePublicBaseUrl(req),
       supabaseUrl: customSupabaseUrl || supabaseCfg.projectUrl,
       supabaseAnonKey: process.env.SUPABASE_ANON_KEY || '',
       appPort: Number.isFinite(customPort) ? customPort : 3845,
+      standaloneMode,
+      standaloneSnapshot,
     };
 
     const files = buildTenantInstallerFiles(tenant, bundleOptions, readSupabaseSchemaSql());
@@ -3142,6 +3482,10 @@ export async function createApp() {
       {
         name: `zapsaaspro-${tenant.slug}/${compiledExe.metadata.exeFilename}`,
         content: compiledExe.buffer,
+      },
+      {
+        name: `zapsaaspro-${tenant.slug}/tenant-config.json`,
+        content: JSON.stringify(standaloneSnapshot, null, 2),
       },
       ...files.map((f) => ({
         name: `zapsaaspro-${tenant.slug}/${f.filename}`,

@@ -83,21 +83,21 @@ export function NewLeadModal({ open, activeNiche, onClose, onCreate }: NewLeadMo
       role="dialog"
       aria-modal="true"
       aria-labelledby="new-lead-title"
-      className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-[2px] flex items-center justify-center p-4"
     >
-      <div className="bg-white border border-slate-200 rounded-lg max-w-md w-full p-6 space-y-5">
-        <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-2xl max-w-md w-full p-6 space-y-5">
+        <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
           <div>
-            <h2 id="new-lead-title" className="text-base font-semibold text-slate-900">
+            <h2 id="new-lead-title" className="text-base font-semibold text-slate-900 dark:text-white">
               Cadastrar novo lead
             </h2>
-            <p className="text-xs text-slate-500">Ambiente {activeNiche.name}</p>
+            <p className="text-xs text-slate-500 dark:text-slate-400">Ambiente {activeNiche.name}</p>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Fechar modal de novo lead"
-            className="p-1 text-slate-400 hover:text-slate-700 rounded-md cursor-pointer"
+            className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded-md cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
@@ -105,7 +105,7 @@ export function NewLeadModal({ open, activeNiche, onClose, onCreate }: NewLeadMo
 
         <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
           <div className="space-y-1.5">
-            <label htmlFor="lead-name" className="block text-xs font-medium text-slate-700">
+            <label htmlFor="lead-name" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
               Nome do cliente
             </label>
             <input
@@ -114,12 +114,12 @@ export function NewLeadModal({ open, activeNiche, onClose, onCreate }: NewLeadMo
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="Ex: João Ribeiro"
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-600"
             />
           </div>
 
           <div className="space-y-1.5">
-            <label htmlFor="lead-phone" className="block text-xs font-medium text-slate-700">
+            <label htmlFor="lead-phone" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
               Telefone WhatsApp (com DDD)
             </label>
             <input
@@ -128,20 +128,20 @@ export function NewLeadModal({ open, activeNiche, onClose, onCreate }: NewLeadMo
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
               placeholder="+55 11 98765-4321"
-              className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              className="w-full px-3 py-2 text-sm font-mono bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-600"
             />
           </div>
 
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5">
-              <label htmlFor="lead-category" className="block text-xs font-medium text-slate-700">
+              <label htmlFor="lead-category" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
                 Categoria
               </label>
               <select
                 id="lead-category"
                 value={category}
                 onChange={(e) => handleCategoryChange(e.target.value)}
-                className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-600"
               >
                 {activeNiche.categories.map((cat) => (
                   <option key={cat.id} value={cat.id}>
@@ -152,7 +152,7 @@ export function NewLeadModal({ open, activeNiche, onClose, onCreate }: NewLeadMo
             </div>
 
             <div className="space-y-1.5">
-              <label htmlFor="lead-term" className="block text-xs font-medium text-slate-700">
+              <label htmlFor="lead-term" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
                 {activeNiche.termLabel}
               </label>
               <input
@@ -162,13 +162,13 @@ export function NewLeadModal({ open, activeNiche, onClose, onCreate }: NewLeadMo
                 max={240}
                 value={termMonths}
                 onChange={(e) => setTermMonths(e.target.value)}
-                className="w-full px-3 py-2 text-sm font-mono tabular-nums border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-600"
               />
             </div>
           </div>
 
           <div className="space-y-1.5">
-            <label htmlFor="lead-credit" className="block text-xs font-medium text-slate-700">
+            <label htmlFor="lead-credit" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
               {activeNiche.valueLabel} (R$)
             </label>
             <input
@@ -178,12 +178,12 @@ export function NewLeadModal({ open, activeNiche, onClose, onCreate }: NewLeadMo
               step={100}
               value={creditAmount}
               onChange={(e) => setCreditAmount(e.target.value)}
-              className="w-full px-3 py-2 text-sm font-mono tabular-nums border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-600"
             />
           </div>
 
           <div className="space-y-1.5">
-            <label htmlFor="lead-notes" className="block text-xs font-medium text-slate-700">
+            <label htmlFor="lead-notes" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
               Observações comerciais
             </label>
             <textarea
@@ -192,12 +192,12 @@ export function NewLeadModal({ open, activeNiche, onClose, onCreate }: NewLeadMo
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               placeholder="Detalhes do atendimento, preferências ou origem do contato"
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-600"
             />
           </div>
 
           {error && (
-            <p role="alert" className="text-xs text-red-700">
+            <p role="alert" className="text-xs text-red-700 dark:text-red-400">
               {error}
             </p>
           )}
@@ -206,7 +206,7 @@ export function NewLeadModal({ open, activeNiche, onClose, onCreate }: NewLeadMo
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 cursor-pointer"
+              className="px-4 py-2 text-sm font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-700 cursor-pointer"
             >
               Cancelar
             </button>

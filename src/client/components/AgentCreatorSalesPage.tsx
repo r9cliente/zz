@@ -57,7 +57,7 @@ import type { TenantKnowledgeInput } from '../../shared/tenantKnowledge';
 import type { WhatsAppBotModeUpdateInput } from '../../shared/whatsappBotMode';
 import { AgentMascot, AgentMascotPicker } from './BrandMascots';
 import { useFirebaseAuth } from './FirebaseAuthProvider';
-import { ThemeToggleButton } from './ThemeProvider';
+import { ThemeToggleButton, useTheme } from './ThemeProvider';
 
 export interface AgentSalesProvisionPayload {
   companyName: string;
@@ -116,6 +116,7 @@ export const AgentCreatorSalesPage: React.FC<AgentCreatorSalesPageProps> = ({
   onBackToLanding,
   onEnterExistingWorkspace,
 }) => {
+  const { theme, isDark } = useTheme();
   const {
     user,
     signingIn,
@@ -378,10 +379,11 @@ export const AgentCreatorSalesPage: React.FC<AgentCreatorSalesPageProps> = ({
   return (
     <div
       data-testid="agent-creator-sales-page"
-      className="min-h-screen bg-[#090d14] text-white flex flex-col selection:bg-[#00bc7d]/30 selection:text-white"
+      data-theme-mode={theme}
+      className="min-h-screen bg-slate-50 dark:bg-[#090d14] text-slate-900 dark:text-white flex flex-col selection:bg-[#00bc7d]/30 selection:text-slate-900 dark:selection:text-white transition-colors"
     >
       {/* Top Navigation */}
-      <header className="sticky top-0 z-30 border-b border-white/10 bg-[#0d1117]/90 backdrop-blur-md">
+      <header className="sticky top-0 z-30 border-b border-slate-200 dark:border-white/10 bg-white/90 dark:bg-[#0d1117]/90 backdrop-blur-md transition-colors">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <button
@@ -392,12 +394,12 @@ export const AgentCreatorSalesPage: React.FC<AgentCreatorSalesPageProps> = ({
               <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#00bc7d] text-white shadow-sm shadow-[#00bc7d]/30 group-hover:scale-105 transition-transform">
                 <Sparkles className="h-4 w-4" />
               </span>
-              <span className="text-base font-extrabold tracking-tight text-white">
-                ZapSaaS<span className="text-[#00bc7d]">Pro</span>
+              <span className="text-base font-extrabold tracking-tight text-slate-900 dark:text-white">
+                ZapSaaS<span className="text-emerald-700 dark:text-[#00bc7d]">Pro</span>
               </span>
             </button>
-            <span className="hidden md:inline-block text-xs text-white/25">|</span>
-            <span className="hidden md:inline-flex items-center gap-1.5 text-xs font-medium text-white/65">
+            <span className="hidden md:inline-block text-xs text-slate-300 dark:text-white/25">|</span>
+            <span className="hidden md:inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 dark:text-white/65">
               <Wand2 className="w-3.5 h-3.5 text-[#00bc7d]" />
               Monte seu Agente IA e conecte com 1 clique no Google
             </span>
@@ -412,24 +414,20 @@ export const AgentCreatorSalesPage: React.FC<AgentCreatorSalesPageProps> = ({
                   setStep('design');
                   setErrorMsg(null);
                 }}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-white/10 hover:bg-white/15 text-white/90 transition cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 hover:bg-slate-200 dark:bg-white/10 dark:hover:bg-white/15 text-slate-800 dark:text-white/90 transition cursor-pointer"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
                 Editar Agente
               </button>
             )}
-            <span className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-semibold bg-[#00bc7d]/15 text-[#00bc7d] border border-[#00bc7d]/30">
-              <span className="w-1.5 h-1.5 rounded-full bg-[#00bc7d] animate-pulse" />
+            <span className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-semibold bg-emerald-50 dark:bg-[#00bc7d]/15 text-[#008c5e] dark:text-[#00bc7d] border border-emerald-200 dark:border-[#00bc7d]/30">
               14 dias grátis • Sem cartão
             </span>
-            <ThemeToggleButton
-              variant="header"
-              className="!bg-white/10 !border-white/15 !text-white hover:!bg-white/15"
-            />
+            <ThemeToggleButton variant="header" />
             <button
               type="button"
               onClick={onBackToLanding}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-white/70 hover:text-white hover:bg-white/10 transition cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-100 dark:text-white/70 dark:hover:text-white dark:hover:bg-white/10 transition cursor-pointer"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">Voltar ao site</span>
@@ -437,7 +435,7 @@ export const AgentCreatorSalesPage: React.FC<AgentCreatorSalesPageProps> = ({
             <button
               type="button"
               onClick={onEnterExistingWorkspace}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-white/10 hover:bg-white/15 text-white border border-white/10 transition cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 hover:bg-slate-200/80 dark:bg-white/10 dark:hover:bg-white/15 text-slate-800 dark:text-white border border-slate-200 dark:border-white/10 transition cursor-pointer"
             >
               Já tenho conta
             </button>
@@ -445,12 +443,12 @@ export const AgentCreatorSalesPage: React.FC<AgentCreatorSalesPageProps> = ({
         </div>
       </header>
 
-      {/* Main Dark-Studio Container */}
+      {/* Main Studio Container */}
       <main className="flex-1 px-4 sm:px-6 py-4 sm:py-6 flex flex-col items-center justify-center">
-        <div className="w-full max-w-5xl relative rounded-3xl bg-[#0d1117] text-white border border-slate-800 shadow-2xl overflow-hidden">
+        <div className="w-full max-w-5xl relative rounded-3xl bg-white dark:bg-[#0d1117] text-slate-900 dark:text-white border border-slate-200 dark:border-slate-800 shadow-xl dark:shadow-2xl overflow-hidden transition-colors">
           {/* Subtle radial emerald glow */}
           <div
-            className="pointer-events-none absolute -top-32 left-1/2 -translate-x-1/2 w-[680px] h-[340px] rounded-full opacity-20 blur-3xl"
+            className="pointer-events-none absolute -top-32 left-1/2 -translate-x-1/2 w-[680px] h-[340px] rounded-full opacity-15 dark:opacity-20 blur-3xl"
             style={{
               background: 'radial-gradient(circle, rgba(0,188,125,0.45) 0%, rgba(13,17,23,0) 70%)',
             }}
@@ -462,18 +460,18 @@ export const AgentCreatorSalesPage: React.FC<AgentCreatorSalesPageProps> = ({
               <div className="max-w-4xl mx-auto">
                 {/* Hero Title */}
                 <div className="text-center mb-5">
-                  <h1 className="text-2xl sm:text-4xl font-extrabold tracking-tight text-white">
-                    Crie <span className="text-[#00bc7d]">Agentes Inteligentes</span>
+                  <h1 className="text-2xl sm:text-4xl font-extrabold tracking-tight text-slate-900 dark:text-white">
+                    Crie <span className="text-[#009966] dark:text-[#00bc7d]">Agentes Inteligentes</span>
                   </h1>
-                  <p className="text-sm sm:text-base text-white/55 mt-1.5">
+                  <p className="text-sm sm:text-base text-slate-600 dark:text-white/55 mt-1.5">
                     Escreva como você quer o seu agente, conecte as fontes da empresa e ative com 1 clique no Google
                   </p>
                 </div>
 
                 {/* 1. Role & Company Sources Bar */}
-                <div className="mb-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 bg-[#151c28] border border-white/10 rounded-2xl p-3">
-                  <div className="bg-[#0d1117]/80 border border-white/10 rounded-xl px-3 py-2">
-                    <label className="block text-[10px] font-semibold uppercase tracking-wider text-white/45">
+                <div className="mb-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 bg-slate-50 dark:bg-[#151c28] border border-slate-200 dark:border-white/10 rounded-2xl p-3">
+                  <div className="bg-white dark:bg-[#0d1117]/80 border border-slate-200 dark:border-white/10 rounded-xl px-3 py-2">
+                    <label className="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-white/45">
                       1. Nome do Agente
                     </label>
                     <input
@@ -482,12 +480,12 @@ export const AgentCreatorSalesPage: React.FC<AgentCreatorSalesPageProps> = ({
                       value={agentName}
                       onChange={(e) => setAgentName(e.target.value)}
                       placeholder="Ex: Bia Consultora"
-                      className="w-full mt-0.5 bg-transparent text-xs sm:text-sm font-semibold text-white focus:outline-none"
+                      className="w-full mt-0.5 bg-transparent text-xs sm:text-sm font-semibold text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-white/30 focus:outline-none"
                     />
                   </div>
 
-                  <div className="bg-[#0d1117]/80 border border-white/10 rounded-xl px-3 py-2">
-                    <label className="block text-[10px] font-semibold uppercase tracking-wider text-white/45">
+                  <div className="bg-white dark:bg-[#0d1117]/80 border border-slate-200 dark:border-white/10 rounded-xl px-3 py-2">
+                    <label className="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-white/45">
                       2. Papel na Empresa
                     </label>
                     <input
@@ -496,13 +494,13 @@ export const AgentCreatorSalesPage: React.FC<AgentCreatorSalesPageProps> = ({
                       value={agentRole}
                       onChange={(e) => setAgentRole(e.target.value)}
                       placeholder="Ex: Triagem, Catálogo e Agenda"
-                      className="w-full mt-0.5 bg-transparent text-xs sm:text-sm font-semibold text-white focus:outline-none"
+                      className="w-full mt-0.5 bg-transparent text-xs sm:text-sm font-semibold text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-white/30 focus:outline-none"
                     />
                   </div>
 
-                  <div className="bg-[#0d1117]/80 border border-white/10 rounded-xl px-3 py-2">
-                    <label className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-white/45">
-                      <Globe className="w-3 h-3 text-[#00bc7d]" />
+                  <div className="bg-white dark:bg-[#0d1117]/80 border border-slate-200 dark:border-white/10 rounded-xl px-3 py-2">
+                    <label className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-white/45">
+                      <Globe className="w-3 h-3 text-[#009966] dark:text-[#00bc7d]" />
                       3. Site da Empresa
                     </label>
                     <input
@@ -511,14 +509,14 @@ export const AgentCreatorSalesPage: React.FC<AgentCreatorSalesPageProps> = ({
                       value={websiteUrl}
                       onChange={(e) => setWebsiteUrl(e.target.value)}
                       placeholder="https://suaempresa.com.br"
-                      className="w-full mt-0.5 bg-transparent text-xs sm:text-sm text-white/90 placeholder:text-white/30 focus:outline-none"
+                      className="w-full mt-0.5 bg-transparent text-xs sm:text-sm text-slate-900 dark:text-white/90 placeholder:text-slate-400 dark:placeholder:text-white/30 focus:outline-none"
                     />
                   </div>
 
-                  <div className="bg-[#0d1117]/80 border border-white/10 rounded-xl px-3 py-2 flex items-center justify-between gap-2">
+                  <div className="bg-white dark:bg-[#0d1117]/80 border border-slate-200 dark:border-white/10 rounded-xl px-3 py-2 flex items-center justify-between gap-2">
                     <div className="min-w-0 flex-1">
-                      <label className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-white/45">
-                        <Share2 className="w-3 h-3 text-pink-400" />
+                      <label className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-white/45">
+                        <Share2 className="w-3 h-3 text-pink-500 dark:text-pink-400" />
                         4. Instagram / Fonte
                       </label>
                       <input
@@ -527,7 +525,7 @@ export const AgentCreatorSalesPage: React.FC<AgentCreatorSalesPageProps> = ({
                         value={instagramHandle}
                         onChange={(e) => setInstagramHandle(e.target.value)}
                         placeholder="@suaempresa"
-                        className="w-full mt-0.5 bg-transparent text-xs sm:text-sm text-white/90 placeholder:text-white/30 focus:outline-none"
+                        className="w-full mt-0.5 bg-transparent text-xs sm:text-sm text-slate-900 dark:text-white/90 placeholder:text-slate-400 dark:placeholder:text-white/30 focus:outline-none"
                       />
                     </div>
                     <button
@@ -536,8 +534,8 @@ export const AgentCreatorSalesPage: React.FC<AgentCreatorSalesPageProps> = ({
                       title="Conectar fontes da empresa"
                       className={`shrink-0 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
                         sourcesSynced
-                          ? 'bg-[#00bc7d]/20 text-[#00bc7d] border border-[#00bc7d]/40'
-                          : 'bg-white/10 hover:bg-white/15 text-white'
+                          ? 'bg-emerald-50 dark:bg-[#00bc7d]/20 text-[#008c5e] dark:text-[#00bc7d] border border-emerald-200 dark:border-[#00bc7d]/40'
+                          : 'bg-slate-100 hover:bg-slate-200 dark:bg-white/10 dark:hover:bg-white/15 text-slate-800 dark:text-white'
                       }`}
                     >
                       {syncingSources ? '...' : sourcesSynced ? '✓ Fontes' : 'Conectar'}
@@ -548,11 +546,11 @@ export const AgentCreatorSalesPage: React.FC<AgentCreatorSalesPageProps> = ({
                 {/* 1b. Mascot Identity Picker */}
                 <div
                   data-testid="sales-mascot-picker"
-                  className="mb-4 rounded-2xl bg-[#151c28] border border-white/10 p-3.5 sm:p-4 flex flex-col md:flex-row md:items-center gap-4"
+                  className="mb-4 rounded-2xl bg-slate-50 dark:bg-[#151c28] border border-slate-200 dark:border-white/10 p-3.5 sm:p-4 flex flex-col md:flex-row md:items-center gap-4"
                 >
                   <div className="flex items-center gap-3 shrink-0">
                     <div
-                      className="w-14 h-14 rounded-2xl flex items-center justify-center border border-white/10"
+                      className="w-14 h-14 rounded-2xl flex items-center justify-center border border-slate-200 dark:border-white/10"
                       style={{ backgroundColor: `${activeMascotPreset.colorHex}20` }}
                     >
                       <AgentMascot
@@ -563,10 +561,10 @@ export const AgentCreatorSalesPage: React.FC<AgentCreatorSalesPageProps> = ({
                       />
                     </div>
                     <div className="min-w-0">
-                      <div className="text-xs font-bold text-white flex items-center gap-1.5">
+                      <div className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
                         <span>Mascote: {activeMascotPreset.name}</span>
                       </div>
-                      <p className="text-[11px] text-white/55">
+                      <p className="text-[11px] text-slate-600 dark:text-white/55">
                         {activeMascotPreset.colorLabel} · {activeMascotPreset.personality}
                       </p>
                     </div>
@@ -575,7 +573,7 @@ export const AgentCreatorSalesPage: React.FC<AgentCreatorSalesPageProps> = ({
                     <AgentMascotPicker
                       selectedMascotId={activeMascotPreset.id}
                       usedMascotIds={[]}
-                      variant="dark"
+                      variant={isDark ? 'dark' : 'light'}
                       ariaPrefix="Selecionar mascote do agente"
                       onSelect={(preset) => setSelectedMascotId(preset.id)}
                     />
@@ -583,16 +581,16 @@ export const AgentCreatorSalesPage: React.FC<AgentCreatorSalesPageProps> = ({
                 </div>
 
                 {/* 2. Conversational Prompt Box with Inline Highlighted Tool Chips */}
-                <div className="relative rounded-2xl bg-[#161c28] border border-white/15 shadow-xl p-4 sm:p-6 transition-all focus-within:border-[#00bc7d]/60">
+                <div className="relative rounded-2xl bg-slate-50/80 dark:bg-[#161c28] border border-slate-200 dark:border-white/15 shadow-sm dark:shadow-xl p-4 sm:p-6 transition-all focus-within:border-[#00bc7d]/70">
                   <div className="flex items-center justify-between gap-2 mb-3">
-                    <span className="text-[11px] font-medium text-white/45">
+                    <span className="text-[11px] font-medium text-slate-600 dark:text-white/45">
                       Descreva como você gostaria de construir seu agente (clique nos destaques verdes para trocar a ferramenta):
                     </span>
                     <button
                       type="button"
                       data-testid="sales-toggle-edit-prompt-btn"
                       onClick={() => setIsEditingRawText((v) => !v)}
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium bg-white/10 hover:bg-white/15 text-white/80 transition cursor-pointer"
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium bg-white hover:bg-slate-100 border border-slate-200 dark:border-transparent dark:bg-white/10 dark:hover:bg-white/15 text-slate-700 dark:text-white/80 transition cursor-pointer shrink-0"
                     >
                       <Edit3 className="w-3 h-3" />
                       {isEditingRawText ? 'Ver Ferramentas Destacadas' : 'Editar Texto'}
@@ -606,12 +604,12 @@ export const AgentCreatorSalesPage: React.FC<AgentCreatorSalesPageProps> = ({
                       onChange={(e) => setPromptText(e.target.value)}
                       rows={4}
                       placeholder="Descreva como você gostaria do seu agente no WhatsApp..."
-                      className="w-full bg-[#0d1117]/70 border border-white/10 rounded-xl p-3.5 text-sm sm:text-base text-white placeholder:text-white/35 focus:outline-none focus:border-[#00bc7d] resize-none leading-relaxed"
+                      className="w-full bg-white dark:bg-[#0d1117]/70 border border-slate-200 dark:border-white/10 rounded-xl p-3.5 text-sm sm:text-base text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-white/35 focus:outline-none focus:border-[#00bc7d] resize-none leading-relaxed"
                     />
                   ) : (
                     <div
                       data-testid="sales-highlighted-prompt"
-                      className="min-h-[96px] text-sm sm:text-[17px] leading-relaxed text-white/95 font-normal select-text pr-4 sm:pr-12"
+                      className="min-h-[96px] text-sm sm:text-[17px] leading-relaxed text-slate-800 dark:text-white/95 font-normal select-text pr-4 sm:pr-12"
                     >
                       {promptSegments.map((seg, idx) => {
                         if (seg.type === 'chip' && seg.tool) {
@@ -629,8 +627,8 @@ export const AgentCreatorSalesPage: React.FC<AgentCreatorSalesPageProps> = ({
                               }
                               className={`inline-flex items-center gap-1.5 mx-1 my-0.5 px-2.5 py-0.5 rounded-md font-semibold text-white transition shadow-sm cursor-pointer ${
                                 isOpen
-                                  ? 'bg-[#00a870] ring-2 ring-white/80'
-                                  : 'bg-[#00bc7d] hover:bg-[#00a870]'
+                                  ? 'bg-emerald-700 ring-2 ring-emerald-700/40 dark:ring-white/80'
+                                  : 'bg-emerald-700 hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500'
                               }`}
                             >
                               <span>{seg.text}</span>
@@ -646,9 +644,9 @@ export const AgentCreatorSalesPage: React.FC<AgentCreatorSalesPageProps> = ({
                   )}
 
                   {/* Bottom Bar inside Prompt Box */}
-                  <div className="mt-4 pt-3 border-t border-white/10 flex flex-wrap items-center justify-between gap-3">
+                  <div className="mt-4 pt-3 border-t border-slate-200 dark:border-white/10 flex flex-wrap items-center justify-between gap-3">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="text-[11px] text-white/40 mr-1">
+                      <span className="text-[11px] text-slate-500 dark:text-white/40 mr-1">
                         Ferramentas detectadas:
                       </span>
                       {detectedTools.map((tool) => {
@@ -663,15 +661,15 @@ export const AgentCreatorSalesPage: React.FC<AgentCreatorSalesPageProps> = ({
                                 prev === tool.categoryId ? null : tool.categoryId,
                               )
                             }
-                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium transition cursor-pointer ${
+                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium transition cursor-pointer border ${
                               isOpen
-                                ? 'bg-[#00bc7d] text-white'
-                                : 'bg-white/10 hover:bg-white/15 text-white/85'
+                                ? 'bg-[#009966] dark:bg-[#00bc7d] text-white border-transparent'
+                                : 'bg-white hover:bg-slate-100 border-slate-200 text-slate-700 dark:border-transparent dark:bg-white/10 dark:hover:bg-white/15 dark:text-white/85'
                             }`}
                           >
-                            <span className="w-1.5 h-1.5 rounded-full bg-[#00bc7d]" />
+                            <span className={`w-1.5 h-1.5 rounded-full ${isOpen ? 'bg-white' : 'bg-[#00bc7d]'}`} />
                             <span>{tool.categoryTitle}:</span>
-                            <span className="font-bold text-[#00bc7d]">
+                            <span className={`font-bold ${isOpen ? 'text-white' : 'text-[#008c5e] dark:text-[#00bc7d]'}`}>
                               {tool.selectedOption.name}
                             </span>
                           </button>
@@ -683,7 +681,7 @@ export const AgentCreatorSalesPage: React.FC<AgentCreatorSalesPageProps> = ({
                       type="button"
                       data-testid="sales-create-and-connect-btn"
                       onClick={handleProceedToGoogleConnect}
-                      className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#00bc7d] hover:bg-[#00a870] text-white font-bold text-xs sm:text-sm shadow-lg shadow-[#00bc7d]/25 transition cursor-pointer"
+                      className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white font-bold text-xs sm:text-sm shadow-lg shadow-emerald-700/20 transition cursor-pointer"
                     >
                       <span>Criar e Conectar</span>
                       <ArrowRight className="w-4 h-4" />
@@ -694,19 +692,19 @@ export const AgentCreatorSalesPage: React.FC<AgentCreatorSalesPageProps> = ({
                   {activePopoverTool && (
                     <div
                       data-testid="sales-tool-switcher-popover"
-                      className="mt-3 sm:absolute sm:left-6 sm:bottom-16 z-30 w-full sm:w-80 rounded-2xl bg-[#1a2232] border border-white/15 shadow-2xl p-3.5 text-left"
+                      className="mt-3 sm:absolute sm:left-6 sm:bottom-16 z-30 w-full sm:w-80 rounded-2xl bg-white dark:bg-[#1a2232] border border-slate-200 dark:border-white/15 shadow-2xl p-3.5 text-left"
                     >
-                      <div className="flex items-center justify-between pb-2 mb-2 border-b border-white/10">
+                      <div className="flex items-center justify-between pb-2 mb-2 border-b border-slate-200 dark:border-white/10">
                         <div>
-                          <span className="text-xs font-bold text-white">
+                          <span className="text-xs font-bold text-slate-900 dark:text-white">
                             {activePopoverTool.categoryTitle}
                           </span>
-                          <span className="ml-1.5 text-[11px] text-white/45">— detectado</span>
+                          <span className="ml-1.5 text-[11px] text-slate-500 dark:text-white/45">— detectado</span>
                         </div>
                         <button
                           type="button"
                           onClick={() => setActivePopoverCategory(null)}
-                          className="text-xs text-white/50 hover:text-white px-1.5 cursor-pointer"
+                          className="text-xs text-slate-500 hover:text-slate-900 dark:text-white/50 dark:hover:text-white px-1.5 cursor-pointer"
                         >
                           ✕
                         </button>
@@ -725,32 +723,32 @@ export const AgentCreatorSalesPage: React.FC<AgentCreatorSalesPageProps> = ({
                               }
                               className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-left transition cursor-pointer ${
                                 isSelected
-                                  ? 'bg-[#00bc7d]/20 border border-[#00bc7d]/50 text-white'
-                                  : 'bg-white/5 hover:bg-white/10 border border-transparent text-white/80'
+                                  ? 'bg-emerald-50 dark:bg-[#00bc7d]/20 border border-emerald-300 dark:border-[#00bc7d]/50 text-slate-900 dark:text-white'
+                                  : 'bg-slate-50 hover:bg-slate-100 dark:bg-white/5 dark:hover:bg-white/10 border border-transparent text-slate-700 dark:text-white/80'
                               }`}
                             >
                               <div className="flex items-center gap-2.5 min-w-0">
                                 <span
                                   className={`w-2.5 h-2.5 rounded-full shrink-0 ${
-                                    isSelected ? 'bg-[#00bc7d]' : 'bg-white/25'
+                                    isSelected ? 'bg-[#00bc7d]' : 'bg-slate-300 dark:bg-white/25'
                                   }`}
                                 />
                                 <div className="min-w-0">
                                   <div className="text-xs font-semibold truncate">
                                     {option.name}
                                   </div>
-                                  <div className="text-[10px] text-white/50 truncate">
+                                  <div className="text-[10px] text-slate-500 dark:text-white/50 truncate">
                                     {option.description}
                                   </div>
                                 </div>
                               </div>
-                              {isSelected && <Check className="w-3.5 h-3.5 text-[#00bc7d] shrink-0" />}
+                              {isSelected && <Check className="w-3.5 h-3.5 text-[#009966] dark:text-[#00bc7d] shrink-0" />}
                             </button>
                           );
                         })}
                       </div>
 
-                      <div className="mt-2.5 pt-2 border-t border-white/10 text-[10px] text-white/40 text-center">
+                      <div className="mt-2.5 pt-2 border-t border-slate-200 dark:border-white/10 text-[10px] text-slate-500 dark:text-white/40 text-center">
                         Clique para alternar entre ferramentas
                       </div>
                     </div>
@@ -770,8 +768,8 @@ export const AgentCreatorSalesPage: React.FC<AgentCreatorSalesPageProps> = ({
                           onClick={() => handleSelectPreset(preset)}
                           className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold transition border cursor-pointer ${
                             isSelected
-                              ? 'bg-white/15 text-white border-[#00bc7d] shadow-sm'
-                              : 'bg-[#161c28]/90 hover:bg-white/10 text-white/75 border-white/10'
+                              ? 'bg-emerald-50 dark:bg-white/15 text-slate-900 dark:text-white border-[#009966] dark:border-[#00bc7d] shadow-sm'
+                              : 'bg-white hover:bg-slate-50 dark:bg-[#161c28]/90 dark:hover:bg-white/10 text-slate-700 dark:text-white/75 border-slate-200 dark:border-white/10'
                           }`}
                         >
                           {renderNicheIcon(preset.iconName, preset.colorHex)}
@@ -791,8 +789,8 @@ export const AgentCreatorSalesPage: React.FC<AgentCreatorSalesPageProps> = ({
                           onClick={() => handleSelectPreset(preset)}
                           className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold transition border cursor-pointer ${
                             isSelected
-                              ? 'bg-white/15 text-white border-[#00bc7d] shadow-sm'
-                              : 'bg-[#161c28]/90 hover:bg-white/10 text-white/75 border-white/10'
+                              ? 'bg-emerald-50 dark:bg-white/15 text-slate-900 dark:text-white border-[#009966] dark:border-[#00bc7d] shadow-sm'
+                              : 'bg-white hover:bg-slate-50 dark:bg-[#161c28]/90 dark:hover:bg-white/10 text-slate-700 dark:text-white/75 border-slate-200 dark:border-white/10'
                           }`}
                         >
                           {renderNicheIcon(preset.iconName, preset.colorHex)}
@@ -807,25 +805,25 @@ export const AgentCreatorSalesPage: React.FC<AgentCreatorSalesPageProps> = ({
               /* STEP 2: 1-Click Google Login & Instant Tenant Activation */
               <div data-testid="sales-google-connect-step" className="max-w-3xl mx-auto">
                 <div className="text-center mb-6">
-                  <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#00bc7d]/15 border border-[#00bc7d]/30 text-[#00bc7d] text-xs font-semibold mb-3">
+                  <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-50 dark:bg-[#00bc7d]/15 border border-emerald-200 dark:border-[#00bc7d]/30 text-[#008c5e] dark:text-[#00bc7d] text-xs font-semibold mb-3">
                     <CheckCircle2 className="w-3.5 h-3.5" />
                     Agente pronto para ser ativado no seu painel
                   </div>
-                  <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white">
-                    Conecte com o <span className="text-[#00bc7d]">Google</span> e ative agora
+                  <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white">
+                    Conecte com o <span className="text-[#009966] dark:text-[#00bc7d]">Google</span> e ative agora
                   </h2>
-                  <p className="text-xs sm:text-sm text-white/55 mt-1.5 max-w-xl mx-auto">
+                  <p className="text-xs sm:text-sm text-slate-600 dark:text-white/55 mt-1.5 max-w-xl mx-auto">
                     Seu ambiente exclusivo será provisionado automaticamente com o agente que você acabou de criar e 14 dias de teste grátis.
                   </p>
                 </div>
 
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
                   {/* Left: Configured Agent Summary */}
-                  <div className="lg:col-span-5 rounded-2xl bg-[#151c28] border border-white/10 p-5 flex flex-col justify-between gap-4">
+                  <div className="lg:col-span-5 rounded-2xl bg-slate-50 dark:bg-[#151c28] border border-slate-200 dark:border-white/10 p-5 flex flex-col justify-between gap-4">
                     <div>
                       <div className="flex items-center gap-3 mb-4">
                         <div
-                          className="w-14 h-14 rounded-2xl flex items-center justify-center border border-white/10 shrink-0"
+                          className="w-14 h-14 rounded-2xl flex items-center justify-center border border-slate-200 dark:border-white/10 shrink-0"
                           style={{ backgroundColor: `${activeMascotPreset.colorHex}20` }}
                         >
                           <AgentMascot
@@ -836,28 +834,28 @@ export const AgentCreatorSalesPage: React.FC<AgentCreatorSalesPageProps> = ({
                           />
                         </div>
                         <div className="min-w-0">
-                          <span className="text-[10px] font-semibold uppercase tracking-wider text-[#00bc7d]">
+                          <span className="text-[10px] font-semibold uppercase tracking-wider text-[#009966] dark:text-[#00bc7d]">
                             Seu Agente Personalizado
                           </span>
-                          <h3 className="text-sm font-bold text-white truncate">{agentName}</h3>
-                          <p className="text-xs text-white/55 truncate">{agentRole}</p>
+                          <h3 className="text-sm font-bold text-slate-900 dark:text-white truncate">{agentName}</h3>
+                          <p className="text-xs text-slate-600 dark:text-white/55 truncate">{agentRole}</p>
                         </div>
                       </div>
 
-                      <div className="rounded-xl bg-[#0d1117]/80 border border-white/10 p-3.5 text-xs text-white/75 leading-relaxed">
+                      <div className="rounded-xl bg-white dark:bg-[#0d1117]/80 border border-slate-200 dark:border-white/10 p-3.5 text-xs text-slate-700 dark:text-white/75 leading-relaxed">
                         <p className="line-clamp-3">{promptText}</p>
                       </div>
 
                       {detectedTools.length > 0 && (
                         <div className="mt-3.5">
-                          <div className="text-[10px] font-semibold uppercase tracking-wider text-white/40 mb-1.5">
+                          <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-white/40 mb-1.5">
                             Ferramentas vinculadas
                           </div>
                           <div className="flex flex-wrap gap-1.5">
                             {detectedTools.map((tool) => (
                               <span
                                 key={tool.categoryId}
-                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#00bc7d]/15 border border-[#00bc7d]/30 text-[11px] font-semibold text-[#5ee9b5]"
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 dark:bg-[#00bc7d]/15 border border-emerald-200 dark:border-[#00bc7d]/30 text-[11px] font-semibold text-[#008c5e] dark:text-[#5ee9b5]"
                               >
                                 <Check className="w-3 h-3" />
                                 {tool.selectedOption.name}
@@ -868,26 +866,26 @@ export const AgentCreatorSalesPage: React.FC<AgentCreatorSalesPageProps> = ({
                       )}
                     </div>
 
-                    <div className="pt-3 border-t border-white/10 space-y-1.5 text-[11px] text-white/60">
+                    <div className="pt-3 border-t border-slate-200 dark:border-white/10 space-y-1.5 text-[11px] text-slate-600 dark:text-white/60">
                       <div className="flex items-center gap-2">
-                        <ShieldCheck className="w-3.5 h-3.5 text-[#00bc7d] shrink-0" />
+                        <ShieldCheck className="w-3.5 h-3.5 text-[#009966] dark:text-[#00bc7d] shrink-0" />
                         <span>Ambiente isolado com licença Trial de 14 dias</span>
                       </div>
                       <div className="flex items-center gap-2">
-                        <Lock className="w-3.5 h-3.5 text-[#00bc7d] shrink-0" />
+                        <Lock className="w-3.5 h-3.5 text-[#009966] dark:text-[#00bc7d] shrink-0" />
                         <span>Acesso imediato ao QR Code do WhatsApp e CRM</span>
                       </div>
                     </div>
                   </div>
 
                   {/* Right: Google Login + Optional Details */}
-                  <div className="lg:col-span-7 rounded-2xl bg-[#161c28] border border-white/15 p-5 sm:p-6 flex flex-col justify-between gap-4 shadow-xl">
+                  <div className="lg:col-span-7 rounded-2xl bg-slate-50/70 dark:bg-[#161c28] border border-slate-200 dark:border-white/15 p-5 sm:p-6 flex flex-col justify-between gap-4 shadow-sm dark:shadow-xl">
                     <div className="space-y-4">
                       {/* Optional quick customization fields */}
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <div className="bg-[#0d1117]/80 border border-white/10 rounded-xl px-3 py-2.5 focus-within:border-[#00bc7d]/60">
-                          <label className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-white/50">
-                            <Building2 className="w-3 h-3 text-[#00bc7d]" />
+                        <div className="bg-white dark:bg-[#0d1117]/80 border border-slate-200 dark:border-white/10 rounded-xl px-3 py-2.5 focus-within:border-[#00bc7d]/60">
+                          <label className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-white/50">
+                            <Building2 className="w-3 h-3 text-[#009966] dark:text-[#00bc7d]" />
                             Nome da Empresa
                           </label>
                           <input
@@ -896,13 +894,13 @@ export const AgentCreatorSalesPage: React.FC<AgentCreatorSalesPageProps> = ({
                             value={companyName}
                             onChange={(e) => setCompanyName(e.target.value)}
                             placeholder="Ex: Pizzaria Bella Napoli"
-                            className="w-full mt-1 bg-transparent text-sm font-semibold text-white placeholder:text-white/30 focus:outline-none"
+                            className="w-full mt-1 bg-transparent text-sm font-semibold text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-white/30 focus:outline-none"
                           />
                         </div>
 
-                        <div className="bg-[#0d1117]/80 border border-white/10 rounded-xl px-3 py-2.5 focus-within:border-[#00bc7d]/60">
-                          <label className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-white/50">
-                            <Phone className="w-3 h-3 text-[#00bc7d]" />
+                        <div className="bg-white dark:bg-[#0d1117]/80 border border-slate-200 dark:border-white/10 rounded-xl px-3 py-2.5 focus-within:border-[#00bc7d]/60">
+                          <label className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-white/50">
+                            <Phone className="w-3 h-3 text-[#009966] dark:text-[#00bc7d]" />
                             WhatsApp (opcional)
                           </label>
                           <input
@@ -911,7 +909,7 @@ export const AgentCreatorSalesPage: React.FC<AgentCreatorSalesPageProps> = ({
                             value={ownerPhone}
                             onChange={(e) => setOwnerPhone(e.target.value)}
                             placeholder="(11) 99999-8888"
-                            className="w-full mt-1 bg-transparent text-sm font-semibold text-white placeholder:text-white/30 focus:outline-none"
+                            className="w-full mt-1 bg-transparent text-sm font-semibold text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-white/30 focus:outline-none"
                           />
                         </div>
                       </div>
@@ -919,18 +917,18 @@ export const AgentCreatorSalesPage: React.FC<AgentCreatorSalesPageProps> = ({
                       {/* Google Workspace Permissions Selector (Sheets, Drive & Apps Script) */}
                       <div
                         data-testid="sales-google-workspace-permissions"
-                        className="rounded-xl bg-[#0d1117]/85 border border-white/10 p-3.5 space-y-2.5"
+                        className="rounded-xl bg-white dark:bg-[#0d1117]/85 border border-slate-200 dark:border-white/10 p-3.5 space-y-2.5"
                       >
                         <div className="flex items-center justify-between gap-2">
                           <div>
-                            <p className="text-xs font-bold text-white">
+                            <p className="text-xs font-bold text-slate-900 dark:text-white">
                               Permissões Google Workspace (opcional)
                             </p>
-                            <p className="text-[11px] text-white/55">
+                            <p className="text-[11px] text-slate-600 dark:text-white/55">
                               Autorize criação e edição no seu Google Sheets, Drive e Apps Script ao entrar. Seu painel inicia limpo, sem dados fictícios.
                             </p>
                           </div>
-                          <span className="shrink-0 text-[10px] font-mono font-semibold px-2 py-0.5 rounded bg-[#00bc7d]/15 text-[#5ee9b5] border border-[#00bc7d]/30">
+                          <span className="shrink-0 text-[10px] font-mono font-semibold px-2 py-0.5 rounded bg-emerald-50 dark:bg-[#00bc7d]/15 text-[#008c5e] dark:text-[#5ee9b5] border border-emerald-200 dark:border-[#00bc7d]/30">
                             {selectedWorkspaceScopes.length}/{GOOGLE_WORKSPACE_CAPABILITIES.length}
                           </span>
                         </div>
@@ -943,19 +941,19 @@ export const AgentCreatorSalesPage: React.FC<AgentCreatorSalesPageProps> = ({
                                 data-testid={`sales-workspace-scope-${cap.id}`}
                                 className={`flex items-start gap-2.5 rounded-lg border px-2.5 py-2 text-left transition cursor-pointer ${
                                   checked
-                                    ? 'bg-[#00bc7d]/10 border-[#00bc7d]/35 text-white'
-                                    : 'bg-white/[0.03] border-white/10 text-white/70 hover:bg-white/[0.06]'
+                                    ? 'bg-emerald-50/70 dark:bg-[#00bc7d]/10 border-emerald-300 dark:border-[#00bc7d]/35 text-slate-900 dark:text-white'
+                                    : 'bg-slate-50/60 dark:bg-white/[0.03] border-slate-200 dark:border-white/10 text-slate-700 dark:text-white/70 hover:bg-slate-100 dark:hover:bg-white/[0.06]'
                                 }`}
                               >
                                 <input
                                   type="checkbox"
                                   checked={checked}
                                   onChange={() => toggleWorkspaceScope(cap.scope)}
-                                  className="mt-0.5 rounded border-white/30 bg-[#0d1117] text-[#00bc7d] focus:ring-[#00bc7d]"
+                                  className="mt-0.5 rounded border-slate-300 dark:border-white/30 bg-white dark:bg-[#0d1117] text-[#00bc7d] focus:ring-[#00bc7d]"
                                 />
                                 <span className="min-w-0 flex-1">
                                   <span className="block text-xs font-semibold">{cap.title}</span>
-                                  <span className="block text-[11px] text-white/55 leading-snug">
+                                  <span className="block text-[11px] text-slate-600 dark:text-white/55 leading-snug">
                                     {cap.description}
                                   </span>
                                 </span>
@@ -967,26 +965,26 @@ export const AgentCreatorSalesPage: React.FC<AgentCreatorSalesPageProps> = ({
 
                       {/* Signed-in Google User Preview */}
                       {user && (
-                        <div className="flex items-center gap-3 rounded-xl bg-[#00bc7d]/10 border border-[#00bc7d]/30 px-3.5 py-2.5">
+                        <div className="flex items-center gap-3 rounded-xl bg-emerald-50 dark:bg-[#00bc7d]/10 border border-emerald-200 dark:border-[#00bc7d]/30 px-3.5 py-2.5">
                           {user.photoURL ? (
                             <img
                               src={user.photoURL}
                               alt={user.displayName || 'Conta Google'}
                               referrerPolicy="no-referrer"
-                              className="w-9 h-9 rounded-full border border-[#00bc7d]/50 object-cover"
+                              className="w-9 h-9 rounded-full border border-emerald-300 dark:border-[#00bc7d]/50 object-cover"
                             />
                           ) : (
-                            <div className="w-9 h-9 rounded-full bg-[#00bc7d]/25 text-[#00bc7d] flex items-center justify-center font-bold text-sm">
+                            <div className="w-9 h-9 rounded-full bg-emerald-100 dark:bg-[#00bc7d]/25 text-[#008c5e] dark:text-[#00bc7d] flex items-center justify-center font-bold text-sm">
                               {(user.displayName || user.email || 'G')[0].toUpperCase()}
                             </div>
                           )}
                           <div className="min-w-0 flex-1">
-                            <p className="text-xs font-bold text-white truncate">
+                            <p className="text-xs font-bold text-slate-900 dark:text-white truncate">
                               Conectado como {user.displayName || user.email}
                             </p>
-                            <p className="text-[11px] text-white/60 truncate">{user.email}</p>
+                            <p className="text-[11px] text-slate-600 dark:text-white/60 truncate">{user.email}</p>
                           </div>
-                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#00bc7d]/20 text-[#5ee9b5]">
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-[#00bc7d]/20 text-[#008c5e] dark:text-[#5ee9b5]">
                             {hasWorkspaceAuth ? 'Workspace ativo' : 'Google ativo'}
                           </span>
                         </div>
@@ -998,7 +996,7 @@ export const AgentCreatorSalesPage: React.FC<AgentCreatorSalesPageProps> = ({
                         data-testid="sales-google-connect-btn"
                         disabled={signingIn || submitting}
                         onClick={() => void handleGoogleConnectClick()}
-                        className="w-full py-3.5 px-5 rounded-xl bg-white hover:bg-[#f8f9fa] active:scale-[0.99] text-[#1f1f1f] border border-[#747775]/40 font-semibold text-sm shadow-lg transition flex items-center justify-center gap-3 cursor-pointer disabled:opacity-60"
+                        className="w-full py-3.5 px-5 rounded-xl bg-white hover:bg-[#f8f9fa] active:scale-[0.99] text-[#1f1f1f] border border-slate-300 dark:border-[#747775]/40 font-semibold text-sm shadow-sm dark:shadow-lg transition flex items-center justify-center gap-3 cursor-pointer disabled:opacity-60"
                       >
                         {signingIn || submitting ? (
                           <>
@@ -1049,19 +1047,19 @@ export const AgentCreatorSalesPage: React.FC<AgentCreatorSalesPageProps> = ({
                       {(errorMsg || authError) && (
                         <div
                           data-testid="sales-error-banner"
-                          className="rounded-xl bg-rose-500/15 border border-rose-500/35 px-3.5 py-2.5 text-xs text-rose-200"
+                          className="rounded-xl bg-rose-50 dark:bg-rose-500/15 border border-rose-200 dark:border-rose-500/35 px-3.5 py-2.5 text-xs text-rose-700 dark:text-rose-200"
                         >
                           {errorMsg || authError}
                         </div>
                       )}
 
                       {/* Collapsible Secondary Email Fallback */}
-                      <div className="pt-2 border-t border-white/10">
+                      <div className="pt-2 border-t border-slate-200 dark:border-white/10">
                         <button
                           type="button"
                           data-testid="sales-email-fallback-toggle"
                           onClick={() => setShowEmailFallback((v) => !v)}
-                          className="w-full flex items-center justify-between text-xs font-medium text-white/55 hover:text-white/85 transition cursor-pointer py-1"
+                          className="w-full flex items-center justify-between text-xs font-medium text-slate-600 hover:text-slate-900 dark:text-white/55 dark:hover:text-white/85 transition cursor-pointer py-1"
                         >
                           <span>Prefere criar sem popup do Google? Continuar com e-mail</span>
                           {showEmailFallback ? (
@@ -1078,9 +1076,9 @@ export const AgentCreatorSalesPage: React.FC<AgentCreatorSalesPageProps> = ({
                             className="mt-3 space-y-2.5"
                           >
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                              <div className="bg-[#0d1117]/80 border border-white/10 rounded-xl px-3 py-2 focus-within:border-[#00bc7d]/60">
-                                <label className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-white/45">
-                                  <User className="w-3 h-3 text-[#00bc7d]" />
+                              <div className="bg-white dark:bg-[#0d1117]/80 border border-slate-200 dark:border-white/10 rounded-xl px-3 py-2 focus-within:border-[#00bc7d]/60">
+                                <label className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-white/45">
+                                  <User className="w-3 h-3 text-[#009966] dark:text-[#00bc7d]" />
                                   Seu Nome
                                 </label>
                                 <input
@@ -1090,12 +1088,12 @@ export const AgentCreatorSalesPage: React.FC<AgentCreatorSalesPageProps> = ({
                                   value={fallbackOwnerName}
                                   onChange={(e) => setFallbackOwnerName(e.target.value)}
                                   placeholder="Ex: Maria Clara"
-                                  className="w-full mt-0.5 bg-transparent text-xs sm:text-sm text-white placeholder:text-white/30 focus:outline-none"
+                                  className="w-full mt-0.5 bg-transparent text-xs sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-white/30 focus:outline-none"
                                 />
                               </div>
-                              <div className="bg-[#0d1117]/80 border border-white/10 rounded-xl px-3 py-2 focus-within:border-[#00bc7d]/60">
-                                <label className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-white/45">
-                                  <Mail className="w-3 h-3 text-[#00bc7d]" />
+                              <div className="bg-white dark:bg-[#0d1117]/80 border border-slate-200 dark:border-white/10 rounded-xl px-3 py-2 focus-within:border-[#00bc7d]/60">
+                                <label className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-white/45">
+                                  <Mail className="w-3 h-3 text-[#009966] dark:text-[#00bc7d]" />
                                   Seu E-mail
                                 </label>
                                 <input
@@ -1105,7 +1103,7 @@ export const AgentCreatorSalesPage: React.FC<AgentCreatorSalesPageProps> = ({
                                   value={fallbackOwnerEmail}
                                   onChange={(e) => setFallbackOwnerEmail(e.target.value)}
                                   placeholder="voce@empresa.com.br"
-                                  className="w-full mt-0.5 bg-transparent text-xs sm:text-sm text-white placeholder:text-white/30 focus:outline-none"
+                                  className="w-full mt-0.5 bg-transparent text-xs sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-white/30 focus:outline-none"
                                 />
                               </div>
                             </div>
@@ -1113,7 +1111,7 @@ export const AgentCreatorSalesPage: React.FC<AgentCreatorSalesPageProps> = ({
                               type="submit"
                               data-testid="sales-fallback-submit-btn"
                               disabled={submitting}
-                              className="w-full py-2.5 px-4 rounded-xl bg-[#00bc7d] hover:bg-[#00a870] text-white font-bold text-xs sm:text-sm transition flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+                              className="w-full py-2.5 px-4 rounded-xl bg-[#009966] hover:bg-[#007a52] dark:bg-[#00bc7d] dark:hover:bg-[#00a870] text-white font-bold text-xs sm:text-sm transition flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
                             >
                               {submitting ? (
                                 <>
@@ -1132,7 +1130,7 @@ export const AgentCreatorSalesPage: React.FC<AgentCreatorSalesPageProps> = ({
                       </div>
                     </div>
 
-                    <p className="text-[11px] text-white/40 text-center">
+                    <p className="text-[11px] text-slate-500 dark:text-white/40 text-center">
                       Ao ativar, seu painel já abre com o agente configurado e nossa equipe acompanha a ativação do seu ambiente.
                     </p>
                   </div>

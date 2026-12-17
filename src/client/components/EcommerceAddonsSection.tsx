@@ -90,20 +90,20 @@ export function EcommerceAddonsSection({
   return (
     <section
       id="ecommerce-addons"
-      className="scroll-mt-16 bg-slate-50/70 border-b border-slate-200/80 py-16 lg:py-24"
+      className="scroll-mt-16 bg-slate-50/70 dark:bg-slate-900/50 border-b border-slate-200/80 dark:border-slate-800 py-16 lg:py-24"
     >
       <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 space-y-14">
         {/* Section Heading */}
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-6">
           <div className="max-w-3xl space-y-2.5">
-            <p className="inline-flex items-center gap-2 text-xs font-semibold text-emerald-700">
+            <p className="inline-flex items-center gap-2 text-xs font-semibold text-emerald-700 dark:text-emerald-400">
               <Layers className="w-4 h-4 shrink-0" />
               <span>Add-ons Modulares · Estoque Externo, Similares &amp; Alçada</span>
             </p>
-            <h2 className="text-3xl sm:text-4xl font-bold tracking-tight text-slate-950 [text-wrap:balance]">
+            <h2 className="text-3xl sm:text-4xl font-bold tracking-tight text-slate-950 dark:text-white [text-wrap:balance]">
               Conecte o estoque do seu servidor ou outra plataforma e venda até o que zerou
             </h2>
-            <p className="text-base text-slate-600 leading-relaxed">
+            <p className="text-base text-slate-600 dark:text-slate-300 leading-relaxed">
               Ative apenas os módulos que fazem diferença na sua operação: consulte estoque já
               estruturado fora do ZapSaaSPro, ofereça itens disponíveis e similares automaticamente
               e só libere sob encomenda após aprovar orçamento com fornecedores ou aval do gerente.
@@ -112,8 +112,8 @@ export function EcommerceAddonsSection({
 
           <div className="flex items-center gap-3 shrink-0">
             <MascotDuo size={44} />
-            <div className="text-xs text-slate-600 leading-snug">
-              <p className="font-semibold text-slate-900">Verdinho &amp; Laranjinha</p>
+            <div className="text-xs text-slate-600 dark:text-slate-400 leading-snug">
+              <p className="font-semibold text-slate-900 dark:text-slate-100">Verdinho &amp; Laranjinha</p>
               <p>Consultam estoque antes de prometer</p>
             </div>
           </div>
@@ -121,7 +121,7 @@ export function EcommerceAddonsSection({
 
         {/* Part A: Selectable E-commerce Add-ons Catalog + Live Summary */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-          <div className="lg:col-span-8 bg-white border border-slate-200 rounded-2xl divide-y divide-slate-200/80 overflow-hidden">
+          <div className="lg:col-span-8 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl divide-y divide-slate-200/80 dark:divide-slate-800 overflow-hidden">
             {ECOMMERCE_ADDONS.map((addon) => {
               const isSelected = selectedAddons.includes(addon.id);
               const displayedPrice =
@@ -133,46 +133,48 @@ export function EcommerceAddonsSection({
                 <div
                   key={addon.id}
                   className={`p-5 sm:p-6 transition-colors ${
-                    isSelected ? 'bg-emerald-50/45' : 'bg-white hover:bg-slate-50/70'
+                    isSelected
+                      ? 'bg-emerald-50/45 dark:bg-emerald-950/35'
+                      : 'bg-white dark:bg-slate-900 hover:bg-slate-50/70 dark:hover:bg-slate-800/50'
                   }`}
                 >
                   <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
                     <div className="space-y-2.5 flex-1">
-                      <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
-                        <span className="font-semibold text-emerald-700">{addon.category}</span>
+                      <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+                        <span className="font-semibold text-emerald-700 dark:text-emerald-400">{addon.category}</span>
                         <span aria-hidden="true">·</span>
                         <span>{addon.recommendedFor}</span>
                       </div>
 
                       <div>
-                        <h3 className="text-base sm:text-lg font-bold text-slate-950">
+                        <h3 className="text-base sm:text-lg font-bold text-slate-950 dark:text-white">
                           {addon.name}
                         </h3>
-                        <p className="text-sm text-slate-600 mt-1 leading-relaxed">
+                        <p className="text-sm text-slate-600 dark:text-slate-300 mt-1 leading-relaxed">
                           {addon.description}
                         </p>
                       </div>
 
-                      <ul className="space-y-1.5 pt-1 text-xs sm:text-sm text-slate-700">
+                      <ul className="space-y-1.5 pt-1 text-xs sm:text-sm text-slate-700 dark:text-slate-300">
                         {addon.capabilities.map((cap) => (
                           <li key={cap} className="flex items-start gap-2">
-                            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                            <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
                             <span>{cap}</span>
                           </li>
                         ))}
                       </ul>
                     </div>
 
-                    <div className="sm:w-44 shrink-0 flex sm:flex-col items-center sm:items-end justify-between gap-3 pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-100">
+                    <div className="sm:w-44 shrink-0 flex sm:flex-col items-center sm:items-end justify-between gap-3 pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-100 dark:border-slate-800">
                       <div className="sm:text-right">
                         {billingCycle === 'annual' && (
-                          <p className="text-[11px] text-slate-400 line-through font-mono tabular-nums">
+                          <p className="text-[11px] text-slate-400 dark:text-slate-500 line-through font-mono tabular-nums">
                             +{formatBRL(addon.monthlyPriceBRL)}/mês
                           </p>
                         )}
-                        <p className="text-lg font-extrabold text-slate-950 font-mono tabular-nums">
+                        <p className="text-lg font-extrabold text-slate-950 dark:text-white font-mono tabular-nums">
                           +{formatBRL(displayedPrice)}
-                          <span className="text-xs font-normal text-slate-500">/mês</span>
+                          <span className="text-xs font-normal text-slate-500 dark:text-slate-400">/mês</span>
                         </p>
                       </div>
 
@@ -184,7 +186,7 @@ export function EcommerceAddonsSection({
                         className={`inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                           isSelected
                             ? 'bg-emerald-600 text-white hover:bg-emerald-700'
-                            : 'bg-white text-slate-800 border border-slate-300 hover:border-emerald-600 hover:text-emerald-700'
+                            : 'bg-white dark:bg-slate-950 text-slate-800 dark:text-slate-200 border border-slate-300 dark:border-slate-700 hover:border-emerald-600 dark:hover:border-emerald-500 hover:text-emerald-700 dark:hover:text-emerald-400'
                         }`}
                       >
                         {isSelected ? (
@@ -204,18 +206,18 @@ export function EcommerceAddonsSection({
           </div>
 
           {/* Sticky Selection Summary */}
-          <aside className="lg:col-span-4 lg:sticky lg:top-24 bg-white border border-slate-200 rounded-2xl p-6 space-y-5">
+          <aside className="lg:col-span-4 lg:sticky lg:top-24 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 space-y-5">
             <div className="space-y-1">
-              <p className="text-xs font-semibold text-emerald-700">Composição sob medida</p>
-              <h3 className="text-lg font-bold text-slate-950">Add-ons da sua operação</h3>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">Composição sob medida</p>
+              <h3 className="text-lg font-bold text-slate-950 dark:text-white">Add-ons da sua operação</h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
                 Todos podem ser ativados ou pausados depois direto no painel da loja.
               </p>
             </div>
 
-            <div className="border-y border-slate-200 py-4 space-y-2.5">
+            <div className="border-y border-slate-200 dark:border-slate-800 py-4 space-y-2.5">
               {addonsSummary.count === 0 ? (
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-slate-500 dark:text-slate-400">
                   Nenhum add-on selecionado. Selecione ao lado os módulos de estoque externo,
                   similares ou alçada que sua empresa precisa.
                 </p>
@@ -228,10 +230,10 @@ export function EcommerceAddonsSection({
                   return (
                     <div
                       key={addon.id}
-                      className="flex items-start justify-between gap-3 text-xs text-slate-700"
+                      className="flex items-start justify-between gap-3 text-xs text-slate-700 dark:text-slate-300"
                     >
                       <span className="leading-snug">{addon.name}</span>
-                      <span className="font-mono tabular-nums font-semibold text-slate-900 shrink-0">
+                      <span className="font-mono tabular-nums font-semibold text-slate-900 dark:text-white shrink-0">
                         +{formatBRL(unitPrice)}
                       </span>
                     </div>
@@ -241,18 +243,18 @@ export function EcommerceAddonsSection({
             </div>
 
             <div className="space-y-1.5">
-              <p className="text-xs font-medium text-slate-600">
+              <p className="text-xs font-medium text-slate-600 dark:text-slate-300">
                 Total de add-ons ({addonsSummary.count}{' '}
                 {addonsSummary.count === 1 ? 'módulo' : 'módulos'})
               </p>
               <p
                 data-testid="ecommerce-addons-total"
-                className="text-2xl font-extrabold tracking-tight text-slate-950 font-mono tabular-nums"
+                className="text-2xl font-extrabold tracking-tight text-slate-950 dark:text-white font-mono tabular-nums"
               >
                 +{formatBRL(addonsSummary.effectiveTotal)}
-                <span className="text-xs font-normal tracking-normal text-slate-500"> /mês</span>
+                <span className="text-xs font-normal tracking-normal text-slate-500 dark:text-slate-400"> /mês</span>
               </p>
-              <p className="text-[11px] text-slate-500">
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
                 {billingCycle === 'annual'
                   ? 'Valores já com 20% de desconto do ciclo anual (sem comissão sobre vendas).'
                   : 'Cobrança mensal flexível sem comissão sobre pedidos fechados.'}

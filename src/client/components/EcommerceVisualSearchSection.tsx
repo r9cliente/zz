@@ -337,21 +337,21 @@ export function EcommerceVisualSearchSection({
     <section
       id="ecommerce-busca-foto"
       data-testid="ecommerce-visual-search-section"
-      className="scroll-mt-16 bg-white border-b border-slate-200/80 py-16 lg:py-24"
+      className="scroll-mt-16 bg-white dark:bg-[#090e1a] border-b border-slate-200/80 dark:border-slate-800 py-16 lg:py-24"
     >
       <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
         {/* Section Heading */}
         <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
           <div className="max-w-3xl space-y-2.5">
-            <p className="inline-flex items-center gap-2 text-xs font-semibold text-emerald-700">
+            <p className="inline-flex items-center gap-2 text-xs font-semibold text-emerald-700 dark:text-emerald-400">
               <ScanSearch className="w-4 h-4 shrink-0" />
               <span>Busca Visual por Foto com IA · OCR de Etiqueta · Estoque Real</span>
             </p>
-            <h2 className="text-3xl sm:text-4xl font-bold tracking-tight text-slate-950 [text-wrap:balance]">
+            <h2 className="text-3xl sm:text-4xl font-bold tracking-tight text-slate-950 dark:text-white [text-wrap:balance]">
               Cliente mandou só uma foto perguntando “vocês têm esse produto?” A IA identifica e
               vende na hora
             </h2>
-            <p className="text-base text-slate-600 leading-relaxed">
+            <p className="text-base text-slate-600 dark:text-slate-300 leading-relaxed">
               Sem vendedor perdendo 15 minutos caçando referência no catálogo. O agente lê a foto ou
               print recebido no WhatsApp, extrai cor, material, modelo e código de etiqueta, cruza
               com o estoque externo e oferece pronta entrega, similares visuais ou encomenda sob
@@ -366,7 +366,7 @@ export function EcommerceVisualSearchSection({
             className={`shrink-0 inline-flex items-center justify-center gap-2 px-4 py-3 text-xs font-semibold rounded-xl border transition-colors cursor-pointer whitespace-nowrap ${
               isAddonSelected
                 ? 'bg-emerald-600 text-white border-emerald-600 hover:bg-emerald-700'
-                : 'bg-slate-950 text-white border-slate-950 hover:bg-slate-800'
+                : 'bg-slate-950 dark:bg-slate-800 text-white border-slate-950 dark:border-slate-700 hover:bg-slate-800 dark:hover:bg-slate-700'
             }`}
           >
             {isAddonSelected ? (
@@ -409,11 +409,11 @@ export function EcommerceVisualSearchSection({
           ].map((stage) => (
             <div
               key={stage.step}
-              className="rounded-xl bg-slate-50 border border-slate-200 p-4 space-y-1"
+              className="rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 space-y-1"
             >
-              <p className="text-[11px] font-mono font-semibold text-emerald-700">{stage.step}</p>
-              <h3 className="text-sm font-bold text-slate-950">{stage.title}</h3>
-              <p className="text-xs text-slate-600 leading-relaxed">{stage.desc}</p>
+              <p className="text-[11px] font-mono font-semibold text-emerald-700 dark:text-emerald-400">{stage.step}</p>
+              <h3 className="text-sm font-bold text-slate-950 dark:text-white">{stage.title}</h3>
+              <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">{stage.desc}</p>
             </div>
           ))}
         </div>
@@ -423,15 +423,15 @@ export function EcommerceVisualSearchSection({
           {/* LEFT: Upload real photo OR pick instant sample scenarios */}
           <div className="lg:col-span-5 space-y-5">
             {/* Real Photo Upload Card */}
-            <div className="rounded-2xl bg-slate-50 border border-slate-200 p-5 space-y-4">
+            <div className="rounded-2xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 space-y-4">
               <div className="space-y-1">
-                <p className="text-xs font-semibold text-emerald-700">
+                <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
                   Teste real com Visão Computacional IA
                 </p>
-                <h3 className="text-base font-bold text-slate-950">
+                <h3 className="text-base font-bold text-slate-950 dark:text-white">
                   Envie uma foto de produto agora
                 </h3>
-                <p className="text-xs text-slate-600">
+                <p className="text-xs text-slate-600 dark:text-slate-300">
                   Suba qualquer foto do computador ou celular para testar a identificação real via
                   Gemini Vision no servidor.
                 </p>
@@ -440,7 +440,7 @@ export function EcommerceVisualSearchSection({
               <div className="space-y-2">
                 <label
                   htmlFor="visual-customer-note"
-                  className="block text-[11px] font-medium text-slate-700"
+                  className="block text-[11px] font-medium text-slate-700 dark:text-slate-300"
                 >
                   Legenda opcional do cliente no WhatsApp
                 </label>
@@ -450,7 +450,7 @@ export function EcommerceVisualSearchSection({
                   value={customerNote}
                   onChange={(e) => setCustomerNote(e.target.value)}
                   placeholder="Ex: Vocês têm esse modelo no tamanho M ou parecido?"
-                  className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  className="w-full px-3 py-2 text-xs bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                 />
               </div>
 
@@ -463,8 +463,8 @@ export function EcommerceVisualSearchSection({
                 onDrop={handleDrop}
                 className={`rounded-xl border-2 border-dashed p-5 text-center transition-colors ${
                   isDragOver
-                    ? 'border-emerald-600 bg-emerald-50/70'
-                    : 'border-slate-300 bg-white hover:border-emerald-500'
+                    ? 'border-emerald-600 bg-emerald-50/70 dark:bg-emerald-950/50'
+                    : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 hover:border-emerald-500'
                 }`}
               >
                 <input
@@ -481,21 +481,21 @@ export function EcommerceVisualSearchSection({
                     <img
                       src={uploadedPreviewUrl}
                       alt={uploadedFileName || 'Foto enviada para análise'}
-                      className="w-28 h-28 object-cover rounded-xl mx-auto border border-slate-200"
+                      className="w-28 h-28 object-cover rounded-xl mx-auto border border-slate-200 dark:border-slate-700"
                     />
-                    <p className="text-xs font-medium text-slate-700 truncate">
+                    <p className="text-xs font-medium text-slate-700 dark:text-slate-300 truncate">
                       {uploadedFileName}
                     </p>
                   </div>
                 ) : (
                   <div className="space-y-2">
-                    <div className="w-11 h-11 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 flex items-center justify-center mx-auto">
+                    <div className="w-11 h-11 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800/80 text-emerald-700 dark:text-emerald-400 flex items-center justify-center mx-auto">
                       <ImagePlus className="w-5 h-5" />
                     </div>
-                    <p className="text-xs font-semibold text-slate-900">
+                    <p className="text-xs font-semibold text-slate-900 dark:text-white">
                       Arraste uma foto aqui ou clique para escolher
                     </p>
-                    <p className="text-[11px] text-slate-500">
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
                       JPG, PNG ou WebP · redimensionamento automático seguro
                     </p>
                   </div>
@@ -526,22 +526,22 @@ export function EcommerceVisualSearchSection({
                 <div
                   data-testid="visual-search-error"
                   role="alert"
-                  className="p-3.5 rounded-xl bg-amber-50 border border-amber-300 text-xs text-amber-950 flex items-start gap-2.5"
+                  className="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-700/70 text-xs text-amber-950 dark:text-amber-200 flex items-start gap-2.5"
                 >
-                  <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                  <AlertTriangle className="w-4 h-4 text-amber-700 dark:text-amber-400 shrink-0 mt-0.5" />
                   <p className="leading-relaxed">{analysisError}</p>
                 </div>
               )}
             </div>
 
             {/* Instant Sample Customer Photo Cases */}
-            <div className="rounded-2xl bg-white border border-slate-200 p-5 space-y-3.5">
+            <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 space-y-3.5">
               <div className="flex items-center justify-between gap-2">
                 <div>
-                  <p className="text-xs font-semibold text-slate-900">
+                  <p className="text-xs font-semibold text-slate-900 dark:text-white">
                     Ou teste 4 casos reais de fotos de clientes
                   </p>
-                  <p className="text-[11px] text-slate-500">
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
                     Veja como a IA decide em estoque, ruptura, etiqueta OCR e foto escura
                   </p>
                 </div>
@@ -558,18 +558,18 @@ export function EcommerceVisualSearchSection({
                       onClick={() => handleSelectDemoCase(demo.id)}
                       className={`w-full text-left p-2.5 rounded-xl border transition-colors cursor-pointer flex items-center gap-3.5 ${
                         selected
-                          ? 'bg-emerald-50/75 border-emerald-500 shadow-2xs'
-                          : 'bg-slate-50/60 border-slate-200 hover:border-slate-300'
+                          ? 'bg-emerald-50/75 dark:bg-emerald-950/50 border-emerald-500 shadow-2xs'
+                          : 'bg-slate-50/60 dark:bg-slate-950 border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
                       }`}
                     >
-                      <div className="w-12 h-12 shrink-0 rounded-lg overflow-hidden border border-slate-200/80">
+                      <div className="w-12 h-12 shrink-0 rounded-lg overflow-hidden border border-slate-200/80 dark:border-slate-700">
                         <SamplePhotoThumb kind={demo.previewKind} />
                       </div>
                       <div className="min-w-0 flex-1 space-y-0.5">
-                        <p className="text-xs font-bold text-slate-950 leading-snug">
+                        <p className="text-xs font-bold text-slate-950 dark:text-white leading-snug">
                           {demo.shortTitle}
                         </p>
-                        <p className="text-[11px] font-medium text-emerald-700 leading-snug">
+                        <p className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400 leading-snug">
                           {demo.scenarioTag}
                         </p>
                       </div>

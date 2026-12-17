@@ -11,7 +11,7 @@ import {
   validateTunnelSubdomain,
 } from './licenseTunnel';
 
-test('validateTunnelSubdomain accepts valid public FQDNs and blocks unsafe/local inputs', () => {
+test('validateTunnelSubdomain accepts valid public FQDNs and returns specific friendly errors', () => {
   assert.deepEqual(validateTunnelSubdomain('licencas.minhaempresa.com.br'), {
     valid: true,
     hostname: 'licencas.minhaempresa.com.br',
@@ -20,14 +20,58 @@ test('validateTunnelSubdomain accepts valid public FQDNs and blocks unsafe/local
     valid: true,
     hostname: 'licencas.empresa.io',
   });
-  assert.equal(validateTunnelSubdomain('localhost').valid, false);
-  assert.equal(validateTunnelSubdomain('api.empresa.local').valid, false);
-  assert.equal(validateTunnelSubdomain('192.168.1.50').valid, false);
-  assert.equal(validateTunnelSubdomain('licencas.empresa.com/api').valid, false);
+
+  const localRes = validateTunnelSubdomain('localhost');
+  assert.equal(localRes.valid, false);
+  if (!localRes.valid) assert.equal(localRes.code, 'local_domain');
+
+  const dotLocal = validateTunnelSubdomain('api.empresa.local');
+  assert.equal(dotLocal.valid, false);
+  if (!dotLocal.valid) assert.equal(dotLocal.code, 'local_domain');
+
+  const ipRes = validateTunnelSubdomain('192.168.1.50');
+  assert.equal(ipRes.valid, false);
+  if (!ipRes.valid) assert.equal(ipRes.code, 'ipv4');
+
+  const pathRes = validateTunnelSubdomain('licencas.empresa.com/api');
+  assert.equal(pathRes.valid, false);
+  if (!pathRes.valid) assert.equal(pathRes.code, 'path_or_query');
+
+  const portRes = validateTunnelSubdomain('licencas.empresa.com:3090');
+  assert.equal(portRes.valid, false);
+  if (!portRes.valid) {
+    assert.equal(portRes.code, 'port_or_ipv6');
+    assert.ok(portRes.error.includes(':3090'));
+  }
+
+  const wildcardRes = validateTunnelSubdomain('*.empresa.com.br');
+  assert.equal(wildcardRes.valid, false);
+  if (!wildcardRes.valid) assert.equal(wildcardRes.code, 'wildcard');
+
+  const accentRes = validateTunnelSubdomain('licenças.empresa.com.br');
+  assert.equal(accentRes.valid, false);
+  if (!accentRes.valid) assert.equal(accentRes.code, 'invalid_chars');
+
+  const dotsRes = validateTunnelSubdomain('licencas..empresa.com.br');
+  assert.equal(dotsRes.valid, false);
+  if (!dotsRes.valid) assert.equal(dotsRes.code, 'invalid_dots');
+
+  const hyphenRes = validateTunnelSubdomain('-licencas.empresa.com.br');
+  assert.equal(hyphenRes.valid, false);
+  if (!hyphenRes.valid) assert.equal(hyphenRes.code, 'invalid_hyphen');
+
+  const missingTld = validateTunnelSubdomain('licencas');
+  assert.equal(missingTld.valid, false);
+  if (!missingTld.valid) assert.equal(missingTld.code, 'missing_tld');
+
+  const numericTld = validateTunnelSubdomain('licencas.empresa.123');
+  assert.equal(numericTld.valid, false);
+  if (!numericTld.valid) assert.equal(numericTld.code, 'invalid_tld');
+
   assert.equal(validateTunnelSubdomain('licencas.empresa.com;rm -rf /').valid, false);
 });
 
-test('evaluateLicenseTunnelSubdomainField flags required, invalid, apex warning, normalization, and valid subdomains', () => {
+test('evaluateLicenseTunnelSubdomainField computes real-time states, smart suggestions, and live checks', () => {
   const emptyDisabled = evaluateLicenseTunnelSubdomainField('', {
     enabled: false,
     tunnelAuthMode: 'token',
@@ -51,13 +95,42 @@ test('evaluateLicenseTunnelSubdomainField flags required, invalid, apex warning,
     tunnelAuthMode: 'token',
   });
   assert.equal(invalidLocal.state, 'invalid');
+  assert.equal(invalidLocal.suggestedFix, null);
+
+  const portAndPath = evaluateLicenseTunnelSubdomainField(
+    'https://licencas.minhaempresa.com.br:3090/health',
+    { enabled: true, tunnelAuthMode: 'token' },
+  );
+  assert.equal(portAndPath.state, 'invalid');
+  assert.equal(portAndPath.suggestedFix, 'licencas.minhaempresa.com.br');
+
+  const accented = evaluateLicenseTunnelSubdomainField('licenças.suaempresa.com.br', {
+    enabled: true,
+    tunnelAuthMode: 'token',
+  });
+  assert.equal(accented.state, 'invalid');
+  assert.equal(accented.suggestedFix, 'licencas.suaempresa.com.br');
+
+  const wildcard = evaluateLicenseTunnelSubdomainField('*.suaempresa.com.br', {
+    enabled: true,
+    tunnelAuthMode: 'token',
+  });
+  assert.equal(wildcard.state, 'invalid');
+  assert.equal(wildcard.suggestedFix, 'licencas.suaempresa.com.br');
 
   const apexBr = evaluateLicenseTunnelSubdomainField('suaempresa.com.br', {
     enabled: true,
     tunnelAuthMode: 'token',
   });
   assert.equal(apexBr.state, 'warning');
+  assert.equal(apexBr.suggestedFix, 'licencas.suaempresa.com.br');
   assert.ok(apexBr.message?.includes('licencas.suaempresa.com.br'));
+
+  const tryCfWarning = evaluateLicenseTunnelSubdomainField('demo-abc.trycloudflare.com', {
+    enabled: true,
+    tunnelAuthMode: 'token',
+  });
+  assert.equal(tryCfWarning.state, 'warning');
 
   const normalized = evaluateLicenseTunnelSubdomainField('https://LICENCAS.SuaEmpresa.com.br/', {
     enabled: true,
@@ -66,6 +139,7 @@ test('evaluateLicenseTunnelSubdomainField flags required, invalid, apex warning,
   assert.equal(normalized.state, 'valid');
   assert.equal(normalized.wasNormalized, true);
   assert.equal(normalized.normalizedHostname, 'licencas.suaempresa.com.br');
+  assert.equal(normalized.checks.every((c) => c.passed), true);
 });
 
 test('isRouteAllowedInLicenseOnlyMode permits only license verification and health endpoints', () => {

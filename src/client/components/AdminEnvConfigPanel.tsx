@@ -25,6 +25,7 @@ import {
   type EnvVarCategoryId,
   type EnvVarPublicItem,
 } from '../../shared/envConfig';
+import { evaluateLicenseTunnelSubdomainField } from '../../shared/licenseTunnel';
 import {
   deleteAdminEnvVarApi,
   fetchAdminEnvVarsApi,
@@ -159,6 +160,21 @@ export function AdminEnvConfigPanel({ onEnvChanged }: AdminEnvConfigPanelProps) 
 
   const handleSaveAll = async () => {
     if (dirtyKeys.length === 0) return;
+
+    if (dirtyKeys.includes('LICENSE_TUNNEL_SUBDOMAIN')) {
+      const subEval = evaluateLicenseTunnelSubdomainField(
+        draftValues.LICENSE_TUNNEL_SUBDOMAIN ?? '',
+        { enabled: false, tunnelAuthMode: 'token' },
+      );
+      if (subEval.state === 'invalid') {
+        setErrorMsg(
+          subEval.message ??
+            'Corrija o formato de LICENSE_TUNNEL_SUBDOMAIN antes de salvar as variáveis.',
+        );
+        return;
+      }
+    }
+
     setSaving(true);
     setErrorMsg(null);
     setFeedback(null);
@@ -166,7 +182,15 @@ export function AdminEnvConfigPanel({ onEnvChanged }: AdminEnvConfigPanelProps) 
 
     const updates: Record<string, string> = {};
     for (const key of dirtyKeys) {
-      updates[key] = draftValues[key] ?? '';
+      if (key === 'LICENSE_TUNNEL_SUBDOMAIN') {
+        const subEval = evaluateLicenseTunnelSubdomainField(draftValues[key] ?? '', {
+          enabled: false,
+          tunnelAuthMode: 'token',
+        });
+        updates[key] = subEval.normalizedHostname || (draftValues[key] ?? '').trim();
+      } else {
+        updates[key] = draftValues[key] ?? '';
+      }
     }
 
     try {
@@ -734,6 +758,94 @@ export function AdminEnvConfigPanel({ onEnvChanged }: AdminEnvConfigPanelProps) 
                               )}
                             </button>
                           </div>
+                        ) : item.key === 'LICENSE_TUNNEL_SUBDOMAIN' ? (
+                          (() => {
+                            const subEval = evaluateLicenseTunnelSubdomainField(fieldVal, {
+                              enabled: false,
+                              tunnelAuthMode: 'token',
+                            });
+                            const isInvalid = subEval.state === 'invalid';
+                            const isWarning = subEval.state === 'warning';
+                            const isValid = subEval.state === 'valid';
+                            return (
+                              <div className="space-y-1.5">
+                                <input
+                                  id={`env-input-${item.key}`}
+                                  type="text"
+                                  autoComplete="off"
+                                  spellCheck={false}
+                                  value={fieldVal}
+                                  onChange={(e) => setFieldValue(item.key, e.target.value)}
+                                  placeholder={item.placeholder}
+                                  aria-invalid={isInvalid}
+                                  aria-describedby="env-license-tunnel-subdomain-feedback"
+                                  className={`w-full px-3 py-2 text-xs font-mono bg-white border rounded-lg text-slate-900 focus:outline-none focus:ring-2 transition-colors ${
+                                    isInvalid
+                                      ? 'border-red-400 bg-red-50/40 focus:ring-red-500'
+                                      : isWarning
+                                        ? 'border-amber-400 bg-amber-50/30 focus:ring-amber-500'
+                                        : isValid
+                                          ? 'border-emerald-400 focus:ring-emerald-600'
+                                          : 'border-slate-300 focus:ring-emerald-600'
+                                  }`}
+                                />
+                                <div id="env-license-tunnel-subdomain-feedback" aria-live="polite">
+                                  {isInvalid && subEval.message && (
+                                    <div
+                                      role="alert"
+                                      className="rounded-md bg-red-50 border border-red-200 px-2.5 py-1.5 space-y-1"
+                                    >
+                                      <p className="text-[11px] font-medium text-red-800">
+                                        {subEval.message}
+                                      </p>
+                                      {subEval.suggestedFix && (
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            setFieldValue(item.key, subEval.suggestedFix || '')
+                                          }
+                                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold bg-white text-red-800 border border-red-300 hover:bg-red-100/70 cursor-pointer"
+                                        >
+                                          Corrigir para{' '}
+                                          <code className="font-mono">{subEval.suggestedFix}</code>
+                                        </button>
+                                      )}
+                                    </div>
+                                  )}
+                                  {isWarning && subEval.message && (
+                                    <div
+                                      role="status"
+                                      className="rounded-md bg-amber-50 border border-amber-200 px-2.5 py-1.5 space-y-1"
+                                    >
+                                      <p className="text-[11px] font-medium text-amber-900">
+                                        {subEval.message}
+                                      </p>
+                                      {subEval.suggestedFix && (
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            setFieldValue(item.key, subEval.suggestedFix || '')
+                                          }
+                                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold bg-white text-amber-900 border border-amber-300 hover:bg-amber-100/70 cursor-pointer"
+                                        >
+                                          Usar{' '}
+                                          <code className="font-mono">{subEval.suggestedFix}</code>
+                                        </button>
+                                      )}
+                                    </div>
+                                  )}
+                                  {isValid && subEval.message && (
+                                    <p
+                                      role="status"
+                                      className="text-[11px] font-medium text-emerald-700"
+                                    >
+                                      {subEval.message}
+                                    </p>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })()
                         ) : (
                           <input
                             id={`env-input-${item.key}`}

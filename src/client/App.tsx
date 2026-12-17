@@ -4,6 +4,7 @@ import {
   Bot,
   Calculator,
   Check,
+  Code2,
   Copy,
   Download,
   FileCheck2,
@@ -169,6 +170,7 @@ import { FollowUpView } from './components/FollowUpView';
 import { BroadcastCampaignsView } from './components/BroadcastCampaignsView';
 import { AgentStudioView } from './components/AgentStudioView';
 import { MascotSalesTrainerView } from './components/MascotSalesTrainerView';
+import { DevPortalView } from './components/DevPortalView';
 import { IntegrationsHubView } from './components/IntegrationsHubView';
 import { MessageTemplatesGalleryView } from './components/MessageTemplatesGalleryView';
 import { LeadsView } from './components/LeadsView';
@@ -209,6 +211,7 @@ type SectionKey =
   | 'nichos'
   | 'chaves'
   | 'webhooks'
+  | 'dev_portal'
   | 'configuracoes'
   | 'admin';
 
@@ -256,6 +259,7 @@ const NAV_ITEMS: Array<{
   { key: 'integracoes', label: 'Integrações & MCP', icon: Plug, group: 'conectar', badge: 'Novo', badgeTone: 'soft' },
   { key: 'webhooks', label: 'Webhooks', icon: Webhook, group: 'conectar' },
   { key: 'chaves', label: 'Chaves de API', icon: KeyRound, group: 'conectar' },
+  { key: 'dev_portal', label: 'Dev & Docs', icon: Code2, group: 'conectar', badge: 'API', badgeTone: 'soft' },
   { key: 'configuracoes', label: 'WhatsApp e IA', icon: Settings, group: 'conectar' },
   { key: 'conversas', label: 'Chat', icon: MessageSquare, group: 'operacao' },
   { key: 'crm', label: 'Kanban / CRM', icon: Sparkles, group: 'operacao' },
@@ -356,6 +360,9 @@ function getInitialRoute(): { surface: AppSurface; section: SectionKey } {
   if (path.startsWith('/webhooks')) {
     return { surface: 'workspace', section: 'webhooks' };
   }
+  if (path.startsWith('/dev') || path.startsWith('/docs')) {
+    return { surface: 'workspace', section: 'dev_portal' };
+  }
   if (path.startsWith('/app') || params.get('autostart') === '1') {
     return { surface: 'workspace', section: 'dashboard_ia' };
   }
@@ -385,10 +392,10 @@ function PublicInvoicePage({ invoiceId }: { invoiceId: string }) {
 
   if (error) {
     return (
-      <main className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
-        <div className="bg-white border border-slate-200 rounded-lg max-w-md w-full p-6 text-center space-y-3">
-          <h1 className="text-lg font-semibold text-slate-900">Fatura indisponível</h1>
-          <p className="text-sm text-slate-600">{error}</p>
+      <main className="min-h-screen bg-slate-50 dark:bg-slate-950 flex items-center justify-center p-6">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg max-w-md w-full p-6 text-center space-y-3">
+          <h1 className="text-lg font-semibold text-slate-900 dark:text-white">Fatura indisponível</h1>
+          <p className="text-sm text-slate-600 dark:text-slate-300">{error}</p>
           <a
             href="/app"
             className="inline-block px-4 py-2 text-sm font-medium text-white bg-emerald-700 rounded-lg hover:bg-emerald-800"
@@ -402,23 +409,23 @@ function PublicInvoicePage({ invoiceId }: { invoiceId: string }) {
 
   if (!invoice) {
     return (
-      <main className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
-        <p className="text-sm text-slate-500">Carregando fatura...</p>
+      <main className="min-h-screen bg-slate-50 dark:bg-slate-950 flex items-center justify-center p-6">
+        <p className="text-sm text-slate-500 dark:text-slate-400">Carregando fatura...</p>
       </main>
     );
   }
 
   return (
-    <main className="min-h-screen bg-slate-50 py-10 px-4">
-      <div className="max-w-xl mx-auto bg-white border border-slate-200 rounded-lg p-6 sm:p-8 space-y-6">
-        <div className="flex items-start justify-between border-b border-slate-200 pb-4">
+    <main className="min-h-screen bg-slate-50 dark:bg-slate-950 py-10 px-4">
+      <div className="max-w-xl mx-auto bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-6 sm:p-8 space-y-6">
+        <div className="flex items-start justify-between border-b border-slate-200 dark:border-slate-800 pb-4">
           <div>
-            <p className="text-xs text-slate-500">Cobrança oficial PIX / Boleto</p>
-            <h1 className="mt-1 text-xl font-semibold text-slate-900">Fatura {invoice.id}</h1>
+            <p className="text-xs text-slate-500 dark:text-slate-400">Cobrança oficial PIX / Boleto</p>
+            <h1 className="mt-1 text-xl font-semibold text-slate-900 dark:text-white">Fatura {invoice.id}</h1>
           </div>
           <span
             className={`text-sm font-semibold ${
-              invoice.status === 'pago' ? 'text-emerald-700' : 'text-amber-700'
+              invoice.status === 'pago' ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-400'
             }`}
           >
             {invoice.status === 'pago' ? 'Pago' : 'Aguardando pagamento'}
@@ -426,19 +433,21 @@ function PublicInvoicePage({ invoiceId }: { invoiceId: string }) {
         </div>
 
         <div className="flex flex-col sm:flex-row items-center gap-6">
-          <QrMatrix value={invoice.pixCode} size={160} label={`QR Code PIX ${invoice.id}`} />
+          <div className="rounded-lg bg-white p-2 border border-slate-200 dark:border-slate-700 shrink-0">
+            <QrMatrix value={invoice.pixCode} size={160} label={`QR Code PIX ${invoice.id}`} />
+          </div>
           <div className="space-y-2 flex-1 w-full">
-            <p className="text-sm font-medium text-slate-900">{invoice.customerName}</p>
-            <p className="text-xs text-slate-600">{invoice.description}</p>
-            <p className="text-3xl font-semibold text-slate-900 font-mono tabular-nums">
+            <p className="text-sm font-medium text-slate-900 dark:text-white">{invoice.customerName}</p>
+            <p className="text-xs text-slate-600 dark:text-slate-300">{invoice.description}</p>
+            <p className="text-3xl font-semibold text-slate-900 dark:text-white font-mono tabular-nums">
               {formatBRL(invoice.amount)}
             </p>
-            <p className="text-xs text-slate-500 font-mono tabular-nums">Vencimento: {invoice.dueDate}</p>
+            <p className="text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">Vencimento: {invoice.dueDate}</p>
           </div>
         </div>
 
         <div className="space-y-2">
-          <label htmlFor="public-pix" className="block text-xs font-medium text-slate-700">
+          <label htmlFor="public-pix" className="block text-xs font-medium text-slate-700 dark:text-slate-200">
             Código PIX Copia e Cola
           </label>
           <div className="flex gap-2">
@@ -447,7 +456,7 @@ function PublicInvoicePage({ invoiceId }: { invoiceId: string }) {
               type="text"
               readOnly
               value={invoice.pixCode}
-              className="flex-1 px-3 py-2 text-xs font-mono bg-slate-50 border border-slate-200 rounded-md"
+              className="flex-1 px-3 py-2 text-xs font-mono bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100"
             />
             <button
               type="button"
@@ -464,9 +473,9 @@ function PublicInvoicePage({ invoiceId }: { invoiceId: string }) {
           </div>
         </div>
 
-        <div className="pt-2 border-t border-slate-200 flex items-center justify-between text-xs text-slate-500">
+        <div className="pt-2 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
           <span>Boleto: {invoice.boletoLine}</span>
-          <a href="/app" className="text-emerald-700 font-medium hover:underline whitespace-nowrap ml-4">
+          <a href="/app" className="text-emerald-700 dark:text-emerald-400 font-medium hover:underline whitespace-nowrap ml-4">
             Ir ao painel
           </a>
         </div>
@@ -504,6 +513,7 @@ export function App() {
   const [installerModalOpen, setInstallerModalOpen] = useState(false);
   const [installerModalMeta, setInstallerModalMeta] = useState<TenantInstallerExeMetadata | null>(null);
   const [loadingInstallerModalMeta, setLoadingInstallerModalMeta] = useState(false);
+  const [installerStandaloneMode, setInstallerStandaloneMode] = useState(true);
   const [copiedInstallerField, setCopiedInstallerField] = useState<string | null>(null);
   const [syncingAdminState, setSyncingAdminState] = useState(false);
   const [changelogOpen, setChangelogOpen] = useState(false);
@@ -639,6 +649,7 @@ export function App() {
     try {
       await downloadTenantInstallerExe(tenant.id, tenant.slug, {
         superAdminUrl: typeof window !== 'undefined' ? window.location.origin : undefined,
+        standalone: installerStandaloneMode,
       });
     } catch (err) {
       setInstallerError(
@@ -655,6 +666,7 @@ export function App() {
     try {
       await downloadTenantInstallerZip(tenant.id, tenant.slug, {
         superAdminUrl: typeof window !== 'undefined' ? window.location.origin : undefined,
+        standalone: installerStandaloneMode,
       });
     } catch (err) {
       setInstallerError(
@@ -665,13 +677,12 @@ export function App() {
     }
   };
 
-  const handleOpenInstallerModal = async (tenant: TenantRecord) => {
-    setInstallerModalOpen(true);
-    setInstallerError(null);
+  const refreshInstallerModalMeta = async (tenant: TenantRecord, standaloneValue: boolean) => {
     setLoadingInstallerModalMeta(true);
     try {
       const meta = await fetchTenantInstallerMetadataApi(tenant.id, {
         superAdminUrl: typeof window !== 'undefined' ? window.location.origin : undefined,
+        standalone: standaloneValue,
       });
       setInstallerModalMeta(meta);
     } catch {
@@ -679,6 +690,12 @@ export function App() {
     } finally {
       setLoadingInstallerModalMeta(false);
     }
+  };
+
+  const handleOpenInstallerModal = async (tenant: TenantRecord) => {
+    setInstallerModalOpen(true);
+    setInstallerError(null);
+    await refreshInstallerModalMeta(tenant, installerStandaloneMode);
   };
 
   useEffect(() => {
@@ -951,7 +968,9 @@ export function App() {
                           ? '/chaves'
                           : target === 'webhooks'
                             ? '/webhooks'
-                            : '/app';
+                            : target === 'dev_portal'
+                              ? '/dev'
+                              : '/app';
       if (window.location.pathname !== nextUrl) {
         window.history.pushState({}, '', nextUrl);
       }
@@ -1647,12 +1666,12 @@ export function App() {
         <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto space-y-5">
           {/* Welcome banner for newly provisioned tenant */}
           {welcomeTenant && (
-            <div className="bg-emerald-50 border border-emerald-200 rounded-lg p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800/70 rounded-lg p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="space-y-0.5 text-xs">
-                <p className="font-semibold text-emerald-900">
+                <p className="font-semibold text-emerald-900 dark:text-emerald-200">
                   Tenant "{welcomeTenant.companyName}" iniciado com sucesso!
                 </p>
-                <p className="text-emerald-800">
+                <p className="text-emerald-800 dark:text-emerald-300">
                   Licença:{' '}
                   <span className="font-mono font-semibold">{welcomeTenant.licenseKey}</span> · Serial:{' '}
                   <span className="font-mono font-semibold">
@@ -1680,7 +1699,7 @@ export function App() {
                     setCopiedWelcomeKey(true);
                     setTimeout(() => setCopiedWelcomeKey(false), 1800);
                   }}
-                  className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-emerald-900 bg-white border border-emerald-300 rounded-md hover:bg-emerald-100/50 cursor-pointer"
+                  className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-emerald-900 dark:text-emerald-100 bg-white dark:bg-slate-900 border border-emerald-300 dark:border-emerald-700 rounded-md hover:bg-emerald-100/50 dark:hover:bg-emerald-900/40 cursor-pointer"
                 >
                   {copiedWelcomeKey ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
                   {copiedWelcomeKey ? 'Copiado' : 'Copiar licença e serial'}
@@ -1689,7 +1708,7 @@ export function App() {
                   type="button"
                   aria-label="Fechar aviso de boas-vindas"
                   onClick={() => setWelcomeTenant(null)}
-                  className="p-1.5 text-emerald-700 hover:text-emerald-900 cursor-pointer"
+                  className="p-1.5 text-emerald-700 dark:text-emerald-300 hover:text-emerald-900 dark:hover:text-white cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -1701,15 +1720,15 @@ export function App() {
           {state && !state.activeLicenseValidation.allowed && section !== 'admin' && (
             <div
               role="alert"
-              className="bg-red-50 border border-red-200 rounded-lg p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
+              className="bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-900/70 rounded-lg p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
             >
-              <div className="flex items-start gap-2 text-red-900">
-                <ShieldAlert className="w-4 h-4 text-red-700 shrink-0 mt-0.5" />
+              <div className="flex items-start gap-2 text-red-900 dark:text-red-200">
+                <ShieldAlert className="w-4 h-4 text-red-700 dark:text-red-400 shrink-0 mt-0.5" />
                 <div>
                   <p className="font-semibold">
                     Licença de {state.activeTenant.companyName} está {state.activeLicenseValidation.effectiveStatus}.
                   </p>
-                  <p className="mt-0.5 text-red-800">{state.activeLicenseValidation.reason}</p>
+                  <p className="mt-0.5 text-red-800 dark:text-red-300">{state.activeLicenseValidation.reason}</p>
                 </div>
               </div>
               <button
@@ -1892,6 +1911,13 @@ export function App() {
 
               {section === 'adestrar_mascote' && (
                 <MascotSalesTrainerView
+                  tenantId={state.activeTenant.id}
+                  companyName={state.activeTenant.companyName}
+                />
+              )}
+
+              {section === 'dev_portal' && (
+                <DevPortalView
                   tenantId={state.activeTenant.id}
                   companyName={state.activeTenant.companyName}
                 />
@@ -2689,13 +2715,13 @@ export function App() {
 
       {installerModalOpen && state?.activeTenant && (
         <div
-          className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-xs flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4"
           role="dialog"
           aria-modal="true"
           aria-labelledby="tenant-exe-modal-title"
         >
-          <div className="bg-white border border-slate-200 rounded-xl shadow-xl max-w-xl w-full p-5 space-y-4">
-            <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xl max-w-xl w-full p-5 space-y-4">
+            <div className="flex items-start justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-3">
               <div className="flex items-center gap-3">
                 <div
                   data-testid="modal-mascot-app-icon"
@@ -2707,12 +2733,12 @@ export function App() {
                 <div>
                   <h2
                     id="tenant-exe-modal-title"
-                    className="text-base font-semibold text-slate-900 flex items-center gap-1.5"
+                    className="text-base font-semibold text-slate-900 dark:text-white flex items-center gap-1.5"
                   >
-                    <ShieldCheck className="w-4 h-4 text-emerald-700 shrink-0" />
+                    <ShieldCheck className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0" />
                     Instalador Desktop Windows (.exe com Mascotes)
                   </h2>
-                  <p className="text-xs text-slate-500 mt-0.5">
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                     Janela animada com Verdinho &amp; Laranjinha, conexão WhatsApp local e ícone na bandeja do Windows
                   </p>
                 </div>
@@ -2721,34 +2747,86 @@ export function App() {
                 type="button"
                 aria-label="Fechar modal do instalador"
                 onClick={() => setInstallerModalOpen(false)}
-                className="p-1.5 text-slate-400 hover:text-slate-700 rounded-md cursor-pointer"
+                className="p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded-md cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
+            {/* Standalone vs Server-Synced Mode Selector */}
+            <div className="bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg p-3 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                  Modo de Operação do Executável
+                </span>
+                <span className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
+                  {installerStandaloneMode ? 'Sem servidor externo' : 'Conectado ao servidor'}
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!installerStandaloneMode) {
+                      setInstallerStandaloneMode(true);
+                      void refreshInstallerModalMeta(state.activeTenant, true);
+                    }
+                  }}
+                  className={`text-left p-2.5 rounded-lg border text-xs transition cursor-pointer ${
+                    installerStandaloneMode
+                      ? 'bg-emerald-50/90 dark:bg-emerald-950/60 border-emerald-500 text-emerald-950 dark:text-emerald-100'
+                      : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  <p className="font-semibold">Modo 100% Autônomo (Recomendado)</p>
+                  <p className="text-[11px] opacity-80 mt-0.5">
+                    Banco local JSON, Chat, CRM, IA, Mascote e PIX offline no PC do cliente.
+                  </p>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (installerStandaloneMode) {
+                      setInstallerStandaloneMode(false);
+                      void refreshInstallerModalMeta(state.activeTenant, false);
+                    }
+                  }}
+                  className={`text-left p-2.5 rounded-lg border text-xs transition cursor-pointer ${
+                    !installerStandaloneMode
+                      ? 'bg-emerald-50/90 dark:bg-emerald-950/60 border-emerald-500 text-emerald-950 dark:text-emerald-100'
+                      : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  <p className="font-semibold">Sincronizar com este Servidor</p>
+                  <p className="text-[11px] opacity-80 mt-0.5">
+                    Envia telemetria e valida licença contra a URL do seu servidor central.
+                  </p>
+                </button>
+              </div>
+            </div>
+
             {/* Live Windows GUI & Tray Experience Preview Strip */}
-            <div className="bg-emerald-50/70 border border-emerald-200/80 rounded-lg p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="bg-emerald-50/70 dark:bg-emerald-950/50 border border-emerald-200/80 dark:border-emerald-800/70 rounded-lg p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="space-y-1">
-                <p className="text-xs font-semibold text-emerald-950">
+                <p className="text-xs font-semibold text-emerald-950 dark:text-emerald-100">
                   Zero tela preta CMD · Roda em segundo plano na bandeja do Windows
                 </p>
-                <p className="text-[11px] text-emerald-900/80 leading-relaxed">
-                  Ao abrir o <span className="font-mono font-medium">.exe</span>, os mascotes montam o motor WhatsApp local,
-                  criam o atalho com ícone próprio e deixam o QR Code pronto na bandeja ao lado do relógio.
+                <p className="text-[11px] text-emerald-900/80 dark:text-emerald-200/85 leading-relaxed">
+                  Ao abrir o <span className="font-mono font-medium">.exe</span>, os mascotes montam o motor WhatsApp + painel local completo em{' '}
+                  <span className="font-mono font-medium">127.0.0.1</span> e deixam tudo ativo ao lado do relógio.
                 </p>
               </div>
-              <div className="flex items-center gap-1.5 shrink-0 bg-white border border-emerald-200 rounded-md px-2.5 py-1.5 text-[11px] font-medium text-emerald-900">
+              <div className="flex items-center gap-1.5 shrink-0 bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-700 rounded-md px-2.5 py-1.5 text-[11px] font-medium text-emerald-900 dark:text-emerald-200">
                 <span className="w-2 h-2 rounded-full bg-emerald-500" />
                 Bandeja Ativa
               </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-              <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 space-y-1">
+              <div className="bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg p-3 space-y-1">
                 <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-medium text-slate-500 flex items-center gap-1">
-                    <Lock className="w-3 h-3 text-emerald-700" />
+                  <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 flex items-center gap-1">
+                    <Lock className="w-3 h-3 text-emerald-700 dark:text-emerald-400" />
                     Serial de Instalação
                   </span>
                   <button
@@ -2761,7 +2839,7 @@ export function App() {
                       setCopiedInstallerField('serial');
                       setTimeout(() => setCopiedInstallerField(null), 1600);
                     }}
-                    className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700 hover:underline cursor-pointer"
+                    className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer"
                   >
                     {copiedInstallerField === 'serial' ? (
                       <Check className="w-3 h-3" />
@@ -2773,17 +2851,17 @@ export function App() {
                 </div>
                 <p
                   data-testid="modal-install-serial"
-                  className="font-mono font-semibold text-slate-900 tabular-nums"
+                  className="font-mono font-semibold text-slate-900 dark:text-slate-100 tabular-nums"
                 >
                   {installerModalMeta?.installSerial ||
                     resolveTenantInstallSerial(state.activeTenant)}
                 </p>
               </div>
 
-              <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 space-y-1">
+              <div className="bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg p-3 space-y-1">
                 <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-medium text-slate-500 flex items-center gap-1">
-                    <KeyRound className="w-3 h-3 text-emerald-700" />
+                  <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 flex items-center gap-1">
+                    <KeyRound className="w-3 h-3 text-emerald-700 dark:text-emerald-400" />
                     Licença Pré-Configurada
                   </span>
                   <button
@@ -2793,7 +2871,7 @@ export function App() {
                       setCopiedInstallerField('license');
                       setTimeout(() => setCopiedInstallerField(null), 1600);
                     }}
-                    className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700 hover:underline cursor-pointer"
+                    className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer"
                   >
                     {copiedInstallerField === 'license' ? (
                       <Check className="w-3 h-3" />
@@ -2805,20 +2883,20 @@ export function App() {
                 </div>
                 <p
                   data-testid="modal-license-key"
-                  className="font-mono font-semibold text-slate-900 tabular-nums"
+                  className="font-mono font-semibold text-slate-900 dark:text-slate-100 tabular-nums"
                 >
                   {state.activeTenant.licenseKey}
                 </p>
               </div>
             </div>
 
-            <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 space-y-2 text-xs">
+            <div className="bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg p-3 space-y-2 text-xs">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-medium text-slate-700">
+                <span className="font-medium text-slate-700 dark:text-slate-200">
                   {installerModalMeta?.exeFilename ||
                     `ZapSaaSPro-Setup-${state.activeTenant.slug}.exe`}
                 </span>
-                <span className="font-mono text-[11px] text-slate-500 tabular-nums">
+                <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
                   {loadingInstallerModalMeta
                     ? 'Compilando metadados PE32+...'
                     : installerModalMeta
@@ -2826,27 +2904,46 @@ export function App() {
                       : 'Windows x64 (PE32+)'}
                 </span>
               </div>
+              {installerModalMeta && (
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-200/80 dark:border-slate-800">
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Assinatura PE32+:
+                  </span>
+                  <span
+                    data-testid="modal-exe-authenticode"
+                    className={`font-mono text-[11px] font-medium ${
+                      installerModalMeta.authenticodeSigned
+                        ? 'text-emerald-700 dark:text-emerald-400'
+                        : 'text-amber-700 dark:text-amber-400'
+                    }`}
+                  >
+                    {installerModalMeta.authenticodeSigned
+                      ? `Authenticode PKCS#7 (${installerModalMeta.publisherSubject || 'Assinado'})`
+                      : 'VersionInfo + ZSPX SHA-256 (configure certificado EV/OV para SmartScreen)'}
+                  </span>
+                </div>
+              )}
               {installerModalMeta?.sha256 && (
-                <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-200/80">
-                  <span className="text-[11px] text-slate-500 shrink-0">SHA-256:</span>
+                <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-200/80 dark:border-slate-800">
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400 shrink-0">SHA-256:</span>
                   <span
                     data-testid="modal-exe-sha256"
-                    className="font-mono text-[11px] text-slate-700 truncate"
+                    className="font-mono text-[11px] text-slate-700 dark:text-slate-300 truncate"
                     title={installerModalMeta.sha256}
                   >
                     {installerModalMeta.sha256}
                   </span>
                 </div>
               )}
-              <ul className="pt-1.5 space-y-1 text-[11px] text-slate-600">
+              <ul className="pt-1.5 space-y-1 text-[11px] text-slate-600 dark:text-slate-300">
                 {(installerModalMeta?.obfuscationLayers ?? [
                   'Instalador GUI Windows x64 (.exe) com ícone dos mascotes e sem tela preta',
-                  'Janela animada com Verdinho e Laranjinha trabalhando durante a instalação',
-                  'Agente WhatsApp local completo em segundo plano + ícone na bandeja do Windows',
-                  'Dupla ofuscação em memória (XOR x64 + Deflate ZSPB) com Serial & Licença',
+                  'Todas as dependências WhatsApp, QR Code e Pino embarcadas dentro do .exe (zero npm install)',
+                  'Runtime Node.js v20 portátil provisionado automaticamente sem janela de Administrador',
+                  'Dupla ofuscação em memória (XOR x64 + Deflate ZSPB/ZSPN) com Serial & Selo Offline',
                 ]).map((layer) => (
                   <li key={layer} className="flex items-center gap-1.5">
-                    <Check className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                    <Check className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400 shrink-0" />
                     <span>{layer}</span>
                   </li>
                 ))}
@@ -2854,7 +2951,7 @@ export function App() {
             </div>
 
             {installerError && (
-              <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-md px-3 py-2">
+              <p className="text-xs text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-900 rounded-md px-3 py-2">
                 {installerError}
               </p>
             )}
@@ -2865,7 +2962,7 @@ export function App() {
                 data-testid="modal-download-zip-btn"
                 disabled={downloadingZip}
                 onClick={() => void handleDownloadActiveTenantInstaller(state.activeTenant)}
-                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg cursor-pointer disabled:opacity-60"
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-lg cursor-pointer disabled:opacity-60"
               >
                 <Download className="w-3.5 h-3.5" />
                 {downloadingZip ? 'Empacotando .zip...' : 'Pacote .zip (Linux/macOS + .exe)'}

@@ -26,12 +26,107 @@ export interface TenantInstallerFile {
   description: string;
 }
 
+export interface StandaloneTenantSnapshot {
+  tenantId: string;
+  slug: string;
+  companyName: string;
+  nicheId: string;
+  nicheName: string;
+  planId: string;
+  installSerial: string;
+  licenseKey: string;
+  licenseStatus: string;
+  standaloneMode: boolean;
+  generatedAt: string;
+  agent: {
+    assistantName: string;
+    role: string;
+    systemPrompt: string;
+    welcomeMessage: string;
+    aiProvider: 'gemini' | 'openai' | 'groq' | 'openrouter' | 'ollama' | 'local_rules';
+    model: string;
+    responseDelaySec: number;
+    singleMessageMode: boolean;
+    cancelOnNewMessage: boolean;
+    includeContactName: boolean;
+    autoReplyEnabled: boolean;
+  };
+  mascot: {
+    mascotName: string;
+    roleTitle: string;
+    aggressionLevel: string;
+    conversionGoal: string;
+    closingOfferHook: string;
+    checkoutOrPixInstruction: string;
+    commands: Array<{
+      id: string;
+      commandText: string;
+      priority: string;
+      category: string;
+      active: boolean;
+    }>;
+    objections: Array<{
+      id: string;
+      triggerPhrase: string;
+      triggerKeywords: string[];
+      winningResponse: string;
+      closingQuestion: string;
+      enabled: boolean;
+    }>;
+    knowledgeNotes: Array<{
+      id: string;
+      title: string;
+      summary: string;
+      content: string;
+    }>;
+  };
+  catalogItems: Array<{
+    id: string;
+    name: string;
+    sku: string;
+    category: string;
+    priceBRL: number;
+    stock: number;
+    unit: string;
+    description: string;
+  }>;
+  funnelStages: Array<{
+    id: string;
+    name: string;
+    color: string;
+  }>;
+  templates: Array<{
+    id: string;
+    title: string;
+    category: string;
+    body: string;
+  }>;
+  pix: {
+    pixKey: string;
+    receiverName: string;
+    receiverCity: string;
+  };
+  followUp: {
+    enabled: boolean;
+    delayMinutes: number;
+    maxAttempts: number;
+    message: string;
+  };
+}
+
 export interface TenantInstallerBundleOptions {
   superAdminUrl: string;
   supabaseUrl?: string;
   supabaseAnonKey?: string;
   appPort?: number;
   repoDownloadUrl?: string;
+  standaloneMode?: boolean;
+  standaloneSnapshot?: StandaloneTenantSnapshot;
+  codeSignCredentials?: {
+    certPem: string;
+    keyPem: string;
+    chainPem?: string;
+  };
 }
 
 export interface TenantInstallerExeMetadata {
@@ -43,6 +138,9 @@ export interface TenantInstallerExeMetadata {
   licenseStatus: TenantRecord['licenseStatus'];
   nicheId: TenantRecord['nicheId'];
   planId: TenantRecord['planId'];
+  standaloneMode: boolean;
+  authenticodeSigned?: boolean;
+  publisherSubject?: string;
   exeFilename: string;
   exeSizeBytes: number;
   sha256: string;
@@ -94,6 +192,7 @@ export function buildTenantEnvTemplate(
     `# Nicho: ${sanitizeEnvValue(niche.name, 100)} (${sanitizeEnvValue(tenant.nicheId, 60)})`,
     `# Plano: ${sanitizeEnvValue(PLAN_SPECS[tenant.planId].name, 60)}`,
     `PORT=${port}`,
+    `STANDALONE_MODE=${options.standaloneMode === false ? 'false' : 'true'}`,
     `TENANT_ID=${safeTenantId}`,
     `TENANT_SLUG=${safeTenantSlug}`,
     `COMPANY_NAME=${safeCompany}`,
@@ -174,15 +273,20 @@ export function buildWindowsPowerShellInstaller(
     `  Write-Host "  Aviso: servidor de licencas indisponivel agora. Modo carencia ($($env:LICENSE_GRACE_HOURS)h) habilitado." -ForegroundColor DarkYellow`,
     `}`,
     ``,
-    `# 2. Garantir Node.js 20+ e FFmpeg`,
-    `Write-Host "[2/5] Verificando Node.js 20+ e FFmpeg..." -ForegroundColor Yellow`,
+    `# 2. Garantir Node.js 20+ (portatil sem UAC ou via WinGet)`,
+    `Write-Host "[2/5] Verificando Node.js 20+..." -ForegroundColor Yellow`,
+    `$RuntimeDir = Join-Path $env:LOCALAPPDATA "ZapSaaSPro\\runtime"`,
+    `$env:Path = $RuntimeDir + ";" + [Environment]::GetEnvironmentVariable("Path","Machine") + ";" + [Environment]::GetEnvironmentVariable("Path","User") + ";C:\\Program Files\\nodejs"`,
     `if (-not (Get-Command node -ErrorAction SilentlyContinue)) {`,
-    `  Write-Host "  Node.js nao encontrado. Instalando via WinGet..." -ForegroundColor Cyan`,
-    `  winget install --id OpenJS.NodeJS.LTS -e --accept-package-agreements --accept-source-agreements`,
-    `}`,
-    `if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) {`,
-    `  Write-Host "  FFmpeg nao encontrado (necessario para audio PTT WhatsApp). Instalando via WinGet..." -ForegroundColor Cyan`,
-    `  winget install --id Gyan.FFmpeg -e --accept-package-agreements --accept-source-agreements`,
+    `  Write-Host "  Node.js nao encontrado. Baixando runtime portatil oficial Node v20.18.3..." -ForegroundColor Cyan`,
+    `  try {`,
+    `    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12`,
+    `    New-Item -ItemType Directory -Force -Path $RuntimeDir | Out-Null`,
+    `    (New-Object System.Net.WebClient).DownloadFile("https://nodejs.org/dist/v20.18.3/win-x64/node.exe", (Join-Path $RuntimeDir "node.exe"))`,
+    `  } catch {`,
+    `    Write-Host "  Tentando instalar Node.js LTS via WinGet..." -ForegroundColor Cyan`,
+    `    winget install --id OpenJS.NodeJS.LTS -e --accept-package-agreements --accept-source-agreements`,
+    `  }`,
     `}`,
     ``,
     `# 3. Preparar pasta local e gravar .env pre-configurado`,
@@ -194,16 +298,21 @@ export function buildWindowsPowerShellInstaller(
     `  Copy-Item -Force $EnvSource (Join-Path $InstallDir ".env")`,
     `}`,
     ``,
-    `# 4. Instalar dependencias caso o pacote completo esteja presente`,
-    `Write-Host "[4/5] Verificando aplicacao local..." -ForegroundColor Yellow`,
-    `if (Test-Path (Join-Path $ScriptDir "package.json")) {`,
+    `# 4. Instalar dependencias (offline ou via npm se package.json presente)`,
+    `Write-Host "[4/5] Verificando dependencias e aplicacao local..." -ForegroundColor Yellow`,
+    `$NmZip = Join-Path $ScriptDir "node-modules-bundle.zip"`,
+    `if (Test-Path $NmZip) {`,
+    `  $nmDest = Join-Path $InstallDir "node_modules"`,
+    `  New-Item -ItemType Directory -Force -Path $nmDest | Out-Null`,
+    `  Add-Type -AssemblyName System.IO.Compression.FileSystem`,
+    `  [System.IO.Compression.ZipFile]::ExtractToDirectory($NmZip, $nmDest)`,
+    `} elseif (Test-Path (Join-Path $ScriptDir "package.json")) {`,
     `  Copy-Item -Recurse -Force (Join-Path $ScriptDir "*") $InstallDir`,
     `  Push-Location $InstallDir`,
-    `  npm install --no-audit --no-fund`,
-    `  npm run build`,
+    `  npm install --omit=dev --no-audit --no-fund`,
     `  Pop-Location`,
     `} else {`,
-    `  Write-Host "  Pacote leve detectado: cole o codigo do agente ZapSaaSPro em $InstallDir e execute 'npm install && npm run start'." -ForegroundColor Cyan`,
+    `  Write-Host "  Dica: execute o ZapSaaSPro-Setup-${slug}.exe neste mesmo diretorio para instalacao completa com todas as dependencias embarcadas." -ForegroundColor Cyan`,
     `}`,
     ``,
     `# 5. Enviar heartbeat inicial e criar atalho na Area de Trabalho`,

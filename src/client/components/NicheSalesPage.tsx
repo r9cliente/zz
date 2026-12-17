@@ -600,23 +600,23 @@ export function NicheSalesPage({
         {/* 1. Dedicated Vertical Hero */}
         <section
           id={copy.heroSectionId}
-          className="scroll-mt-16 bg-white pt-12 pb-14 lg:pt-16 lg:pb-20 border-b border-slate-200/80"
+          className="scroll-mt-16 bg-white dark:bg-[#090e1a] pt-12 pb-14 lg:pt-16 lg:pb-20 border-b border-slate-200/80 dark:border-slate-800"
         >
           <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 text-center space-y-6">
-            <p className="inline-flex items-center gap-2 text-xs sm:text-sm font-semibold text-emerald-700">
+            <p className="inline-flex items-center gap-2 text-xs sm:text-sm font-semibold text-emerald-700 dark:text-emerald-400">
               <Icon className="w-4 h-4 shrink-0" />
               <span>{copy.badgeLabel}</span>
             </p>
 
-            <h1 className="text-[clamp(2.1rem,4.3vw,3.5rem)] font-extrabold tracking-tight text-slate-950 leading-[1.14] [text-wrap:balance]">
+            <h1 className="text-[clamp(2.1rem,4.3vw,3.5rem)] font-extrabold tracking-tight text-slate-950 dark:text-white leading-[1.14] [text-wrap:balance]">
               {copy.heroTitleStart}{' '}
-              <span className="inline-flex items-center px-3.5 py-0.5 rounded-xl bg-emerald-100/90 text-emerald-950 align-baseline">
+              <span className="inline-flex items-center px-3.5 py-0.5 rounded-xl bg-emerald-100/90 dark:bg-emerald-500/20 text-emerald-950 dark:text-emerald-200 align-baseline">
                 <span>{copy.heroHighlight}</span>
               </span>{' '}
               {copy.heroTitleEnd}
             </h1>
 
-            <p className="text-base sm:text-lg text-slate-600 leading-relaxed max-w-2xl mx-auto">
+            <p className="text-base sm:text-lg text-slate-600 dark:text-slate-300 leading-relaxed max-w-2xl mx-auto">
               {copy.heroSubtitle}
             </p>
 
@@ -637,13 +637,13 @@ export function NicheSalesPage({
                 data-track-id={`hero-open-workspace-${profession}`}
                 onClick={onOpenWorkspace}
                 title={activeTenantName ? `Abrir painel de ${activeTenantName}` : 'Abrir Painel'}
-                className="px-6 py-3.5 text-sm font-semibold text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 rounded-xl transition-colors whitespace-nowrap cursor-pointer"
+                className="px-6 py-3.5 text-sm font-semibold text-slate-800 dark:text-slate-100 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-xl transition-colors whitespace-nowrap cursor-pointer"
               >
                 Abrir Painel
               </button>
             </div>
 
-            <p className="text-xs sm:text-sm text-slate-500">{copy.heroSecondaryNote}</p>
+            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">{copy.heroSecondaryNote}</p>
           </div>
         </section>
 
@@ -665,25 +665,25 @@ export function NicheSalesPage({
         {/* 4. Dedicated Vertical Provisioning Form */}
         <section
           id="niche-signup"
-          className="scroll-mt-16 bg-slate-50/70 border-y border-slate-200/80 py-16 lg:py-24"
+          className="scroll-mt-16 bg-slate-50/70 dark:bg-slate-900/50 border-y border-slate-200/80 dark:border-slate-800 py-16 lg:py-24"
         >
           <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
             <div className="text-center space-y-2.5">
-              <p className="text-xs font-semibold text-emerald-700">{copy.signupEyebrow}</p>
-              <h2 className="text-3xl sm:text-4xl font-bold tracking-tight text-slate-950 [text-wrap:balance]">
+              <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">{copy.signupEyebrow}</p>
+              <h2 className="text-3xl sm:text-4xl font-bold tracking-tight text-slate-950 dark:text-white [text-wrap:balance]">
                 {copy.signupTitle}
               </h2>
-              <p className="text-base text-slate-600 leading-relaxed">{copy.signupSubtitle}</p>
+              <p className="text-base text-slate-600 dark:text-slate-300 leading-relaxed">{copy.signupSubtitle}</p>
             </div>
 
-            <div className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 shadow-xs space-y-5">
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 sm:p-8 shadow-xs space-y-5">
               {matchedNiche && (
-                <div className="pb-4 border-b border-slate-200 flex items-center justify-between gap-4">
+                <div className="pb-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-4">
                   <div>
-                    <p className="text-xs font-medium text-emerald-700">Ambiente pré-configurado</p>
-                    <p className="text-base font-bold text-slate-900">{matchedNiche.name}</p>
+                    <p className="text-xs font-medium text-emerald-700 dark:text-emerald-400">Ambiente pré-configurado</p>
+                    <p className="text-base font-bold text-slate-900 dark:text-white">{matchedNiche.name}</p>
                   </div>
-                  <span className="text-xs text-slate-500 font-mono">14 dias grátis</span>
+                  <span className="text-xs text-slate-500 dark:text-slate-400 font-mono">14 dias grátis</span>
                 </div>
               )}
 
@@ -692,7 +692,7 @@ export function NicheSalesPage({
                   <div className="space-y-1">
                     <label
                       htmlFor="niche-signup-company"
-                      className="block text-xs font-medium text-slate-700"
+                      className="block text-xs font-medium text-slate-700 dark:text-slate-300"
                     >
                       {copy.companyFieldLabel}
                     </label>
@@ -703,13 +703,13 @@ export function NicheSalesPage({
                       value={companyName}
                       onChange={(e) => setCompanyName(e.target.value)}
                       placeholder={copy.companyPlaceholder}
-                      className="w-full px-3 py-2.5 text-sm bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                      className="w-full px-3 py-2.5 text-sm bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                     />
                   </div>
                   <div className="space-y-1">
                     <label
                       htmlFor="niche-signup-owner"
-                      className="block text-xs font-medium text-slate-700"
+                      className="block text-xs font-medium text-slate-700 dark:text-slate-300"
                     >
                       Responsável
                     </label>
@@ -720,7 +720,7 @@ export function NicheSalesPage({
                       value={ownerName}
                       onChange={(e) => setOwnerName(e.target.value)}
                       placeholder={copy.ownerPlaceholder}
-                      className="w-full px-3 py-2.5 text-sm bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                      className="w-full px-3 py-2.5 text-sm bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                     />
                   </div>
                 </div>
@@ -729,7 +729,7 @@ export function NicheSalesPage({
                   <div className="space-y-1">
                     <label
                       htmlFor="niche-signup-email"
-                      className="block text-xs font-medium text-slate-700"
+                      className="block text-xs font-medium text-slate-700 dark:text-slate-300"
                     >
                       E-mail profissional
                     </label>
@@ -740,13 +740,13 @@ export function NicheSalesPage({
                       value={ownerEmail}
                       onChange={(e) => setOwnerEmail(e.target.value)}
                       placeholder={copy.emailPlaceholder}
-                      className="w-full px-3 py-2.5 text-sm bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                      className="w-full px-3 py-2.5 text-sm bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                     />
                   </div>
                   <div className="space-y-1">
                     <label
                       htmlFor="niche-signup-phone"
-                      className="block text-xs font-medium text-slate-700"
+                      className="block text-xs font-medium text-slate-700 dark:text-slate-300"
                     >
                       WhatsApp comercial
                     </label>
@@ -757,7 +757,7 @@ export function NicheSalesPage({
                       value={ownerPhone}
                       onChange={(e) => setOwnerPhone(e.target.value)}
                       placeholder="(11) 99999-8888"
-                      className="w-full px-3 py-2.5 text-sm bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                      className="w-full px-3 py-2.5 text-sm bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                     />
                   </div>
                 </div>
@@ -765,7 +765,7 @@ export function NicheSalesPage({
                 <div className="space-y-1">
                   <label
                     htmlFor="niche-signup-plan"
-                    className="block text-xs font-medium text-slate-700"
+                    className="block text-xs font-medium text-slate-700 dark:text-slate-300"
                   >
                     Licença inicial
                   </label>
@@ -773,7 +773,7 @@ export function NicheSalesPage({
                     id="niche-signup-plan"
                     value={planId}
                     onChange={(e) => setPlanId(e.target.value as PlanId)}
-                    className="w-full px-3 py-2.5 text-sm bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                    className="w-full px-3 py-2.5 text-sm bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                   >
                     <option value="trial">Trial 14 dias — R$ 0 (300 msgs, 1 WhatsApp)</option>
                     <option value="starter">Starter — R$ 197/mês (2.500 msgs, 1 WhatsApp)</option>
@@ -794,7 +794,7 @@ export function NicheSalesPage({
                 {formError && (
                   <p
                     role="alert"
-                    className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2"
+                    className="text-xs text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-800/70 rounded-lg px-3 py-2"
                   >
                     {formError}
                   </p>
@@ -810,7 +810,7 @@ export function NicheSalesPage({
                   <ArrowRight className="w-4 h-4" />
                 </button>
 
-                <p className="text-xs text-slate-500 text-center">
+                <p className="text-xs text-slate-500 dark:text-slate-400 text-center">
                   Licença imediata ({PLAN_SPECS[planId].maxSessions} sessão(ões) ·{' '}
                   {PLAN_SPECS[planId].monthlyMessagesLimit.toLocaleString('pt-BR')} msgs/mês).
                 </p>
@@ -820,19 +820,19 @@ export function NicheSalesPage({
         </section>
 
         {/* 5. Vertical Pricing */}
-        <section id="niche-pricing" className="scroll-mt-16 bg-white py-16 lg:py-24">
+        <section id="niche-pricing" className="scroll-mt-16 bg-white dark:bg-[#090e1a] py-16 lg:py-24">
           <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
             <div className="text-center max-w-2xl mx-auto space-y-4">
-              <h2 className="text-3xl sm:text-4xl font-bold tracking-tight text-slate-950">
+              <h2 className="text-3xl sm:text-4xl font-bold tracking-tight text-slate-950 dark:text-white">
                 {copy.pricingTitle}
               </h2>
-              <p className="text-base text-slate-600">{copy.pricingSubtitle}</p>
+              <p className="text-base text-slate-600 dark:text-slate-300">{copy.pricingSubtitle}</p>
 
               <div className="pt-2 flex justify-center">
                 <div
                   role="tablist"
                   aria-label="Ciclo de cobrança"
-                  className="inline-flex items-center gap-1 p-1 bg-slate-100 border border-slate-200 rounded-xl"
+                  className="inline-flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl"
                 >
                   <button
                     type="button"
@@ -842,7 +842,7 @@ export function NicheSalesPage({
                     className={`px-4 py-1.5 text-xs font-semibold rounded-lg transition-all cursor-pointer ${
                       billingCycle === 'annual'
                         ? 'bg-emerald-600 text-white shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900'
+                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                     }`}
                   >
                     Anual (20% de desconto)
@@ -855,7 +855,7 @@ export function NicheSalesPage({
                     className={`px-4 py-1.5 text-xs font-semibold rounded-lg transition-all cursor-pointer ${
                       billingCycle === 'monthly'
                         ? 'bg-emerald-600 text-white shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900'
+                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                     }`}
                   >
                     Mensal
@@ -874,38 +874,38 @@ export function NicheSalesPage({
                 return (
                   <article
                     key={plan.id}
-                    className={`bg-white rounded-2xl p-6 sm:p-7 flex flex-col justify-between gap-6 border transition-all ${
+                    className={`bg-white dark:bg-slate-900 rounded-2xl p-6 sm:p-7 flex flex-col justify-between gap-6 border transition-all ${
                       plan.recommended
-                        ? 'border-emerald-600 ring-1 ring-emerald-600 shadow-lg shadow-emerald-900/5'
-                        : 'border-slate-200'
+                        ? 'border-emerald-600 dark:border-emerald-500 ring-1 ring-emerald-600 dark:ring-emerald-500 shadow-lg shadow-emerald-900/5'
+                        : 'border-slate-200 dark:border-slate-800'
                     }`}
                   >
                     <div className="space-y-4">
                       <div className="flex items-center justify-between gap-2">
-                        <h3 className="text-lg font-bold text-slate-900">{plan.name}</h3>
+                        <h3 className="text-lg font-bold text-slate-900 dark:text-white">{plan.name}</h3>
                         {plan.recommended && (
-                          <span className="text-xs font-semibold text-emerald-700">
+                          <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
                             Mais escolhido
                           </span>
                         )}
                       </div>
-                      <p className="text-sm text-slate-600">{plan.audience}</p>
-                      <div className="pt-2 border-t border-slate-100">
+                      <p className="text-sm text-slate-600 dark:text-slate-300">{plan.audience}</p>
+                      <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
                         {billingCycle === 'annual' && (
-                          <p className="text-xs text-slate-400 line-through font-mono">
+                          <p className="text-xs text-slate-400 dark:text-slate-500 line-through font-mono">
                             {formatBRL(plan.monthlyPriceBRL)}/mês
                           </p>
                         )}
-                        <span className="text-3xl sm:text-4xl font-extrabold text-slate-900 font-mono tabular-nums">
+                        <span className="text-3xl sm:text-4xl font-extrabold text-slate-900 dark:text-white font-mono tabular-nums">
                           {formatBRL(effectivePrice)}
                         </span>
-                        <span className="text-xs text-slate-500"> / mês</span>
+                        <span className="text-xs text-slate-500 dark:text-slate-400"> / mês</span>
                       </div>
 
-                      <ul className="space-y-2.5 pt-2 text-sm text-slate-700">
+                      <ul className="space-y-2.5 pt-2 text-sm text-slate-700 dark:text-slate-300">
                         {plan.highlights.map((item) => (
                           <li key={item} className="flex items-start gap-2">
-                            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                            <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
                             <span>{item}</span>
                           </li>
                         ))}
@@ -919,7 +919,7 @@ export function NicheSalesPage({
                       className={`w-full py-3 px-4 text-sm font-semibold rounded-xl transition-colors whitespace-nowrap cursor-pointer ${
                         plan.recommended
                           ? 'bg-emerald-600 text-white hover:bg-emerald-700'
-                          : 'bg-slate-900 text-white hover:bg-slate-800'
+                          : 'bg-slate-900 dark:bg-slate-800 text-white hover:bg-slate-800 dark:hover:bg-slate-700'
                       }`}
                     >
                       Começar com {plan.name}
@@ -929,30 +929,30 @@ export function NicheSalesPage({
               })}
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 pt-8 border-t border-slate-200">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 pt-8 border-t border-slate-200 dark:border-slate-800">
               <div className="flex items-start gap-3">
-                <Lock className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+                <Lock className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
                 <div>
-                  <h3 className="text-sm font-bold text-slate-900">Pagamento Seguro</h3>
-                  <p className="text-xs text-slate-600 mt-0.5">
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">Pagamento Seguro</h3>
+                  <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
                     Checkout protegido com Stripe, MercadoPago e PIX instantâneo.
                   </p>
                 </div>
               </div>
               <div className="flex items-start gap-3">
-                <Zap className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+                <Zap className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
                 <div>
-                  <h3 className="text-sm font-bold text-slate-900">Acesso Imediato</h3>
-                  <p className="text-xs text-slate-600 mt-0.5">
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">Acesso Imediato</h3>
+                  <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
                     Seu ambiente e licença são ativados automaticamente na hora.
                   </p>
                 </div>
               </div>
               <div className="flex items-start gap-3">
-                <ShieldCheck className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+                <ShieldCheck className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
                 <div>
-                  <h3 className="text-sm font-bold text-slate-900">Satisfação Garantida</h3>
-                  <p className="text-xs text-slate-600 mt-0.5">
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">Satisfação Garantida</h3>
+                  <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
                     Teste 14 dias sem compromisso e cancele quando quiser.
                   </p>
                 </div>
@@ -964,19 +964,19 @@ export function NicheSalesPage({
         {/* 6. Tailored Vertical FAQ */}
         <section
           id="faq"
-          className="scroll-mt-16 bg-slate-50/70 border-t border-slate-200/80 py-16 lg:py-20"
+          className="scroll-mt-16 bg-slate-50/70 dark:bg-slate-900/50 border-t border-slate-200/80 dark:border-slate-800 py-16 lg:py-20"
         >
           <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
             <div className="text-center space-y-2">
-              <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-950">
+              <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-950 dark:text-white">
                 Perguntas frequentes
               </h2>
-              <p className="text-sm sm:text-base text-slate-600">
+              <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300">
                 Dúvidas mais comuns antes de ativar o ZapSaaSPro.
               </p>
             </div>
 
-            <div className="divide-y divide-slate-200 border border-slate-200 rounded-2xl bg-white overflow-hidden">
+            <div className="divide-y divide-slate-200 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-2xl bg-white dark:bg-slate-900 overflow-hidden">
               {copy.faqs.map((item, idx) => {
                 const isOpen = openFaqIdx === idx;
                 return (
@@ -985,17 +985,17 @@ export function NicheSalesPage({
                       type="button"
                       onClick={() => setOpenFaqIdx(isOpen ? null : idx)}
                       aria-expanded={isOpen}
-                      className="w-full px-6 py-4 text-left flex items-center justify-between gap-4 hover:bg-slate-50 transition-colors cursor-pointer"
+                      className="w-full px-6 py-4 text-left flex items-center justify-between gap-4 hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-colors cursor-pointer"
                     >
-                      <span className="text-sm font-semibold text-slate-900">{item.question}</span>
+                      <span className="text-sm font-semibold text-slate-900 dark:text-slate-100">{item.question}</span>
                       <ChevronDown
-                        className={`w-4 h-4 text-slate-500 shrink-0 transition-transform ${
-                          isOpen ? 'rotate-180' : ''
+                        className={`w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0 transition-transform ${
+                          isOpen ? 'rotate-180 text-emerald-600 dark:text-emerald-400' : ''
                         }`}
                       />
                     </button>
                     {isOpen && (
-                      <div className="px-6 pb-5 text-sm text-slate-600 leading-relaxed">
+                      <div className="px-6 pb-5 text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
                         {item.answer}
                       </div>
                     )}
@@ -1008,12 +1008,12 @@ export function NicheSalesPage({
       </main>
 
       {/* Clean Footer linking back to general site (never to the other profession) */}
-      <footer className="bg-white border-t border-slate-200">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-10 flex flex-col md:flex-row items-center justify-between gap-6 text-xs text-slate-500">
+      <footer className="bg-white dark:bg-[#090e1a] border-t border-slate-200 dark:border-slate-800">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-10 flex flex-col md:flex-row items-center justify-between gap-6 text-xs text-slate-500 dark:text-slate-400">
           <div className="flex flex-wrap items-center justify-center md:justify-start gap-3">
             <span className="text-base font-extrabold tracking-tight">
-              <span className="text-emerald-600">Zap</span>
-              <span className="text-slate-900">SaaSPro</span>
+              <span className="text-emerald-600 dark:text-emerald-400">Zap</span>
+              <span className="text-slate-900 dark:text-white">SaaSPro</span>
             </span>
             <span aria-hidden="true">·</span>
             <span>{copy.footerTagline}</span>
@@ -1026,20 +1026,20 @@ export function NicheSalesPage({
                 e.preventDefault();
                 onNavigateHome();
               }}
-              className="hover:text-slate-900 transition-colors"
+              className="hover:text-slate-900 dark:hover:text-white transition-colors"
             >
               Página Geral (Todos os Negócios)
             </a>
-            <a href={`#${profession}`} className="hover:text-slate-900 transition-colors">
+            <a href={`#${profession}`} className="hover:text-slate-900 dark:hover:text-white transition-colors">
               Solução
             </a>
-            <a href="#niche-pricing" className="hover:text-slate-900 transition-colors">
+            <a href="#niche-pricing" className="hover:text-slate-900 dark:hover:text-white transition-colors">
               Planos
             </a>
             <button
               type="button"
               onClick={onOpenWorkspace}
-              className="text-emerald-700 hover:text-emerald-800 transition-colors cursor-pointer"
+              className="text-emerald-700 dark:text-emerald-400 hover:text-emerald-800 dark:hover:text-emerald-300 transition-colors cursor-pointer"
             >
               Acessar meu Painel
             </button>

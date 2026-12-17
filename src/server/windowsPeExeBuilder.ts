@@ -14,6 +14,12 @@ import {
   buildWindowsExeEmbeddedBundle,
   type WindowsExeEmbeddedBundle,
 } from './windowsLocalAgentBundle.js';
+import { getBundledNodeModulesArchive } from './nodeModulesPacker.js';
+import {
+  inspectPeAuthenticodeSignature,
+  resolveConfiguredCodeSignCredentials,
+  signPeBinaryWithAuthenticode,
+} from './windowsAuthenticode.js';
 
 /**
  * Pure-TypeScript Windows x64 Portable Executable (PE32+ GUI) compiler for ZapSaaSPro tenant installers.
@@ -62,6 +68,7 @@ const IAT_GET_MODULE_FILE_NAME_A = IDATA_RVA + IAT_OFFSET_IN_IDATA + 5 * 8;
 const IAT_SET_ENVIRONMENT_VARIABLE_A = IDATA_RVA + IAT_OFFSET_IN_IDATA + 6 * 8;
 
 const ZSPB_BUNDLE_MAGIC = 'ZSPB';
+const ZSPN_NODE_MODULES_MAGIC = 'ZSPN';
 const ZSPX_FOOTER_MAGIC = 'ZSPX';
 
 const DOS_STUB_BYTES = Buffer.from([
@@ -200,7 +207,7 @@ function buildZspbBootstrapScript(bundleKey24: Buffer, deterministicSeed?: Buffe
   const vJson = randomIdentifier(() => nextBytes(4), 'j');
   const keyB64 = bundleKey24.toString('base64');
 
-  // Compact PowerShell 5.1 self-unpacking bootstrapper (< 850 chars)
+  // Compact PowerShell 5.1 self-unpacking bootstrapper (< 950 chars)
   return [
     `$${vKey}=[Convert]::FromBase64String('${keyB64}');`,
     `$${vRaw}=[IO.File]::ReadAllBytes($env:ZSP_BIN);`,
@@ -213,6 +220,7 @@ function buildZspbBootstrapScript(bundleKey24: Buffer, deterministicSeed?: Buffe
     `$${vDef}=New-Object IO.Compression.DeflateStream($${vMem},[IO.Compression.CompressionMode]::Decompress);`,
     `$${vRdr}=New-Object IO.StreamReader($${vDef},[Text.Encoding]::UTF8);`,
     `$${vJson}=$${vRdr}.ReadToEnd();$${vRdr}.Close();`,
+    `$ZspBundleKeyB64='${keyB64}';`,
     `$Bundle=$${vJson}|ConvertFrom-Json;`,
     `&([ScriptBlock]::Create($Bundle.guiInstallerPs1))`,
   ].join('');
@@ -471,6 +479,7 @@ export interface CompiledTenantInstallerExeResult {
     dataFileOffset: number;
     cmdByteLength: number;
     zspbFileOffset: number;
+    zspnFileOffset: number | null;
     rsrcFileOffset: number;
     rsrcRva: number;
   };
@@ -553,6 +562,21 @@ export async function buildCompiledTenantInstallerExe(
   zspbBlock.writeUInt32LE(bundleEncrypted.length, 4);
   bundleEncrypted.copy(zspbBlock, 8);
 
+  // Assemble ZSPN encrypted offline node_modules ZIP block (all 90+ npm deps embedded in the .exe)
+  const nodeModulesArchive = getBundledNodeModulesArchive();
+  let zspnBlock: Buffer | null = null;
+  if (nodeModulesArchive) {
+    const rawZip = nodeModulesArchive.zipBuffer;
+    const encZip = Buffer.alloc(rawZip.length);
+    for (let i = 0; i < rawZip.length; i += 1) {
+      encZip[i] = rawZip[i] ^ bundleKey24[i % bundleKey24.length] ^ (i & 0xff);
+    }
+    zspnBlock = Buffer.alloc(8 + encZip.length);
+    zspnBlock.write(ZSPN_NODE_MODULES_MAGIC, 0, 'ascii');
+    zspnBlock.writeUInt32LE(encZip.length, 4);
+    encZip.copy(zspnBlock, 8);
+  }
+
   // Build tamper-evident obfuscated ZSPX integrity trailer
   const builtAt = options.deterministicSeed
     ? '2026-12-13T12:00:00.000Z'
@@ -562,12 +586,13 @@ export async function buildCompiledTenantInstallerExe(
     .update(`${tenant.id}:${installSerial}:${tenant.licenseKey}`)
     .digest('hex');
   const trailerJson = JSON.stringify({
-    v: 2,
+    v: 3,
     t: tenant.id,
     s: slug,
     d: serialDigest,
     b: builtAt,
     ps: bundleSha256,
+    nm: nodeModulesArchive?.sha256 ?? '',
   });
   const trailerBytes = Buffer.from(trailerJson, 'utf-8');
   const trailerObf = Buffer.alloc(trailerBytes.length);
@@ -575,19 +600,23 @@ export async function buildCompiledTenantInstallerExe(
     trailerObf[i] = trailerBytes[i] ^ nativeXorKey16[(i + 7) & 0x0f] ^ 0x5a;
   }
 
-  // Layout inside .data: [encryptedCmd] + pad16 + [ZSPB block] + pad16 + [ZSPX block]
+  // Layout inside .data: [encryptedCmd] + pad16 + [ZSPB block] + pad16 + [ZSPN block?] + pad16 + [ZSPX block]
   const cmdPaddedLen = alignUp(encryptedCmd.length, 16);
   const zspbOffsetInData = cmdPaddedLen;
   const zspbPaddedEnd = alignUp(zspbOffsetInData + zspbBlock.length, 16);
+  const zspnOffsetInData = zspnBlock ? zspbPaddedEnd : -1;
+  const zspnPaddedEnd = zspnBlock ? alignUp(zspbPaddedEnd + zspnBlock.length, 16) : zspbPaddedEnd;
 
-  const bodyIntegrityHash = crypto
+  const hashBuilder = crypto
     .createHash('sha256')
     .update(textSec.buffer)
     .update(idataSec.buffer)
     .update(encryptedCmd)
-    .update(zspbBlock)
-    .update(trailerObf)
-    .digest();
+    .update(zspbBlock);
+  if (zspnBlock) {
+    hashBuilder.update(zspnBlock);
+  }
+  const bodyIntegrityHash = hashBuilder.update(trailerObf).digest();
 
   const trailerBlock = Buffer.alloc(8 + trailerObf.length + 32);
   trailerBlock.write(ZSPX_FOOTER_MAGIC, 0, 'ascii');
@@ -595,17 +624,29 @@ export async function buildCompiledTenantInstallerExe(
   trailerObf.copy(trailerBlock, 8);
   bodyIntegrityHash.copy(trailerBlock, 8 + trailerObf.length);
 
-  const dataVirtualSize = zspbPaddedEnd + trailerBlock.length;
+  const dataVirtualSize = zspnPaddedEnd + trailerBlock.length;
   const dataRawSize = alignUp(dataVirtualSize, FILE_ALIGNMENT);
   const dataSecBuf = Buffer.alloc(dataRawSize, 0);
   encryptedCmd.copy(dataSecBuf, 0);
   zspbBlock.copy(dataSecBuf, zspbOffsetInData);
-  trailerBlock.copy(dataSecBuf, zspbPaddedEnd);
+  if (zspnBlock) {
+    zspnBlock.copy(dataSecBuf, zspnOffsetInData);
+  }
+  trailerBlock.copy(dataSecBuf, zspnPaddedEnd);
 
-  // 4th Section: .rsrc (ZapSaaSPro Mascot Icon Resource for Windows Explorer & Taskbar)
+  // 4th Section: .rsrc (ZapSaaSPro Mascot Icon + RT_VERSION publisher metadata for Windows Explorer)
   const rsrcRva = alignUp(DATA_RVA + dataVirtualSize, SECTION_ALIGNMENT);
   const rsrcRawPtr = DATA_RAW_PTR + dataRawSize;
-  const rsrcSec = buildPeIconResourceSection(iconSet.entries, rsrcRva, FILE_ALIGNMENT);
+  const rsrcSec = buildPeIconResourceSection(iconSet.entries, rsrcRva, FILE_ALIGNMENT, {
+    companyName: tenant.companyName,
+    fileDescription: `ZapSaaSPro Desktop — ${tenant.companyName} (${exeFilename})`,
+    fileVersion: '4.1.0.0',
+    productName: `ZapSaaSPro Desktop (${tenant.companyName})`,
+    productVersion: '4.1.0.0',
+    internalName: `zapsaaspro-${slug}`,
+    originalFilename: exeFilename,
+    legalCopyright: `© ${new Date().getFullYear()} ${tenant.companyName}`,
+  });
 
   // Assemble PE32+ Headers (0x400 bytes: 4 section headers end at 0x228)
   const headerBuf = Buffer.alloc(HEADER_RAW_SIZE, 0);
@@ -713,20 +754,30 @@ export async function buildCompiledTenantInstallerExe(
   writeSectionHeader(2, '.data', dataVirtualSize, DATA_RVA, dataRawSize, DATA_RAW_PTR, 0xc0000040);
   writeSectionHeader(3, '.rsrc', rsrcSec.virtualSize, rsrcRva, rsrcSec.buffer.length, rsrcRawPtr, 0x40000040);
 
-  const peBuffer = Buffer.concat([
+  let finalBuffer: Buffer = Buffer.concat([
     headerBuf,
     textSec.buffer,
     idataSec.buffer,
     dataSecBuf,
     rsrcSec.buffer,
   ]);
-  const checksum = computePeChecksum(peBuffer, checksumFieldOffset);
-  peBuffer.writeUInt32LE(checksum, checksumFieldOffset);
+  const checksum = computePeChecksum(finalBuffer, checksumFieldOffset);
+  finalBuffer.writeUInt32LE(checksum, checksumFieldOffset);
 
-  const sha256 = crypto.createHash('sha256').update(peBuffer).digest('hex');
+  let authenticodeSigned = false;
+  let publisherSubject: string | undefined;
+  const signCreds = options.codeSignCredentials ?? resolveConfiguredCodeSignCredentials();
+  if (signCreds) {
+    const signed = signPeBinaryWithAuthenticode(finalBuffer, signCreds, computePeChecksum);
+    finalBuffer = signed.signedBuffer;
+    authenticodeSigned = signed.info.signed;
+    publisherSubject = signed.info.publisherSubject;
+  }
+
+  const sha256 = crypto.createHash('sha256').update(finalBuffer).digest('hex');
 
   return {
-    buffer: peBuffer,
+    buffer: finalBuffer,
     metadata: {
       tenantId: tenant.id,
       slug,
@@ -736,15 +787,24 @@ export async function buildCompiledTenantInstallerExe(
       licenseStatus: tenant.licenseStatus,
       nicheId: tenant.nicheId,
       planId: tenant.planId,
+      standaloneMode: bundleObj.standaloneMode,
+      authenticodeSigned,
+      ...(publisherSubject ? { publisherSubject } : {}),
       exeFilename,
-      exeSizeBytes: peBuffer.length,
+      exeSizeBytes: finalBuffer.length,
       sha256,
       architecture: 'Windows x64 (PE32+)',
       obfuscationLayers: [
-        'Instalador GUI Windows x64 (.exe) com ícone dos mascotes e sem tela preta',
-        'Janela animada com Verdinho e Laranjinha trabalhando durante a instalação',
-        'Agente WhatsApp local completo em segundo plano + ícone na bandeja do Windows',
-        'Dupla ofuscação em memória (XOR x64 + Deflate ZSPB) com Serial & Licença',
+        'Instalador GUI Windows x64 (.exe) com ícone, metadados VersionInfo e desinstalador oficial',
+        bundleObj.standaloneMode
+          ? 'Modo 100% Autônomo (Banco JSON Local, Chat Multi-Sessão, Áudio/Visão IA, Cards PNG & PIX)'
+          : 'Agente WhatsApp local sincronizado em segundo plano + bandeja do Windows',
+        nodeModulesArchive
+          ? `Todas as ${nodeModulesArchive.packageCount} dependências WhatsApp/QR/Pino embarcadas no .exe (zero npm install)`
+          : 'Instalação automática de runtime Node.js e pacotes WhatsApp locais',
+        authenticodeSigned
+          ? `Assinado digitalmente via Authenticode PKCS#7 (${publisherSubject || 'Certificado Publicador'})`
+          : 'Dupla ofuscação em memória (XOR x64 + Deflate ZSPB/ZSPN) com Serial & Selo Offline',
       ],
       builtAt,
     },
@@ -754,6 +814,7 @@ export async function buildCompiledTenantInstallerExe(
       dataFileOffset: DATA_RAW_PTR,
       cmdByteLength: encryptedCmd.length,
       zspbFileOffset: DATA_RAW_PTR + zspbOffsetInData,
+      zspnFileOffset: zspnOffsetInData >= 0 ? DATA_RAW_PTR + zspnOffsetInData : null,
       rsrcFileOffset: rsrcRawPtr,
       rsrcRva,
     },
@@ -831,6 +892,18 @@ export function verifyCompiledExeIntegrity(peBuffer: Buffer): {
   if (zspxIdx < zspbIdx + 8 + zspbLen || zspxIdx + 8 + 32 > dataSlice.length) {
     return { valid: false, reason: 'Assinatura de integridade ZSPX ausente.', sha256 };
   }
+
+  let zspnBlock: Buffer | null = null;
+  const zspnSearchStart = zspbIdx + 8 + zspbLen;
+  const zspnIdx = dataSlice.indexOf(Buffer.from(ZSPN_NODE_MODULES_MAGIC, 'ascii'), zspnSearchStart);
+  if (zspnIdx >= zspnSearchStart && zspnIdx + 8 <= zspxIdx) {
+    const zspnLen = dataSlice.readUInt32LE(zspnIdx + 4);
+    if (zspnLen <= 0 || zspnIdx + 8 + zspnLen > zspxIdx) {
+      return { valid: false, reason: 'Comprimento do bloco ZSPN inválido.', sha256 };
+    }
+    zspnBlock = dataSlice.subarray(zspnIdx, zspnIdx + 8 + zspnLen);
+  }
+
   const trailerLen = dataSlice.readUInt32LE(zspxIdx + 4);
   if (trailerLen <= 0 || zspxIdx + 8 + trailerLen + 32 > dataSlice.length) {
     return { valid: false, reason: 'Comprimento do bloco ZSPX inválido.', sha256 };
@@ -839,18 +912,30 @@ export function verifyCompiledExeIntegrity(peBuffer: Buffer): {
   const storedHash = dataSlice.subarray(zspxIdx + 8 + trailerLen, zspxIdx + 8 + trailerLen + 32);
 
   const encryptedCmd = dataSlice.subarray(0, cmdLen);
-  const expectedHash = crypto
+  const expectedHasher = crypto
     .createHash('sha256')
     .update(textSlice)
     .update(idataSlice)
     .update(encryptedCmd)
-    .update(zspbBlock)
-    .update(trailerObf)
-    .digest();
+    .update(zspbBlock);
+  if (zspnBlock) {
+    expectedHasher.update(zspnBlock);
+  }
+  const expectedHash = expectedHasher.update(trailerObf).digest();
 
   if (!crypto.timingSafeEqual(storedHash, expectedHash)) {
     return { valid: false, reason: 'Hash SHA-256 interno ZSPX divergente.', sha256 };
   }
 
-  return { valid: true, reason: 'Executável PE32+ GUI com ícone e integridade verificados.', sha256 };
+  // Optional DataDirectory[4] Authenticode WIN_CERTIFICATE bounds validation
+  const certOff = peBuffer.readUInt32LE(peOffset + 24 + 0x70 + 4 * 8);
+  const certSz = peBuffer.readUInt32LE(peOffset + 24 + 0x70 + 4 * 8 + 4);
+  if (certOff > 0 || certSz > 0) {
+    const authInfo = inspectPeAuthenticodeSignature(peBuffer);
+    if (!authInfo.signed) {
+      return { valid: false, reason: 'Tabela Authenticode WIN_CERTIFICATE inválida ou truncada.', sha256 };
+    }
+  }
+
+  return { valid: true, reason: 'Executável PE32+ GUI com ícone, VersionInfo, dependências e integridade verificados.', sha256 };
 }

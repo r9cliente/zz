@@ -69,18 +69,18 @@ export function ProductionGlobalStatusBar({ isSuperAdmin = false }: ProductionGl
           role="status"
           className={`px-4 py-2 text-xs border-b flex items-center gap-2 ${
             status.announcementSeverity === 'critical'
-              ? 'bg-red-50 text-red-900 border-red-200'
+              ? 'bg-red-50 dark:bg-red-950/70 text-red-900 dark:text-red-200 border-red-200 dark:border-red-900/70'
               : status.announcementSeverity === 'warning'
-                ? 'bg-amber-50 text-amber-950 border-amber-200'
-                : 'bg-sky-50 text-sky-950 border-sky-200'
+                ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-950 dark:text-amber-200 border-amber-200 dark:border-amber-900/60'
+                : 'bg-sky-50 dark:bg-sky-950/60 text-sky-950 dark:text-sky-200 border-sky-200 dark:border-sky-900/60'
           }`}
         >
           {status.announcementSeverity === 'critical' ? (
-            <ShieldAlert className="w-4 h-4 text-red-600 shrink-0" />
+            <ShieldAlert className="w-4 h-4 text-red-600 dark:text-red-400 shrink-0" />
           ) : status.announcementSeverity === 'warning' ? (
-            <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+            <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
           ) : (
-            <Info className="w-4 h-4 text-sky-600 shrink-0" />
+            <Info className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
           )}
           <span className="font-medium">{status.announcementText}</span>
         </div>

@@ -462,7 +462,7 @@ export function OnboardingModalPopover({
       <div
         aria-hidden="true"
         onClick={handleCloseClick}
-        className="fixed inset-0 bg-slate-950/45"
+        className="fixed inset-0 bg-slate-950/60"
       />
 
       {/* Popover Dialog Card */}
@@ -471,7 +471,7 @@ export function OnboardingModalPopover({
         aria-modal="true"
         aria-labelledby="onboarding-popover-title"
         aria-describedby="onboarding-popover-desc"
-        className={`relative z-10 w-full max-w-[520px] max-h-[calc(100vh-2rem)] overflow-y-auto rounded-2xl bg-white border border-slate-200/90 shadow-[0_24px_70px_-18px_rgba(15,23,42,0.32)] transition-all duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none mt-12 sm:mt-0 ${
+        className={`relative z-10 w-full max-w-[520px] max-h-[calc(100vh-2rem)] overflow-y-auto rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 shadow-[0_24px_70px_-18px_rgba(15,23,42,0.32)] transition-all duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none mt-12 sm:mt-0 ${
           visible
             ? 'opacity-100 translate-y-0 scale-100'
             : 'opacity-0 -translate-y-3 scale-[0.97]'
@@ -481,35 +481,35 @@ export function OnboardingModalPopover({
         <div className="h-1 w-full bg-gradient-to-r from-[#00a870] via-[#00c885] to-emerald-500" />
 
         {/* Header */}
-        <div className="px-6 pt-5 pb-4 border-b border-slate-100 flex items-start justify-between gap-4">
+        <div className="px-6 pt-5 pb-4 border-b border-slate-100 dark:border-slate-800 flex items-start justify-between gap-4">
           <div className="flex items-start gap-3.5 min-w-0">
             <div className="shrink-0 mt-0.5">
               {isMascotTriggered ? (
                 triggerMascot === 'orange' ? (
-                  <div className="w-12 h-12 rounded-2xl bg-orange-50 border border-orange-200/80 flex items-center justify-center">
+                  <div className="w-12 h-12 rounded-2xl bg-orange-50 dark:bg-orange-950/50 border border-orange-200/80 dark:border-orange-800/60 flex items-center justify-center">
                     <OrangeMascot size={40} status="respondendo" variant="crown" interactive={false} />
                   </div>
                 ) : (
-                  <div className="w-12 h-12 rounded-2xl bg-emerald-50 border border-emerald-200/80 flex items-center justify-center">
+                  <div className="w-12 h-12 rounded-2xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200/80 dark:border-emerald-800/60 flex items-center justify-center">
                     <GreenMascot size={40} status="respondendo" interactive={false} />
                   </div>
                 )
               ) : (
-                <div className="w-12 h-12 rounded-2xl bg-emerald-50 border border-emerald-200/80 flex items-center justify-center">
-                  <Zap className="w-6 h-6 text-[#009966] fill-current" />
+                <div className="w-12 h-12 rounded-2xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200/80 dark:border-emerald-800/60 flex items-center justify-center">
+                  <Zap className="w-6 h-6 text-[#009966] dark:text-[#00d492] fill-current" />
                 </div>
               )}
             </div>
 
             <div className="min-w-0 space-y-1">
-              <p className="text-xs font-medium text-emerald-700">
+              <p className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
                 {stepMode === 'choose_mode'
                   ? 'Passo 1 de 2 · Escolha como o WhatsApp vai operar'
                   : 'Passo 2 de 2 · Crie sua conta gratuita'}
               </p>
               <h2
                 id="onboarding-popover-title"
-                className="text-lg sm:text-xl font-bold tracking-tight text-slate-950 leading-snug [text-wrap:balance]"
+                className="text-lg sm:text-xl font-bold tracking-tight text-slate-950 dark:text-white leading-snug [text-wrap:balance]"
               >
                 {stepMode === 'choose_mode'
                   ? 'Como você quer conectar seu WhatsApp?'
@@ -523,7 +523,7 @@ export function OnboardingModalPopover({
             onClick={handleCloseClick}
             data-dedicated-track="true"
             aria-label="Fechar janela de onboarding"
-            className="shrink-0 w-9 h-9 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 flex items-center justify-center transition-colors cursor-pointer"
+            className="shrink-0 w-9 h-9 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-center transition-colors cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -533,7 +533,7 @@ export function OnboardingModalPopover({
         <div className="p-6 space-y-5">
           {stepMode === 'choose_mode' ? (
             <div className="space-y-4">
-              <p id="onboarding-popover-desc" className="text-sm text-slate-600 leading-relaxed">
+              <p id="onboarding-popover-desc" className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
                 Escolha o formato inicial de conexão. Você poderá ajustar os números ou alternar o
                 modo depois no painel.
               </p>
@@ -558,39 +558,39 @@ export function OnboardingModalPopover({
                   }}
                   className={`w-full text-left p-4 rounded-xl border transition-all duration-150 cursor-pointer flex items-start gap-3.5 ${
                     connectionMode === 'own_number'
-                      ? 'bg-emerald-50/70 border-emerald-600 ring-1 ring-emerald-600/20'
-                      : 'bg-white border-slate-200 hover:border-slate-300 hover:bg-slate-50/60'
+                      ? 'bg-emerald-50/70 dark:bg-emerald-950/50 border-emerald-600 dark:border-emerald-500 ring-1 ring-emerald-600/20'
+                      : 'bg-white dark:bg-slate-950 border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 hover:bg-slate-50/60 dark:hover:bg-slate-900'
                   }`}
                 >
                   <div
                     className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 mt-0.5 ${
                       connectionMode === 'own_number'
                         ? 'bg-emerald-600 text-white'
-                        : 'bg-slate-100 text-slate-600'
+                        : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
                     }`}
                   >
                     <Smartphone className="w-5 h-5" />
                   </div>
                   <div className="min-w-0 flex-1 space-y-1">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-sm font-bold text-slate-950">
+                      <span className="text-sm font-bold text-slate-950 dark:text-white">
                         Conectar no próprio número
                       </span>
                       <span
                         className={`w-4 h-4 rounded-full border flex items-center justify-center shrink-0 ${
                           connectionMode === 'own_number'
                             ? 'border-emerald-600 bg-emerald-600 text-white'
-                            : 'border-slate-300 bg-white'
+                            : 'border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900'
                         }`}
                       >
                         {connectionMode === 'own_number' && <Check className="w-2.5 h-2.5" />}
                       </span>
                     </div>
-                    <p className="text-xs text-slate-600 leading-relaxed">
+                    <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
                       Conecte o WhatsApp atual da sua empresa ou pessoal. A IA responde seus
                       clientes e você pausa ou assume a conversa quando quiser.
                     </p>
-                    <p className="text-[11px] text-slate-500 pt-0.5">
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 pt-0.5">
                       QR Code ou código de 8 dígitos · Atendimento híbrido humano + IA
                     </p>
                   </div>
@@ -609,40 +609,40 @@ export function OnboardingModalPopover({
                   }}
                   className={`w-full text-left p-4 rounded-xl border transition-all duration-150 cursor-pointer flex items-start gap-3.5 ${
                     connectionMode === 'dedicated_bot'
-                      ? 'bg-emerald-50/70 border-emerald-600 ring-1 ring-emerald-600/20'
-                      : 'bg-white border-slate-200 hover:border-slate-300 hover:bg-slate-50/60'
+                      ? 'bg-emerald-50/70 dark:bg-emerald-950/50 border-emerald-600 dark:border-emerald-500 ring-1 ring-emerald-600/20'
+                      : 'bg-white dark:bg-slate-950 border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 hover:bg-slate-50/60 dark:hover:bg-slate-900'
                   }`}
                 >
                   <div
                     className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 mt-0.5 ${
                       connectionMode === 'dedicated_bot'
                         ? 'bg-emerald-600 text-white'
-                        : 'bg-slate-100 text-slate-600'
+                        : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
                     }`}
                   >
                     <Bot className="w-5 h-5" />
                   </div>
                   <div className="min-w-0 flex-1 space-y-1">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-sm font-bold text-slate-950">
+                      <span className="text-sm font-bold text-slate-950 dark:text-white">
                         Número exclusivo do bot
                       </span>
                       <span
                         className={`w-4 h-4 rounded-full border flex items-center justify-center shrink-0 ${
                           connectionMode === 'dedicated_bot'
                             ? 'border-emerald-600 bg-emerald-600 text-white'
-                            : 'border-slate-300 bg-white'
+                            : 'border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900'
                         }`}
                       >
                         {connectionMode === 'dedicated_bot' && <Check className="w-2.5 h-2.5" />}
                       </span>
                     </div>
-                    <p className="text-xs text-slate-600 leading-relaxed">
+                    <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
                       O WhatsApp exclusivo do bot faz login no sistema como conta principal e você
                       designa até 3 números autorizados para enviar comandos, informações e
                       instruções direto ao bot.
                     </p>
-                    <p className="text-[11px] text-emerald-800 font-medium pt-0.5">
+                    <p className="text-[11px] text-emerald-800 dark:text-emerald-300 font-medium pt-0.5">
                       Conta principal no sistema · Até 3 números comandantes
                     </p>
                   </div>
@@ -653,20 +653,20 @@ export function OnboardingModalPopover({
               {connectionMode === 'dedicated_bot' && (
                 <div
                   data-testid="onboarding-commanders-builder"
-                  className="rounded-xl border border-emerald-200 bg-slate-50/80 p-4 space-y-3"
+                  className="rounded-xl border border-emerald-200 dark:border-emerald-800/70 bg-slate-50/80 dark:bg-slate-950 p-4 space-y-3"
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="space-y-0.5">
-                      <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-900">
-                        <ShieldCheck className="w-4 h-4 text-emerald-700 shrink-0" />
+                      <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-900 dark:text-white">
+                        <ShieldCheck className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0" />
                         <span>Números autorizados a comandar o bot</span>
                       </div>
-                      <p className="text-[11px] text-slate-500">
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
                         Informe agora ou depois no painel até {MAX_BOT_COMMANDER_NUMBERS} números
                         que enviarão comandos, avisos e novas instruções pelo WhatsApp.
                       </p>
                     </div>
-                    <span className="text-xs font-mono tabular-nums font-semibold text-emerald-800 shrink-0">
+                    <span className="text-xs font-mono tabular-nums font-semibold text-emerald-800 dark:text-emerald-300 shrink-0">
                       {filledCommanders.length}/{MAX_BOT_COMMANDER_NUMBERS}
                     </span>
                   </div>
@@ -675,7 +675,7 @@ export function OnboardingModalPopover({
                     {commanderRows.map((row, idx) => (
                       <div
                         key={row.key}
-                        className="grid grid-cols-12 gap-1.5 items-center bg-white border border-slate-200 rounded-lg p-2"
+                        className="grid grid-cols-12 gap-1.5 items-center bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-2"
                       >
                         <div className="col-span-4">
                           <label htmlFor={`cmd-phone-${idx}`} className="sr-only">
@@ -690,7 +690,7 @@ export function OnboardingModalPopover({
                               handleUpdateCommanderRow(row.key, { phone: e.target.value })
                             }
                             placeholder="(11) 99999-8888"
-                            className="w-full h-9 px-2 rounded-md border border-slate-300 bg-white text-xs font-mono tabular-nums text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-600/25 focus:border-emerald-600"
+                            className="w-full h-9 px-2 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs font-mono tabular-nums text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-600/25 focus:border-emerald-600"
                           />
                         </div>
                         <div className="col-span-4">
@@ -705,7 +705,7 @@ export function OnboardingModalPopover({
                               handleUpdateCommanderRow(row.key, { label: e.target.value })
                             }
                             placeholder="Ex: Dono"
-                            className="w-full h-9 px-2 rounded-md border border-slate-300 bg-white text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-600/25 focus:border-emerald-600"
+                            className="w-full h-9 px-2 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-600/25 focus:border-emerald-600"
                           />
                         </div>
                         <div className="col-span-4 flex items-center gap-1">
@@ -720,7 +720,7 @@ export function OnboardingModalPopover({
                                 role: e.target.value as BotCommanderRole,
                               })
                             }
-                            className="flex-1 min-w-0 h-9 px-1.5 rounded-md border border-slate-300 bg-white text-[11px] font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-600/25 focus:border-emerald-600"
+                            className="flex-1 min-w-0 h-9 px-1.5 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-[11px] font-medium text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-600/25 focus:border-emerald-600"
                           >
                             {(Object.entries(BOT_COMMANDER_ROLE_LABELS) as Array<
                               [BotCommanderRole, string]
@@ -735,7 +735,7 @@ export function OnboardingModalPopover({
                               type="button"
                               onClick={() => handleRemoveCommanderRow(row.key)}
                               aria-label={`Remover comandante ${idx + 1}`}
-                              className="p-1 text-slate-400 hover:text-red-600 rounded cursor-pointer shrink-0"
+                              className="p-1 text-slate-400 hover:text-red-600 dark:hover:text-red-400 rounded cursor-pointer shrink-0"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
@@ -750,7 +750,7 @@ export function OnboardingModalPopover({
                       type="button"
                       data-testid="onboarding-add-commander-btn"
                       onClick={handleAddCommanderRow}
-                      className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 hover:text-emerald-800 hover:underline cursor-pointer"
+                      className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:text-emerald-800 dark:hover:text-emerald-300 hover:underline cursor-pointer"
                     >
                       <Plus className="w-3.5 h-3.5" />
                       Adicionar outro número ({commanderRows.length}/{MAX_BOT_COMMANDER_NUMBERS})
@@ -762,7 +762,7 @@ export function OnboardingModalPopover({
               {modeError && (
                 <p
                   role="alert"
-                  className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-xl px-3.5 py-2.5"
+                  className="text-xs text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-900 rounded-xl px-3.5 py-2.5"
                 >
                   {modeError}
                 </p>
@@ -786,21 +786,21 @@ export function OnboardingModalPopover({
           ) : (
             <>
               {/* Active Connection Mode Summary Strip */}
-              <div className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs">
+              <div className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs">
                 <div className="flex items-center gap-2 min-w-0">
                   {connectionMode === 'dedicated_bot' ? (
-                    <Bot className="w-4 h-4 text-emerald-700 shrink-0" />
+                    <Bot className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0" />
                   ) : (
-                    <Smartphone className="w-4 h-4 text-emerald-700 shrink-0" />
+                    <Smartphone className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0" />
                   )}
                   <div className="min-w-0">
-                    <p className="font-semibold text-slate-900 truncate">
+                    <p className="font-semibold text-slate-900 dark:text-white truncate">
                       {connectionMode === 'dedicated_bot'
                         ? 'Número exclusivo do bot (Conta principal)'
                         : 'Conectar no próprio número'}
                     </p>
                     {connectionMode === 'dedicated_bot' && (
-                      <p className="text-[11px] text-slate-500 font-mono tabular-nums">
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 font-mono tabular-nums">
                         {filledCommanders.length}/{MAX_BOT_COMMANDER_NUMBERS} números comandantes
                         {filledCommanders.length === 0 ? ' · configure no painel' : ' pré-definidos'}
                       </p>
@@ -813,14 +813,14 @@ export function OnboardingModalPopover({
                     setStepMode('choose_mode');
                     setFormError(null);
                   }}
-                  className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 hover:text-emerald-800 hover:underline whitespace-nowrap shrink-0 cursor-pointer"
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:text-emerald-800 dark:hover:text-emerald-300 hover:underline whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <ArrowLeft className="w-3 h-3" />
                   Alterar
                 </button>
               </div>
 
-              <p id="onboarding-popover-desc" className="text-sm text-slate-600 leading-relaxed">
+              <p id="onboarding-popover-desc" className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
                 {copy.subtitle}
               </p>
 
@@ -828,10 +828,10 @@ export function OnboardingModalPopover({
               {quickNiches.length > 0 && (
                 <div className="space-y-2">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-slate-800">
+                    <span className="text-xs font-semibold text-slate-800 dark:text-slate-100">
                       Qual o segmento do seu negócio?
                     </span>
-                    <span className="text-xs text-slate-400">Personaliza sua IA</span>
+                    <span className="text-xs text-slate-400 dark:text-slate-500">Personaliza sua IA</span>
                   </div>
                   <div
                     role="radiogroup"
@@ -850,8 +850,8 @@ export function OnboardingModalPopover({
                           onClick={() => setSelectedNicheId(niche.id)}
                           className={`px-3 py-2 rounded-xl border text-xs font-semibold text-left transition-all cursor-pointer truncate ${
                             selected
-                              ? 'bg-emerald-50 border-emerald-500 text-emerald-900 shadow-2xs'
-                              : 'bg-white border-slate-200 text-slate-600 hover:border-slate-300 hover:text-slate-900'
+                              ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-500 text-emerald-900 dark:text-emerald-200 shadow-2xs'
+                              : 'bg-white dark:bg-slate-950 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:border-slate-300 dark:hover:border-slate-700 hover:text-slate-900 dark:hover:text-white'
                           }`}
                         >
                           {niche.name}
@@ -872,7 +872,7 @@ export function OnboardingModalPopover({
                     data-dedicated-track="true"
                     disabled={signingIn || submitting}
                     onClick={() => void handleGoogleContinue()}
-                    className="w-full h-11 px-4 rounded-xl bg-slate-950 hover:bg-slate-800 text-white text-sm font-semibold inline-flex items-center justify-center gap-2.5 shadow-sm transition-colors cursor-pointer disabled:opacity-60"
+                    className="w-full h-11 px-4 rounded-xl bg-slate-950 dark:bg-slate-800 hover:bg-slate-800 dark:hover:bg-slate-700 border border-transparent dark:border-slate-700 text-white text-sm font-semibold inline-flex items-center justify-center gap-2.5 shadow-sm transition-colors cursor-pointer disabled:opacity-60"
                   >
                     <GoogleIcon />
                     <span>
@@ -883,9 +883,9 @@ export function OnboardingModalPopover({
                   </button>
 
                   <div className="relative flex items-center justify-center">
-                    <div className="w-full border-t border-slate-200" />
-                    <span className="px-3 bg-white text-xs text-slate-400 shrink-0">ou</span>
-                    <div className="w-full border-t border-slate-200" />
+                    <div className="w-full border-t border-slate-200 dark:border-slate-800" />
+                    <span className="px-3 bg-white dark:bg-slate-900 text-xs text-slate-400 dark:text-slate-500 shrink-0">ou</span>
+                    <div className="w-full border-t border-slate-200 dark:border-slate-800" />
                   </div>
 
                   <button
@@ -902,16 +902,16 @@ export function OnboardingModalPopover({
                   {(formError || authError) && (
                     <p
                       role="alert"
-                      className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-xl px-3.5 py-2.5"
+                      className="text-xs text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-900 rounded-xl px-3.5 py-2.5"
                     >
                       {formError || authError}
                     </p>
                   )}
 
                   {/* Concrete value checklist */}
-                  <ul className="pt-1 space-y-1.5 text-xs text-slate-600">
+                  <ul className="pt-1 space-y-1.5 text-xs text-slate-600 dark:text-slate-300">
                     <li className="flex items-center gap-2">
-                      <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                      <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
                       <span>
                         {connectionMode === 'dedicated_bot'
                           ? 'Conta principal do bot pronta para receber comandos de até 3 números'
@@ -919,11 +919,11 @@ export function OnboardingModalPopover({
                       </span>
                     </li>
                     <li className="flex items-center gap-2">
-                      <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                      <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
                       <span>Follow-up automático, CRM Kanban e agenda integrados</span>
                     </li>
                     <li className="flex items-center gap-2">
-                      <Lock className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                      <Lock className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
                       <span>Sem fidelidade e sem pedir cartão no período de teste</span>
                     </li>
                   </ul>
@@ -939,7 +939,7 @@ export function OnboardingModalPopover({
                     <div className="space-y-1">
                       <label
                         htmlFor="onboarding-popover-name"
-                        className="block text-xs font-semibold text-slate-700"
+                        className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
                       >
                         Seu nome
                       </label>
@@ -952,15 +952,15 @@ export function OnboardingModalPopover({
                         value={ownerName}
                         onChange={(e) => setOwnerName(e.target.value)}
                         placeholder="Ex: Marina Costa"
-                        className="w-full h-10 px-3 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-600/25 focus:border-emerald-600"
+                        className="w-full h-10 px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-600/25 focus:border-emerald-600"
                       />
                     </div>
                     <div className="space-y-1">
                       <label
                         htmlFor="onboarding-popover-company"
-                        className="block text-xs font-semibold text-slate-700"
+                        className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
                       >
-                        Empresa <span className="font-normal text-slate-400">(opcional)</span>
+                        Empresa <span className="font-normal text-slate-400 dark:text-slate-500">(opcional)</span>
                       </label>
                       <input
                         id="onboarding-popover-company"
@@ -969,7 +969,7 @@ export function OnboardingModalPopover({
                         value={companyName}
                         onChange={(e) => setCompanyName(e.target.value)}
                         placeholder="Ex: Studio Prime"
-                        className="w-full h-10 px-3 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-600/25 focus:border-emerald-600"
+                        className="w-full h-10 px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-600/25 focus:border-emerald-600"
                       />
                     </div>
                   </div>
@@ -977,7 +977,7 @@ export function OnboardingModalPopover({
                   <div className="space-y-1">
                     <label
                       htmlFor="onboarding-popover-email"
-                      className="block text-xs font-semibold text-slate-700"
+                      className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
                     >
                       E-mail
                     </label>
@@ -989,14 +989,14 @@ export function OnboardingModalPopover({
                       value={ownerEmail}
                       onChange={(e) => setOwnerEmail(e.target.value)}
                       placeholder="voce@suaempresa.com.br"
-                      className="w-full h-10 px-3 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-600/25 focus:border-emerald-600"
+                      className="w-full h-10 px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-600/25 focus:border-emerald-600"
                     />
                   </div>
 
                   <div className="space-y-1">
                     <label
                       htmlFor="onboarding-popover-password"
-                      className="block text-xs font-semibold text-slate-700"
+                      className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
                     >
                       Senha
                     </label>
@@ -1008,14 +1008,14 @@ export function OnboardingModalPopover({
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       placeholder="Mínimo 6 caracteres"
-                      className="w-full h-10 px-3 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-600/25 focus:border-emerald-600"
+                      className="w-full h-10 px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-600/25 focus:border-emerald-600"
                     />
                   </div>
 
                   {(formError || authError) && (
                     <p
                       role="alert"
-                      className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-xl px-3.5 py-2.5"
+                      className="text-xs text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-900 rounded-xl px-3.5 py-2.5"
                     >
                       {formError || authError}
                     </p>
@@ -1029,7 +1029,7 @@ export function OnboardingModalPopover({
                         setStepMode('quick');
                         setFormError(null);
                       }}
-                      className="h-11 px-3.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-700 transition-colors cursor-pointer whitespace-nowrap"
+                      className="h-11 px-3.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 transition-colors cursor-pointer whitespace-nowrap"
                     >
                       Voltar
                     </button>
@@ -1051,14 +1051,14 @@ export function OnboardingModalPopover({
         </div>
 
         {/* Quiet Footer Strip */}
-        <div className="px-6 py-3.5 bg-slate-50/80 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+        <div className="px-6 py-3.5 bg-slate-50/80 dark:bg-slate-950 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
           <div className="flex items-center gap-2">
             {!isMascotTriggered && <MascotDuo size={22} status="respondendo" />}
             <button
               type="button"
               data-dedicated-track="true"
               onClick={handleGoFullSignup}
-              className="font-medium text-slate-600 hover:text-emerald-700 hover:underline cursor-pointer"
+              className="font-medium text-slate-600 dark:text-slate-300 hover:text-emerald-700 dark:hover:text-emerald-400 hover:underline cursor-pointer"
             >
               Tela completa de cadastro
             </button>
@@ -1068,7 +1068,7 @@ export function OnboardingModalPopover({
             type="button"
             data-dedicated-track="true"
             onClick={handleGoWorkspace}
-            className="font-semibold text-emerald-700 hover:text-emerald-800 hover:underline cursor-pointer"
+            className="font-semibold text-emerald-700 dark:text-emerald-400 hover:text-emerald-800 dark:hover:text-emerald-300 hover:underline cursor-pointer"
           >
             Já tenho conta · Entrar
           </button>

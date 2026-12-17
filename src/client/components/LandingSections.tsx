@@ -93,15 +93,15 @@ export function LandingHowToConnectSection({ onStartNow }: SectionActionProps) {
       id="how-to-connect"
       onMouseEnter={() => setIsPaused(true)}
       onMouseLeave={() => setIsPaused(false)}
-      className="scroll-mt-16 bg-slate-50/70 border-y border-slate-200/80 py-16 lg:py-24"
+      className="scroll-mt-16 bg-slate-50/70 dark:bg-slate-900/50 border-y border-slate-200/80 dark:border-slate-800 py-16 lg:py-24"
     >
       <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 space-y-14">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
           <div className="max-w-2xl space-y-3">
-            <h2 className="text-3xl sm:text-4xl font-bold tracking-tight text-slate-950 [text-wrap:balance]">
+            <h2 className="text-3xl sm:text-4xl font-bold tracking-tight text-slate-950 dark:text-white [text-wrap:balance]">
               Configure em 5 passos simples!
             </h2>
-            <p className="text-base text-slate-600 leading-relaxed">
+            <p className="text-base text-slate-600 dark:text-slate-300 leading-relaxed">
               Sem fluxogramas complicados nem código. Em poucos minutos seu WhatsApp já responde
               clientes com inteligência artificial.
             </p>
@@ -111,16 +111,16 @@ export function LandingHowToConnectSection({ onStartNow }: SectionActionProps) {
             type="button"
             onClick={() => setIsPaused((p) => !p)}
             aria-label={isPaused ? 'Retomar avanço automático dos passos' : 'Pausar avanço automático'}
-            className="self-start sm:self-auto inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-slate-600 bg-white border border-slate-200 hover:bg-slate-100 transition-colors cursor-pointer"
+            className="self-start sm:self-auto inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
           >
             {isPaused ? (
               <>
-                <Play className="w-3.5 h-3.5 text-emerald-600 fill-emerald-600" />
+                <Play className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 fill-emerald-600 dark:fill-emerald-400" />
                 <span>Passos pausados</span>
               </>
             ) : (
               <>
-                <Pause className="w-3.5 h-3.5 text-emerald-600" />
+                <Pause className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
                 <span>Sincronia ativa</span>
               </>
             )}
@@ -149,13 +149,13 @@ export function LandingHowToConnectSection({ onStartNow }: SectionActionProps) {
                           ? 'bg-emerald-600 text-white ring-4 ring-emerald-500/20 scale-105 shadow-sm'
                           : isCompleted
                             ? 'bg-emerald-600 text-white'
-                            : 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200'
+                            : 'bg-emerald-100 dark:bg-emerald-950/70 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-200 dark:hover:bg-emerald-900/80'
                       }`}
                     >
                       {isCompleted ? <Check className="w-4 h-4" /> : item.step}
                     </button>
                     {!isLast && (
-                      <div className="w-0.5 flex-1 bg-slate-200 my-1.5 overflow-hidden rounded-full min-h-[24px]">
+                      <div className="w-0.5 flex-1 bg-slate-200 dark:bg-slate-800 my-1.5 overflow-hidden rounded-full min-h-[24px]">
                         <div
                           className="w-full h-full bg-emerald-600 origin-top transition-transform duration-300 ease-linear"
                           style={{
@@ -176,21 +176,21 @@ export function LandingHowToConnectSection({ onStartNow }: SectionActionProps) {
                       aria-pressed={isSelected}
                       className={`relative overflow-hidden w-full text-left p-4 rounded-xl border transition-all duration-300 cursor-pointer ${
                         isSelected
-                          ? 'bg-white border-emerald-600/70 ring-1 ring-emerald-500/20 shadow-md opacity-100'
-                          : 'bg-white/65 border-slate-200/80 opacity-65 hover:opacity-95 hover:bg-white'
+                          ? 'bg-white dark:bg-slate-900 border-emerald-600/70 dark:border-emerald-500/70 ring-1 ring-emerald-500/20 shadow-md opacity-100'
+                          : 'bg-white/65 dark:bg-slate-900/60 border-slate-200/80 dark:border-slate-800 opacity-75 hover:opacity-100 hover:bg-white dark:hover:bg-slate-900'
                       }`}
                     >
-                      <h3 className="text-sm sm:text-base font-bold text-slate-900">
+                      <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100">
                         {item.title}
                       </h3>
-                      <p className="mt-1 text-xs sm:text-sm text-slate-600 leading-relaxed">
+                      <p className="mt-1 text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
                         {item.shortDesc}
                       </p>
 
                       {isSelected && (
                         <span
                           aria-hidden="true"
-                          className="absolute bottom-0 left-0 right-0 h-[2.5px] bg-slate-100"
+                          className="absolute bottom-0 left-0 right-0 h-[2.5px] bg-slate-100 dark:bg-slate-800"
                         >
                           <span
                             className="block h-full bg-emerald-500 origin-left transition-transform duration-100 ease-linear"
@@ -208,16 +208,16 @@ export function LandingHowToConnectSection({ onStartNow }: SectionActionProps) {
           {/* Right Column: Sticky macOS Window with 5 Rich Visual Screens (#zp-connect-shot) */}
           <div
             id="zp-connect-shot"
-            className="lg:sticky lg:top-24 bg-white border border-slate-200/90 rounded-2xl overflow-hidden shadow-xl shadow-slate-900/5"
+            className="lg:sticky lg:top-24 bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-2xl overflow-hidden shadow-xl shadow-slate-900/5 dark:shadow-black/40"
           >
             {/* macOS Window Chrome */}
-            <div className="h-10 px-4 bg-slate-50/90 border-b border-slate-200/80 flex items-center justify-between gap-3">
+            <div className="h-10 px-4 bg-slate-50/90 dark:bg-slate-950/80 border-b border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-3">
               <div className="flex items-center gap-1.5" aria-hidden="true">
                 <span className="w-2.5 h-2.5 rounded-full bg-[#ff5f56]" />
                 <span className="w-2.5 h-2.5 rounded-full bg-[#ffbd2e]" />
                 <span className="w-2.5 h-2.5 rounded-full bg-[#27c93f]" />
               </div>
-              <div className="px-3 py-0.5 rounded bg-white border border-slate-200 text-[11px] font-mono text-slate-500 truncate">
+              <div className="px-3 py-0.5 rounded bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[11px] font-mono text-slate-500 dark:text-slate-400 truncate">
                 {current.url}
               </div>
               <div className="flex items-center gap-1" aria-hidden="true">
@@ -225,7 +225,7 @@ export function LandingHowToConnectSection({ onStartNow }: SectionActionProps) {
                   <span
                     key={s.step}
                     className={`h-1.5 rounded-full transition-all duration-300 ${
-                      s.step === activeStep ? 'w-5 bg-emerald-600' : 'w-2 bg-slate-200'
+                      s.step === activeStep ? 'w-5 bg-emerald-600 dark:bg-emerald-500' : 'w-2 bg-slate-200 dark:bg-slate-700'
                     }`}
                   />
                 ))}
@@ -233,27 +233,27 @@ export function LandingHowToConnectSection({ onStartNow }: SectionActionProps) {
             </div>
 
             {/* Dynamic Visual Screen per Step */}
-            <div className="p-6 sm:p-7 min-h-[340px] flex flex-col justify-between gap-6 bg-gradient-to-b from-white to-slate-50/50">
+            <div className="p-6 sm:p-7 min-h-[340px] flex flex-col justify-between gap-6 bg-gradient-to-b from-white to-slate-50/50 dark:from-slate-900 dark:to-slate-950/80">
               {activeStep === 1 && (
                 <div className="space-y-5 transition-all duration-500">
                   <div className="flex items-center justify-between">
                     <div>
-                      <span className="text-[11px] font-mono font-semibold text-emerald-700">
+                      <span className="text-[11px] font-mono font-semibold text-emerald-700 dark:text-emerald-400">
                         PASSO 1 DE 5 · CONTA GRÁTIS
                       </span>
-                      <h3 className="text-lg font-bold text-slate-900 mt-0.5">
+                      <h3 className="text-lg font-bold text-slate-900 dark:text-white mt-0.5">
                         Crie sua conta em menos de 1 minuto
                       </h3>
                     </div>
-                    <span className="px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-800">
+                    <span className="px-2.5 py-1 rounded-full bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800/80 text-xs font-semibold text-emerald-800 dark:text-emerald-300">
                       14 dias grátis
                     </span>
                   </div>
 
-                  <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-3 shadow-2xs">
-                    <div className="flex items-center justify-between text-xs pb-2.5 border-b border-slate-100">
-                      <span className="font-semibold text-slate-700">Segmento pré-configurado</span>
-                      <span className="font-mono text-emerald-700 font-semibold">
+                  <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-4 space-y-3 shadow-2xs">
+                    <div className="flex items-center justify-between text-xs pb-2.5 border-b border-slate-100 dark:border-slate-800">
+                      <span className="font-semibold text-slate-700 dark:text-slate-200">Segmento pré-configurado</span>
+                      <span className="font-mono text-emerald-700 dark:text-emerald-400 font-semibold">
                         10 nichos prontos
                       </span>
                     </div>
@@ -270,11 +270,11 @@ export function LandingHowToConnectSection({ onStartNow }: SectionActionProps) {
                           key={nicheName}
                           className={`px-2.5 py-2 rounded-lg border text-[11px] font-medium flex items-center gap-1.5 ${
                             i === 0
-                              ? 'bg-emerald-50 border-emerald-400 text-emerald-900 font-semibold'
-                              : 'bg-slate-50 border-slate-200 text-slate-600'
+                              ? 'bg-emerald-50 dark:bg-emerald-950/70 border-emerald-400 dark:border-emerald-500/70 text-emerald-900 dark:text-emerald-200 font-semibold'
+                              : 'bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300'
                           }`}
                         >
-                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
                           <span className="truncate">{nicheName}</span>
                         </div>
                       ))}
@@ -287,39 +287,39 @@ export function LandingHowToConnectSection({ onStartNow }: SectionActionProps) {
                 <div className="space-y-5 transition-all duration-500">
                   <div className="flex items-center justify-between">
                     <div>
-                      <span className="text-[11px] font-mono font-semibold text-emerald-700">
+                      <span className="text-[11px] font-mono font-semibold text-emerald-700 dark:text-emerald-400">
                         PASSO 2 DE 5 · VARREDURA WEB IA
                       </span>
-                      <h3 className="text-lg font-bold text-slate-900 mt-0.5">
+                      <h3 className="text-lg font-bold text-slate-900 dark:text-white mt-0.5">
                         O agente absorve o site e as redes da empresa
                       </h3>
                     </div>
-                    <span className="px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-800">
+                    <span className="px-2.5 py-1 rounded-full bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800/80 text-xs font-semibold text-emerald-800 dark:text-emerald-300">
                       Scanner ativo
                     </span>
                   </div>
 
-                  <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-3 shadow-2xs">
+                  <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-4 space-y-3 shadow-2xs">
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
-                      <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200">
-                        <p className="text-[10px] font-medium text-slate-500">Site oficial</p>
-                        <p className="font-mono font-semibold text-slate-900 truncate">
+                      <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+                        <p className="text-[10px] font-medium text-slate-500 dark:text-slate-400">Site oficial</p>
+                        <p className="font-mono font-semibold text-slate-900 dark:text-slate-100 truncate">
                           https://suaempresa.com.br
                         </p>
                       </div>
-                      <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200">
-                        <p className="text-[10px] font-medium text-slate-500">Instagram & Redes</p>
-                        <p className="font-mono font-semibold text-slate-900 truncate">
+                      <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+                        <p className="text-[10px] font-medium text-slate-500 dark:text-slate-400">Instagram & Redes</p>
+                        <p className="font-mono font-semibold text-slate-900 dark:text-slate-100 truncate">
                           @suaempresa.oficial
                         </p>
                       </div>
                     </div>
-                    <div className="p-3 rounded-lg bg-emerald-50/70 border border-emerald-200/80 space-y-1 text-xs">
-                      <p className="font-semibold text-emerald-950 flex items-center gap-1.5">
-                        <Sparkles className="w-3.5 h-3.5 text-emerald-600" />
+                    <div className="p-3 rounded-lg bg-emerald-50/70 dark:bg-emerald-950/50 border border-emerald-200/80 dark:border-emerald-800/70 space-y-1 text-xs">
+                      <p className="font-semibold text-emerald-950 dark:text-emerald-200 flex items-center gap-1.5">
+                        <Sparkles className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
                         Memória operacional calibrada automaticamente
                       </p>
-                      <p className="text-emerald-900/80 text-[11px]">
+                      <p className="text-emerald-900/80 dark:text-emerald-300/90 text-[11px]">
                         Serviços, horários, diferenciais, matérias do blog e ranking do Catálogo
                         Business sincronizados no prompt do agente.
                       </p>
@@ -332,26 +332,26 @@ export function LandingHowToConnectSection({ onStartNow }: SectionActionProps) {
                 <div className="space-y-5 transition-all duration-500">
                   <div className="flex items-center justify-between">
                     <div>
-                      <span className="text-[11px] font-mono font-semibold text-emerald-700">
+                      <span className="text-[11px] font-mono font-semibold text-emerald-700 dark:text-emerald-400">
                         PASSO 3 DE 5 · CONEXÃO MULTI-DEVICE
                       </span>
-                      <h3 className="text-lg font-bold text-slate-900 mt-0.5">
+                      <h3 className="text-lg font-bold text-slate-900 dark:text-white mt-0.5">
                         Clique em &quot;Conectar WhatsApp&quot; no painel
                       </h3>
                     </div>
-                    <span className="px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-800">
+                    <span className="px-2.5 py-1 rounded-full bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800/80 text-xs font-semibold text-emerald-800 dark:text-emerald-300">
                       1 clique
                     </span>
                   </div>
 
-                  <div className="rounded-xl border border-slate-200 bg-white p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-2xs">
+                  <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-2xs">
                     <div className="flex items-center gap-3">
-                      <span className="w-11 h-11 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+                      <span className="w-11 h-11 rounded-xl bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0">
                         <Smartphone className="w-5 h-5" />
                       </span>
                       <div>
-                        <p className="text-sm font-bold text-slate-900">WhatsApp Comercial #01</p>
-                        <p className="text-xs text-slate-500">
+                        <p className="text-sm font-bold text-slate-900 dark:text-white">WhatsApp Comercial #01</p>
+                        <p className="text-xs text-slate-500 dark:text-slate-400">
                           Pronto para pareamento QR Code ou código de 8 dígitos
                         </p>
                       </div>
@@ -362,13 +362,13 @@ export function LandingHowToConnectSection({ onStartNow }: SectionActionProps) {
                     </span>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2.5 text-xs text-slate-600">
-                    <div className="p-2.5 rounded-lg bg-white border border-slate-200 flex items-center gap-2">
-                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                  <div className="grid grid-cols-2 gap-2.5 text-xs text-slate-600 dark:text-slate-300">
+                    <div className="p-2.5 rounded-lg bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 flex items-center gap-2">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
                       <span>Não precisa deixar o celular ligado</span>
                     </div>
-                    <div className="p-2.5 rounded-lg bg-white border border-slate-200 flex items-center gap-2">
-                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                    <div className="p-2.5 rounded-lg bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 flex items-center gap-2">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
                       <span>Suporta múltiplos números</span>
                     </div>
                   </div>
@@ -379,31 +379,31 @@ export function LandingHowToConnectSection({ onStartNow }: SectionActionProps) {
                 <div className="space-y-5 transition-all duration-500">
                   <div className="flex items-center justify-between">
                     <div>
-                      <span className="text-[11px] font-mono font-semibold text-emerald-700">
+                      <span className="text-[11px] font-mono font-semibold text-emerald-700 dark:text-emerald-400">
                         PASSO 4 DE 5 · LEITURA DO QR CODE
                       </span>
-                      <h3 className="text-lg font-bold text-slate-900 mt-0.5">
+                      <h3 className="text-lg font-bold text-slate-900 dark:text-white mt-0.5">
                         Escaneie em Aparelhos Conectados no celular
                       </h3>
                     </div>
-                    <span className="px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-800">
+                    <span className="px-2.5 py-1 rounded-full bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800/80 text-xs font-semibold text-emerald-800 dark:text-emerald-300">
                       10 segundos
                     </span>
                   </div>
 
-                  <div className="rounded-xl border border-slate-200 bg-white p-4 grid grid-cols-1 sm:grid-cols-12 gap-4 items-center shadow-2xs">
+                  <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-4 grid grid-cols-1 sm:grid-cols-12 gap-4 items-center shadow-2xs">
                     <div className="sm:col-span-5 flex justify-center">
-                      <div className="p-3 rounded-xl border-2 border-emerald-500/60 bg-slate-50 relative">
+                      <div className="p-3 rounded-xl border-2 border-emerald-500/60 bg-white relative">
                         <QrCode className="w-24 h-24 text-slate-900" />
                         <span className="absolute inset-x-2 top-1/2 h-0.5 bg-emerald-500 shadow-sm animate-pulse" />
                       </div>
                     </div>
-                    <div className="sm:col-span-7 space-y-2 text-xs text-slate-700">
-                      <p className="font-bold text-slate-900">No seu WhatsApp:</p>
+                    <div className="sm:col-span-7 space-y-2 text-xs text-slate-700 dark:text-slate-300">
+                      <p className="font-bold text-slate-900 dark:text-white">No seu WhatsApp:</p>
                       <p>1. Toque em Mais opções ou Configurações</p>
                       <p>2. Selecione Aparelhos Conectados</p>
                       <p>3. Toque em Conectar um aparelho e aponte a câmera</p>
-                      <p className="text-emerald-700 font-semibold pt-1">
+                      <p className="text-emerald-700 dark:text-emerald-400 font-semibold pt-1">
                         ✓ Histórico e conversas permanecem intactos
                       </p>
                     </div>
@@ -415,39 +415,39 @@ export function LandingHowToConnectSection({ onStartNow }: SectionActionProps) {
                 <div className="space-y-5 transition-all duration-500">
                   <div className="flex items-center justify-between">
                     <div>
-                      <span className="text-[11px] font-mono font-semibold text-emerald-700">
+                      <span className="text-[11px] font-mono font-semibold text-emerald-700 dark:text-emerald-400">
                         PASSO 5 DE 5 · OPERAÇÃO 24H NO AR
                       </span>
-                      <h3 className="text-lg font-bold text-slate-900 mt-0.5">
+                      <h3 className="text-lg font-bold text-slate-900 dark:text-white mt-0.5">
                         Tudo conectado! Sua equipe de IA já está atendendo
                       </h3>
                     </div>
-                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-100 text-xs font-semibold text-emerald-900">
-                      <span className="w-2 h-2 rounded-full bg-emerald-600 animate-ping" />
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-100 dark:bg-emerald-950/80 text-xs font-semibold text-emerald-900 dark:text-emerald-200">
+                      <span className="w-2 h-2 rounded-full bg-emerald-600 dark:bg-emerald-400 animate-ping" />
                       Online
                     </span>
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-3.5 space-y-1">
+                    <div className="rounded-xl border border-emerald-200 dark:border-emerald-800/80 bg-emerald-50/60 dark:bg-emerald-950/50 p-3.5 space-y-1">
                       <div className="flex items-center justify-between">
-                        <span className="text-xs font-bold text-slate-900">
+                        <span className="text-xs font-bold text-slate-900 dark:text-white">
                           Agente Principal IA
                         </span>
-                        <span className="text-[10px] font-semibold text-emerald-700">Ativo 24h</span>
+                        <span className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-400">Ativo 24h</span>
                       </div>
-                      <p className="text-[11px] text-slate-600">
+                      <p className="text-[11px] text-slate-600 dark:text-slate-300">
                         Respondendo texto, áudio PTT, enviando cards PNG e agendando no Calendar.
                       </p>
                     </div>
-                    <div className="rounded-xl border border-slate-200 bg-white p-3.5 space-y-1">
+                    <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-3.5 space-y-1">
                       <div className="flex items-center justify-between">
-                        <span className="text-xs font-bold text-slate-900">
+                        <span className="text-xs font-bold text-slate-900 dark:text-white">
                           Follow-up & Cobrança PIX
                         </span>
-                        <span className="text-[10px] font-semibold text-emerald-700">Automático</span>
+                        <span className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-400">Automático</span>
                       </div>
-                      <p className="text-[11px] text-slate-600">
+                      <p className="text-[11px] text-slate-600 dark:text-slate-300">
                         Move leads no CRM Kanban e confirma pagamentos via webhook instantâneo.
                       </p>
                     </div>
@@ -455,9 +455,9 @@ export function LandingHowToConnectSection({ onStartNow }: SectionActionProps) {
                 </div>
               )}
 
-              <div className="pt-4 border-t border-slate-200/80 flex flex-wrap items-center justify-between gap-3">
-                <p className="text-xs text-slate-500">
-                  Passo <strong className="text-slate-800">{current.step}</strong> de 5 · Clique em
+              <div className="pt-4 border-t border-slate-200/80 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Passo <strong className="text-slate-800 dark:text-slate-200">{current.step}</strong> de 5 · Clique em
                   qualquer etapa ao lado para inspecionar
                 </p>
                 <button
@@ -474,57 +474,57 @@ export function LandingHowToConnectSection({ onStartNow }: SectionActionProps) {
         </div>
 
         {/* Clean 2-Column Connection Comparison matching ozapgpt.com.br */}
-        <div className="pt-10 border-t border-slate-200 space-y-6">
+        <div className="pt-10 border-t border-slate-200 dark:border-slate-800 space-y-6">
           <div className="max-w-2xl space-y-2">
-            <h3 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-950">
+            <h3 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-950 dark:text-white">
               Conecte pelo QR Code ou WhatsApp Business
             </h3>
-            <p className="text-sm sm:text-base text-slate-600">
+            <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300">
               Escolha o modo ideal para a sua operação no mesmo painel — na nuvem ou no instalador
               local da sua empresa.
             </p>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <div className="bg-white border border-slate-200 rounded-2xl p-6 space-y-3">
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 space-y-3">
               <div>
-                <h4 className="text-base font-bold text-slate-900">QR Code Multi-Device</h4>
-                <p className="text-xs text-slate-500">O número que você já usa, ativo em segundos</p>
+                <h4 className="text-base font-bold text-slate-900 dark:text-white">QR Code Multi-Device</h4>
+                <p className="text-xs text-slate-500 dark:text-slate-400">O número que você já usa, ativo em segundos</p>
               </div>
-              <ul className="space-y-2 text-sm text-slate-700 pt-1">
+              <ul className="space-y-2 text-sm text-slate-700 dark:text-slate-300 pt-1">
                 <li className="flex items-start gap-2">
-                  <Check className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                  <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
                   <span>Conecta em segundos por QR Code ou código de 8 dígitos</span>
                 </li>
                 <li className="flex items-start gap-2">
-                  <Check className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                  <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
                   <span>Recebe e envia áudios PTT, imagens e documentos nativamente</span>
                 </li>
                 <li className="flex items-start gap-2">
-                  <Check className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                  <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
                   <span>Roda na nuvem 24h ou no instalador local com Supabase</span>
                 </li>
               </ul>
             </div>
 
-            <div className="bg-white border border-slate-200 rounded-2xl p-6 space-y-3">
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 space-y-3">
               <div>
-                <h4 className="text-base font-bold text-slate-900">
+                <h4 className="text-base font-bold text-slate-900 dark:text-white">
                   WhatsApp Business + Catálogo
                 </h4>
-                <p className="text-xs text-slate-500">Ideal para vendas, ranking e cobrança PIX</p>
+                <p className="text-xs text-slate-500 dark:text-slate-400">Ideal para vendas, ranking e cobrança PIX</p>
               </div>
-              <ul className="space-y-2 text-sm text-slate-700 pt-1">
+              <ul className="space-y-2 text-sm text-slate-700 dark:text-slate-300 pt-1">
                 <li className="flex items-start gap-2">
-                  <Check className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                  <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
                   <span>Prioriza os itens mais vendidos do catálogo automaticamente</span>
                 </li>
                 <li className="flex items-start gap-2">
-                  <Check className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                  <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
                   <span>Gera cards PNG de proposta e PIX com baixa instantânea via webhook</span>
                 </li>
                 <li className="flex items-start gap-2">
-                  <Check className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                  <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
                   <span>CRM Kanban e Follow-up automático integrados no mesmo painel</span>
                 </li>
               </ul>

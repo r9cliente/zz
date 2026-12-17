@@ -45,6 +45,56 @@ export function getAdjacentStage(
   return CRM_STAGE_ORDER[targetIdx];
 }
 
+export type CrmQuickStatusFilter = 'todos' | 'novo' | 'em_atendimento' | 'ganho' | 'perdido';
+
+export function isLeadLost(lead: Pick<Lead, 'tags'>): boolean {
+  return Array.isArray(lead.tags) && lead.tags.some((t) => t.trim().toLowerCase() === 'perdido');
+}
+
+export function toggleLeadLostTag(tags: string[] | undefined, lost: boolean): string[] {
+  const cleaned = (Array.isArray(tags) ? tags : []).filter(
+    (t) => t.trim().toLowerCase() !== 'perdido',
+  );
+  return lost ? [...cleaned, 'perdido'] : cleaned;
+}
+
+export function matchesQuickStatusFilter(
+  lead: Pick<Lead, 'stage' | 'tags'>,
+  statusFilter: CrmQuickStatusFilter,
+): boolean {
+  if (statusFilter === 'todos') return true;
+  const lost = isLeadLost(lead);
+  if (statusFilter === 'perdido') return lost;
+  if (lost) return false;
+  if (statusFilter === 'ganho') return lead.stage === 'fechado';
+  if (statusFilter === 'novo') return lead.stage === 'novo';
+  return lead.stage === 'qualificado' || lead.stage === 'simulacao' || lead.stage === 'proposta';
+}
+
+export function countLeadsByQuickStatus(
+  leads: Array<Pick<Lead, 'stage' | 'tags'>>,
+): Record<CrmQuickStatusFilter, number> {
+  const counts: Record<CrmQuickStatusFilter, number> = {
+    todos: leads.length,
+    novo: 0,
+    em_atendimento: 0,
+    ganho: 0,
+    perdido: 0,
+  };
+  for (const lead of leads) {
+    if (isLeadLost(lead)) {
+      counts.perdido += 1;
+    } else if (lead.stage === 'fechado') {
+      counts.ganho += 1;
+    } else if (lead.stage === 'novo') {
+      counts.novo += 1;
+    } else {
+      counts.em_atendimento += 1;
+    }
+  }
+  return counts;
+}
+
 function escapeCsvCell(raw: string | number | boolean | undefined): string {
   const str = String(raw ?? '').replace(/\r?\n/g, ' ').trim();
   const safe = /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;

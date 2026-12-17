@@ -184,7 +184,7 @@
       "pixWebhookConfig": {
         "enabled": true,
         "provider": "efi",
-        "maskedSecret": "pixwh_ea••••••••2dbf",
+        "maskedSecret": "pixwh_97••••••••519b",
         "secretConfigured": true,
         "autoMarkInvoicePaid": true,
         "autoMoveLeadToClosed": true,
@@ -421,7 +421,7 @@
         ],
         "mcp": {
           "enabled": true,
-          "tokenMasked": "mcp_live••••52e7",
+          "tokenMasked": "mcp_live••••b0b7",
           "allowedTools": [
             "list_conversations",
             "read_messages",
@@ -631,9 +631,9 @@
           ],
           "storefrontUrl": "https://www.minhalojavirtual.com.br/",
           "enableAxiosStorefrontFallback": true,
-          "lastTestedAt": "2026-12-13T14:38:51.803Z",
-          "lastTestOk": true,
-          "lastTestMessage": "Consulta em tempo real concluída (12ms · catálogo + fornecedores)."
+          "lastTestedAt": "2026-12-16T10:03:38.185Z",
+          "lastTestOk": false,
+          "lastTestMessage": "Varredura Axios da loja falhou (Não foi possível resolver o DNS de Loja virtual (varredura Axios).)."
         }
       },
       "installSerial": "SER-LRDD-HAA5-XJCL",
@@ -2064,7 +2064,7 @@
         "executionKind": "suspend_tenant",
         "requiresApproval": true,
         "status": "pendente",
-        "createdAt": "2026-12-16T00:51:53.210Z"
+        "createdAt": "2026-12-16T10:58:31.300Z"
       },
       {
         "id": "act_watchdog_tenant_loja_bot_principal_teste_0852_off",
@@ -2082,7 +2082,7 @@
         "executionKind": "send_heartbeat_check",
         "requiresApproval": false,
         "status": "pendente",
-        "createdAt": "2026-12-16T00:51:53.210Z"
+        "createdAt": "2026-12-16T10:58:31.300Z"
       },
       {
         "id": "act_watchdog_tenant_horizonte_imoveis_hb",
@@ -2100,7 +2100,7 @@
         "executionKind": "send_heartbeat_check",
         "requiresApproval": false,
         "status": "pendente",
-        "createdAt": "2026-12-16T00:51:53.210Z"
+        "createdAt": "2026-12-16T10:58:31.300Z"
       },
       {
         "id": "act_watchdog_tenant_loja_viva_hb",
@@ -2118,7 +2118,7 @@
         "executionKind": "send_heartbeat_check",
         "requiresApproval": false,
         "status": "pendente",
-        "createdAt": "2026-12-16T00:51:53.210Z"
+        "createdAt": "2026-12-16T10:58:31.300Z"
       },
       {
         "id": "act_watchdog_tenant_odonto_prime_hb",
@@ -2136,7 +2136,7 @@
         "executionKind": "send_heartbeat_check",
         "requiresApproval": false,
         "status": "pendente",
-        "createdAt": "2026-12-16T00:51:53.210Z"
+        "createdAt": "2026-12-16T10:58:31.300Z"
       },
       {
         "id": "act_watchdog_tenant_autoveloce_hb",
@@ -2154,7 +2154,7 @@
         "executionKind": "send_heartbeat_check",
         "requiresApproval": false,
         "status": "pendente",
-        "createdAt": "2026-12-16T00:51:53.210Z"
+        "createdAt": "2026-12-16T10:58:31.300Z"
       },
       {
         "id": "act_trial_convert_tenant_autoveloce",
@@ -2173,7 +2173,7 @@
         "executionKind": "upgrade_plan",
         "requiresApproval": true,
         "status": "pendente",
-        "createdAt": "2026-12-16T00:51:53.210Z"
+        "createdAt": "2026-12-16T10:58:31.300Z"
       },
       {
         "id": "act_commission_comm_tx_2026_12_01",
@@ -2191,7 +2191,7 @@
         "executionKind": "approve_commission",
         "requiresApproval": false,
         "status": "pendente",
-        "createdAt": "2026-12-16T00:51:53.210Z"
+        "createdAt": "2026-12-16T10:58:31.300Z"
       },
       {
         "id": "act_commission_comm_tx_2026_12_02",
@@ -2209,7 +2209,7 @@
         "executionKind": "approve_commission",
         "requiresApproval": false,
         "status": "pendente",
-        "createdAt": "2026-12-16T00:51:53.210Z"
+        "createdAt": "2026-12-16T10:58:31.300Z"
       },
       {
         "id": "act_commission_comm_tx_2026_12_03",
@@ -2227,7 +2227,7 @@
         "executionKind": "approve_commission",
         "requiresApproval": false,
         "status": "pendente",
-        "createdAt": "2026-12-16T00:51:53.210Z"
+        "createdAt": "2026-12-16T10:58:31.300Z"
       }
     ],
     "auditLog": [],

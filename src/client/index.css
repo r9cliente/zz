@@ -594,152 +594,325 @@ aside nav button[aria-current="page"]:hover {
   }
 }
 @layer utilities {
-  /* Cohesive dark-mode surface tokens for secondary sidebar views (.section-stage-generic) */
-  html.dark .section-stage-generic .bg-white,
-  html.dark .section-stage-generic .bg-white\/95,
-  html.dark .section-stage-generic .bg-white\/90,
-  html.dark .section-stage-generic .bg-white\/80 {
+  /* Cohesive dark-mode surface tokens for secondary sidebar views (.section-stage-generic).
+     Every fallback excludes elements that already declare explicit dark:* utility overrides. */
+  html.dark .section-stage-generic .bg-white:not([class*="dark:bg-"]),
+  html.dark .section-stage-generic .bg-white\/95:not([class*="dark:bg-"]),
+  html.dark .section-stage-generic .bg-white\/90:not([class*="dark:bg-"]),
+  html.dark .section-stage-generic .bg-white\/85:not([class*="dark:bg-"]),
+  html.dark .section-stage-generic .bg-white\/80:not([class*="dark:bg-"]),
+  html.dark .section-stage-generic .bg-white\/70:not([class*="dark:bg-"]) {
     background-color: #0f172a;
   }
 
-  html.dark .section-stage-generic .bg-slate-50,
-  html.dark .section-stage-generic .bg-slate-50\/95,
-  html.dark .section-stage-generic .bg-slate-50\/90,
-  html.dark .section-stage-generic .bg-slate-50\/80,
-  html.dark .section-stage-generic .bg-slate-50\/70,
-  html.dark .section-stage-generic .bg-slate-50\/60,
-  html.dark .section-stage-generic .bg-slate-50\/50,
-  html.dark .section-stage-generic .bg-slate-50\/40,
-  html.dark .section-stage-generic .bg-slate-50\/30 {
+  html.dark .section-stage-generic .bg-slate-50:not([class*="dark:bg-"]),
+  html.dark .section-stage-generic .bg-slate-50\/95:not([class*="dark:bg-"]),
+  html.dark .section-stage-generic .bg-slate-50\/90:not([class*="dark:bg-"]),
+  html.dark .section-stage-generic .bg-slate-50\/80:not([class*="dark:bg-"]),
+  html.dark .section-stage-generic .bg-slate-50\/70:not([class*="dark:bg-"]),
+  html.dark .section-stage-generic .bg-slate-50\/60:not([class*="dark:bg-"]),
+  html.dark .section-stage-generic .bg-slate-50\/50:not([class*="dark:bg-"]),
+  html.dark .section-stage-generic .bg-slate-50\/40:not([class*="dark:bg-"]),
+  html.dark .section-stage-generic .bg-slate-50\/30:not([class*="dark:bg-"]),
+  html.dark .section-stage-generic .bg-gray-50:not([class*="dark:bg-"]),
+  html.dark .section-stage-generic .bg-\[\#f6f5f0\]:not([class*="dark:bg-"]),
+  html.dark .section-stage-generic .bg-\[\#f6f7f8\]:not([class*="dark:bg-"]),
+  html.dark .section-stage-generic .bg-\[\#f8fafc\]:not([class*="dark:bg-"]),
+  html.dark .section-stage-generic .bg-\[\#f8fafc\]\/70:not([class*="dark:bg-"]),
+  html.dark .section-stage-generic .bg-\[\#efeae2\]:not([class*="dark:bg-"]) {
     background-color: #0b1220;
   }
 
-  html.dark .section-stage-generic .bg-slate-100,
-  html.dark .section-stage-generic .bg-slate-100\/90,
-  html.dark .section-stage-generic .bg-slate-100\/80,
-  html.dark .section-stage-generic .bg-slate-100\/70,
-  html.dark .section-stage-generic .bg-slate-100\/60,
-  html.dark .section-stage-generic .bg-slate-100\/50 {
+  html.dark .section-stage-generic .bg-slate-100:not([class*="dark:bg-"]),
+  html.dark .section-stage-generic .bg-slate-100\/90:not([class*="dark:bg-"]),
+  html.dark .section-stage-generic .bg-slate-100\/80:not([class*="dark:bg-"]),
+  html.dark .section-stage-generic .bg-slate-100\/70:not([class*="dark:bg-"]),
+  html.dark .section-stage-generic .bg-slate-100\/60:not([class*="dark:bg-"]),
+  html.dark .section-stage-generic .bg-slate-100\/50:not([class*="dark:bg-"]),
+  html.dark .section-stage-generic .bg-slate-200:not([class*="dark:bg-"]),
+  html.dark .section-stage-generic .bg-slate-200\/90:not([class*="dark:bg-"]),
+  html.dark .section-stage-generic .bg-slate-200\/70:not([class*="dark:bg-"]),
+  html.dark .section-stage-generic .bg-gray-100:not([class*="dark:bg-"]) {
     background-color: #1e293b;
   }
 
-  html.dark .section-stage-generic .hover\:bg-slate-50:hover,
-  html.dark .section-stage-generic .hover\:bg-slate-100:hover,
-  html.dark .section-stage-generic .hover\:bg-white:hover {
+  html.dark .section-stage-generic .bg-\[\#d9fdd3\]:not([class*="dark:bg-"]) {
+    background-color: rgba(16, 185, 129, 0.2);
+  }
+
+  /* Soft light gradients inside secondary panels */
+  html.dark .section-stage-generic .from-white:not([class*="dark:from-"]),
+  html.dark .section-stage-generic .from-slate-50:not([class*="dark:from-"]) {
+    --tw-gradient-from: #0f172a;
+    --tw-gradient-stops: var(--tw-gradient-via-stops, var(--tw-gradient-position), var(--tw-gradient-from) var(--tw-gradient-from-position), var(--tw-gradient-to) var(--tw-gradient-to-position));
+  }
+
+  html.dark .section-stage-generic .via-white:not([class*="dark:via-"]) {
+    --tw-gradient-via: #0f172a;
+    --tw-gradient-via-stops: var(--tw-gradient-position), var(--tw-gradient-from) var(--tw-gradient-from-position), var(--tw-gradient-via) var(--tw-gradient-via-position), var(--tw-gradient-to) var(--tw-gradient-to-position);
+  }
+
+  html.dark .section-stage-generic .to-white:not([class*="dark:to-"]),
+  html.dark .section-stage-generic .to-slate-50:not([class*="dark:to-"]),
+  html.dark .section-stage-generic .to-slate-50\/50:not([class*="dark:to-"]),
+  html.dark .section-stage-generic .to-slate-100:not([class*="dark:to-"]) {
+    --tw-gradient-to: #0b1220;
+  }
+
+  html.dark .section-stage-generic .to-emerald-50\/60:not([class*="dark:to-"]) {
+    --tw-gradient-to: rgba(16, 185, 129, 0.14);
+  }
+
+  html.dark .section-stage-generic .hover\:bg-slate-50:not([class*="dark:hover:bg-"]):hover,
+  html.dark .section-stage-generic .hover\:bg-slate-50\/80:not([class*="dark:hover:bg-"]):hover,
+  html.dark .section-stage-generic .hover\:bg-slate-100:not([class*="dark:hover:bg-"]):hover,
+  html.dark .section-stage-generic .hover\:bg-slate-200:not([class*="dark:hover:bg-"]):hover,
+  html.dark .section-stage-generic .hover\:bg-slate-200\/80:not([class*="dark:hover:bg-"]):hover,
+  html.dark .section-stage-generic .hover\:bg-slate-200\/70:not([class*="dark:hover:bg-"]):hover,
+  html.dark .section-stage-generic .hover\:bg-slate-200\/60:not([class*="dark:hover:bg-"]):hover,
+  html.dark .section-stage-generic .hover\:bg-white:not([class*="dark:hover:bg-"]):hover {
     background-color: #1e293b;
   }
 
-  html.dark .section-stage-generic .border-slate-200,
-  html.dark .section-stage-generic .border-slate-200\/90,
-  html.dark .section-stage-generic .border-slate-200\/80,
-  html.dark .section-stage-generic .border-slate-200\/70 {
+  html.dark .section-stage-generic .border-slate-200:not([class*="dark:border-"]),
+  html.dark .section-stage-generic .border-slate-200\/90:not([class*="dark:border-"]),
+  html.dark .section-stage-generic .border-slate-200\/80:not([class*="dark:border-"]),
+  html.dark .section-stage-generic .border-slate-200\/70:not([class*="dark:border-"]) {
     border-color: #1e293b;
   }
 
-  html.dark .section-stage-generic .border-slate-100 {
+  html.dark .section-stage-generic .border-slate-100:not([class*="dark:border-"]) {
     border-color: rgba(30, 41, 59, 0.85);
   }
 
-  html.dark .section-stage-generic .border-slate-300 {
+  html.dark .section-stage-generic .border-slate-300:not([class*="dark:border-"]) {
     border-color: #334155;
   }
 
-  html.dark .section-stage-generic .divide-slate-200 > :not(:last-child),
-  html.dark .section-stage-generic .divide-slate-100 > :not(:last-child) {
+  html.dark .section-stage-generic .divide-slate-200:not([class*="dark:divide-"]) > :not(:last-child),
+  html.dark .section-stage-generic .divide-slate-200\/80:not([class*="dark:divide-"]) > :not(:last-child),
+  html.dark .section-stage-generic .divide-slate-200\/70:not([class*="dark:divide-"]) > :not(:last-child),
+  html.dark .section-stage-generic .divide-slate-100:not([class*="dark:divide-"]) > :not(:last-child) {
     border-color: #1e293b;
   }
 
-  html.dark .section-stage-generic .text-slate-950,
-  html.dark .section-stage-generic .text-slate-900 {
+  html.dark .section-stage-generic .text-slate-950:not([class*="dark:text-"]),
+  html.dark .section-stage-generic .text-slate-900:not([class*="dark:text-"]) {
     color: #f8fafc;
   }
 
-  html.dark .section-stage-generic .text-slate-800 {
+  html.dark .section-stage-generic .text-slate-800:not([class*="dark:text-"]) {
     color: #f1f5f9;
   }
 
-  html.dark .section-stage-generic .text-slate-700 {
+  html.dark .section-stage-generic .text-slate-700:not([class*="dark:text-"]) {
     color: #cbd5e1;
   }
 
-  html.dark .section-stage-generic .text-slate-600,
-  html.dark .section-stage-generic .text-slate-500 {
+  html.dark .section-stage-generic .text-slate-600:not([class*="dark:text-"]),
+  html.dark .section-stage-generic .text-slate-500:not([class*="dark:text-"]) {
     color: #94a3b8;
   }
 
-  html.dark .section-stage-generic .bg-emerald-50,
-  html.dark .section-stage-generic .bg-emerald-50\/70,
-  html.dark .section-stage-generic .bg-emerald-50\/60,
-  html.dark .section-stage-generic .bg-emerald-50\/50 {
-    background-color: rgba(16, 185, 129, 0.14);
+  html.dark .section-stage-generic .hover\:text-slate-900:not([class*="dark:hover:text-"]):hover,
+  html.dark .section-stage-generic .hover\:text-slate-800:not([class*="dark:hover:text-"]):hover,
+  html.dark .section-stage-generic .hover\:text-slate-700:not([class*="dark:hover:text-"]):hover {
+    color: #f8fafc;
   }
 
-  html.dark .section-stage-generic .border-emerald-200,
-  html.dark .section-stage-generic .border-emerald-200\/80,
-  html.dark .section-stage-generic .border-emerald-200\/70 {
-    border-color: rgba(16, 185, 129, 0.32);
+  html.dark .section-stage-generic .bg-emerald-50:not([class*="dark:bg-"]),
+  html.dark .section-stage-generic .bg-emerald-50\/95:not([class*="dark:bg-"]),
+  html.dark .section-stage-generic .bg-emerald-50\/90:not([class*="dark:bg-"]),
+  html.dark .section-stage-generic .bg-emerald-50\/70:not([class*="dark:bg-"]),
+  html.dark .section-stage-generic .bg-emerald-50\/60:not([class*="dark:bg-"]),
+  html.dark .section-stage-generic .bg-emerald-50\/50:not([class*="dark:bg-"]),
+  html.dark .section-stage-generic .bg-emerald-50\/45:not([class*="dark:bg-"]),
+  html.dark .section-stage-generic .bg-emerald-50\/40:not([class*="dark:bg-"]),
+  html.dark .section-stage-generic .bg-emerald-50\/35:not([class*="dark:bg-"]),
+  html.dark .section-stage-generic .bg-emerald-50\/30:not([class*="dark:bg-"]),
+  html.dark .section-stage-generic .bg-emerald-50\/15:not([class*="dark:bg-"]),
+  html.dark .section-stage-generic .bg-emerald-100:not([class*="dark:bg-"]),
+  html.dark .section-stage-generic .bg-emerald-100\/90:not([class*="dark:bg-"]),
+  html.dark .section-stage-generic .bg-emerald-200:not([class*="dark:bg-"]),
+  html.dark .section-stage-generic .bg-teal-50:not([class*="dark:bg-"]),
+  html.dark .section-stage-generic .bg-teal-100:not([class*="dark:bg-"]),
+  html.dark .section-stage-generic .bg-\[\#00bc7d\]\/15:not([class*="dark:bg-"]) {
+    background-color: rgba(16, 185, 129, 0.16);
   }
 
-  html.dark .section-stage-generic .text-emerald-950,
-  html.dark .section-stage-generic .text-emerald-900,
-  html.dark .section-stage-generic .text-emerald-800,
-  html.dark .section-stage-generic .text-emerald-700 {
+  html.dark .section-stage-generic .hover\:bg-emerald-50:not([class*="dark:hover:bg-"]):hover,
+  html.dark .section-stage-generic .hover\:bg-emerald-50\/90:not([class*="dark:hover:bg-"]):hover,
+  html.dark .section-stage-generic .hover\:bg-emerald-50\/70:not([class*="dark:hover:bg-"]):hover,
+  html.dark .section-stage-generic .hover\:bg-emerald-50\/60:not([class*="dark:hover:bg-"]):hover,
+  html.dark .section-stage-generic .hover\:bg-emerald-50\/40:not([class*="dark:hover:bg-"]):hover,
+  html.dark .section-stage-generic .hover\:bg-emerald-50\/30:not([class*="dark:hover:bg-"]):hover,
+  html.dark .section-stage-generic .hover\:bg-emerald-100:not([class*="dark:hover:bg-"]):hover,
+  html.dark .section-stage-generic .hover\:bg-emerald-100\/75:not([class*="dark:hover:bg-"]):hover,
+  html.dark .section-stage-generic .hover\:bg-emerald-100\/70:not([class*="dark:hover:bg-"]):hover,
+  html.dark .section-stage-generic .hover\:bg-emerald-100\/50:not([class*="dark:hover:bg-"]):hover,
+  html.dark .section-stage-generic .hover\:bg-emerald-200:not([class*="dark:hover:bg-"]):hover {
+    background-color: rgba(16, 185, 129, 0.24);
+  }
+
+  html.dark .section-stage-generic .border-emerald-100:not([class*="dark:border-"]),
+  html.dark .section-stage-generic .border-emerald-200:not([class*="dark:border-"]),
+  html.dark .section-stage-generic .border-emerald-200\/90:not([class*="dark:border-"]),
+  html.dark .section-stage-generic .border-emerald-200\/80:not([class*="dark:border-"]),
+  html.dark .section-stage-generic .border-emerald-200\/70:not([class*="dark:border-"]),
+  html.dark .section-stage-generic .border-emerald-200\/60:not([class*="dark:border-"]),
+  html.dark .section-stage-generic .border-emerald-300:not([class*="dark:border-"]),
+  html.dark .section-stage-generic .border-teal-200:not([class*="dark:border-"]) {
+    border-color: rgba(16, 185, 129, 0.34);
+  }
+
+  html.dark .section-stage-generic .text-emerald-950:not([class*="dark:text-"]),
+  html.dark .section-stage-generic .text-emerald-900:not([class*="dark:text-"]),
+  html.dark .section-stage-generic .text-emerald-800:not([class*="dark:text-"]),
+  html.dark .section-stage-generic .text-emerald-700:not([class*="dark:text-"]),
+  html.dark .section-stage-generic .text-teal-800:not([class*="dark:text-"]),
+  html.dark .section-stage-generic .text-teal-700:not([class*="dark:text-"]),
+  html.dark .section-stage-generic .text-\[\#009966\]:not([class*="dark:text-"]) {
     color: #6ee7b7;
   }
 
-  html.dark .section-stage-generic .bg-amber-50,
-  html.dark .section-stage-generic .bg-amber-50\/70 {
-    background-color: rgba(245, 158, 11, 0.14);
+  html.dark .section-stage-generic .hover\:text-emerald-950:not([class*="dark:hover:text-"]):hover,
+  html.dark .section-stage-generic .hover\:text-emerald-900:not([class*="dark:hover:text-"]):hover,
+  html.dark .section-stage-generic .hover\:text-emerald-800:not([class*="dark:hover:text-"]):hover,
+  html.dark .section-stage-generic .hover\:text-emerald-700:not([class*="dark:hover:text-"]):hover {
+    color: #a7f3d0;
   }
 
-  html.dark .section-stage-generic .border-amber-200 {
-    border-color: rgba(245, 158, 11, 0.32);
+  html.dark .section-stage-generic .bg-amber-50:not([class*="dark:bg-"]),
+  html.dark .section-stage-generic .bg-amber-50\/90:not([class*="dark:bg-"]),
+  html.dark .section-stage-generic .bg-amber-50\/80:not([class*="dark:bg-"]),
+  html.dark .section-stage-generic .bg-amber-50\/70:not([class*="dark:bg-"]),
+  html.dark .section-stage-generic .bg-amber-50\/50:not([class*="dark:bg-"]),
+  html.dark .section-stage-generic .bg-amber-50\/40:not([class*="dark:bg-"]),
+  html.dark .section-stage-generic .bg-amber-50\/30:not([class*="dark:bg-"]),
+  html.dark .section-stage-generic .bg-amber-100:not([class*="dark:bg-"]),
+  html.dark .section-stage-generic .bg-amber-200\/80:not([class*="dark:bg-"]),
+  html.dark .section-stage-generic .bg-orange-50:not([class*="dark:bg-"]) {
+    background-color: rgba(245, 158, 11, 0.16);
   }
 
-  html.dark .section-stage-generic .text-amber-900,
-  html.dark .section-stage-generic .text-amber-800,
-  html.dark .section-stage-generic .text-amber-700 {
+  html.dark .section-stage-generic .hover\:bg-amber-100:not([class*="dark:hover:bg-"]):hover,
+  html.dark .section-stage-generic .hover\:bg-amber-100\/70:not([class*="dark:hover:bg-"]):hover,
+  html.dark .section-stage-generic .hover\:bg-amber-200:not([class*="dark:hover:bg-"]):hover {
+    background-color: rgba(245, 158, 11, 0.24);
+  }
+
+  html.dark .section-stage-generic .border-amber-200:not([class*="dark:border-"]),
+  html.dark .section-stage-generic .border-amber-200\/80:not([class*="dark:border-"]),
+  html.dark .section-stage-generic .border-amber-300:not([class*="dark:border-"]),
+  html.dark .section-stage-generic .border-orange-200\/80:not([class*="dark:border-"]) {
+    border-color: rgba(245, 158, 11, 0.34);
+  }
+
+  html.dark .section-stage-generic .text-amber-950:not([class*="dark:text-"]),
+  html.dark .section-stage-generic .text-amber-900:not([class*="dark:text-"]),
+  html.dark .section-stage-generic .text-amber-800:not([class*="dark:text-"]),
+  html.dark .section-stage-generic .text-amber-700:not([class*="dark:text-"]),
+  html.dark .section-stage-generic .text-orange-800:not([class*="dark:text-"]),
+  html.dark .section-stage-generic .text-orange-700:not([class*="dark:text-"]) {
     color: #fcd34d;
   }
 
-  html.dark .section-stage-generic .bg-red-50,
-  html.dark .section-stage-generic .bg-rose-50 {
-    background-color: rgba(244, 63, 94, 0.14);
+  html.dark .section-stage-generic .bg-red-50:not([class*="dark:bg-"]),
+  html.dark .section-stage-generic .bg-red-50\/80:not([class*="dark:bg-"]),
+  html.dark .section-stage-generic .bg-red-50\/60:not([class*="dark:bg-"]),
+  html.dark .section-stage-generic .bg-red-50\/40:not([class*="dark:bg-"]),
+  html.dark .section-stage-generic .bg-red-100:not([class*="dark:bg-"]),
+  html.dark .section-stage-generic .bg-rose-50:not([class*="dark:bg-"]),
+  html.dark .section-stage-generic .bg-rose-100:not([class*="dark:bg-"]),
+  html.dark .section-stage-generic .bg-pink-50:not([class*="dark:bg-"]) {
+    background-color: rgba(244, 63, 94, 0.16);
   }
 
-  html.dark .section-stage-generic .border-red-200,
-  html.dark .section-stage-generic .border-rose-200 {
-    border-color: rgba(244, 63, 94, 0.32);
+  html.dark .section-stage-generic .hover\:bg-red-50:not([class*="dark:hover:bg-"]):hover,
+  html.dark .section-stage-generic .hover\:bg-red-100:not([class*="dark:hover:bg-"]):hover,
+  html.dark .section-stage-generic .hover\:bg-red-100\/70:not([class*="dark:hover:bg-"]):hover,
+  html.dark .section-stage-generic .hover\:bg-rose-50:not([class*="dark:hover:bg-"]):hover {
+    background-color: rgba(244, 63, 94, 0.24);
   }
 
-  html.dark .section-stage-generic .text-red-800,
-  html.dark .section-stage-generic .text-red-700,
-  html.dark .section-stage-generic .text-rose-700 {
+  html.dark .section-stage-generic .border-red-200:not([class*="dark:border-"]),
+  html.dark .section-stage-generic .border-red-300:not([class*="dark:border-"]),
+  html.dark .section-stage-generic .border-rose-200:not([class*="dark:border-"]),
+  html.dark .section-stage-generic .border-pink-200\/80:not([class*="dark:border-"]) {
+    border-color: rgba(244, 63, 94, 0.34);
+  }
+
+  html.dark .section-stage-generic .text-red-950:not([class*="dark:text-"]),
+  html.dark .section-stage-generic .text-red-900:not([class*="dark:text-"]),
+  html.dark .section-stage-generic .text-red-800:not([class*="dark:text-"]),
+  html.dark .section-stage-generic .text-red-700:not([class*="dark:text-"]),
+  html.dark .section-stage-generic .text-red-600:not([class*="dark:text-"]),
+  html.dark .section-stage-generic .text-rose-900:not([class*="dark:text-"]),
+  html.dark .section-stage-generic .text-rose-800:not([class*="dark:text-"]),
+  html.dark .section-stage-generic .text-rose-700:not([class*="dark:text-"]),
+  html.dark .section-stage-generic .text-pink-700:not([class*="dark:text-"]) {
     color: #fda4af;
   }
 
-  html.dark .section-stage-generic .bg-blue-50,
-  html.dark .section-stage-generic .bg-indigo-50,
-  html.dark .section-stage-generic .bg-violet-50 {
-    background-color: rgba(99, 102, 241, 0.14);
+  html.dark .section-stage-generic .hover\:text-red-900:not([class*="dark:hover:text-"]):hover,
+  html.dark .section-stage-generic .hover\:text-red-800:not([class*="dark:hover:text-"]):hover,
+  html.dark .section-stage-generic .hover\:text-red-700:not([class*="dark:hover:text-"]):hover {
+    color: #fecdd3;
   }
 
-  html.dark .section-stage-generic .border-blue-200,
-  html.dark .section-stage-generic .border-indigo-200,
-  html.dark .section-stage-generic .border-violet-200 {
-    border-color: rgba(99, 102, 241, 0.32);
+  html.dark .section-stage-generic .bg-sky-50:not([class*="dark:bg-"]),
+  html.dark .section-stage-generic .bg-sky-100:not([class*="dark:bg-"]),
+  html.dark .section-stage-generic .bg-blue-50:not([class*="dark:bg-"]),
+  html.dark .section-stage-generic .bg-blue-100:not([class*="dark:bg-"]),
+  html.dark .section-stage-generic .bg-blue-100\/90:not([class*="dark:bg-"]) {
+    background-color: rgba(56, 189, 248, 0.16);
   }
 
-  html.dark .section-stage-generic .text-blue-800,
-  html.dark .section-stage-generic .text-blue-700,
-  html.dark .section-stage-generic .text-indigo-700,
-  html.dark .section-stage-generic .text-violet-700 {
+  html.dark .section-stage-generic .hover\:bg-blue-100:not([class*="dark:hover:bg-"]):hover {
+    background-color: rgba(56, 189, 248, 0.24);
+  }
+
+  html.dark .section-stage-generic .border-sky-200:not([class*="dark:border-"]),
+  html.dark .section-stage-generic .border-blue-200:not([class*="dark:border-"]),
+  html.dark .section-stage-generic .border-blue-200\/80:not([class*="dark:border-"]) {
+    border-color: rgba(56, 189, 248, 0.34);
+  }
+
+  html.dark .section-stage-generic .text-sky-950:not([class*="dark:text-"]),
+  html.dark .section-stage-generic .text-sky-800:not([class*="dark:text-"]),
+  html.dark .section-stage-generic .text-sky-700:not([class*="dark:text-"]),
+  html.dark .section-stage-generic .text-sky-600:not([class*="dark:text-"]),
+  html.dark .section-stage-generic .text-blue-900:not([class*="dark:text-"]),
+  html.dark .section-stage-generic .text-blue-800:not([class*="dark:text-"]),
+  html.dark .section-stage-generic .text-blue-700:not([class*="dark:text-"]) {
+    color: #7dd3fc;
+  }
+
+  html.dark .section-stage-generic .bg-indigo-50:not([class*="dark:bg-"]),
+  html.dark .section-stage-generic .bg-indigo-50\/50:not([class*="dark:bg-"]),
+  html.dark .section-stage-generic .bg-violet-50:not([class*="dark:bg-"]),
+  html.dark .section-stage-generic .bg-violet-100:not([class*="dark:bg-"]),
+  html.dark .section-stage-generic .bg-violet-100\/90:not([class*="dark:bg-"]) {
+    background-color: rgba(99, 102, 241, 0.16);
+  }
+
+  html.dark .section-stage-generic .border-indigo-200:not([class*="dark:border-"]),
+  html.dark .section-stage-generic .border-violet-200:not([class*="dark:border-"]),
+  html.dark .section-stage-generic .border-violet-200\/80:not([class*="dark:border-"]) {
+    border-color: rgba(99, 102, 241, 0.34);
+  }
+
+  html.dark .section-stage-generic .text-indigo-900:not([class*="dark:text-"]),
+  html.dark .section-stage-generic .text-indigo-800:not([class*="dark:text-"]),
+  html.dark .section-stage-generic .text-indigo-700:not([class*="dark:text-"]),
+  html.dark .section-stage-generic .text-violet-800:not([class*="dark:text-"]),
+  html.dark .section-stage-generic .text-violet-700:not([class*="dark:text-"]) {
     color: #a5b4fc;
   }
 
-  html.dark .section-stage-generic input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
-  html.dark .section-stage-generic textarea,
-  html.dark .section-stage-generic select {
+  html.dark .section-stage-generic input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([class*="dark:bg-"]),
+  html.dark .section-stage-generic textarea:not([class*="dark:bg-"]),
+  html.dark .section-stage-generic select:not([class*="dark:bg-"]) {
     background-color: #090e1a;
     color: #f1f5f9;
     border-color: #334155;
@@ -750,13 +923,13 @@ aside nav button[aria-current="page"]:hover {
     color: #64748b;
   }
 
-  html.dark .section-stage-generic button.bg-slate-900 {
+  html.dark .section-stage-generic button.bg-slate-900:not([class*="dark:bg-"]) {
     background-color: #1e293b;
     border: 1px solid #334155;
     color: #f8fafc;
   }
 
-  html.dark .section-stage-generic button.bg-slate-900:hover {
+  html.dark .section-stage-generic button.bg-slate-900:not([class*="dark:bg-"]):hover {
     background-color: #334155;
   }
 

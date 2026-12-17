@@ -86,7 +86,7 @@ export function GuidedConfigModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-[2px] p-3 sm:p-5"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-[2px] p-3 sm:p-5"
       onClick={(e) => {
         if (e.target === e.currentTarget) {
           onClose();
@@ -97,21 +97,21 @@ export function GuidedConfigModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className={`w-full ${SIZE_CLASSES[size]} max-h-[90vh] bg-white border border-slate-200 rounded-xl shadow-2xl flex flex-col overflow-hidden`}
+        className={`w-full ${SIZE_CLASSES[size]} max-h-[90vh] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-2xl flex flex-col overflow-hidden`}
       >
         {/* Header */}
-        <header className="px-6 py-4 border-b border-slate-200 flex items-start justify-between gap-4 shrink-0 bg-white">
+        <header className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-4 shrink-0 bg-white dark:bg-slate-900">
           <div className="min-w-0">
-            <h2 id={titleId} className="text-base font-semibold text-slate-900 tracking-tight">
+            <h2 id={titleId} className="text-base font-semibold text-slate-900 dark:text-white tracking-tight">
               {title}
             </h2>
-            {subtitle && <p className="mt-0.5 text-xs text-slate-500">{subtitle}</p>}
+            {subtitle && <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">{subtitle}</p>}
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Fechar janela de configuração"
-            className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition-colors shrink-0 cursor-pointer"
+            className="p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg transition-colors shrink-0 cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -119,7 +119,7 @@ export function GuidedConfigModal({
 
         {/* Guided Steps Bar */}
         {hasSteps && steps && (
-          <div className="px-6 py-3 border-b border-slate-200 bg-slate-50/70 shrink-0 space-y-2">
+          <div className="px-6 py-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/70 shrink-0 space-y-2">
             <nav aria-label="Passos da configuração" className="flex flex-wrap items-center gap-2">
               {steps.map((step, index) => {
                 const isActive = index === safeStep;
@@ -134,10 +134,10 @@ export function GuidedConfigModal({
                     aria-current={isActive ? 'step' : undefined}
                     className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors border ${
                       isActive
-                        ? 'bg-white border-emerald-700 text-slate-900 shadow-2xs'
+                        ? 'bg-white dark:bg-slate-800 border-emerald-700 dark:border-emerald-500 text-slate-900 dark:text-white shadow-2xs'
                         : isCompleted
-                          ? 'bg-emerald-50/70 border-emerald-200 text-emerald-800 hover:bg-emerald-50'
-                          : 'bg-transparent border-transparent text-slate-500 hover:text-slate-800 hover:bg-white/70'
+                          ? 'bg-emerald-50/70 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-900/50'
+                          : 'bg-transparent border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-white/70 dark:hover:bg-slate-800/70'
                     } ${canJump ? 'cursor-pointer' : 'cursor-default'}`}
                   >
                     <span
@@ -145,8 +145,8 @@ export function GuidedConfigModal({
                         isActive
                           ? 'bg-emerald-700 text-white'
                           : isCompleted
-                            ? 'bg-emerald-700/15 text-emerald-800'
-                            : 'bg-slate-200 text-slate-600'
+                            ? 'bg-emerald-700/15 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-300'
+                            : 'bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
                       }`}
                     >
                       {isCompleted ? <Check className="w-3 h-3" /> : index + 1}
@@ -158,10 +158,10 @@ export function GuidedConfigModal({
             </nav>
 
             {(activeStepMeta?.description || nextStepMeta) && (
-              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600 dark:text-slate-300">
                 {activeStepMeta?.description && <span>{activeStepMeta.description}</span>}
                 {nextStepMeta && (
-                  <span className="text-slate-500 font-medium">
+                  <span className="text-slate-500 dark:text-slate-400 font-medium">
                     A seguir: {nextStepMeta.label}
                   </span>
                 )}
@@ -171,13 +171,13 @@ export function GuidedConfigModal({
         )}
 
         {/* Scrollable Content */}
-        <div className="flex-1 overflow-y-auto px-6 py-5">{children}</div>
+        <div className="flex-1 overflow-y-auto px-6 py-5 text-slate-900 dark:text-slate-100">{children}</div>
 
         {/* Sticky Footer */}
-        <footer className="px-6 py-3.5 border-t border-slate-200 bg-slate-50/80 flex flex-wrap items-center justify-between gap-3 shrink-0">
+        <footer className="px-6 py-3.5 border-t border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/80 flex flex-wrap items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
             {hasSteps && (
-              <span className="text-xs font-mono tabular-nums text-slate-500 whitespace-nowrap">
+              <span className="text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400 whitespace-nowrap">
                 Passo {safeStep + 1} de {totalSteps}
               </span>
             )}
@@ -189,7 +189,7 @@ export function GuidedConfigModal({
               <button
                 type="button"
                 onClick={() => onStepChange(safeStep - 1)}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors cursor-pointer whitespace-nowrap"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
                 Voltar
@@ -211,7 +211,7 @@ export function GuidedConfigModal({
               <button
                 type="button"
                 onClick={handleFinishClick}
-                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-slate-900 dark:bg-emerald-700 rounded-lg hover:bg-slate-800 dark:hover:bg-emerald-800 transition-colors cursor-pointer whitespace-nowrap"
               >
                 <Check className="w-3.5 h-3.5" />
                 {finishLabel}

@@ -1,0 +1,61 @@
+{
+  "version": 1,
+  "tenants": {
+    "tenant-loja-bot-principal-teste-0852": {
+      "settings": {
+        "mode": "sandbox",
+        "publicBaseUrl": "https://ais-dev-greyydl3vumoa4kirabfct-561172868200.us-west2.run.app",
+        "apiVersion": "2026.1",
+        "webhookSignatureHeader": "X-ZapSaaS-Signature",
+        "defaultTimeoutMs": 6000,
+        "maxWebhookRetries": 3,
+        "enableCustomAddons": true,
+        "enableMcpToolInjection": true,
+        "enableSandboxSimulation": true,
+        "enableVerboseEventPayloads": false,
+        "strictManifestValidation": true,
+        "updatedAt": "2026-12-16T03:14:42.541Z"
+      },
+      "tokens": [
+        {
+          "id": "dtok_1797390930742_3eaaa2",
+          "name": "Chave ERP Homolog",
+          "prefix": "zsp_sbx_fc5fe9••••ea6b",
+          "tokenHash": "f936265ee0f5b2edba4d888273975d7574321673681695de85e71752b3f23986",
+          "scopes": [
+            "leads:read",
+            "leads:write",
+            "mascot:train"
+          ],
+          "environment": "sandbox",
+          "createdAt": "2026-12-16T03:15:30.742Z"
+        }
+      ],
+      "addons": [
+        {
+          "id": "addon_1797390931864_6fe294",
+          "slug": "erp-estoque-bling-tiny",
+          "name": "Conector ERP Estoque (Bling / Tiny / Omie)",
+          "version": "1.0.0",
+          "description": "Consulta estoque por SKU em tempo real e devolve saldo, depósito e preço para o bot responder sem erro.",
+          "author": "Equipe Dev",
+          "extensionPoint": "erp_stock_connector",
+          "endpointUrl": "https://api.suaempresa.com.br/addons/erp-stock",
+          "subscribedEvents": [
+            "catalog.stock_lookup",
+            "backorder.requested"
+          ],
+          "timeoutMs": 6000,
+          "enabled": true,
+          "hasSigningSecret": true,
+          "signingSecretMasked": "zsp_whsec_••••a7c5",
+          "signingSecretHash": "6b5f728b09d6a6de5f9e733ffb8175c773e7a631a466bfd667add75f172054ff",
+          "signingSecretCipher": "9ed36b3efb354690f80897f4.21fc060efc2063d19e90e6f32ebf1dd6.658e85380bebbaa395f04e8305238f2a5832519eee93e118d0e89081d4f34bb2b8dccc54d717b3847cdc95893c8d8dcb313b",
+          "configSchemaJson": "{\n  \"erpProvider\": \"bling_v3\",\n  \"warehouseCode\": \"PRINCIPAL\",\n  \"cacheTtlSeconds\": 60\n}",
+          "createdAt": "2026-12-16T03:15:31.864Z",
+          "updatedAt": "2026-12-16T03:15:31.864Z"
+        }
+      ]
+    }
+  }
+}

@@ -266,7 +266,7 @@ export function WebhookDispatchModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 backdrop-blur-[2px] p-3 sm:p-5"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-[2px] p-3 sm:p-5"
       role="dialog"
       aria-modal="true"
       aria-labelledby="dispatch-webhook-modal-title"
@@ -274,18 +274,18 @@ export function WebhookDispatchModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-2xl max-h-[90vh] flex flex-col bg-white border border-slate-200 rounded-2xl shadow-2xl overflow-hidden">
+      <div className="w-full max-w-2xl max-h-[90vh] flex flex-col bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl overflow-hidden">
         {/* Header */}
-        <div className="px-5 py-4 border-b border-slate-200 flex items-start justify-between gap-3 bg-slate-50/70">
+        <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3 bg-slate-50/70 dark:bg-slate-950">
           <div className="space-y-0.5 min-w-0">
             <h3
               id="dispatch-webhook-modal-title"
-              className="text-sm sm:text-base font-bold text-slate-900 flex items-center gap-2"
+              className="text-sm sm:text-base font-bold text-slate-900 dark:text-white flex items-center gap-2"
             >
-              <Zap className="w-4 h-4 text-emerald-700 shrink-0" />
+              <Zap className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0" />
               Disparar Evento Personalizado — {tenant.companyName}
             </h3>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-slate-500 dark:text-slate-400">
               Envie um evento padrão ou customizado com payload JSON editável e assinatura HMAC-SHA256.
             </p>
           </div>
@@ -293,7 +293,7 @@ export function WebhookDispatchModal({
             type="button"
             aria-label="Fechar modal de disparo de webhook"
             onClick={onClose}
-            className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 rounded-lg transition-colors cursor-pointer"
+            className="p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-200/60 dark:hover:bg-slate-800 rounded-lg transition-colors cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -303,7 +303,7 @@ export function WebhookDispatchModal({
         <form onSubmit={handleSubmit} className="flex-1 flex flex-col min-h-0">
           <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
             {/* Endpoint API reference strip */}
-            <div className="flex items-center justify-between gap-3 px-3 py-2 bg-slate-900 text-slate-100 rounded-lg text-[11px] font-mono">
+            <div className="flex items-center justify-between gap-3 px-3 py-2 bg-slate-900 dark:bg-slate-950 border border-transparent dark:border-slate-800 text-slate-100 rounded-lg text-[11px] font-mono">
               <span className="min-w-0 flex-1 truncate" title={activeEndpointPath}>
                 <span className="text-emerald-400 font-semibold">POST</span> {activeEndpointPath}
               </span>
@@ -324,7 +324,7 @@ export function WebhookDispatchModal({
           {errorMsg && (
             <div
               role="alert"
-              className="px-3.5 py-2.5 text-xs font-medium text-red-700 bg-red-50 border border-red-200 rounded-lg"
+              className="px-3.5 py-2.5 text-xs font-medium text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-900 rounded-lg"
             >
               {errorMsg}
             </div>
@@ -332,7 +332,7 @@ export function WebhookDispatchModal({
 
           {/* Destination selection */}
           <div className="space-y-2">
-            <span className="block text-xs font-semibold text-slate-700">Destino do disparo</span>
+            <span className="block text-xs font-semibold text-slate-700 dark:text-slate-300">Destino do disparo</span>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               {(
                 [
@@ -362,12 +362,12 @@ export function WebhookDispatchModal({
                     onClick={() => setTargetMode(opt.id)}
                     className={`text-left px-3 py-2 rounded-lg border transition-colors cursor-pointer ${
                       selected
-                        ? 'border-emerald-700 bg-emerald-50/40 ring-1 ring-emerald-700'
-                        : 'border-slate-200 bg-white hover:border-slate-300'
+                        ? 'border-emerald-700 dark:border-emerald-500 bg-emerald-50/40 dark:bg-emerald-950/50 ring-1 ring-emerald-700 dark:ring-emerald-500'
+                        : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 hover:border-slate-300 dark:hover:border-slate-700'
                     }`}
                   >
-                    <span className="block text-xs font-semibold text-slate-900">{opt.label}</span>
-                    <span className="block text-[11px] text-slate-500">{opt.hint}</span>
+                    <span className="block text-xs font-semibold text-slate-900 dark:text-white">{opt.label}</span>
+                    <span className="block text-[11px] text-slate-500 dark:text-slate-400">{opt.hint}</span>
                   </button>
                 );
               })}
@@ -377,12 +377,12 @@ export function WebhookDispatchModal({
               <div className="pt-1">
                 <label
                   htmlFor="dispatch-target-webhook"
-                  className="block text-[11px] font-medium text-slate-600 mb-1"
+                  className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1"
                 >
                   Endpoint de destino
                 </label>
                 {webhooks.length === 0 ? (
-                  <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+                  <p className="text-xs text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 rounded-lg px-3 py-2">
                     Nenhum webhook cadastrado ainda para este tenant.
                   </p>
                 ) : (
@@ -390,7 +390,7 @@ export function WebhookDispatchModal({
                     id="dispatch-target-webhook"
                     value={selectedWebhookId}
                     onChange={(e) => setSelectedWebhookId(e.target.value)}
-                    className="w-full px-3 py-2 text-xs font-mono bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                    className="w-full px-3 py-2 text-xs font-mono bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                   >
                     {webhooks.map((wh) => (
                       <option key={wh.id} value={wh.id}>
@@ -404,10 +404,10 @@ export function WebhookDispatchModal({
           </div>
 
           {/* Event selection: Custom vs Standard */}
-          <div className="space-y-2.5 pt-2 border-t border-slate-200">
+          <div className="space-y-2.5 pt-2 border-t border-slate-200 dark:border-slate-800">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-slate-700">Tipo de evento</span>
-              <div className="flex items-center gap-1 p-0.5 bg-slate-100 rounded-lg">
+              <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">Tipo de evento</span>
+              <div className="flex items-center gap-1 p-0.5 bg-slate-100 dark:bg-slate-800 rounded-lg">
                 <button
                   type="button"
                   onClick={() => {
@@ -416,8 +416,8 @@ export function WebhookDispatchModal({
                   }}
                   className={`px-2.5 py-1 text-[11px] font-medium rounded-md transition-colors cursor-pointer ${
                     eventMode === 'custom'
-                      ? 'bg-white text-slate-900 shadow-2xs'
-                      : 'text-slate-600 hover:text-slate-900'
+                      ? 'bg-white dark:bg-slate-950 text-slate-900 dark:text-white shadow-2xs'
+                      : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                   }`}
                 >
                   Evento personalizado
@@ -430,8 +430,8 @@ export function WebhookDispatchModal({
                   }}
                   className={`px-2.5 py-1 text-[11px] font-medium rounded-md transition-colors cursor-pointer ${
                     eventMode === 'standard'
-                      ? 'bg-white text-slate-900 shadow-2xs'
-                      : 'text-slate-600 hover:text-slate-900'
+                      ? 'bg-white dark:bg-slate-950 text-slate-900 dark:text-white shadow-2xs'
+                      : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                   }`}
                 >
                   Evento padrão do CRM
@@ -443,7 +443,7 @@ export function WebhookDispatchModal({
               <div className="space-y-2">
                 <label
                   htmlFor="dispatch-custom-event-name"
-                  className="block text-[11px] font-medium text-slate-600"
+                  className="block text-[11px] font-medium text-slate-600 dark:text-slate-400"
                 >
                   Nome do evento (slug minúsculo com ponto, hífen ou underscore)
                 </label>
@@ -453,11 +453,11 @@ export function WebhookDispatchModal({
                   value={customEvent}
                   onChange={(e) => setCustomEvent(e.target.value)}
                   placeholder="Ex: pedido.aprovado, cliente.vip_identificado"
-                  className="w-full px-3 py-2 text-xs font-mono bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  className="w-full px-3 py-2 text-xs font-mono bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                 />
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="text-[11px] text-slate-500 inline-flex items-center gap-1">
-                    <Sparkles className="w-3 h-3 text-emerald-700" />
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400 inline-flex items-center gap-1">
+                    <Sparkles className="w-3 h-3 text-emerald-700 dark:text-emerald-400" />
                     Modelos rápidos:
                   </span>
                   {CUSTOM_WEBHOOK_EVENT_TEMPLATES.map((tpl) => (
@@ -467,8 +467,8 @@ export function WebhookDispatchModal({
                       onClick={() => applyTemplate(tpl.event, tpl.sampleData)}
                       className={`px-2 py-0.5 text-[11px] font-mono rounded border transition-colors cursor-pointer ${
                         normalizeWebhookEventName(customEvent) === tpl.event
-                          ? 'bg-emerald-50 border-emerald-600 text-emerald-800'
-                          : 'bg-white border-slate-200 text-slate-600 hover:border-slate-300'
+                          ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-600 dark:border-emerald-500 text-emerald-800 dark:text-emerald-300'
+                          : 'bg-white dark:bg-slate-950 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:border-slate-300 dark:hover:border-slate-700'
                       }`}
                     >
                       {tpl.event}
@@ -480,7 +480,7 @@ export function WebhookDispatchModal({
               <div>
                 <label
                   htmlFor="dispatch-standard-event"
-                  className="block text-[11px] font-medium text-slate-600 mb-1"
+                  className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1"
                 >
                   Selecione o evento padrão
                 </label>
@@ -491,7 +491,7 @@ export function WebhookDispatchModal({
                     setStandardEvent(e.target.value);
                     setPayloadText(buildDefaultPayloadText(e.target.value));
                   }}
-                  className="w-full px-3 py-2 text-xs font-mono bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  className="w-full px-3 py-2 text-xs font-mono bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                 >
                   {eventSpecs.map((evt) => (
                     <option key={evt.id} value={evt.id}>
@@ -504,19 +504,19 @@ export function WebhookDispatchModal({
           </div>
 
           {/* Customizable JSON payload */}
-          <div className="space-y-1.5 pt-2 border-t border-slate-200">
+          <div className="space-y-1.5 pt-2 border-t border-slate-200 dark:border-slate-800">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <label
                 htmlFor="dispatch-payload-json"
-                className="text-xs font-semibold text-slate-700 flex items-center gap-1.5"
+                className="text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1.5"
               >
-                <Code2 className="w-3.5 h-3.5 text-emerald-700" />
+                <Code2 className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
                 Payload JSON (campo <span className="font-mono">data</span>)
               </label>
               <div className="flex items-center gap-3 text-[11px]">
                 <span
                   className={`font-medium ${
-                    jsonValidation.valid ? 'text-emerald-700' : 'text-red-600'
+                    jsonValidation.valid ? 'text-emerald-700 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'
                   }`}
                 >
                   {jsonValidation.valid ? 'JSON válido' : 'JSON inválido'}
@@ -524,14 +524,14 @@ export function WebhookDispatchModal({
                 <button
                   type="button"
                   onClick={handleFormatJson}
-                  className="text-slate-600 hover:text-slate-900 hover:underline cursor-pointer"
+                  className="text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:underline cursor-pointer"
                 >
                   Formatar
                 </button>
                 <button
                   type="button"
                   onClick={() => setPayloadText(buildDefaultPayloadText(effectiveEvent))}
-                  className="text-emerald-700 hover:underline cursor-pointer"
+                  className="text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer"
                 >
                   Restaurar exemplo
                 </button>
@@ -544,7 +544,7 @@ export function WebhookDispatchModal({
               spellCheck={false}
               value={payloadText}
               onChange={(e) => setPayloadText(e.target.value)}
-              className="w-full p-3 text-xs font-mono bg-slate-900 text-slate-100 border border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500 leading-relaxed"
+              className="w-full p-3 text-xs font-mono bg-slate-900 dark:bg-slate-950 text-slate-100 border border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500 leading-relaxed"
             />
           </div>
 
@@ -554,7 +554,7 @@ export function WebhookDispatchModal({
               <button
                 type="button"
                 onClick={() => setShowHeaders((v) => !v)}
-                className="text-xs font-medium text-slate-600 hover:text-slate-900 cursor-pointer"
+                className="text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white cursor-pointer"
               >
                 {showHeaders ? 'Ocultar cabeçalhos extras' : '+ Cabeçalhos HTTP extras neste disparo (opcional)'}
               </button>
@@ -563,7 +563,7 @@ export function WebhookDispatchModal({
                   type="button"
                   disabled={extraHeaders.length >= 5}
                   onClick={() => setExtraHeaders((prev) => [...prev, { key: '', value: '' }])}
-                  className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 hover:underline disabled:opacity-40 cursor-pointer"
+                  className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 dark:text-emerald-400 hover:underline disabled:opacity-40 cursor-pointer"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   Adicionar
@@ -574,7 +574,7 @@ export function WebhookDispatchModal({
             {showHeaders && (
               <div className="space-y-2">
                 {extraHeaders.length === 0 ? (
-                  <p className="text-[11px] text-slate-500">
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
                     Os cabeçalhos configurados no endpoint continuam sendo enviados automaticamente.
                   </p>
                 ) : (
@@ -592,7 +592,7 @@ export function WebhookDispatchModal({
                           )
                         }
                         placeholder="Ex: X-Correlation-Id"
-                        className="w-2/5 px-2.5 py-1.5 text-xs font-mono bg-white border border-slate-300 rounded-md text-slate-900"
+                        className="w-2/5 px-2.5 py-1.5 text-xs font-mono bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100"
                       />
                       <input
                         type="text"
@@ -606,7 +606,7 @@ export function WebhookDispatchModal({
                           )
                         }
                         placeholder="Valor"
-                        className="flex-1 px-2.5 py-1.5 text-xs font-mono bg-white border border-slate-300 rounded-md text-slate-900"
+                        className="flex-1 px-2.5 py-1.5 text-xs font-mono bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100"
                       />
                       <button
                         type="button"
@@ -614,7 +614,7 @@ export function WebhookDispatchModal({
                         onClick={() =>
                           setExtraHeaders((prev) => prev.filter((_, i) => i !== idx))
                         }
-                        className="p-1.5 text-slate-400 hover:text-red-700 cursor-pointer"
+                        className="p-1.5 text-slate-400 hover:text-red-700 dark:hover:text-red-400 cursor-pointer"
                       >
                         <X className="w-3.5 h-3.5" />
                       </button>
@@ -630,13 +630,13 @@ export function WebhookDispatchModal({
             <div
               ref={resultRef}
               data-testid="custom-webhook-dispatch-result"
-              className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 space-y-2.5"
+              className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-3.5 space-y-2.5"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-xs font-semibold text-slate-900">
+                <p className="text-xs font-semibold text-slate-900 dark:text-white">
                   Disparo concluído para <span className="font-mono">{result.event}</span>:{' '}
-                  <span className="text-emerald-700">{result.deliveredCount} entregue(s)</span> ·{' '}
-                  <span className={result.failedCount > 0 ? 'text-red-700' : 'text-slate-500'}>
+                  <span className="text-emerald-700 dark:text-emerald-400">{result.deliveredCount} entregue(s)</span> ·{' '}
+                  <span className={result.failedCount > 0 ? 'text-red-700 dark:text-red-400' : 'text-slate-500 dark:text-slate-400'}>
                     {result.failedCount} falha(s)
                   </span>
                 </p>
@@ -646,21 +646,21 @@ export function WebhookDispatchModal({
                     onViewHistory();
                     onClose();
                   }}
-                  className="text-[11px] font-semibold text-emerald-700 hover:underline cursor-pointer"
+                  className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer"
                 >
                   Ver no histórico →
                 </button>
               </div>
-              <ul className="divide-y divide-slate-200 bg-white border border-slate-200 rounded-lg">
+              <ul className="divide-y divide-slate-200 dark:divide-slate-800 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg">
                 {result.deliveries.map((d) => (
                   <li key={d.id} className="px-3 py-2 text-xs flex flex-col gap-0.5">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-semibold text-slate-900 truncate">
+                      <span className="font-semibold text-slate-900 dark:text-white truncate">
                         {d.webhookName}
                       </span>
                       <span
                         className={`font-mono font-semibold shrink-0 ${
-                          d.status === 'delivered' ? 'text-emerald-700' : 'text-red-700'
+                          d.status === 'delivered' ? 'text-emerald-700 dark:text-emerald-400' : 'text-red-700 dark:text-red-400'
                         }`}
                       >
                         {d.status === 'delivered'
@@ -670,7 +670,7 @@ export function WebhookDispatchModal({
                             : `Falha · ${d.latencyMs} ms`}
                       </span>
                     </div>
-                    <p className="text-[11px] font-mono text-slate-500 truncate">
+                    <p className="text-[11px] font-mono text-slate-500 dark:text-slate-400 truncate">
                       {d.responsePreview}
                     </p>
                   </li>
@@ -681,15 +681,15 @@ export function WebhookDispatchModal({
           </div>
 
           {/* Pinned footer actions */}
-          <div className="px-5 py-3.5 border-t border-slate-200 bg-slate-50/80 flex items-center justify-between gap-3 shrink-0">
-            <span className="text-[11px] text-slate-500 font-mono truncate">
+          <div className="px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950 flex items-center justify-between gap-3 shrink-0">
+            <span className="text-[11px] text-slate-500 dark:text-slate-400 font-mono truncate">
               Evento: {effectiveEvent || '—'}
             </span>
             <div className="flex items-center gap-2 shrink-0">
               <button
                 type="button"
                 onClick={onClose}
-                className="px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg cursor-pointer"
+                className="px-3.5 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-lg cursor-pointer"
               >
                 Fechar
               </button>

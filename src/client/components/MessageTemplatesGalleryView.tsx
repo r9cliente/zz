@@ -615,26 +615,26 @@ export function MessageTemplatesGalleryView({
                 </div>
 
                 {/* Live WhatsApp Preview of the Draft */}
-                <div className="flex flex-col justify-between rounded-xl border border-slate-200 bg-[#efeae2] p-3.5 lg:col-span-5">
+                <div className="flex flex-col justify-between rounded-xl border border-slate-200 dark:border-slate-800 bg-[#efeae2] dark:bg-slate-950 p-3.5 lg:col-span-5">
                   <div>
-                    <div className="mb-2 flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-slate-600">
+                    <div className="mb-2 flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400">
                       <span>Prévia no WhatsApp</span>
                       <span>{activeNiche.name}</span>
                     </div>
-                    <div className="rounded-xl rounded-tr-none bg-[#d9fdd3] px-3.5 py-2.5 text-xs leading-relaxed text-slate-900 shadow-xs">
+                    <div className="rounded-xl rounded-tr-none bg-[#d9fdd3] dark:bg-emerald-950/90 border border-emerald-200/60 dark:border-emerald-800/60 px-3.5 py-2.5 text-xs leading-relaxed text-slate-900 dark:text-emerald-50 shadow-xs">
                       {draftBody.trim() ? (
                         renderWhatsAppFormattedText(draftBody)
                       ) : (
-                        <span className="text-slate-500">Digite a mensagem ao lado...</span>
+                        <span className="text-slate-500 dark:text-slate-400">Digite a mensagem ao lado...</span>
                       )}
-                      <div className="mt-1.5 flex items-center justify-end gap-1 text-[10px] text-slate-500">
+                      <div className="mt-1.5 flex items-center justify-end gap-1 text-[10px] text-slate-500 dark:text-emerald-300/80">
                         <span>agora</span>
-                        <CheckCheck className="h-3.5 w-3.5 text-sky-500" />
+                        <CheckCheck className="h-3.5 w-3.5 text-sky-500 dark:text-sky-400" />
                       </div>
                     </div>
                     {detectedDraftVars.length > 0 && (
-                      <div className="mt-3 rounded-lg bg-white/80 px-2.5 py-2 text-[11px] text-slate-600">
-                        <span className="font-semibold text-slate-800">Campos automáticos:</span>{' '}
+                      <div className="mt-3 rounded-lg bg-white/80 dark:bg-slate-900/90 px-2.5 py-2 text-[11px] text-slate-600 dark:text-slate-300">
+                        <span className="font-semibold text-slate-800 dark:text-slate-100">Campos automáticos:</span>{' '}
                         {detectedDraftVars.map((k) => `{{${k}}}`).join(', ')}
                       </div>
                     )}
@@ -1024,12 +1024,12 @@ export function MessageTemplatesGalleryView({
                     className="w-full rounded-xl border border-emerald-400 bg-white p-3 text-xs leading-relaxed text-slate-900 focus:border-emerald-500 focus:outline-none"
                   />
                 ) : (
-                  <div className="rounded-xl border border-slate-200 bg-[#efeae2] p-3.5">
-                    <div className="rounded-xl rounded-tr-none bg-[#d9fdd3] px-3.5 py-2.5 text-xs leading-relaxed text-slate-900 shadow-xs">
+                  <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-[#efeae2] dark:bg-slate-950 p-3.5">
+                    <div className="rounded-xl rounded-tr-none bg-[#d9fdd3] dark:bg-emerald-950/90 border border-emerald-200/60 dark:border-emerald-800/60 px-3.5 py-2.5 text-xs leading-relaxed text-slate-900 dark:text-emerald-50 shadow-xs">
                       {renderWhatsAppFormattedText(renderedText)}
-                      <div className="mt-1.5 flex items-center justify-end gap-1 text-[10px] text-slate-500">
+                      <div className="mt-1.5 flex items-center justify-end gap-1 text-[10px] text-slate-500 dark:text-emerald-300/80">
                         <span>agora</span>
-                        <CheckCheck className="h-3.5 w-3.5 text-sky-500" />
+                        <CheckCheck className="h-3.5 w-3.5 text-sky-500 dark:text-sky-400" />
                       </div>
                     </div>
                   </div>

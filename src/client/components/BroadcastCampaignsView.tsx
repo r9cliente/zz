@@ -863,13 +863,13 @@ export function BroadcastCampaignsView({
                 </select>
               </div>
 
-              <div className="p-3.5 rounded-xl bg-[#f6f5f0] border border-slate-200">
+              <div className="p-3.5 rounded-xl bg-[#f6f5f0] dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
                 <div
                   data-testid="campaign-whatsapp-preview"
-                  className="ml-auto max-w-[95%] bg-emerald-50 border border-emerald-200 rounded-xl px-3.5 py-2.5 text-xs text-slate-800 leading-relaxed space-y-0.5"
+                  className="ml-auto max-w-[95%] bg-emerald-50 dark:bg-emerald-950/85 border border-emerald-200 dark:border-emerald-800/60 rounded-xl px-3.5 py-2.5 text-xs text-slate-800 dark:text-emerald-50 leading-relaxed space-y-0.5"
                 >
                   {renderFormattedWhatsAppText(renderedPreview)}
-                  <p className="pt-1 text-[10px] font-mono tabular-nums text-slate-400 text-right">
+                  <p className="pt-1 text-[10px] font-mono tabular-nums text-slate-400 dark:text-emerald-300/75 text-right">
                     {scheduledTimeSlot} ✓✓
                   </p>
                 </div>

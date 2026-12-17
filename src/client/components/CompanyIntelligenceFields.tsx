@@ -120,18 +120,18 @@ export function CompanyIntelligenceFields({
   };
 
   const inputClass = compact
-    ? 'w-full px-2.5 py-2 text-xs border border-slate-300 rounded-lg text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-600 bg-white'
-    : 'w-full px-3 py-2 text-xs sm:text-sm border border-slate-300 rounded-lg text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-600 bg-white';
+    ? 'w-full px-2.5 py-2 text-xs border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-600 bg-white dark:bg-slate-950'
+    : 'w-full px-3 py-2 text-xs sm:text-sm border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-600 bg-white dark:bg-slate-950';
 
   return (
-    <div className="space-y-4 rounded-lg border border-slate-200 bg-slate-50/70 p-4">
-      <div className="flex items-start gap-2.5 pb-2.5 border-b border-slate-200">
-        <Radar className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
+    <div className="space-y-4 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-4">
+      <div className="flex items-start gap-2.5 pb-2.5 border-b border-slate-200 dark:border-slate-800">
+        <Radar className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0 mt-0.5" />
         <div>
-          <h4 className="text-xs sm:text-sm font-semibold text-slate-900">
+          <h4 className="text-xs sm:text-sm font-semibold text-slate-900 dark:text-white">
             Dados da Empresa, Redes Sociais &amp; Varredura Web da IA
           </h4>
-          <p className="text-[11px] text-slate-600 leading-relaxed mt-0.5">
+          <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed mt-0.5">
             O robô varre o site, redes sociais, blogs e matérias relacionadas para absorver a realidade
             empresarial do tenant e personalizar o atendimento aos leads.
           </p>
@@ -143,7 +143,7 @@ export function CompanyIntelligenceFields({
         className={`grid grid-cols-1 sm:grid-cols-2 ${narrow ? '' : 'lg:grid-cols-4'} gap-3 items-end`}
       >
         <div className="space-y-1">
-          <label htmlFor={`${idPrefix}-city`} className="block text-xs font-medium text-slate-700">
+          <label htmlFor={`${idPrefix}-city`} className="block text-xs font-medium text-slate-700 dark:text-slate-300">
             Cidade / Região de atuação
           </label>
           <input
@@ -157,7 +157,7 @@ export function CompanyIntelligenceFields({
         </div>
 
         <div className="space-y-1">
-          <label htmlFor={`${idPrefix}-cnpj`} className="block text-xs font-medium text-slate-700">
+          <label htmlFor={`${idPrefix}-cnpj`} className="block text-xs font-medium text-slate-700 dark:text-slate-300">
             CNPJ (opcional)
           </label>
           <input
@@ -171,7 +171,7 @@ export function CompanyIntelligenceFields({
         </div>
 
         <div className="space-y-1">
-          <label htmlFor={`${idPrefix}-hours`} className="block text-xs font-medium text-slate-700">
+          <label htmlFor={`${idPrefix}-hours`} className="block text-xs font-medium text-slate-700 dark:text-slate-300">
             Horário de atendimento
           </label>
           <input
@@ -185,7 +185,7 @@ export function CompanyIntelligenceFields({
         </div>
 
         <div className="space-y-1">
-          <label htmlFor={`${idPrefix}-tone`} className="block text-xs font-medium text-slate-700">
+          <label htmlFor={`${idPrefix}-tone`} className="block text-xs font-medium text-slate-700 dark:text-slate-300">
             Tom de voz da marca
           </label>
           <select
@@ -205,7 +205,7 @@ export function CompanyIntelligenceFields({
 
       <div className={`grid grid-cols-1 ${narrow ? '' : 'sm:grid-cols-2'} gap-3`}>
         <div className="space-y-1">
-          <label htmlFor={`${idPrefix}-products`} className="block text-xs font-medium text-slate-700">
+          <label htmlFor={`${idPrefix}-products`} className="block text-xs font-medium text-slate-700 dark:text-slate-300">
             O que a empresa vende / principal oferta
           </label>
           <textarea
@@ -219,7 +219,7 @@ export function CompanyIntelligenceFields({
         </div>
 
         <div className="space-y-1">
-          <label htmlFor={`${idPrefix}-differentials`} className="block text-xs font-medium text-slate-700">
+          <label htmlFor={`${idPrefix}-differentials`} className="block text-xs font-medium text-slate-700 dark:text-slate-300">
             Diferenciais e perfil do público-alvo
           </label>
           <textarea
@@ -235,13 +235,13 @@ export function CompanyIntelligenceFields({
 
       {/* Section B: Official Website & Social Media */}
       <div className="space-y-2.5 pt-1">
-        <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-800">
-          <Globe className="w-3.5 h-3.5 text-emerald-700" />
+        <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-800 dark:text-slate-200">
+          <Globe className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
           Site oficial &amp; Redes Sociais para varredura
         </div>
 
         <div className="space-y-1">
-          <label htmlFor={`${idPrefix}-website`} className="block text-xs font-medium text-slate-700">
+          <label htmlFor={`${idPrefix}-website`} className="block text-xs font-medium text-slate-700 dark:text-slate-300">
             Site oficial da empresa
           </label>
           <input
@@ -258,7 +258,7 @@ export function CompanyIntelligenceFields({
           className={`grid grid-cols-1 sm:grid-cols-2 ${narrow ? '' : 'lg:grid-cols-3'} gap-2.5 items-end`}
         >
           <div className="space-y-1">
-            <label htmlFor={`${idPrefix}-instagram`} className="block text-[11px] font-medium text-slate-600">
+            <label htmlFor={`${idPrefix}-instagram`} className="block text-[11px] font-medium text-slate-600 dark:text-slate-400">
               Instagram (@perfil ou URL)
             </label>
             <input
@@ -272,7 +272,7 @@ export function CompanyIntelligenceFields({
           </div>
 
           <div className="space-y-1">
-            <label htmlFor={`${idPrefix}-linkedin`} className="block text-[11px] font-medium text-slate-600">
+            <label htmlFor={`${idPrefix}-linkedin`} className="block text-[11px] font-medium text-slate-600 dark:text-slate-400">
               LinkedIn (slug ou URL)
             </label>
             <input
@@ -286,7 +286,7 @@ export function CompanyIntelligenceFields({
           </div>
 
           <div className="space-y-1">
-            <label htmlFor={`${idPrefix}-facebook`} className="block text-[11px] font-medium text-slate-600">
+            <label htmlFor={`${idPrefix}-facebook`} className="block text-[11px] font-medium text-slate-600 dark:text-slate-400">
               Facebook (página ou URL)
             </label>
             <input
@@ -300,7 +300,7 @@ export function CompanyIntelligenceFields({
           </div>
 
           <div className="space-y-1">
-            <label htmlFor={`${idPrefix}-youtube`} className="block text-[11px] font-medium text-slate-600">
+            <label htmlFor={`${idPrefix}-youtube`} className="block text-[11px] font-medium text-slate-600 dark:text-slate-400">
               YouTube (@canal ou URL)
             </label>
             <input
@@ -314,7 +314,7 @@ export function CompanyIntelligenceFields({
           </div>
 
           <div className="space-y-1">
-            <label htmlFor={`${idPrefix}-tiktok`} className="block text-[11px] font-medium text-slate-600">
+            <label htmlFor={`${idPrefix}-tiktok`} className="block text-[11px] font-medium text-slate-600 dark:text-slate-400">
               TikTok (@perfil ou URL)
             </label>
             <input
@@ -328,7 +328,7 @@ export function CompanyIntelligenceFields({
           </div>
 
           <div className="space-y-1">
-            <label htmlFor={`${idPrefix}-x`} className="block text-[11px] font-medium text-slate-600">
+            <label htmlFor={`${idPrefix}-x`} className="block text-[11px] font-medium text-slate-600 dark:text-slate-400">
               X / Twitter (@perfil ou URL)
             </label>
             <input
@@ -346,11 +346,11 @@ export function CompanyIntelligenceFields({
       {/* Section C: Related Sites, Pages, Blogs & Articles */}
       <div className="space-y-2 pt-1">
         <div className="flex items-center justify-between gap-2">
-          <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-800">
-            <Share2 className="w-3.5 h-3.5 text-emerald-700" />
+          <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-800 dark:text-slate-200">
+            <Share2 className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
             Sites, páginas, blogs e matérias relacionadas
           </span>
-          <span className="text-[11px] font-mono tabular-nums text-slate-500">
+          <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
             {value.referenceUrls.length}/{MAX_REFERENCE_URLS}
           </span>
         </div>
@@ -377,7 +377,7 @@ export function CompanyIntelligenceFields({
             type="button"
             onClick={handleAddReferenceUrl}
             disabled={!newRefUrl.trim() || value.referenceUrls.length >= MAX_REFERENCE_URLS}
-            className="inline-flex items-center gap-1 px-3 py-2 text-xs font-medium text-slate-800 bg-white border border-slate-300 rounded-lg hover:bg-slate-100 disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex items-center gap-1 px-3 py-2 text-xs font-medium text-slate-800 dark:text-slate-100 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />
             Adicionar
@@ -389,9 +389,9 @@ export function CompanyIntelligenceFields({
             {value.referenceUrls.map((url, idx) => (
               <li
                 key={`${url}-${idx}`}
-                className="flex items-center justify-between gap-2 px-2.5 py-1.5 bg-white border border-slate-200 rounded-md text-xs"
+                className="flex items-center justify-between gap-2 px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-md text-xs"
               >
-                <span className="inline-flex items-center gap-1.5 min-w-0 text-slate-700 font-mono truncate">
+                <span className="inline-flex items-center gap-1.5 min-w-0 text-slate-700 dark:text-slate-300 font-mono truncate">
                   <Link2 className="w-3 h-3 text-slate-400 shrink-0" />
                   <span className="truncate">{url}</span>
                 </span>
@@ -399,7 +399,7 @@ export function CompanyIntelligenceFields({
                   type="button"
                   onClick={() => handleRemoveReferenceUrl(idx)}
                   aria-label={`Remover link ${url}`}
-                  className="p-1 text-slate-400 hover:text-red-600 cursor-pointer shrink-0"
+                  className="p-1 text-slate-400 hover:text-red-600 dark:hover:text-red-400 cursor-pointer shrink-0"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                 </button>
@@ -410,12 +410,12 @@ export function CompanyIntelligenceFields({
       </div>
 
       {showInitialScanToggle && (
-        <label className="flex items-center gap-2 text-xs text-slate-700 pt-1 cursor-pointer">
+        <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 pt-1 cursor-pointer">
           <input
             type="checkbox"
             checked={value.runInitialScan}
             onChange={(e) => update('runInitialScan', e.target.checked)}
-            className="w-4 h-4 rounded border-slate-300 text-emerald-700 focus:ring-emerald-600"
+            className="w-4 h-4 rounded border-slate-300 dark:border-slate-700 text-emerald-700 focus:ring-emerald-600"
           />
           Executar varredura automática do site, redes sociais e links relacionados ao criar o tenant
         </label>

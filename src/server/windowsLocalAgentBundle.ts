@@ -1,19 +1,24 @@
+import crypto from 'node:crypto';
 import { getNichePreset } from '../shared/niches.js';
 import {
   escapePowerShellDoubleQuotesSafe,
   sanitizeSingleLineText,
 } from '../shared/securityGuards.js';
-import type { TenantInstallerBundleOptions } from '../shared/tenantInstaller.js';
+import type {
+  StandaloneTenantSnapshot,
+  TenantInstallerBundleOptions,
+} from '../shared/tenantInstaller.js';
 import { resolveTenantInstallSerial, type TenantRecord } from '../shared/tenants.js';
+import { buildStandalonePanelRendererJs } from './windowsStandalonePanelHtml.js';
 
 /**
  * Generates all files embedded inside the obfuscated Windows `.exe` installer bundle:
  *  1. `package.json` — valid Node.js ESM project with `"start": "node agent.mjs"` + Baileys WhatsApp runtime
- *  2. `agent.mjs` — real local WhatsApp Multi-Device background service + crisp local QR Web UI + heartbeat
- *  3. `tray.ps1` — native Windows System Tray (`NotifyIcon`) background host with custom mascot `.ico` & menu
- *  4. `ZapSaaSPro-Launcher.vbs` — silent launcher (zero black CMD flash) for Desktop Shortcut & Startup
- *  5. `guiInstaller.ps1` — modern animated Windows Forms GUI installer with Verdinho & Laranjinha mascots
- *     working live, playful Portuguese progress messages, background install worker, and instant Tray launch
+ *  2. `tenant-config.json` — pre-configured tenant prompt, mascot brain, catalog, funnel, templates & PIX
+ *  3. `agent.mjs` — 100% standalone local WhatsApp engine + AI auto-responder + EMV PIX + CRM + Offline Web Panel
+ *  4. `tray.ps1` — native Windows System Tray (`NotifyIcon`) background host with custom mascot `.ico` & menu
+ *  5. `ZapSaaSPro-Launcher.vbs` — silent launcher (zero black CMD flash) for Desktop Shortcut & Startup
+ *  6. `guiInstaller.ps1` — modern animated Windows Forms GUI installer with Verdinho & Laranjinha mascots
  */
 
 export interface WindowsExeEmbeddedBundle {
@@ -24,17 +29,27 @@ export interface WindowsExeEmbeddedBundle {
   licenseKey: string;
   superAdminUrl: string;
   appPort: number;
+  standaloneMode: boolean;
   envContent: string;
+  tenantConfigJson: string;
   packageJson: string;
   agentMjs: string;
   trayPs1: string;
   launcherVbs: string;
   iconIcoBase64: string;
   guiInstallerPs1: string;
+  uninstallPs1: string;
 }
 
 function safeSlug(raw: string): string {
   return raw.toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '') || 'tenant';
+}
+
+function computeOfflineSeal(tenantId: string, installSerial: string, licenseKey: string): string {
+  return crypto
+    .createHash('sha256')
+    .update(`${tenantId}:${installSerial}:${licenseKey}:zapsaas-standalone-v4`)
+    .digest('hex');
 }
 
 function sanitizeUrl(raw: string, fallback: string): string {
@@ -69,10 +84,92 @@ function isEphemeralPreviewHost(raw: string): boolean {
   }
 }
 
+function buildFallbackStandaloneSnapshot(
+  tenant: TenantRecord,
+  installSerial: string,
+  standaloneMode: boolean,
+): StandaloneTenantSnapshot {
+  const niche = getNichePreset(tenant.nicheId);
+  return {
+    tenantId: tenant.id,
+    slug: safeSlug(tenant.slug),
+    companyName: tenant.companyName,
+    nicheId: tenant.nicheId,
+    nicheName: niche.name,
+    planId: tenant.planId,
+    installSerial,
+    licenseKey: tenant.licenseKey,
+    licenseStatus: tenant.licenseStatus,
+    standaloneMode,
+    generatedAt: new Date().toISOString(),
+    agent: {
+      assistantName: 'Lumi',
+      role: 'Consultor Comercial',
+      systemPrompt:
+        niche.systemPrompt ||
+        `Você é o consultor comercial oficial da ${tenant.companyName}. Atenda com clareza e conduza o cliente para o fechamento.`,
+      welcomeMessage:
+        niche.quickReplies[0] ||
+        `Olá! Seja bem-vindo à ${tenant.companyName}. Como posso ajudar você hoje?`,
+      aiProvider: 'local_rules',
+      model: 'gemini-2.5-flash',
+      responseDelaySec: 3,
+      singleMessageMode: true,
+      cancelOnNewMessage: true,
+      includeContactName: true,
+      autoReplyEnabled: true,
+    },
+    mascot: {
+      mascotName: 'Mascote Vendedor',
+      roleTitle: 'Fechador Comercial',
+      aggressionLevel: 'consultivo',
+      conversionGoal: 'fechar_pix_agora',
+      closingOfferHook:
+        niche.quickReplies[1] ||
+        'Posso gerar seu PIX agora mesmo para garantir o atendimento imediato.',
+      checkoutOrPixInstruction: 'Informe seu nome para eu gerar sua cobrança PIX na hora.',
+      commands: [],
+      objections: [],
+      knowledgeNotes: [],
+    },
+    catalogItems: (tenant.catalogItems ?? []).slice(0, 80).map((item) => ({
+      id: item.id,
+      name: item.name,
+      sku: item.retailerId || item.externalProductId || '',
+      category: item.category,
+      priceBRL: item.priceBRL,
+      stock: item.availability === 'in_stock' ? 99 : 0,
+      unit: 'un',
+      description: item.description,
+    })),
+    funnelStages: [
+      { id: 'novo', name: niche.stageLabels.novo || 'Novo Lead', color: '#0ea5e9' },
+      { id: 'qualificado', name: niche.stageLabels.qualificado || 'Qualificado', color: '#8b5cf6' },
+      { id: 'simulacao', name: niche.stageLabels.simulacao || 'Orçamento / Simulação', color: '#f59e0b' },
+      { id: 'proposta', name: niche.stageLabels.proposta || 'Proposta / PIX Enviado', color: '#10b981' },
+      { id: 'fechado', name: niche.stageLabels.fechado || 'Venda Fechada', color: '#047857' },
+    ],
+    templates: [],
+    pix: {
+      pixKey: '',
+      receiverName: tenant.companyName.slice(0, 25),
+      receiverCity: 'SAO PAULO',
+    },
+    followUp: {
+      enabled: false,
+      delayMinutes: 120,
+      maxAttempts: 2,
+      message: `Olá {nome}! Passando para saber se restou alguma dúvida sobre nossa proposta na ${tenant.companyName}.`,
+    },
+  };
+}
+
 function buildTenantDesktopEnvFile(params: {
   tenant: TenantRecord;
   slug: string;
   installSerial: string;
+  offlineSeal: string;
+  standaloneMode: boolean;
   cloudApiUrl: string;
   portalUrl: string;
   appPort: number;
@@ -87,6 +184,7 @@ function buildTenantDesktopEnvFile(params: {
     `# Gerado automaticamente pelo instalador oficial`,
     `NODE_ENV=production`,
     `PORT=${params.appPort}`,
+    `STANDALONE_MODE=${params.standaloneMode ? 'true' : 'false'}`,
     ``,
     `TENANT_ID=${params.tenant.id}`,
     `TENANT_SLUG=${params.slug}`,
@@ -98,6 +196,7 @@ function buildTenantDesktopEnvFile(params: {
     ``,
     `INSTALL_SERIAL=${params.installSerial}`,
     `LICENSE_KEY=${params.tenant.licenseKey}`,
+    `OFFLINE_SEAL=${params.offlineSeal}`,
     `LICENSE_GRACE_HOURS=${Math.max(0, Math.round(params.tenant.graceHours))}`,
     `ZAPSAAS_API_URL=${params.cloudApiUrl}`,
     `ZAPSAAS_PORTAL_URL=${params.portalUrl}`,
@@ -110,10 +209,10 @@ function buildLocalAgentPackageJson(slug: string, companyName: string): string {
   return JSON.stringify(
     {
       name: `zapsaaspro-agent-${slug}`,
-      version: '3.0.0',
+      version: '4.0.0',
       private: true,
       type: 'module',
-      description: `Agente local WhatsApp ZapSaaSPro — ${sanitizeSingleLineText(companyName, 100)}`,
+      description: `Agente local standalone WhatsApp ZapSaaSPro — ${sanitizeSingleLineText(companyName, 100)}`,
       scripts: {
         start: 'node agent.mjs',
       },
@@ -129,13 +228,17 @@ function buildLocalAgentPackageJson(slug: string, companyName: string): string {
 }
 
 function buildLocalAgentMjs(): string {
-  return `import fs from 'node:fs';
+  const panelRendererJs = buildStandalonePanelRendererJs();
+  return `import crypto from 'node:crypto';
+import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import zlib from 'node:zlib';
 import makeWASocket, {
   Browsers,
   DisconnectReason,
+  downloadMediaMessage,
   fetchLatestBaileysVersion,
   useMultiFileAuthState,
 } from '@whiskeysockets/baileys';
@@ -144,6 +247,9 @@ import QRCode from 'qrcode';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const AUTH_DIR = path.join(__dirname, 'auth_info_baileys');
+const DATA_DIR = path.join(__dirname, 'data');
+const WORKSPACE_FILE = path.join(DATA_DIR, 'workspace.json');
+const SNAPSHOT_FILE = path.join(__dirname, 'tenant-config.json');
 const PORT_FILE = path.join(__dirname, 'runtime-port.txt');
 
 function loadEnvFile() {
@@ -171,6 +277,7 @@ const TENANT_ID = cfg.TENANT_ID || '';
 const COMPANY_NAME = cfg.COMPANY_NAME || 'ZapSaaSPro';
 const LICENSE_KEY = cfg.LICENSE_KEY || '';
 const INSTALL_SERIAL = cfg.INSTALL_SERIAL || '';
+const STANDALONE_MODE = cfg.STANDALONE_MODE !== 'false';
 const CLOUD_API_URL = (cfg.ZAPSAAS_API_URL || cfg.CLOUD_API_URL || '').replace(/\\/+$/, '');
 const RAW_PORTAL_URL = (cfg.ZAPSAAS_PORTAL_URL || '').replace(/\\/+$/, '');
 const PREFERRED_PORT = Math.max(1024, Math.min(65535, Number(cfg.PORT || 3845) || 3845));
@@ -189,13 +296,876 @@ function isEphemeralHost(raw) {
   }
 }
 
-const PUBLIC_PORTAL_URL = isEphemeralHost(RAW_PORTAL_URL) ? '' : RAW_PORTAL_URL;
+const PUBLIC_PORTAL_URL = !STANDALONE_MODE && !isEphemeralHost(RAW_PORTAL_URL) ? RAW_PORTAL_URL : '';
+
+function loadInitialSnapshot() {
+  try {
+    if (fs.existsSync(SNAPSHOT_FILE)) {
+      return JSON.parse(fs.readFileSync(SNAPSHOT_FILE, 'utf-8'));
+    }
+  } catch {
+    // ignore malformed snapshot
+  }
+  return null;
+}
+
+function createDefaultWorkspace() {
+  const snap = loadInitialSnapshot();
+  const agent = (snap && snap.agent) || {};
+  const mascot = (snap && snap.mascot) || {};
+  const company = (snap && snap.companyName) || COMPANY_NAME;
+  return {
+    version: 1,
+    companyName: company,
+    settings: {
+      assistantName: agent.assistantName || mascot.mascotName || 'Lumi',
+      role: agent.role || mascot.roleTitle || 'Consultor Comercial',
+      systemPrompt:
+        agent.systemPrompt ||
+        \`Você é o consultor comercial oficial da \${company}. Seja direto, simpático e conduza para o fechamento.\`,
+      welcomeMessage:
+        agent.welcomeMessage ||
+        \`Olá! Seja bem-vindo(a) à \${company}. Como posso te ajudar hoje?\`,
+      aiProvider: cfg.LOCAL_AI_PROVIDER || agent.aiProvider || 'local_rules',
+      model: cfg.LOCAL_AI_MODEL || agent.model || 'gemini-2.5-flash',
+      apiKey: cfg.LOCAL_AI_KEY || cfg.GEMINI_API_KEY || cfg.OPENAI_KEY || '',
+      ollamaUrl: cfg.OLLAMA_URL || 'http://127.0.0.1:11434',
+      responseDelaySec: Number.isFinite(Number(agent.responseDelaySec)) ? Number(agent.responseDelaySec) : 3,
+      autoReplyEnabled: agent.autoReplyEnabled !== false,
+    },
+    mascot: {
+      mascotName: mascot.mascotName || agent.assistantName || 'Mascote Vendedor',
+      roleTitle: mascot.roleTitle || 'Fechador Comercial',
+      aggressionLevel: mascot.aggressionLevel || 'consultivo',
+      conversionGoal: mascot.conversionGoal || 'pix_imediato',
+      closingOfferHook:
+        mascot.closingOfferHook || 'Posso gerar seu PIX agora mesmo para garantir o atendimento.',
+      checkoutOrPixInstruction:
+        mascot.checkoutOrPixInstruction || 'Informe seu nome ou produto escolhido para enviarmos o PIX.',
+      commands: Array.isArray(mascot.commands) ? mascot.commands : [],
+      objections: Array.isArray(mascot.objections) ? mascot.objections : [],
+      knowledgeNotes: Array.isArray(mascot.knowledgeNotes) ? mascot.knowledgeNotes : [],
+    },
+    catalogItems: Array.isArray(snap && snap.catalogItems) ? snap.catalogItems : [],
+    funnelStages:
+      Array.isArray(snap && snap.funnelStages) && snap.funnelStages.length > 0
+        ? snap.funnelStages
+        : [
+            { id: 'novo', name: 'Novo Lead', color: '#0ea5e9' },
+            { id: 'qualificado', name: 'Qualificado', color: '#8b5cf6' },
+            { id: 'simulacao', name: 'Orçamento', color: '#f59e0b' },
+            { id: 'proposta', name: 'PIX / Proposta', color: '#10b981' },
+            { id: 'fechado', name: 'Venda Fechada', color: '#047857' },
+          ],
+    templates: Array.isArray(snap && snap.templates) ? snap.templates : [],
+    pix: {
+      pixKey: (snap && snap.pix && snap.pix.pixKey) || '',
+      receiverName: (snap && snap.pix && snap.pix.receiverName) || company.slice(0, 25),
+      receiverCity: (snap && snap.pix && snap.pix.receiverCity) || 'SAO PAULO',
+    },
+    followUp: {
+      enabled: Boolean(snap && snap.followUp && snap.followUp.enabled),
+      delayMinutes: Number((snap && snap.followUp && snap.followUp.delayMinutes) || 120),
+      maxAttempts: Number((snap && snap.followUp && snap.followUp.maxAttempts) || 2),
+      message:
+        (snap && snap.followUp && snap.followUp.message) ||
+        \`Olá {nome}! Passando para saber se restou alguma dúvida sobre sua proposta na \${company}.\`,
+    },
+    webhooks: {
+      outgoingUrl: '',
+      outgoingSecret: '',
+      pixWebhookSecret: '',
+      confirmWhatsappOnPix: true,
+      logs: [],
+    },
+    whatsappSessions: [
+      { id: 'principal', label: 'Sessão Principal' },
+    ],
+    leads: [],
+    conversations: {},
+    stats: {
+      messagesReceived: 0,
+      aiRepliesCount: 0,
+      campaignsSent: 0,
+      audiosProcessed: 0,
+      imagesProcessed: 0,
+      pixGenerated: 0,
+      pixConfirmed: 0,
+      webhooksSent: 0,
+    },
+  };
+}
+
+function loadWorkspace() {
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  if (fs.existsSync(WORKSPACE_FILE)) {
+    try {
+      const loaded = JSON.parse(fs.readFileSync(WORKSPACE_FILE, 'utf-8'));
+      const base = createDefaultWorkspace();
+      return {
+        ...base,
+        ...loaded,
+        settings: { ...base.settings, ...(loaded.settings || {}) },
+        mascot: { ...base.mascot, ...(loaded.mascot || {}) },
+        pix: { ...base.pix, ...(loaded.pix || {}) },
+        followUp: { ...base.followUp, ...(loaded.followUp || {}) },
+        webhooks: {
+          ...base.webhooks,
+          ...(loaded.webhooks || {}),
+          logs: Array.isArray(loaded.webhooks && loaded.webhooks.logs) ? loaded.webhooks.logs : [],
+        },
+        whatsappSessions:
+          Array.isArray(loaded.whatsappSessions) && loaded.whatsappSessions.length > 0
+            ? loaded.whatsappSessions
+            : base.whatsappSessions,
+        stats: { ...base.stats, ...(loaded.stats || {}) },
+        leads: Array.isArray(loaded.leads) ? loaded.leads : [],
+        conversations: loaded.conversations && typeof loaded.conversations === 'object' ? loaded.conversations : {},
+      };
+    } catch {
+      // fall through to recreate
+    }
+  }
+  const initial = createDefaultWorkspace();
+  saveWorkspace(initial);
+  return initial;
+}
+
+function saveWorkspace(target) {
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  const tmpFile = WORKSPACE_FILE + '.tmp';
+  fs.writeFileSync(tmpFile, JSON.stringify(target, null, 2), 'utf-8');
+  fs.renameSync(tmpFile, WORKSPACE_FILE);
+}
+
+let db = loadWorkspace();
+
+function maskSecret(raw) {
+  if (!raw || typeof raw !== 'string') return 'Nenhuma configurada (Motor Offline ativo)';
+  if (raw.length <= 8) return '••••';
+  return raw.slice(0, 4) + '••••' + raw.slice(-4);
+}
+
+function getProviderLabel(p) {
+  const map = {
+    local_rules: 'Motor Offline',
+    gemini: 'Google Gemini',
+    openai: 'OpenAI GPT',
+    groq: 'Groq Llama',
+    openrouter: 'OpenRouter',
+    ollama: 'Ollama Local',
+  };
+  return map[p] || 'Motor Offline';
+}
+
+function getPublicWorkspaceState() {
+  return {
+    companyName: db.companyName || COMPANY_NAME,
+    standaloneMode: STANDALONE_MODE,
+    settings: {
+      ...db.settings,
+      apiKey: undefined,
+    },
+    apiKeyMasked: maskSecret(db.settings.apiKey),
+    mascot: db.mascot,
+    catalogItems: db.catalogItems,
+    funnelStages: db.funnelStages,
+    templates: db.templates,
+    pix: db.pix,
+    followUp: db.followUp,
+    webhooks: {
+      outgoingUrl: (db.webhooks && db.webhooks.outgoingUrl) || '',
+      outgoingSecretMasked: db.webhooks && db.webhooks.outgoingSecret ? maskSecret(db.webhooks.outgoingSecret) : '',
+      hasOutgoingSecret: Boolean(db.webhooks && db.webhooks.outgoingSecret),
+      pixWebhookSecretMasked: db.webhooks && db.webhooks.pixWebhookSecret ? maskSecret(db.webhooks.pixWebhookSecret) : '',
+      hasPixWebhookSecret: Boolean(db.webhooks && db.webhooks.pixWebhookSecret),
+      confirmWhatsappOnPix: !db.webhooks || db.webhooks.confirmWhatsappOnPix !== false,
+      logs: Array.isArray(db.webhooks && db.webhooks.logs) ? db.webhooks.logs : [],
+    },
+    whatsappSessions: db.whatsappSessions || [],
+    leads: db.leads,
+    conversations: db.conversations,
+    stats: db.stats,
+  };
+}
+
+function normalizePhone(raw) {
+  return String(raw || '').replace(/\\D/g, '').slice(0, 18);
+}
+
+function nowBrTime() {
+  return new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+}
+
+function appendConversationMessage(phone, role, text, nameHint, sessionId) {
+  const cleanPhone = normalizePhone(phone);
+  if (!cleanPhone) return { lead: null, isNew: false };
+  let lead = db.leads.find((l) => l.phone === cleanPhone);
+  let isNew = false;
+  const nowIso = new Date().toISOString();
+  if (!lead) {
+    isNew = true;
+    lead = {
+      id: 'lead-' + cleanPhone,
+      phone: cleanPhone,
+      name: nameHint || cleanPhone,
+      stage: (db.funnelStages[0] && db.funnelStages[0].id) || 'novo',
+      valueBRL: 0,
+      aiPaused: false,
+      sessionId: sessionId || 'principal',
+      lastMessage: String(text || '').slice(0, 180),
+      lastAt: nowIso,
+      lastClientAt: role === 'client' ? nowIso : '',
+      followUpCount: 0,
+    };
+    db.leads.unshift(lead);
+  } else {
+    if (nameHint && (!lead.name || lead.name === cleanPhone)) lead.name = nameHint;
+    if (sessionId) lead.sessionId = sessionId;
+    lead.lastMessage = String(text || '').slice(0, 180);
+    lead.lastAt = nowIso;
+    if (role === 'client') {
+      lead.lastClientAt = nowIso;
+      lead.followUpCount = 0;
+    }
+  }
+  if (!Array.isArray(db.conversations[cleanPhone])) db.conversations[cleanPhone] = [];
+  db.conversations[cleanPhone].push({
+    id: 'msg-' + Date.now() + '-' + Math.floor(Math.random() * 1000),
+    role,
+    text: String(text || ''),
+    at: nowBrTime(),
+    isoAt: nowIso,
+    sessionId: sessionId || lead.sessionId || 'principal',
+  });
+  if (db.conversations[cleanPhone].length > 100) {
+    db.conversations[cleanPhone] = db.conversations[cleanPhone].slice(-100);
+  }
+  saveWorkspace(db);
+  return { lead, isNew };
+}
+
+// --- Native Offline EMV BACEN PIX Generator (CRC-16 CCITT-FALSE) ---
+function cleanPixAscii(str, maxLen) {
+  return String(str || '')
+    .normalize('NFD')
+    .replace(/[\\u0300-\\u036f]/g, '')
+    .replace(/[^a-zA-Z0-9 ]/g, ' ')
+    .replace(/\\s+/g, ' ')
+    .trim()
+    .slice(0, maxLen);
+}
+
+function emvField(id, value) {
+  const s = String(value || '');
+  return id + String(s.length).padStart(2, '0') + s;
+}
+
+function crc16Ccitt(input) {
+  const bytes = Buffer.from(input, 'utf-8');
+  let crc = 0xffff;
+  for (let i = 0; i < bytes.length; i += 1) {
+    crc ^= bytes[i] << 8;
+    for (let j = 0; j < 8; j += 1) {
+      if (crc & 0x8000) crc = ((crc << 1) ^ 0x1021) & 0xffff;
+      else crc = (crc << 1) & 0xffff;
+    }
+  }
+  return crc.toString(16).toUpperCase().padStart(4, '0');
+}
+
+function generateEmvPixPayload(amountValue) {
+  const pixKey = String((db.pix && db.pix.pixKey) || '').trim();
+  if (!pixKey) {
+    throw new Error('Configure sua Chave PIX na aba Catálogo & PIX antes de gerar cobranças.');
+  }
+  const receiver = cleanPixAscii((db.pix && db.pix.receiverName) || db.companyName || 'LOJA', 25) || 'LOJA';
+  const city = (cleanPixAscii((db.pix && db.pix.receiverCity) || 'SAO PAULO', 15) || 'SAO PAULO').toUpperCase();
+  const amount = Number(amountValue || 0);
+  const merchantAccount = emvField('00', 'br.gov.bcb.pix') + emvField('01', pixKey);
+  const additionalData = emvField('05', 'ZAPSAAS' + String(Date.now()).slice(-6));
+  const parts = [
+    emvField('00', '01'),
+    emvField('26', merchantAccount),
+    emvField('52', '0000'),
+    emvField('53', '986'),
+    amount > 0 ? emvField('54', amount.toFixed(2)) : '',
+    emvField('58', 'BR'),
+    emvField('59', receiver),
+    emvField('60', city),
+    emvField('62', additionalData),
+  ].join('');
+  const withCrcPrefix = parts + '6304';
+  return withCrcPrefix + crc16Ccitt(withCrcPrefix);
+}
+
+// --- Pure-Node PNG Proposal + PIX Card Generator (Zero native/Chromium deps) ---
+const PNG_CRC_TABLE = (() => {
+  const tbl = new Uint32Array(256);
+  for (let n = 0; n < 256; n += 1) {
+    let c = n;
+    for (let k = 0; k < 8; k += 1) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    tbl[n] = c >>> 0;
+  }
+  return tbl;
+})();
+
+function pngCrc32(buf) {
+  let c = 0xffffffff;
+  for (let i = 0; i < buf.length; i += 1) c = PNG_CRC_TABLE[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+function pngChunk(type, data) {
+  const typeBuf = Buffer.from(type, 'ascii');
+  const lenBuf = Buffer.alloc(4);
+  lenBuf.writeUInt32BE(data.length, 0);
+  const body = Buffer.concat([typeBuf, data]);
+  const crcBuf = Buffer.alloc(4);
+  crcBuf.writeUInt32BE(pngCrc32(body), 0);
+  return Buffer.concat([lenBuf, body, crcBuf]);
+}
+
+const FONT_5X7 = {
+  A: ['01110','10001','10001','11111','10001','10001','10001'],
+  B: ['11110','10001','10001','11110','10001','10001','11110'],
+  C: ['01110','10001','10000','10000','10000','10001','01110'],
+  D: ['11100','10010','10001','10001','10001','10010','11100'],
+  E: ['11111','10000','10000','11110','10000','10000','11111'],
+  F: ['11111','10000','10000','11110','10000','10000','10000'],
+  G: ['01110','10001','10000','10111','10001','10001','01110'],
+  H: ['10001','10001','10001','11111','10001','10001','10001'],
+  I: ['01110','00100','00100','00100','00100','00100','01110'],
+  J: ['00111','00010','00010','00010','10010','10010','01100'],
+  K: ['10001','10010','10100','11000','10100','10010','10001'],
+  L: ['10000','10000','10000','10000','10000','10000','11111'],
+  M: ['10001','11011','10101','10101','10001','10001','10001'],
+  N: ['10001','11001','10101','10011','10001','10001','10001'],
+  O: ['01110','10001','10001','10001','10001','10001','01110'],
+  P: ['11110','10001','10001','11110','10000','10000','10000'],
+  Q: ['01110','10001','10001','10001','10101','10010','01101'],
+  R: ['11110','10001','10001','11110','10100','10010','10001'],
+  S: ['01111','10000','10000','01110','00001','00001','11110'],
+  T: ['11111','00100','00100','00100','00100','00100','00100'],
+  U: ['10001','10001','10001','10001','10001','10001','01110'],
+  V: ['10001','10001','10001','10001','10001','01010','00100'],
+  W: ['10001','10001','10001','10101','10101','11011','10001'],
+  X: ['10001','10001','01010','00100','01010','10001','10001'],
+  Y: ['10001','10001','01010','00100','00100','00100','00100'],
+  Z: ['11111','00001','00010','00100','01000','10000','11111'],
+  '0': ['01110','10001','10011','10101','11001','10001','01110'],
+  '1': ['00100','01100','00100','00100','00100','00100','01110'],
+  '2': ['01110','10001','00001','00110','01000','10000','11111'],
+  '3': ['11110','00001','00001','01110','00001','00001','11110'],
+  '4': ['00010','00110','01010','10010','11111','00010','00010'],
+  '5': ['11111','10000','11110','00001','00001','10001','01110'],
+  '6': ['01110','10000','10000','11110','10001','10001','01110'],
+  '7': ['11111','00001','00010','00100','01000','01000','01000'],
+  '8': ['01110','10001','10001','01110','10001','10001','01110'],
+  '9': ['01110','10001','10001','01111','00001','00001','01110'],
+  '.': ['00000','00000','00000','00000','00000','01100','01100'],
+  ',': ['00000','00000','00000','00000','00110','00100','01000'],
+  ':': ['00000','01100','01100','00000','01100','01100','00000'],
+  '-': ['00000','00000','00000','11111','00000','00000','00000'],
+  '+': ['00000','00100','00100','11111','00100','00100','00000'],
+  '/': ['00001','00010','00010','00100','01000','01000','10000'],
+  '$': ['00100','01111','10100','01110','00101','11110','00100'],
+  '@': ['01110','10001','10111','10101','10110','10000','01111'],
+  '!': ['00100','00100','00100','00100','00100','00000','00100'],
+  ' ': ['00000','00000','00000','00000','00000','00000','00000'],
+};
+
+function buildPixProposalCardPng(opts) {
+  const width = 640;
+  const height = 400;
+  const rgba = Buffer.alloc(width * height * 4);
+  const fillRect = (x0, y0, w, h, r, g, b, a = 255) => {
+    const x1 = Math.max(0, Math.floor(x0));
+    const y1 = Math.max(0, Math.floor(y0));
+    const x2 = Math.min(width, Math.floor(x0 + w));
+    const y2 = Math.min(height, Math.floor(y0 + h));
+    for (let y = y1; y < y2; y += 1) {
+      for (let x = x1; x < x2; x += 1) {
+        const idx = (y * width + x) * 4;
+        rgba[idx] = r;
+        rgba[idx + 1] = g;
+        rgba[idx + 2] = b;
+        rgba[idx + 3] = a;
+      }
+    }
+  };
+  const drawText = (rawText, x0, y0, scale, r, g, b) => {
+    const clean = String(rawText || '')
+      .normalize('NFD')
+      .replace(/[\\u0300-\\u036f]/g, '')
+      .toUpperCase();
+    let cx = x0;
+    for (const ch of clean) {
+      const glyph = FONT_5X7[ch] || FONT_5X7[' '];
+      for (let gy = 0; gy < 7; gy += 1) {
+        const row = glyph[gy];
+        for (let gx = 0; gx < 5; gx += 1) {
+          if (row[gx] === '1') {
+            fillRect(cx + gx * scale, y0 + gy * scale, scale, scale, r, g, b);
+          }
+        }
+      }
+      cx += 6 * scale;
+      if (cx > width - 20) break;
+    }
+  };
+
+  // Background + Card + Header
+  fillRect(0, 0, width, height, 241, 245, 249);
+  fillRect(18, 18, width - 36, height - 36, 255, 255, 255);
+  fillRect(18, 18, width - 36, 74, 4, 120, 87);
+  fillRect(18, 92, width - 36, 5, 249, 115, 22);
+  fillRect(18, 18, width - 36, 2, 203, 213, 225);
+  fillRect(18, height - 20, width - 36, 2, 203, 213, 225);
+
+  const company = String(opts.companyName || COMPANY_NAME).slice(0, 26);
+  const title = String(opts.title || 'PROPOSTA COMERCIAL PIX').slice(0, 28);
+  const amountNum = Number(opts.amount || 0);
+  const priceText = amountNum > 0 ? \`R$ \${amountNum.toFixed(2).replace('.', ',')}\` : 'VALOR EM ABERTO';
+  const receiver = String((db.pix && db.pix.receiverName) || company).slice(0, 24);
+  const pixKeyLabel = String((db.pix && db.pix.pixKey) || '').slice(0, 28);
+
+  drawText(company, 38, 34, 2, 255, 255, 255);
+  drawText('PROPOSTA COMERCIAL + PIX', 38, 60, 2, 209, 250, 229);
+
+  drawText('ITEM / OFERTA:', 38, 118, 2, 100, 116, 139);
+  drawText(title, 38, 142, 2, 15, 23, 42);
+
+  fillRect(38, 178, 290, 68, 236, 253, 245);
+  fillRect(38, 178, 290, 2, 16, 185, 129);
+  fillRect(38, 244, 290, 2, 16, 185, 129);
+  drawText('TOTAL A PAGAR:', 52, 188, 2, 4, 120, 87);
+  drawText(priceText, 52, 212, 3, 6, 78, 59);
+
+  drawText('RECEBEDOR:', 38, 268, 2, 100, 116, 139);
+  drawText(receiver, 38, 288, 2, 15, 23, 42);
+  if (pixKeyLabel) {
+    drawText('PIX: ' + pixKeyLabel, 38, 314, 2, 71, 85, 105);
+  }
+  drawText('ESCANEIE O QR CODE AO LADO', 38, 350, 2, 4, 120, 87);
+
+  // Render QR Code matrix directly on right side
+  const qr = QRCode.create(opts.pixPayload, { errorCorrectionLevel: 'M' });
+  const modCount = qr.modules.size;
+  const qrBoxSize = 232;
+  const cell = Math.max(2, Math.floor((qrBoxSize - 24) / modCount));
+  const drawnSize = cell * modCount;
+  const qrPanelX = 368;
+  const qrPanelY = 114;
+  fillRect(qrPanelX - 2, qrPanelY - 2, qrBoxSize + 4, qrBoxSize + 4, 203, 213, 225);
+  fillRect(qrPanelX, qrPanelY, qrBoxSize, qrBoxSize, 255, 255, 255);
+  const offsetX = qrPanelX + Math.floor((qrBoxSize - drawnSize) / 2);
+  const offsetY = qrPanelY + Math.floor((qrBoxSize - drawnSize) / 2);
+  for (let r = 0; r < modCount; r += 1) {
+    for (let c = 0; c < modCount; c += 1) {
+      if (qr.modules.get(r, c)) {
+        fillRect(offsetX + c * cell, offsetY + r * cell, cell, cell, 15, 23, 42);
+      }
+    }
+  }
+  drawText('BANCO CENTRAL BACEN', 378, 356, 2, 100, 116, 139);
+
+  // Encode valid RGBA PNG using zlib.deflateSync
+  const scanlines = Buffer.alloc(height * (1 + width * 4));
+  for (let y = 0; y < height; y += 1) {
+    const rowStart = y * (1 + width * 4);
+    scanlines[rowStart] = 0;
+    rgba.copy(scanlines, rowStart + 1, y * width * 4, (y + 1) * width * 4);
+  }
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8; // bit depth
+  ihdr[9] = 6; // RGBA
+  const idat = zlib.deflateSync(scanlines, { level: 6 });
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    pngChunk('IHDR', ihdr),
+    pngChunk('IDAT', idat),
+    pngChunk('IEND', Buffer.alloc(0)),
+  ]);
+}
+
+// --- Local Outgoing Webhooks (HMAC-SHA256) ---
+async function dispatchLocalWebhook(event, data) {
+  const wh = db.webhooks || {};
+  const url = String(wh.outgoingUrl || '').trim();
+  if (!url) return null;
+  const payloadObj = {
+    event,
+    tenantId: TENANT_ID,
+    installSerial: INSTALL_SERIAL,
+    companyName: db.companyName || COMPANY_NAME,
+    timestamp: new Date().toISOString(),
+    data,
+  };
+  const bodyStr = JSON.stringify(payloadObj);
+  const headers = { 'Content-Type': 'application/json' };
+  const secret = String(wh.outgoingSecret || '').trim();
+  if (secret) {
+    headers['X-ZapSaaS-Signature'] = 'sha256=' + crypto.createHmac('sha256', secret).update(bodyStr).digest('hex');
+  }
+  let ok = false;
+  let status = 0;
+  let errorMsg = '';
+  try {
+    const resp = await fetch(url, {
+      method: 'POST',
+      headers,
+      body: bodyStr,
+      signal: AbortSignal.timeout(8000),
+    });
+    ok = resp.ok;
+    status = resp.status;
+  } catch (err) {
+    errorMsg = err instanceof Error ? err.message : String(err);
+  }
+  if (!db.webhooks) db.webhooks = { outgoingUrl: url, outgoingSecret: secret, pixWebhookSecret: '', confirmWhatsappOnPix: true, logs: [] };
+  if (!Array.isArray(db.webhooks.logs)) db.webhooks.logs = [];
+  db.webhooks.logs.unshift({
+    id: 'wh-' + Date.now(),
+    at: nowBrTime(),
+    event,
+    url,
+    ok,
+    status,
+    error: errorMsg,
+  });
+  if (db.webhooks.logs.length > 30) db.webhooks.logs.length = 30;
+  db.stats.webhooksSent = (db.stats.webhooksSent || 0) + 1;
+  saveWorkspace(db);
+  return { ok, status, error: errorMsg };
+}
+
+// --- Audio Transcription & Image Vision Helpers ---
+async function transcribeIncomingAudio(buffer, mimeType) {
+  const st = db.settings || {};
+  const provider = st.aiProvider || 'local_rules';
+  const apiKey = String(st.apiKey || '').trim();
+  if (!apiKey) return '';
+  const mime = String(mimeType || 'audio/ogg').split(';')[0].trim() || 'audio/ogg';
+  try {
+    if (provider === 'gemini') {
+      const model = st.model || 'gemini-2.5-flash';
+      const url = \`https://generativelanguage.googleapis.com/v1beta/models/\${encodeURIComponent(model)}:generateContent?key=\${encodeURIComponent(apiKey)}\`;
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{
+            role: 'user',
+            parts: [
+              { text: 'Transcreva fielmente este áudio enviado pelo cliente no WhatsApp em português do Brasil. Retorne apenas a transcrição.' },
+              { inlineData: { mimeType: mime, data: buffer.toString('base64') } },
+            ],
+          }],
+        }),
+        signal: AbortSignal.timeout(25000),
+      });
+      const json = await res.json();
+      const text = json?.candidates?.[0]?.content?.parts?.[0]?.text;
+      if (text) return text.trim();
+    } else if (provider === 'openai' || provider === 'groq') {
+      const endpoint = provider === 'groq'
+        ? 'https://api.groq.com/openai/v1/audio/transcriptions'
+        : 'https://api.openai.com/v1/audio/transcriptions';
+      const form = new FormData();
+      form.append('file', new Blob([buffer], { type: mime }), mime.includes('mp4') ? 'audio.m4a' : 'audio.ogg');
+      form.append('model', provider === 'groq' ? 'whisper-large-v3-turbo' : 'whisper-1');
+      form.append('language', 'pt');
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { Authorization: \`Bearer \${apiKey}\` },
+        body: form,
+        signal: AbortSignal.timeout(25000),
+      });
+      const json = await res.json();
+      if (json && json.text) return String(json.text).trim();
+    }
+  } catch (err) {
+    state.lastError = 'Falha ao transcrever áudio: ' + (err instanceof Error ? err.message : String(err));
+  }
+  return '';
+}
+
+async function analyzeIncomingImage(buffer, mimeType, caption, contactName) {
+  const st = db.settings || {};
+  const provider = st.aiProvider || 'local_rules';
+  const apiKey = String(st.apiKey || '').trim();
+  if (!apiKey) return '';
+  const mime = String(mimeType || 'image/jpeg').split(';')[0].trim() || 'image/jpeg';
+  const b64 = buffer.toString('base64');
+  const instruction = \`Descreva objetivamente o conteúdo desta imagem enviada pelo cliente (\${contactName || 'WhatsApp'}). Se for um comprovante PIX/pagamento ou foto de produto/pedido, destaque valores, recebedor, data ou nome do item.\${caption ? ' Legenda: ' + caption : ''}\`;
+  try {
+    if (provider === 'gemini') {
+      const model = st.model || 'gemini-2.5-flash';
+      const url = \`https://generativelanguage.googleapis.com/v1beta/models/\${encodeURIComponent(model)}:generateContent?key=\${encodeURIComponent(apiKey)}\`;
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{
+            role: 'user',
+            parts: [
+              { text: instruction },
+              { inlineData: { mimeType: mime, data: b64 } },
+            ],
+          }],
+        }),
+        signal: AbortSignal.timeout(25000),
+      });
+      const json = await res.json();
+      const text = json?.candidates?.[0]?.content?.parts?.[0]?.text;
+      if (text) return text.trim();
+    } else if (provider === 'openai' || provider === 'openrouter' || provider === 'groq') {
+      const endpoints = {
+        openai: 'https://api.openai.com/v1/chat/completions',
+        openrouter: 'https://openrouter.ai/api/v1/chat/completions',
+        groq: 'https://api.groq.com/openai/v1/chat/completions',
+      };
+      const defaultVisionModels = {
+        openai: 'gpt-4o-mini',
+        openrouter: 'openai/gpt-4o-mini',
+        groq: 'llama-3.2-11b-vision-preview',
+      };
+      const res = await fetch(endpoints[provider], {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: \`Bearer \${apiKey}\`,
+        },
+        body: JSON.stringify({
+          model: st.model || defaultVisionModels[provider],
+          max_tokens: 300,
+          messages: [{
+            role: 'user',
+            content: [
+              { type: 'text', text: instruction },
+              { type: 'image_url', image_url: { url: \`data:\${mime};base64,\${b64}\` } },
+            ],
+          }],
+        }),
+        signal: AbortSignal.timeout(25000),
+      });
+      const json = await res.json();
+      const text = json?.choices?.[0]?.message?.content;
+      if (text) return text.trim();
+    }
+  } catch (err) {
+    state.lastError = 'Falha na visão da imagem: ' + (err instanceof Error ? err.message : String(err));
+  }
+  return '';
+}
+
+// --- Multi-Provider Local AI + Smart Offline Rule Engine ---
+function buildSystemContextPrompt() {
+  const st = db.settings || {};
+  const m = db.mascot || {};
+  const lines = [
+    \`Empresa: \${db.companyName || COMPANY_NAME}\`,
+    \`Assistente: \${st.assistantName || 'Consultor'} (\${st.role || 'Vendas'})\`,
+    \`Instruções principais: \${st.systemPrompt || ''}\`,
+    \`Objetivo de conversão: \${m.conversionGoal || 'fechamento'} | Postura: \${m.aggressionLevel || 'consultivo'}\`,
+  ];
+  if (m.closingOfferHook) lines.push(\`Gancho de fechamento: \${m.closingOfferHook}\`);
+  if (m.checkoutOrPixInstruction) lines.push(\`Pagamento/PIX: \${m.checkoutOrPixInstruction}\`);
+  if (db.pix && db.pix.pixKey) {
+    lines.push(\`Chave PIX oficial da empresa: \${db.pix.pixKey} (Favorecido: \${db.pix.receiverName})\`);
+  }
+  const activeCmds = (m.commands || []).filter((c) => c.active !== false).slice(0, 10);
+  if (activeCmds.length) {
+    lines.push('Ordens prioritárias do dono:');
+    for (const c of activeCmds) lines.push(\`- [\${c.priority || 'normal'}] \${c.commandText}\`);
+  }
+  const activeObjs = (m.objections || []).filter((o) => o.enabled !== false).slice(0, 10);
+  if (activeObjs.length) {
+    lines.push('Quebra de objeções:');
+    for (const o of activeObjs) lines.push(\`- Se disser "\${o.triggerPhrase}": \${o.winningResponse} \${o.closingQuestion || ''}\`);
+  }
+  if ((db.catalogItems || []).length) {
+    lines.push('Catálogo de produtos/serviços disponíveis:');
+    for (const item of db.catalogItems.slice(0, 18)) {
+      lines.push(\`- \${item.name}: R$ \${Number(item.priceBRL || 0).toFixed(2)} (Estoque: \${item.stock ?? 0}) — \${item.description || ''}\`);
+    }
+  }
+  if ((m.knowledgeNotes || []).length) {
+    lines.push('Base de conhecimento:');
+    for (const kb of m.knowledgeNotes.slice(0, 8)) {
+      lines.push(\`[\${kb.title}]: \${String(kb.content || kb.summary || '').slice(0, 500)}\`);
+    }
+  }
+  lines.push('Responda em português do Brasil de forma humana, objetiva e focada em ajudar e converter no WhatsApp.');
+  return lines.join('\\n');
+}
+
+function generateOfflineRuleReply(userMessage, contactName) {
+  const msg = String(userMessage || '').toLowerCase();
+  const greetingName = contactName && !/^\\d+$/.test(contactName) ? \`\${contactName}, \` : '';
+  const m = db.mascot || {};
+
+  // 1. Check objection playbooks
+  for (const obj of (m.objections || []).filter((o) => o.enabled !== false)) {
+    const keys = [obj.triggerPhrase, ...(Array.isArray(obj.triggerKeywords) ? obj.triggerKeywords : [])]
+      .filter(Boolean)
+      .map((s) => String(s).toLowerCase());
+    if (keys.some((k) => msg.includes(k))) {
+      return [obj.winningResponse, obj.closingQuestion].filter(Boolean).join('\\n\\n');
+    }
+  }
+
+  // 2. Check PIX / Payment questions
+  if (/pix|pagar|pagamento|chave|comprar|fechar|boleto|cartao/.test(msg)) {
+    const pixInfo = db.pix && db.pix.pixKey
+      ? \`Nossa chave PIX oficial é: *\${db.pix.pixKey}* (\${db.pix.receiverName || db.companyName}).\`
+      : (m.checkoutOrPixInstruction || 'Aceitamos PIX com confirmação imediata!');
+    const topItem = (db.catalogItems || [])[0];
+    const extra = topItem
+      ? \` Posso fechar o pedido do *\${topItem.name}* (R$ \${Number(topItem.priceBRL || 0).toFixed(2)}) para você agora?\`
+      : \` \${m.closingOfferHook || 'Qual item você gostaria de garantir?'}\`;
+    return \`Perfeito, \${greetingName}\${pixInfo}\${extra}\`.trim();
+  }
+
+  // 3. Check Catalog match or price inquiry
+  const matchedItems = (db.catalogItems || []).filter((item) => {
+    const words = String(item.name || '').toLowerCase().split(/\\s+/).filter((w) => w.length >= 3);
+    return words.some((w) => msg.includes(w));
+  });
+  if (matchedItems.length > 0 || /preco|valor|quanto|catalogo|produto|servico|plano|tabela|cardapio/.test(msg)) {
+    const list = (matchedItems.length ? matchedItems : (db.catalogItems || [])).slice(0, 4);
+    if (list.length > 0) {
+      const lines = list.map(
+        (it) => \`• *\${it.name}* — R$ \${Number(it.priceBRL || 0).toFixed(2)}\${it.description ? \` (\${it.description})\` : ''}\`,
+      );
+      return [
+        \`Oi \${greetingName}olha só as opções disponíveis na *\${db.companyName}*:\`,
+        ...lines,
+        m.closingOfferHook || 'Qual dessas opções faz mais sentido para você hoje?',
+      ].join('\\n\\n');
+    }
+  }
+
+  // 4. Check Knowledge Notes
+  const words = msg.split(/[^a-zA-Z0-9\\u00c0-\\u024f]+/).filter((w) => w.length >= 4);
+  for (const kb of m.knowledgeNotes || []) {
+    const hay = \`\${kb.title} \${kb.content || kb.summary}\`.toLowerCase();
+    if (words.some((w) => hay.includes(w))) {
+      return \`\${String(kb.content || kb.summary).slice(0, 450)}\\n\\n\${m.closingOfferHook || 'Posso te ajudar a finalizar por aqui?'}\`;
+    }
+  }
+
+  // 5. Fallback personalized welcome + mascot command hook
+  const topCmd = (m.commands || []).find((c) => c.active !== false);
+  const hook = m.closingOfferHook || (topCmd ? topCmd.commandText : 'Me diga o que você procura que te passo os detalhes e valores!');
+  return \`\${db.settings.welcomeMessage || \`Olá! Aqui é da \${db.companyName}.\`}\\n\\n\${hook}\`;
+}
+
+async function generateAiReply(userMessage, contactName, history) {
+  const st = db.settings || {};
+  const provider = st.aiProvider || 'local_rules';
+  const apiKey = String(st.apiKey || '').trim();
+  const sysPrompt = buildSystemContextPrompt();
+  const msgs = (Array.isArray(history) ? history : []).slice(-8).map((m) => ({
+    role: m.role === 'client' ? 'user' : 'assistant',
+    content: m.text,
+  }));
+  if (!msgs.length || msgs[msgs.length - 1].content !== userMessage) {
+    msgs.push({ role: 'user', content: \`Cliente (\${contactName || 'WhatsApp'}): \${userMessage}\` });
+  }
+
+  if (provider === 'local_rules' || (provider !== 'ollama' && !apiKey)) {
+    return {
+      provider: provider === 'local_rules' ? 'Motor Inteligente Offline' : 'Motor Offline (sem API Key)',
+      reply: generateOfflineRuleReply(userMessage, contactName),
+    };
+  }
+
+  try {
+    if (provider === 'gemini') {
+      const model = st.model || 'gemini-2.5-flash';
+      const url = \`https://generativelanguage.googleapis.com/v1beta/models/\${encodeURIComponent(model)}:generateContent?key=\${encodeURIComponent(apiKey)}\`;
+      const contents = msgs.map((m) => ({
+        role: m.role === 'assistant' ? 'model' : 'user',
+        parts: [{ text: m.content }],
+      }));
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: sysPrompt }] },
+          contents,
+          generationConfig: { temperature: 0.6, maxOutputTokens: 500 },
+        }),
+        signal: AbortSignal.timeout(20000),
+      });
+      const json = await res.json();
+      const text = json?.candidates?.[0]?.content?.parts?.[0]?.text;
+      if (text) return { provider: \`Google Gemini (\${model})\`, reply: text.trim() };
+    } else if (provider === 'openai' || provider === 'groq' || provider === 'openrouter') {
+      const endpoints = {
+        openai: 'https://api.openai.com/v1/chat/completions',
+        groq: 'https://api.groq.com/openai/v1/chat/completions',
+        openrouter: 'https://openrouter.ai/api/v1/chat/completions',
+      };
+      const defaultModels = {
+        openai: 'gpt-4o-mini',
+        groq: 'llama-3.3-70b-versatile',
+        openrouter: 'openai/gpt-4o-mini',
+      };
+      const model = st.model || defaultModels[provider];
+      const res = await fetch(endpoints[provider], {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: \`Bearer \${apiKey}\`,
+        },
+        body: JSON.stringify({
+          model,
+          messages: [{ role: 'system', content: sysPrompt }, ...msgs],
+          temperature: 0.6,
+          max_tokens: 500,
+        }),
+        signal: AbortSignal.timeout(20000),
+      });
+      const json = await res.json();
+      const text = json?.choices?.[0]?.message?.content;
+      if (text) return { provider: \`\${getProviderLabel(provider)} (\${model})\`, reply: text.trim() };
+    } else if (provider === 'ollama') {
+      const base = (st.ollamaUrl || 'http://127.0.0.1:11434').replace(/\\/+$/, '');
+      const model = st.model || 'llama3.1';
+      const res = await fetch(\`\${base}/api/chat\`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model,
+          stream: false,
+          messages: [{ role: 'system', content: sysPrompt }, ...msgs],
+        }),
+        signal: AbortSignal.timeout(25000),
+      });
+      const json = await res.json();
+      const text = json?.message?.content;
+      if (text) return { provider: \`Ollama Local (\${model})\`, reply: text.trim() };
+    }
+  } catch (err) {
+    state.lastError = 'Fallback offline IA: ' + (err instanceof Error ? err.message : String(err));
+  }
+
+  return {
+    provider: 'Motor Offline (Fallback)',
+    reply: generateOfflineRuleReply(userMessage, contactName),
+  };
+}
 
 const startedAt = Date.now();
-let sock = null;
-let reconnectTimer = null;
 let activePort = PREFERRED_PORT;
 let stopping = false;
+const pendingReplies = new Map();
+const sessions = new Map();
 
 const state = {
   status: 'iniciando',
@@ -204,14 +1174,88 @@ const state = {
   pushName: '',
   qrDataUrl: '',
   lastError: '',
-  messagesReceived: 0,
+  messagesReceived: db.stats.messagesReceived || 0,
   recentMessages: [],
   lastHeartbeatOk: false,
   lastHeartbeatAt: '',
 };
 
+function sanitizeSessionId(raw) {
+  return String(raw || '').toLowerCase().replace(/[^a-z0-9-_]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 32) || 'principal';
+}
+
+function getSessionAuthDir(sessionId) {
+  if (sessionId === 'principal' && fs.existsSync(path.join(AUTH_DIR, 'creds.json'))) {
+    return AUTH_DIR;
+  }
+  return path.join(AUTH_DIR, sessionId);
+}
+
+function ensureSessionEntry(id, label) {
+  const safeId = sanitizeSessionId(id);
+  if (!sessions.has(safeId)) {
+    sessions.set(safeId, {
+      id: safeId,
+      label: label || (safeId === 'principal' ? 'Sessão Principal' : safeId),
+      sock: null,
+      reconnectTimer: null,
+      status: 'iniciando',
+      connected: false,
+      phone: '',
+      pushName: '',
+      qrDataUrl: '',
+      lastError: '',
+      messagesReceived: 0,
+    });
+  } else if (label) {
+    sessions.get(safeId).label = label;
+  }
+  return sessions.get(safeId);
+}
+
+function listPublicSessions() {
+  return [...sessions.values()].map((s) => ({
+    id: s.id,
+    label: s.label,
+    status: s.status,
+    connected: s.connected,
+    phone: s.phone,
+    pushName: s.pushName,
+    qrDataUrl: s.qrDataUrl,
+    lastError: s.lastError,
+    messagesReceived: s.messagesReceived,
+  }));
+}
+
+function syncPrimarySessionToState() {
+  const primary = sessions.get('principal') || [...sessions.values()][0];
+  if (!primary) return;
+  const anyConnected = [...sessions.values()].find((s) => s.connected);
+  const view = primary.connected || !anyConnected ? primary : anyConnected;
+  state.status = view.status;
+  state.connected = view.connected;
+  state.phone = view.phone;
+  state.pushName = view.pushName;
+  state.qrDataUrl = view.qrDataUrl;
+  state.lastError = view.lastError;
+}
+
+function resolveActiveSocket(preferredSessionId) {
+  if (preferredSessionId) {
+    const reqSess = sessions.get(sanitizeSessionId(preferredSessionId));
+    if (reqSess && reqSess.sock && reqSess.connected) return reqSess;
+  }
+  const primary = sessions.get('principal');
+  if (primary && primary.sock && primary.connected) return primary;
+  for (const s of sessions.values()) {
+    if (s.sock && s.connected) return s;
+  }
+  return null;
+}
+
 async function sendHeartbeat() {
-  if (!CLOUD_API_URL || !LICENSE_KEY || isEphemeralHost(CLOUD_API_URL)) return;
+  if (STANDALONE_MODE || !CLOUD_API_URL || !LICENSE_KEY || isEphemeralHost(CLOUD_API_URL)) return;
+  const connectedCount = [...sessions.values()].filter((s) => s.connected).length;
   try {
     const res = await fetch(\`\${CLOUD_API_URL}/api/telemetry/heartbeat\`, {
       method: 'POST',
@@ -220,8 +1264,8 @@ async function sendHeartbeat() {
         tenantId: TENANT_ID,
         licenseKey: LICENSE_KEY,
         installSerial: INSTALL_SERIAL,
-        activeSessions: state.connected ? 1 : 0,
-        agentVersion: '3.1.0-win-tray',
+        activeSessions: connectedCount,
+        agentVersion: '4.0.0-standalone',
       }),
       signal: AbortSignal.timeout(8000),
     });
@@ -232,29 +1276,89 @@ async function sendHeartbeat() {
   }
 }
 
-async function startWhatsApp() {
-  if (stopping) return;
-  if (reconnectTimer) {
-    clearTimeout(reconnectTimer);
-    reconnectTimer = null;
+function scheduleAutoReply(jid, cleanPhone, nameHint, sessionId) {
+  if (!db.settings.autoReplyEnabled) return;
+  const lead = db.leads.find((l) => l.phone === cleanPhone);
+  if (lead && lead.aiPaused) return;
+
+  if (pendingReplies.has(cleanPhone)) {
+    clearTimeout(pendingReplies.get(cleanPhone));
   }
-  if (sock) {
+  const delayMs = Math.max(0, Math.min(30, Number(db.settings.responseDelaySec || 3))) * 1000;
+  const timer = setTimeout(async () => {
+    pendingReplies.delete(cleanPhone);
+    const activeSess = resolveActiveSocket(sessionId);
+    if (!activeSess || !activeSess.sock || !activeSess.connected) return;
+    const conv = db.conversations[cleanPhone] || [];
+    const lastClient = [...conv].reverse().find((m) => m.role === 'client');
+    if (!lastClient) return;
     try {
-      sock.ev.removeAllListeners();
-      sock.end(undefined);
+      try { await activeSess.sock.sendPresenceUpdate('composing', jid); } catch {}
+      const { reply } = await generateAiReply(lastClient.text, nameHint, conv);
+      if (!reply) return;
+      await activeSess.sock.sendMessage(jid, { text: reply });
+      appendConversationMessage(cleanPhone, 'ai', reply, nameHint, activeSess.id);
+      db.stats.aiRepliesCount = (db.stats.aiRepliesCount || 0) + 1;
+      saveWorkspace(db);
+    } catch (err) {
+      state.lastError = err instanceof Error ? err.message : 'Falha ao responder cliente.';
+    }
+  }, delayMs);
+  pendingReplies.set(cleanPhone, timer);
+}
+
+async function runFollowUpCycle() {
+  const activeSess = resolveActiveSocket();
+  if (!activeSess || !db.followUp || !db.followUp.enabled) return;
+  const delayMs = Math.max(5, Number(db.followUp.delayMinutes || 120)) * 60000;
+  const maxAttempts = Math.max(1, Number(db.followUp.maxAttempts || 2));
+  const now = Date.now();
+  for (const lead of db.leads) {
+    if (lead.aiPaused || lead.stage === 'fechado') continue;
+    if ((lead.followUpCount || 0) >= maxAttempts) continue;
+    if (!lead.lastClientAt) continue;
+    const lastAtMs = Date.parse(lead.lastAt || lead.lastClientAt);
+    if (!Number.isFinite(lastAtMs) || now - lastAtMs < delayMs) continue;
+    const msgText = String(db.followUp.message || '').replace(/\\{nome\\}/gi, lead.name || 'cliente');
+    if (!msgText) continue;
+    try {
+      const targetSess = resolveActiveSocket(lead.sessionId) || activeSess;
+      await targetSess.sock.sendMessage(\`\${lead.phone}@s.whatsapp.net\`, { text: msgText });
+      lead.followUpCount = (lead.followUpCount || 0) + 1;
+      appendConversationMessage(lead.phone, 'ai', msgText, lead.name, targetSess.id);
+      saveWorkspace(db);
+    } catch {
+      // retry next cycle
+    }
+  }
+}
+
+async function startWhatsAppSession(sessionId = 'principal', label) {
+  if (stopping) return;
+  const sess = ensureSessionEntry(sessionId, label);
+  if (sess.reconnectTimer) {
+    clearTimeout(sess.reconnectTimer);
+    sess.reconnectTimer = null;
+  }
+  if (sess.sock) {
+    try {
+      sess.sock.ev.removeAllListeners();
+      sess.sock.end(undefined);
     } catch {
       // ignore
     }
-    sock = null;
+    sess.sock = null;
   }
 
-  state.status = 'conectando';
-  state.connected = false;
-  state.lastError = '';
+  sess.status = 'conectando';
+  sess.connected = false;
+  sess.lastError = '';
+  syncPrimarySessionToState();
 
   try {
-    fs.mkdirSync(AUTH_DIR, { recursive: true });
-    const { state: authState, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
+    const authDir = getSessionAuthDir(sess.id);
+    fs.mkdirSync(authDir, { recursive: true });
+    const { state: authState, saveCreds } = await useMultiFileAuthState(authDir);
     let version;
     try {
       const latest = await fetchLatestBaileysVersion();
@@ -263,15 +1367,16 @@ async function startWhatsApp() {
       version = undefined;
     }
 
-    sock = makeWASocket({
+    const sock = makeWASocket({
       auth: authState,
       ...(version ? { version } : {}),
       logger: pino({ level: 'silent' }),
-      browser: Browsers.windows('ZapSaaSPro Desktop'),
+      browser: Browsers.windows(\`ZapSaaSPro (\${sess.label})\`),
       printQRInTerminal: false,
       markOnlineOnConnect: false,
       syncFullHistory: false,
     });
+    sess.sock = sock;
 
     sock.ev.on('creds.update', saveCreds);
 
@@ -280,75 +1385,129 @@ async function startWhatsApp() {
 
       if (qr) {
         try {
-          state.qrDataUrl = await QRCode.toDataURL(qr, { width: 290, margin: 2 });
-          state.status = 'aguardando_qr';
-          state.connected = false;
+          sess.qrDataUrl = await QRCode.toDataURL(qr, { width: 290, margin: 2 });
+          sess.status = 'aguardando_qr';
+          sess.connected = false;
         } catch (err) {
-          state.lastError = err instanceof Error ? err.message : 'Falha ao gerar QR Code.';
+          sess.lastError = err instanceof Error ? err.message : 'Falha ao gerar QR Code.';
         }
+        syncPrimarySessionToState();
       }
 
       if (connection === 'open') {
-        state.connected = true;
-        state.status = 'conectado';
-        state.qrDataUrl = '';
-        state.lastError = '';
+        sess.connected = true;
+        sess.status = 'conectado';
+        sess.qrDataUrl = '';
+        sess.lastError = '';
         const rawId = sock?.user?.id || '';
-        state.phone = rawId.split(':')[0].split('@')[0] || '';
-        state.pushName = sock?.user?.name || COMPANY_NAME;
+        sess.phone = rawId.split(':')[0].split('@')[0] || '';
+        sess.pushName = sock?.user?.name || COMPANY_NAME;
+        syncPrimarySessionToState();
         void sendHeartbeat();
       }
 
       if (connection === 'close') {
-        state.connected = false;
+        sess.connected = false;
         const statusCode = lastDisconnect?.error?.output?.statusCode;
         const loggedOut = statusCode === DisconnectReason.loggedOut;
         if (loggedOut) {
-          state.status = 'desconectado';
-          state.qrDataUrl = '';
-          state.phone = '';
-          state.lastError = 'Sessao desconectada no celular. Clique em Gerar Novo QR para reconectar.';
+          sess.status = 'desconectado';
+          sess.qrDataUrl = '';
+          sess.phone = '';
+          sess.lastError = 'Sessão desconectada no celular. Clique em Novo QR para reconectar.';
           try {
-            fs.rmSync(AUTH_DIR, { recursive: true, force: true });
+            fs.rmSync(authDir, { recursive: true, force: true });
           } catch {
             // ignore
           }
-        } else if (!stopping) {
-          state.status = 'reconectando';
-          reconnectTimer = setTimeout(() => void startWhatsApp(), 3500);
+        } else if (!stopping && sessions.has(sess.id)) {
+          sess.status = 'reconectando';
+          sess.reconnectTimer = setTimeout(() => void startWhatsAppSession(sess.id, sess.label), 3500);
         }
+        syncPrimarySessionToState();
         void sendHeartbeat();
       }
     });
 
-    sock.ev.on('messages.upsert', ({ messages }) => {
+    sock.ev.on('messages.upsert', async ({ messages }) => {
       for (const msg of messages || []) {
-        if (!msg.key?.fromMe && msg.message) {
+        const jid = msg.key?.remoteJid || '';
+        if (!msg.key?.fromMe && msg.message && jid && !jid.endsWith('@g.us') && jid !== 'status@broadcast') {
           state.messagesReceived += 1;
-          const jid = msg.key?.remoteJid || '';
-          const sender = jid.split('@')[0] || 'Contato';
-          const text =
-            msg.message.conversation ||
-            msg.message.extendedTextMessage?.text ||
-            msg.message.imageMessage?.caption ||
-            msg.message.videoMessage?.caption ||
-            '[Midia / Audio recebido]';
+          sess.messagesReceived += 1;
+          db.stats.messagesReceived = state.messagesReceived;
+          const cleanPhone = normalizePhone(jid.split('@')[0]);
+          const nameHint = msg.pushName || cleanPhone || 'Contato';
+
+          let cleanText = '';
+          if (msg.message.audioMessage) {
+            db.stats.audiosProcessed = (db.stats.audiosProcessed || 0) + 1;
+            let transcript = '';
+            try {
+              const audioBuf = await downloadMediaMessage(msg, 'buffer', {});
+              if (Buffer.isBuffer(audioBuf) && audioBuf.length > 0) {
+                transcript = await transcribeIncomingAudio(audioBuf, msg.message.audioMessage.mimetype);
+              }
+            } catch {}
+            cleanText = transcript
+              ? \`[Áudio transcrito]: \${transcript}\`
+              : '[Áudio recebido — configure chave Gemini/OpenAI/Groq para transcrição automática]';
+          } else if (msg.message.imageMessage) {
+            db.stats.imagesProcessed = (db.stats.imagesProcessed || 0) + 1;
+            const caption = msg.message.imageMessage.caption || '';
+            let analysis = '';
+            try {
+              const imgBuf = await downloadMediaMessage(msg, 'buffer', {});
+              if (Buffer.isBuffer(imgBuf) && imgBuf.length > 0) {
+                analysis = await analyzeIncomingImage(imgBuf, msg.message.imageMessage.mimetype, caption, nameHint);
+              }
+            } catch {}
+            cleanText = analysis
+              ? \`[Imagem analisada]: \${analysis}\${caption ? ' (Legenda: ' + caption + ')' : ''}\`
+              : (caption ? \`[Imagem enviada]: \${caption}\` : '[Imagem / Comprovante recebido]');
+          } else {
+            cleanText =
+              msg.message.conversation ||
+              msg.message.extendedTextMessage?.text ||
+              msg.message.videoMessage?.caption ||
+              msg.message.documentMessage?.caption ||
+              '[Mídia recebida]';
+          }
+
+          cleanText = String(cleanText).slice(0, 1400);
           state.recentMessages.unshift({
-            sender,
-            name: msg.pushName || sender,
-            text: String(text).slice(0, 180),
-            at: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+            sender: cleanPhone,
+            name: nameHint,
+            sessionId: sess.id,
+            text: cleanText.slice(0, 180),
+            at: nowBrTime(),
           });
           if (state.recentMessages.length > 30) state.recentMessages.length = 30;
+          const { lead, isNew } = appendConversationMessage(cleanPhone, 'client', cleanText, nameHint, sess.id);
+          if (isNew && lead) {
+            void dispatchLocalWebhook('lead.created', { phone: lead.phone, name: lead.name, stage: lead.stage, sessionId: sess.id });
+          }
+          void dispatchLocalWebhook('message.received', { phone: cleanPhone, name: nameHint, text: cleanText, sessionId: sess.id });
+          scheduleAutoReply(jid, cleanPhone, nameHint, sess.id);
         }
       }
     });
   } catch (err) {
-    state.status = 'erro';
-    state.lastError = err instanceof Error ? err.message : 'Erro ao iniciar motor WhatsApp.';
-    if (!stopping) {
-      reconnectTimer = setTimeout(() => void startWhatsApp(), 6000);
+    sess.status = 'erro';
+    sess.lastError = err instanceof Error ? err.message : 'Erro ao iniciar motor WhatsApp.';
+    syncPrimarySessionToState();
+    if (!stopping && sessions.has(sess.id)) {
+      sess.reconnectTimer = setTimeout(() => void startWhatsAppSession(sess.id, sess.label), 6000);
     }
+  }
+}
+
+async function startAllWhatsAppSessions() {
+  const configured = Array.isArray(db.whatsappSessions) && db.whatsappSessions.length > 0
+    ? db.whatsappSessions
+    : [{ id: 'principal', label: 'Sessão Principal' }];
+  for (const s of configured) {
+    void startWhatsAppSession(s.id, s.label);
   }
 }
 
@@ -360,222 +1519,543 @@ function escapeHtml(text) {
     .replace(/"/g, '&quot;');
 }
 
-function renderLocalUiHtml(view) {
-  const safeCompany = escapeHtml(COMPANY_NAME);
-  const safeSerial = escapeHtml(INSTALL_SERIAL);
-  const safeLicense = escapeHtml(LICENSE_KEY);
-  const safeExternalPortal = PUBLIC_PORTAL_URL ? escapeHtml(\`\${PUBLIC_PORTAL_URL}/app\`) : '';
-  const isPanel = view === 'painel';
-  const primaryNavBtn = isPanel
-    ? '<a class="btn btn-outline" href="/">Tela de Conexao / QR</a>'
-    : '<a class="btn btn-primary" href="/painel">Abrir Painel Local</a>';
-  const externalBtn = safeExternalPortal
-    ? \`<a class="btn btn-outline" href="\${safeExternalPortal}" target="_blank" rel="noreferrer">Portal Web</a>\`
-    : '';
+${panelRendererJs}
 
-  return \`<!doctype html>
-<html lang="pt-BR">
-<head>
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>ZapSaaSPro — \${safeCompany}</title>
-<style>
-  *{box-sizing:border-box;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif}
-  body{margin:0;min-height:100vh;background:#f8fafc;color:#0f172a;display:flex;align-items:center;justify-content:center;padding:24px}
-  .card{width:100%;max-width:\${isPanel ? '760px' : '560px'};background:#fff;border:1px solid #e2e8f0;border-radius:16px;overflow:hidden;box-shadow:0 16px 40px rgba(15,23,42,.08)}
-  .hero{background:linear-gradient(135deg,#047857,#10b981);color:#fff;padding:20px 24px;display:flex;align-items:center;justify-content:space-between;gap:16px}
-  .hero h1{margin:0;font-size:18px;font-weight:700}
-  .hero p{margin:4px 0 0;font-size:12px;opacity:.92}
-  .mascots{display:flex;align-items:center;gap:6px;flex-shrink:0}
-  @keyframes bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)}}
-  .m1{animation:bob 1.8s ease-in-out infinite}
-  .m2{animation:bob 1.8s ease-in-out .35s infinite}
-  .body{padding:24px;display:grid;gap:18px}
-  .status-box{display:flex;align-items:center;justify-content:space-between;padding:12px 14px;border-radius:10px;border:1px solid #e2e8f0;background:#f8fafc;font-size:13px}
-  .dot{width:10px;height:10px;border-radius:999px;display:inline-block;margin-right:8px}
-  .dot.ok{background:#10b981}.dot.wait{background:#f59e0b}.dot.err{background:#ef4444}
-  .qr-wrap{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;min-height:260px;padding:18px;border:1px dashed #cbd5e1;border-radius:12px;background:#fcfdfd;text-align:center}
-  .qr-wrap img{width:240px;height:240px;border-radius:10px;border:1px solid #e2e8f0;background:#fff;padding:8px}
-  .kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
-  .kpi{background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:12px}
-  .kpi span{display:block;font-size:11px;color:#64748b}
-  .kpi strong{display:block;margin-top:4px;font-size:18px;color:#0f172a;font-variant-numeric:tabular-nums}
-  .feed{border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;background:#fff}
-  .feed-head{padding:10px 14px;background:#f8fafc;border-bottom:1px solid #e2e8f0;font-size:12px;font-weight:600;color:#334155;display:flex;justify-content:space-between}
-  .feed-list{max-height:240px;overflow-y:auto;divide-y:1px solid #f1f5f9}
-  .msg-row{padding:10px 14px;border-bottom:1px solid #f1f5f9;font-size:12px}
-  .msg-row:last-child{border-bottom:0}
-  .msg-meta{display:flex;justify-content:space-between;color:#64748b;font-size:11px;margin-bottom:3px}
-  .msg-meta b{color:#0f172a}
-  .creds{display:grid;grid-template-columns:1fr 1fr;gap:10px;font-size:12px}
-  .cred{background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px 12px}
-  .cred span{display:block;font-size:10px;color:#64748b;text-transform:uppercase;letter-spacing:.04em}
-  .cred strong{display:block;margin-top:3px;font-family:ui-monospace,Consolas,monospace;color:#0f172a}
-  .actions{display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:center}
-  button,a.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:10px 16px;border-radius:8px;font-size:13px;font-weight:600;cursor:pointer;text-decoration:none;border:1px solid transparent}
-  .btn-primary{background:#047857;color:#fff}.btn-primary:hover{background:#065f46}
-  .btn-outline{background:#fff;color:#334155;border-color:#cbd5e1}.btn-outline:hover{background:#f1f5f9}
-  .btn-danger{background:#fff;color:#b91c1c;border-color:#fecaca}.btn-danger:hover{background:#fef2f2}
-  .hint{font-size:11px;color:#64748b;text-align:center;margin:0}
-</style>
-</head>
-<body>
-<div class="card">
-  <div class="hero">
-    <div>
-      <h1>\${safeCompany}</h1>
-      <p>\${isPanel ? 'Painel Local do Agente WhatsApp · Monitoramento em Tempo Real' : 'Agente WhatsApp em segundo plano · Rodando na bandeja do Windows'}</p>
-    </div>
-    <div class="mascots" aria-hidden="true">
-      <svg class="m1" width="44" height="44" viewBox="0 0 64 64"><circle cx="32" cy="34" r="22" fill="#34d399" stroke="#fff" stroke-width="3"/><circle cx="24" cy="30" r="5" fill="#fff"/><circle cx="40" cy="30" r="5" fill="#fff"/><circle cx="25" cy="30" r="2.6" fill="#0f172a"/><circle cx="41" cy="30" r="2.6" fill="#0f172a"/><path d="M24 41 Q32 48 40 41" fill="none" stroke="#064e3b" stroke-width="3" stroke-linecap="round"/></svg>
-      <svg class="m2" width="38" height="38" viewBox="0 0 64 64"><circle cx="32" cy="34" r="20" fill="#fb923c" stroke="#fff" stroke-width="3"/><circle cx="32" cy="30" r="6" fill="#fff"/><circle cx="33" cy="30" r="3" fill="#0f172a"/><path d="M25 42 Q32 47 39 42" fill="none" stroke="#7c2d12" stroke-width="3" stroke-linecap="round"/></svg>
-    </div>
-  </div>
-  <div class="body">
-    <div class="status-box">
-      <div><span id="dot" class="dot wait"></span><strong id="statusText">Iniciando motor WhatsApp...</strong></div>
-      <span id="uptime" style="font-family:monospace;color:#64748b;font-size:12px">0s</span>
-    </div>
-    \${isPanel ? \`
-    <div class="kpis">
-      <div class="kpi"><span>Numero Conectado</span><strong id="kpiPhone">-</strong></div>
-      <div class="kpi"><span>Mensagens Recebidas</span><strong id="kpiMsgs">0</strong></div>
-      <div class="kpi"><span>Porta Local Ativa</span><strong id="kpiPort">-</strong></div>
-    </div>
-    <div class="feed">
-      <div class="feed-head"><span>Mensagens Recebidas ao Vivo</span><span id="feedCount">0 registros</span></div>
-      <div class="feed-list" id="feedList"><div class="msg-row" style="color:#64748b;text-align:center">Aguardando novas mensagens no WhatsApp...</div></div>
-    </div>
-    \` : \`
-    <div class="qr-wrap" id="qrArea">
-      <p style="margin:0;font-size:13px;color:#475569">Verdinho e Laranjinha estao preparando seu QR Code...</p>
-    </div>
-    \`}
-    <div class="creds">
-      <div class="cred"><span>Serial de Instalacao</span><strong>\${safeSerial}</strong></div>
-      <div class="cred"><span>Licenca Vinculada</span><strong>\${safeLicense}</strong></div>
-    </div>
-    <div class="actions">
-      <div style="display:flex;gap:8px;flex-wrap:wrap">
-        <button class="btn-outline" onclick="reconnectWa()">Novo QR / Reconectar</button>
-        <button class="btn-danger" onclick="logoutWa()">Desconectar</button>
-      </div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap">
-        \${externalBtn}
-        \${primaryNavBtn}
-      </div>
-    </div>
-    <p class="hint">Voce pode fechar esta aba: o agente continua ativo na bandeja do Windows (icone perto do relogio).</p>
-  </div>
-</div>
-<script>
-const IS_PANEL = \${isPanel ? 'true' : 'false'};
-function esc(v){return String(v||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
-async function poll() {
-  try {
-    const r = await fetch('/api/status');
-    const s = await r.json();
-    const dot = document.getElementById('dot');
-    const st = document.getElementById('statusText');
-    const up = document.getElementById('uptime');
-    up.textContent = s.uptimeSec + 's online';
-    if (s.connected) {
-      dot.className = 'dot ok';
-      st.textContent = 'WhatsApp Conectado (' + (s.phone || 'Ativo') + ')';
-    } else if (s.qrDataUrl) {
-      dot.className = 'dot wait';
-      st.textContent = 'Escaneie o QR Code no WhatsApp';
-    } else {
-      dot.className = s.status === 'erro' ? 'dot err' : 'dot wait';
-      st.textContent = s.status === 'reconectando' ? 'Reconectando ao WhatsApp...' : (s.lastError || 'Preparando conexao WhatsApp...');
-    }
-    if (IS_PANEL) {
-      document.getElementById('kpiPhone').textContent = s.connected ? (s.phone || 'Online') : 'Offline';
-      document.getElementById('kpiMsgs').textContent = String(s.messagesReceived || 0);
-      document.getElementById('kpiPort').textContent = '127.0.0.1:' + s.port;
-      const list = Array.isArray(s.recentMessages) ? s.recentMessages : [];
-      document.getElementById('feedCount').textContent = list.length + ' recentes';
-      const el = document.getElementById('feedList');
-      if (list.length === 0) {
-        el.innerHTML = '<div class="msg-row" style="color:#64748b;text-align:center">Nenhuma mensagem recebida ainda nesta sessao.</div>';
-      } else {
-        el.innerHTML = list.map((m) => '<div class="msg-row"><div class="msg-meta"><b>' + esc(m.name) + ' (' + esc(m.sender) + ')</b><span>' + esc(m.at) + '</span></div><div>' + esc(m.text) + '</div></div>').join('');
+function readJsonBody(req) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    req.on('data', (c) => {
+      size += c.length;
+      if (size > 6 * 1024 * 1024) {
+        reject(new Error('Payload muito grande.'));
+        return;
       }
-    } else {
-      const qr = document.getElementById('qrArea');
-      if (s.connected) {
-        qr.innerHTML = '<div style="font-size:40px">&#9989;</div><strong style="font-size:16px;color:#047857">Tudo conectado e rodando em segundo plano!</strong><p style="margin:0;font-size:13px;color:#475569">Numero: <b>' + esc(s.phone || '-') + '</b> · ' + esc(s.pushName || '') + '<br/>Mensagens recebidas nesta sessao: <b>' + Number(s.messagesReceived || 0) + '</b></p>';
-      } else if (s.qrDataUrl) {
-        qr.innerHTML = '<img src="' + s.qrDataUrl + '" alt="QR Code WhatsApp" /><p style="margin:0;font-size:12px;color:#475569">Abra o WhatsApp no celular → <b>Dispositivos conectados</b> → <b>Conectar dispositivo</b></p>';
-      } else {
-        qr.innerHTML = '<p style="margin:0;font-size:13px;color:#475569">' + esc(s.lastError || 'Verdinho e Laranjinha estao ligando os cabos do WhatsApp...') + '</p>';
+      chunks.push(c);
+    });
+    req.on('end', () => {
+      if (!chunks.length) return resolve({});
+      try {
+        resolve(JSON.parse(Buffer.concat(chunks).toString('utf-8')));
+      } catch {
+        reject(new Error('JSON inválido.'));
       }
-    }
-  } catch {}
+    });
+    req.on('error', reject);
+  });
 }
-async function reconnectWa(){ await fetch('/api/reconnect',{method:'POST'}); poll(); }
-async function logoutWa(){ await fetch('/api/logout',{method:'POST'}); poll(); }
-poll();
-setInterval(poll, 2500);
-</script>
-</body>
-</html>\`;
+
+function jsonResponse(res, status, data) {
+  res.statusCode = status;
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.end(JSON.stringify(data));
 }
 
 const server = http.createServer(async (req, res) => {
   const url = (req.url || '/').split('?')[0];
   res.setHeader('Cache-Control', 'no-store');
 
-  if (url === '/api/status' && req.method === 'GET') {
-    res.setHeader('Content-Type', 'application/json; charset=utf-8');
-    res.end(JSON.stringify({
-      ...state,
-      companyName: COMPANY_NAME,
-      installSerial: INSTALL_SERIAL,
-      licenseKey: LICENSE_KEY,
-      port: activePort,
-      uptimeSec: Math.floor((Date.now() - startedAt) / 1000),
-    }));
-    return;
-  }
-
-  if (url === '/api/reconnect' && req.method === 'POST') {
-    void startWhatsApp();
-    res.setHeader('Content-Type', 'application/json');
-    res.end(JSON.stringify({ ok: true }));
-    return;
-  }
-
-  if (url === '/api/logout' && req.method === 'POST') {
-    try {
-      if (sock) await sock.logout();
-    } catch {
-      // ignore
+  try {
+    if (url === '/api/status' && req.method === 'GET') {
+      const hasExternalKey = Boolean(String(db.settings.apiKey || '').trim());
+      const aiReady = db.settings.aiProvider === 'ollama' || (db.settings.aiProvider !== 'local_rules' && hasExternalKey);
+      return jsonResponse(res, 200, {
+        ...state,
+        sessions: listPublicSessions(),
+        companyName: db.companyName || COMPANY_NAME,
+        installSerial: INSTALL_SERIAL,
+        licenseKey: LICENSE_KEY,
+        standaloneMode: STANDALONE_MODE,
+        aiReady,
+        aiProviderLabel: getProviderLabel(db.settings.aiProvider),
+        port: activePort,
+        uptimeSec: Math.floor((Date.now() - startedAt) / 1000),
+        agentVersion: '4.0.0-standalone',
+      });
     }
-    try {
-      fs.rmSync(AUTH_DIR, { recursive: true, force: true });
-    } catch {
-      // ignore
+
+    if (url === '/api/local/sessions' && req.method === 'GET') {
+      return jsonResponse(res, 200, { sessions: listPublicSessions() });
     }
-    state.connected = false;
-    state.phone = '';
-    state.qrDataUrl = '';
-    void startWhatsApp();
-    res.setHeader('Content-Type', 'application/json');
-    res.end(JSON.stringify({ ok: true }));
-    return;
-  }
 
-  if (url === '/api/shutdown' && req.method === 'POST') {
-    stopping = true;
-    res.setHeader('Content-Type', 'application/json');
-    res.end(JSON.stringify({ ok: true }));
-    setTimeout(() => process.exit(0), 250);
-    return;
-  }
+    if (url === '/api/local/sessions' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      const rawLabel = String(body.label || body.id || '').trim() || \`Sessão \${sessions.size + 1}\`;
+      const id = sanitizeSessionId(body.id || rawLabel);
+      if (!Array.isArray(db.whatsappSessions)) db.whatsappSessions = [];
+      if (!db.whatsappSessions.some((s) => s.id === id)) {
+        db.whatsappSessions.push({ id, label: rawLabel.slice(0, 60) });
+        saveWorkspace(db);
+      }
+      await startWhatsAppSession(id, rawLabel.slice(0, 60));
+      return jsonResponse(res, 200, { session: listPublicSessions().find((s) => s.id === id), sessions: listPublicSessions() });
+    }
 
-  res.setHeader('Content-Type', 'text/html; charset=utf-8');
-  res.end(renderLocalUiHtml(url === '/painel' ? 'painel' : 'qr'));
+    if (url === '/api/local/sessions' && req.method === 'DELETE') {
+      const body = await readJsonBody(req);
+      const id = sanitizeSessionId(body.id);
+      if (id === 'principal') return jsonResponse(res, 400, { error: 'A sessão principal não pode ser removida.' });
+      const sess = sessions.get(id);
+      if (sess) {
+        if (sess.reconnectTimer) clearTimeout(sess.reconnectTimer);
+        try { if (sess.sock) await sess.sock.logout(); } catch {}
+        try { if (sess.sock) sess.sock.end(undefined); } catch {}
+        sessions.delete(id);
+      }
+      try { fs.rmSync(path.join(AUTH_DIR, id), { recursive: true, force: true }); } catch {}
+      db.whatsappSessions = (db.whatsappSessions || []).filter((s) => s.id !== id);
+      saveWorkspace(db);
+      syncPrimarySessionToState();
+      return jsonResponse(res, 200, { sessions: listPublicSessions() });
+    }
+
+    if (url === '/api/pairing-code' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      const digits = normalizePhone(body.phone);
+      const sessId = sanitizeSessionId(body.sessionId || 'principal');
+      const sess = sessions.get(sessId) || sessions.get('principal');
+      if (digits.length < 10) return jsonResponse(res, 400, { error: 'Informe um número completo com DDI+DDD.' });
+      if (!sess || !sess.sock) return jsonResponse(res, 400, { error: 'Motor WhatsApp ainda inicializando.' });
+      if (sess.connected) return jsonResponse(res, 400, { error: 'Esta sessão WhatsApp já está conectada.' });
+      const code = await sess.sock.requestPairingCode(digits);
+      return jsonResponse(res, 200, { code, sessionId: sess.id });
+    }
+
+    if (url === '/api/reconnect' && req.method === 'POST') {
+      let sessId = 'principal';
+      try {
+        const body = await readJsonBody(req);
+        if (body && body.sessionId) sessId = sanitizeSessionId(body.sessionId);
+      } catch {}
+      const sess = sessions.get(sessId);
+      void startWhatsAppSession(sessId, sess ? sess.label : undefined);
+      return jsonResponse(res, 200, { ok: true, sessionId: sessId });
+    }
+
+    if (url === '/api/logout' && req.method === 'POST') {
+      let sessId = 'principal';
+      try {
+        const body = await readJsonBody(req);
+        if (body && body.sessionId) sessId = sanitizeSessionId(body.sessionId);
+      } catch {}
+      const sess = sessions.get(sessId);
+      try { if (sess && sess.sock) await sess.sock.logout(); } catch {}
+      try { fs.rmSync(getSessionAuthDir(sessId), { recursive: true, force: true }); } catch {}
+      if (sess) {
+        sess.connected = false;
+        sess.phone = '';
+        sess.qrDataUrl = '';
+      }
+      syncPrimarySessionToState();
+      void startWhatsAppSession(sessId, sess ? sess.label : undefined);
+      return jsonResponse(res, 200, { ok: true, sessionId: sessId });
+    }
+
+    if (url === '/api/shutdown' && req.method === 'POST') {
+      stopping = true;
+      jsonResponse(res, 200, { ok: true });
+      setTimeout(() => process.exit(0), 250);
+      return;
+    }
+
+    // --- Local Standalone Workspace APIs ---
+    if (url === '/api/local/state' && req.method === 'GET') {
+      return jsonResponse(res, 200, getPublicWorkspaceState());
+    }
+
+    if (url === '/api/local/settings' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      if (typeof body.assistantName === 'string') db.settings.assistantName = body.assistantName.slice(0, 80);
+      if (typeof body.role === 'string') db.settings.role = body.role.slice(0, 120);
+      if (typeof body.systemPrompt === 'string') db.settings.systemPrompt = body.systemPrompt.slice(0, 6000);
+      if (typeof body.welcomeMessage === 'string') db.settings.welcomeMessage = body.welcomeMessage.slice(0, 1500);
+      if (typeof body.aiProvider === 'string') db.settings.aiProvider = body.aiProvider;
+      if (typeof body.model === 'string') db.settings.model = body.model.slice(0, 100);
+      if (typeof body.apiKey === 'string' && body.apiKey.trim()) db.settings.apiKey = body.apiKey.trim();
+      if (typeof body.ollamaUrl === 'string') db.settings.ollamaUrl = body.ollamaUrl.slice(0, 200);
+      if (body.responseDelaySec !== undefined) db.settings.responseDelaySec = Math.max(0, Math.min(60, Number(body.responseDelaySec) || 0));
+      if (typeof body.autoReplyEnabled === 'boolean') db.settings.autoReplyEnabled = body.autoReplyEnabled;
+      if (body.pix && typeof body.pix === 'object') {
+        if (typeof body.pix.pixKey === 'string') db.pix.pixKey = body.pix.pixKey.trim().slice(0, 120);
+        if (typeof body.pix.receiverName === 'string') db.pix.receiverName = body.pix.receiverName.trim().slice(0, 25);
+        if (typeof body.pix.receiverCity === 'string') db.pix.receiverCity = body.pix.receiverCity.trim().slice(0, 15);
+      }
+      if (body.followUp && typeof body.followUp === 'object') {
+        if (typeof body.followUp.enabled === 'boolean') db.followUp.enabled = body.followUp.enabled;
+        if (body.followUp.delayMinutes !== undefined) db.followUp.delayMinutes = Math.max(5, Number(body.followUp.delayMinutes) || 120);
+        if (body.followUp.maxAttempts !== undefined) db.followUp.maxAttempts = Math.max(1, Math.min(5, Number(body.followUp.maxAttempts) || 2));
+        if (typeof body.followUp.message === 'string') db.followUp.message = body.followUp.message.slice(0, 1500);
+      }
+      if (body.webhooks && typeof body.webhooks === 'object') {
+        if (!db.webhooks) db.webhooks = { outgoingUrl: '', outgoingSecret: '', pixWebhookSecret: '', confirmWhatsappOnPix: true, logs: [] };
+        if (typeof body.webhooks.outgoingUrl === 'string') db.webhooks.outgoingUrl = body.webhooks.outgoingUrl.trim().slice(0, 400);
+        if (typeof body.webhooks.outgoingSecret === 'string' && body.webhooks.outgoingSecret.trim()) db.webhooks.outgoingSecret = body.webhooks.outgoingSecret.trim().slice(0, 120);
+        if (typeof body.webhooks.pixWebhookSecret === 'string' && body.webhooks.pixWebhookSecret.trim()) db.webhooks.pixWebhookSecret = body.webhooks.pixWebhookSecret.trim().slice(0, 120);
+        if (typeof body.webhooks.confirmWhatsappOnPix === 'boolean') db.webhooks.confirmWhatsappOnPix = body.webhooks.confirmWhatsappOnPix;
+      }
+      saveWorkspace(db);
+      return jsonResponse(res, 200, getPublicWorkspaceState());
+    }
+
+    if (url === '/api/local/mascot/command' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      const commandText = String(body.commandText || '').trim();
+      if (!commandText) return jsonResponse(res, 400, { error: 'Texto da ordem vazio.' });
+      db.mascot.commands.unshift({
+        id: 'cmd-' + Date.now(),
+        commandText: commandText.slice(0, 500),
+        priority: String(body.priority || 'alta'),
+        category: 'vendas',
+        active: true,
+      });
+      saveWorkspace(db);
+      return jsonResponse(res, 200, getPublicWorkspaceState());
+    }
+
+    if (url === '/api/local/mascot/command' && req.method === 'DELETE') {
+      const body = await readJsonBody(req);
+      db.mascot.commands = (db.mascot.commands || []).filter((c) => c.id !== body.id);
+      saveWorkspace(db);
+      return jsonResponse(res, 200, getPublicWorkspaceState());
+    }
+
+    if (url === '/api/local/mascot/objection' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      const triggerPhrase = String(body.triggerPhrase || '').trim();
+      const winningResponse = String(body.winningResponse || '').trim();
+      if (!triggerPhrase || !winningResponse) return jsonResponse(res, 400, { error: 'Preencha gatilho e resposta.' });
+      db.mascot.objections.unshift({
+        id: 'obj-' + Date.now(),
+        triggerPhrase,
+        triggerKeywords: triggerPhrase.toLowerCase().split(/[,;\\s]+/).filter((w) => w.length >= 2),
+        winningResponse,
+        closingQuestion: '',
+        enabled: true,
+      });
+      saveWorkspace(db);
+      return jsonResponse(res, 200, getPublicWorkspaceState());
+    }
+
+    if (url === '/api/local/mascot/objection' && req.method === 'DELETE') {
+      const body = await readJsonBody(req);
+      db.mascot.objections = (db.mascot.objections || []).filter((o) => o.id !== body.id);
+      saveWorkspace(db);
+      return jsonResponse(res, 200, getPublicWorkspaceState());
+    }
+
+    if (url === '/api/local/mascot/knowledge' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      const title = String(body.title || '').trim();
+      const content = String(body.content || '').trim();
+      if (!title || !content) return jsonResponse(res, 400, { error: 'Informe título e conteúdo.' });
+      db.mascot.knowledgeNotes.unshift({
+        id: 'kb-' + Date.now(),
+        title: title.slice(0, 140),
+        summary: content.slice(0, 240),
+        content: content.slice(0, 8000),
+      });
+      saveWorkspace(db);
+      return jsonResponse(res, 200, getPublicWorkspaceState());
+    }
+
+    if (url === '/api/local/mascot/knowledge' && req.method === 'DELETE') {
+      const body = await readJsonBody(req);
+      db.mascot.knowledgeNotes = (db.mascot.knowledgeNotes || []).filter((k) => k.id !== body.id);
+      saveWorkspace(db);
+      return jsonResponse(res, 200, getPublicWorkspaceState());
+    }
+
+    if (url === '/api/local/catalog' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      const name = String(body.name || '').trim();
+      if (!name) return jsonResponse(res, 400, { error: 'Nome do produto é obrigatório.' });
+      db.catalogItems.unshift({
+        id: 'cat-' + Date.now(),
+        name: name.slice(0, 120),
+        sku: String(body.sku || '').slice(0, 40),
+        category: 'geral',
+        priceBRL: Number(body.priceBRL || 0),
+        stock: Number(body.stock || 0),
+        unit: 'un',
+        description: String(body.description || '').slice(0, 500),
+      });
+      saveWorkspace(db);
+      return jsonResponse(res, 200, getPublicWorkspaceState());
+    }
+
+    if (url === '/api/local/catalog' && req.method === 'DELETE') {
+      const body = await readJsonBody(req);
+      db.catalogItems = (db.catalogItems || []).filter((c) => c.id !== body.id);
+      saveWorkspace(db);
+      return jsonResponse(res, 200, getPublicWorkspaceState());
+    }
+
+    if (url === '/api/local/leads' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      const phone = normalizePhone(body.phone);
+      if (phone.length < 8) return jsonResponse(res, 400, { error: 'Telefone inválido.' });
+      const { lead } = appendConversationMessage(phone, 'human', 'Lead adicionado manualmente no CRM local.', String(body.name || '').trim() || phone);
+      if (lead) {
+        lead.valueBRL = Number(body.valueBRL || 0);
+        if (body.stage) lead.stage = String(body.stage);
+        saveWorkspace(db);
+        void dispatchLocalWebhook('lead.created', { phone: lead.phone, name: lead.name, stage: lead.stage, valueBRL: lead.valueBRL });
+      }
+      return jsonResponse(res, 200, getPublicWorkspaceState());
+    }
+
+    if (url === '/api/local/leads' && req.method === 'PATCH') {
+      const body = await readJsonBody(req);
+      const phone = normalizePhone(body.phone);
+      const lead = db.leads.find((l) => l.phone === phone);
+      if (!lead) return jsonResponse(res, 404, { error: 'Lead não encontrado.' });
+      const prevStage = lead.stage;
+      if (typeof body.stage === 'string') lead.stage = body.stage;
+      if (typeof body.aiPaused === 'boolean') lead.aiPaused = body.aiPaused;
+      if (typeof body.name === 'string' && body.name.trim()) lead.name = body.name.trim().slice(0, 100);
+      if (body.valueBRL !== undefined) lead.valueBRL = Number(body.valueBRL || 0);
+      saveWorkspace(db);
+      if (prevStage !== lead.stage) {
+        void dispatchLocalWebhook('lead.stage_changed', { phone: lead.phone, name: lead.name, previousStage: prevStage, stage: lead.stage, valueBRL: lead.valueBRL });
+      }
+      return jsonResponse(res, 200, getPublicWorkspaceState());
+    }
+
+    if (url === '/api/local/messages/send' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      const phone = normalizePhone(body.phone);
+      const text = String(body.text || '').trim();
+      if (!phone || !text) return jsonResponse(res, 400, { error: 'Telefone e texto são obrigatórios.' });
+      const targetSess = resolveActiveSocket(body.sessionId);
+      if (targetSess) {
+        await targetSess.sock.sendMessage(\`\${phone}@s.whatsapp.net\`, { text });
+      }
+      appendConversationMessage(phone, 'human', text, undefined, targetSess ? targetSess.id : undefined);
+      return jsonResponse(res, 200, getPublicWorkspaceState());
+    }
+
+    if (url === '/api/local/audio/send' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      const phone = normalizePhone(body.phone);
+      if (!phone) return jsonResponse(res, 400, { error: 'Selecione um contato antes de enviar áudio.' });
+      const targetSess = resolveActiveSocket(body.sessionId);
+      if (!targetSess) return jsonResponse(res, 400, { error: 'Conecte o WhatsApp primeiro para enviar nota de voz (PTT).' });
+
+      let audioBuffer = null;
+      let mimetype = String(body.mimetype || 'audio/ogg; codecs=opus');
+      let labelText = '[Áudio PTT enviado]';
+      if (typeof body.audioBase64 === 'string' && body.audioBase64.trim()) {
+        const b64 = body.audioBase64.includes(',') ? body.audioBase64.split(',')[1] : body.audioBase64;
+        audioBuffer = Buffer.from(b64, 'base64');
+      } else if (typeof body.text === 'string' && body.text.trim()) {
+        const st = db.settings || {};
+        const key = String(st.apiKey || '').trim();
+        if (st.aiProvider !== 'openai' || !key) {
+          return jsonResponse(res, 400, { error: 'TTS automático requer provedor OpenAI configurado ou envio de arquivo de áudio OGG.' });
+        }
+        const ttsRes = await fetch('https://api.openai.com/v1/audio/speech', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: \`Bearer \${key}\` },
+          body: JSON.stringify({
+            model: 'tts-1',
+            voice: 'nova',
+            input: body.text.trim().slice(0, 1200),
+            response_format: 'opus',
+          }),
+          signal: AbortSignal.timeout(25000),
+        });
+        if (!ttsRes.ok) {
+          return jsonResponse(res, 400, { error: 'Falha ao sintetizar voz na OpenAI (' + ttsRes.status + ').' });
+        }
+        audioBuffer = Buffer.from(await ttsRes.arrayBuffer());
+        mimetype = 'audio/ogg; codecs=opus';
+        labelText = \`[Áudio PTT enviado]: \${body.text.trim().slice(0, 200)}\`;
+      } else {
+        return jsonResponse(res, 400, { error: 'Informe um texto para voz ou um arquivo de áudio.' });
+      }
+      await targetSess.sock.sendMessage(\`\${phone}@s.whatsapp.net\`, { audio: audioBuffer, ptt: true, mimetype });
+      appendConversationMessage(phone, 'human', labelText, undefined, targetSess.id);
+      return jsonResponse(res, 200, { ok: true, state: getPublicWorkspaceState() });
+    }
+
+    if (url === '/api/local/ai/test' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      const message = String(body.message || '').trim();
+      if (!message) return jsonResponse(res, 400, { error: 'Digite uma mensagem para testar.' });
+      const result = await generateAiReply(message, 'Cliente Simulação', []);
+      return jsonResponse(res, 200, result);
+    }
+
+    if (url === '/api/local/pix/generate' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      const payload = generateEmvPixPayload(body.amount);
+      const qrDataUrl = await QRCode.toDataURL(payload, { width: 280, margin: 1 });
+      db.stats.pixGenerated = (db.stats.pixGenerated || 0) + 1;
+      saveWorkspace(db);
+      void dispatchLocalWebhook('pix.generated', { amount: Number(body.amount || 0), phone: normalizePhone(body.phone), payload });
+      if (body.sendToWhatsapp && body.phone) {
+        const phone = normalizePhone(body.phone);
+        const amountLabel = Number(body.amount || 0) > 0 ? \` no valor de *R$ \${Number(body.amount).toFixed(2)}*\` : '';
+        const waMsg = \`Segue seu *PIX Copia e Cola*\${amountLabel}:\\n\\n\${payload}\`;
+        const targetSess = resolveActiveSocket(body.sessionId);
+        if (targetSess) {
+          await targetSess.sock.sendMessage(\`\${phone}@s.whatsapp.net\`, { text: waMsg });
+        }
+        appendConversationMessage(phone, 'human', waMsg, undefined, targetSess ? targetSess.id : undefined);
+      }
+      return jsonResponse(res, 200, { payload, qrDataUrl, state: getPublicWorkspaceState() });
+    }
+
+    if (url === '/api/local/pix/card' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      const amountNum = Number(body.amount || 0);
+      const title = String(body.title || (db.catalogItems[0] && db.catalogItems[0].name) || 'Proposta Comercial').trim();
+      const payload = generateEmvPixPayload(amountNum);
+      const pngBuffer = buildPixProposalCardPng({
+        companyName: db.companyName || COMPANY_NAME,
+        title,
+        amount: amountNum,
+        pixPayload: payload,
+      });
+      const pngBase64 = pngBuffer.toString('base64');
+      const dataUrl = 'data:image/png;base64,' + pngBase64;
+      db.stats.pixGenerated = (db.stats.pixGenerated || 0) + 1;
+      saveWorkspace(db);
+      void dispatchLocalWebhook('pix.generated', { amount: amountNum, title, phone: normalizePhone(body.phone), cardPng: true });
+      if (body.sendToWhatsapp && body.phone) {
+        const phone = normalizePhone(body.phone);
+        const caption = \`*\${title}*\${amountNum > 0 ? \` — R$ \${amountNum.toFixed(2)}\` : ''}\\n\\nPIX Copia e Cola:\\n\${payload}\`;
+        const targetSess = resolveActiveSocket(body.sessionId);
+        if (targetSess) {
+          await targetSess.sock.sendMessage(\`\${phone}@s.whatsapp.net\`, { image: pngBuffer, caption });
+        }
+        appendConversationMessage(phone, 'human', \`[Card PNG Proposta + PIX enviado] \${title} (R$ \${amountNum.toFixed(2)})\`, undefined, targetSess ? targetSess.id : undefined);
+      }
+      return jsonResponse(res, 200, { payload, pngBase64, dataUrl, state: getPublicWorkspaceState() });
+    }
+
+    if (url === '/api/local/pix/webhook' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      const configuredSecret = String((db.webhooks && db.webhooks.pixWebhookSecret) || '').trim();
+      const providedSecret = String(body.secret || req.headers['x-webhook-secret'] || '').trim();
+      if (configuredSecret && configuredSecret !== providedSecret) {
+        return jsonResponse(res, 401, { error: 'Segredo de webhook PIX inválido.' });
+      }
+      const phone = normalizePhone(body.phone || body.payerPhone || '');
+      const amount = Number(body.amount || body.valor || 0);
+      let lead = phone ? db.leads.find((l) => l.phone === phone) : null;
+      if (!lead && amount > 0) {
+        lead = db.leads.find((l) => l.stage !== 'fechado' && Math.abs(Number(l.valueBRL || 0) - amount) < 0.02);
+      }
+      if (!lead && phone.length >= 8) {
+        lead = appendConversationMessage(phone, 'client', 'Pagamento PIX confirmado via webhook.', String(body.payerName || '').trim() || phone).lead;
+      }
+      if (!lead) return jsonResponse(res, 404, { error: 'Informe o telefone do cliente pagador ou um lead correspondente.' });
+
+      lead.stage = 'fechado';
+      if (amount > 0) lead.valueBRL = amount;
+      db.stats.pixConfirmed = (db.stats.pixConfirmed || 0) + 1;
+      const confirmText = String(body.message || \`Pagamento PIX confirmado\${amount > 0 ? \` no valor de *R$ \${amount.toFixed(2)}*\` : ''}! Muito obrigado pela compra na *\${db.companyName || COMPANY_NAME}*.\`);
+      if (!db.webhooks || db.webhooks.confirmWhatsappOnPix !== false) {
+        const targetSess = resolveActiveSocket(body.sessionId || lead.sessionId);
+        if (targetSess) {
+          try { await targetSess.sock.sendMessage(\`\${lead.phone}@s.whatsapp.net\`, { text: confirmText }); } catch {}
+        }
+      }
+      appendConversationMessage(lead.phone, 'human', \`[PIX Confirmado -> Venda Fechada] \${confirmText}\`, lead.name, lead.sessionId);
+      await dispatchLocalWebhook('pix.confirmed', {
+        phone: lead.phone,
+        name: lead.name,
+        amount: lead.valueBRL,
+        txid: String(body.txid || ''),
+        stage: lead.stage,
+      });
+      return jsonResponse(res, 200, { ok: true, confirmedLead: lead, state: getPublicWorkspaceState() });
+    }
+
+    if (url === '/api/local/webhooks/test' && req.method === 'POST') {
+      const result = await dispatchLocalWebhook('webhook.test', { message: 'Evento de teste disparado pelo painel desktop ZapSaaSPro' });
+      if (!result) {
+        return jsonResponse(res, 400, { error: 'Configure a URL de Webhook de saída antes de testar.' });
+      }
+      return jsonResponse(res, 200, { result, state: getPublicWorkspaceState() });
+    }
+
+    if (url === '/api/local/update/check' && req.method === 'GET') {
+      const localVersion = '4.0.0';
+      if (!STANDALONE_MODE && CLOUD_API_URL && !isEphemeralHost(CLOUD_API_URL)) {
+        try {
+          const r = await fetch(\`\${CLOUD_API_URL}/api/agent/version\`, { signal: AbortSignal.timeout(4000) });
+          if (r.ok) {
+            const remote = await r.json();
+            return jsonResponse(res, 200, { currentVersion: localVersion, latestVersion: remote.version || localVersion, updateAvailable: Boolean(remote.version && remote.version !== localVersion), source: 'cloud' });
+          }
+        } catch {}
+      }
+      return jsonResponse(res, 200, { currentVersion: localVersion, latestVersion: localVersion, updateAvailable: false, source: 'standalone' });
+    }
+
+    if (url === '/api/local/campaigns/send' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      const stage = String(body.stage || 'all');
+      const template = String(body.message || '').trim();
+      if (!template) return jsonResponse(res, 400, { error: 'Escreva a mensagem do disparo.' });
+      const activeSess = resolveActiveSocket(body.sessionId);
+      if (!activeSess) {
+        return jsonResponse(res, 400, { error: 'Conecte seu WhatsApp primeiro para enviar disparos.' });
+      }
+      const targets = db.leads.filter((l) => stage === 'all' || l.stage === stage);
+      let sent = 0;
+      for (const lead of targets) {
+        const text = template.replace(/\\{nome\\}/gi, lead.name || 'cliente');
+        try {
+          await activeSess.sock.sendMessage(\`\${lead.phone}@s.whatsapp.net\`, { text });
+          appendConversationMessage(lead.phone, 'human', text, lead.name, activeSess.id);
+          sent += 1;
+          await new Promise((r) => setTimeout(r, 650));
+        } catch {
+          // skip failed recipient
+        }
+      }
+      db.stats.campaignsSent = (db.stats.campaignsSent || 0) + sent;
+      saveWorkspace(db);
+      return jsonResponse(res, 200, { sent });
+    }
+
+    if (url === '/api/local/backup' && req.method === 'GET') {
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.setHeader('Content-Disposition', 'attachment; filename="backup-zapsaaspro-local.json"');
+      res.end(JSON.stringify({ version: 1, exportedAt: new Date().toISOString(), workspace: db }, null, 2));
+      return;
+    }
+
+    if (url === '/api/local/restore' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      const incoming = body && body.workspace && typeof body.workspace === 'object' ? body.workspace : body;
+      if (!incoming || typeof incoming !== 'object') return jsonResponse(res, 400, { error: 'Arquivo de backup inválido.' });
+      const base = createDefaultWorkspace();
+      db = {
+        ...base,
+        ...incoming,
+        settings: { ...base.settings, ...(incoming.settings || {}) },
+        mascot: { ...base.mascot, ...(incoming.mascot || {}) },
+        pix: { ...base.pix, ...(incoming.pix || {}) },
+        followUp: { ...base.followUp, ...(incoming.followUp || {}) },
+        webhooks: { ...base.webhooks, ...(incoming.webhooks || {}) },
+        whatsappSessions: Array.isArray(incoming.whatsappSessions) && incoming.whatsappSessions.length ? incoming.whatsappSessions : base.whatsappSessions,
+        leads: Array.isArray(incoming.leads) ? incoming.leads : base.leads,
+        catalogItems: Array.isArray(incoming.catalogItems) ? incoming.catalogItems : base.catalogItems,
+        conversations: incoming.conversations && typeof incoming.conversations === 'object' ? incoming.conversations : {},
+      };
+      saveWorkspace(db);
+      return jsonResponse(res, 200, getPublicWorkspaceState());
+    }
+
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.end(renderLocalUiHtml(url === '/painel' ? 'painel' : 'qr'));
+  } catch (err) {
+    return jsonResponse(res, 500, { error: err instanceof Error ? err.message : 'Erro interno no agente local.' });
+  }
 });
 
 function listenWithFallback(portToTry, attemptsLeft) {
@@ -595,7 +2075,8 @@ function listenWithFallback(portToTry, attemptsLeft) {
     }
     void sendHeartbeat();
     setInterval(() => void sendHeartbeat(), 60000);
-    void startWhatsApp();
+    setInterval(() => void runFollowUpCycle(), 60000);
+    void startAllWhatsAppSessions();
   });
 }
 
@@ -607,6 +2088,7 @@ function buildWindowsTrayPs1(params: {
   slug: string;
   companyName: string;
   portalUrl: string;
+  standaloneMode: boolean;
   appPort: number;
 }): string {
   const safeCompany = escapePowerShellDoubleQuotesSafe(params.companyName, 120);
@@ -622,6 +2104,7 @@ function buildWindowsTrayPs1(params: {
     ``,
     `$InstallDir = Split-Path -Parent $MyInvocation.MyCommand.Path`,
     `$CompanyName = "${safeCompany}"`,
+    `$StandaloneMode = "${params.standaloneMode ? 'true' : 'false'}"`,
     `$PortalUrl = "${safePortalUrl}"`,
     `$DefaultPort = ${params.appPort}`,
     `$PortFile = Join-Path $InstallDir "runtime-port.txt"`,
@@ -638,25 +2121,39 @@ function buildWindowsTrayPs1(params: {
     `  return $DefaultPort`,
     `}`,
     ``,
-    `# Single-instance guard: if already running in tray, just open WhatsApp QR window`,
+    `# Single-instance guard: if already running in tray, just open local panel`,
     `$createdNew = $false`,
     `$mutex = New-Object System.Threading.Mutex($true, "Global\\ZapSaaSProTray_${safeSlugStr}", [ref]$createdNew)`,
     `if (-not $createdNew) {`,
     `  $p = Get-AgentPort`,
-    `  Start-Process "http://127.0.0.1:$p"`,
+    `  Start-Process ("http://127.0.0.1:" + $p + "/painel")`,
     `  exit 0`,
     `}`,
     ``,
-    `# Refresh PATH so node.exe is found even right after WinGet installation`,
-    `$env:Path = [Environment]::GetEnvironmentVariable("Path","Machine") + ";" + [Environment]::GetEnvironmentVariable("Path","User")`,
+    `# Refresh PATH and prioritize bundled portable Node.js runtime (zero UAC required)`,
+    `$LocalRuntimeDir = Join-Path $env:LOCALAPPDATA "ZapSaaSPro\\runtime"`,
+    `$env:Path = (Join-Path $InstallDir "runtime") + ";" + $LocalRuntimeDir + ";" + [Environment]::GetEnvironmentVariable("Path","Machine") + ";" + [Environment]::GetEnvironmentVariable("Path","User") + ";C:\\Program Files\\nodejs"`,
     ``,
     `$script:NodeProc = $null`,
+    `function Resolve-TrayNodeExe {`,
+    `  $candidates = @(`,
+    `    (Join-Path $InstallDir "runtime\\node.exe"),`,
+    `    (Join-Path $LocalRuntimeDir "node.exe"),`,
+    `    "C:\\Program Files\\nodejs\\node.exe"`,
+    `  )`,
+    `  foreach ($c in $candidates) {`,
+    `    if ($c -and (Test-Path $c)) { return $c }`,
+    `  }`,
+    `  $cmd = Get-Command node -ErrorAction SilentlyContinue`,
+    `  if ($cmd) { return $cmd.Source }`,
+    `  return $null`,
+    `}`,
     `function Start-NodeAgent {`,
     `  if ($script:NodeProc -and -not $script:NodeProc.HasExited) { return }`,
-    `  $nodeCmd = Get-Command node -ErrorAction SilentlyContinue`,
-    `  if (-not $nodeCmd) { return }`,
+    `  $nodeExe = Resolve-TrayNodeExe`,
+    `  if (-not $nodeExe) { return }`,
     `  $psi = New-Object System.Diagnostics.ProcessStartInfo`,
-    `  $psi.FileName = $nodeCmd.Source`,
+    `  $psi.FileName = $nodeExe`,
     `  $psi.Arguments = "agent.mjs"`,
     `  $psi.WorkingDirectory = $InstallDir`,
     `  $psi.UseShellExecute = $false`,
@@ -681,8 +2178,8 @@ function buildWindowsTrayPs1(params: {
     `$itemStatus = $menu.Items.Add("Status: Iniciando motor WhatsApp...")`,
     `$itemStatus.Enabled = $false`,
     `[void]$menu.Items.Add("-")`,
+    `$itemPanel = $menu.Items.Add("Abrir Painel Completo (Chat, CRM e IA)")`,
     `$itemQr = $menu.Items.Add("Conectar WhatsApp (QR Code)")`,
-    `$itemPanel = $menu.Items.Add("Abrir Painel Local")`,
     `$itemReconnect = $menu.Items.Add("Reiniciar Conexao WhatsApp")`,
     `[void]$menu.Items.Add("-")`,
     `$itemAutoStart = New-Object System.Windows.Forms.ToolStripMenuItem("Iniciar com o Windows")`,
@@ -695,7 +2192,7 @@ function buildWindowsTrayPs1(params: {
     ``,
     `$itemQr.Add_Click({ Start-Process ("http://127.0.0.1:" + (Get-AgentPort)) })`,
     `$itemPanel.Add_Click({`,
-    `  if ($PortalUrl) { Start-Process ($PortalUrl + "/app") } else { Start-Process ("http://127.0.0.1:" + (Get-AgentPort) + "/painel") }`,
+    `  if ($StandaloneMode -ne "true" -and $PortalUrl) { Start-Process ($PortalUrl + "/app") } else { Start-Process ("http://127.0.0.1:" + (Get-AgentPort) + "/painel") }`,
     `})`,
     `$itemReconnect.Add_Click({`,
     `  try { Invoke-RestMethod -Uri ("http://127.0.0.1:" + (Get-AgentPort) + "/api/reconnect") -Method Post -TimeoutSec 3 | Out-Null } catch { Start-NodeAgent }`,
@@ -716,9 +2213,9 @@ function buildWindowsTrayPs1(params: {
     `})`,
     ``,
     `$notify.ContextMenuStrip = $menu`,
-    `$notify.Add_DoubleClick({ Start-Process ("http://127.0.0.1:" + (Get-AgentPort)) })`,
-    `$notify.Add_BalloonTipClicked({ Start-Process ("http://127.0.0.1:" + (Get-AgentPort)) })`,
-    `$notify.ShowBalloonTip(4500, "ZapSaaSPro ativo na bandeja!", "Verdinho e Laranjinha estao rodando em segundo plano. Clique aqui para conectar o WhatsApp.", [System.Windows.Forms.ToolTipIcon]::Info)`,
+    `$notify.Add_DoubleClick({ Start-Process ("http://127.0.0.1:" + (Get-AgentPort) + "/painel") })`,
+    `$notify.Add_BalloonTipClicked({ Start-Process ("http://127.0.0.1:" + (Get-AgentPort) + "/painel") })`,
+    `$notify.ShowBalloonTip(4500, "ZapSaaSPro ativo na bandeja!", "Motor local autonomo rodando! Clique aqui para abrir o Painel CRM/IA e conectar o WhatsApp.", [System.Windows.Forms.ToolTipIcon]::Info)`,
     ``,
     `# Keep agent alive & update tray status every 5 seconds`,
     `$pollTimer = New-Object System.Windows.Forms.Timer`,
@@ -760,10 +2257,74 @@ function buildSilentLauncherVbs(): string {
   ].join('\r\n');
 }
 
+function buildWindowsUninstallPs1(params: {
+  slug: string;
+  companyName: string;
+  appPort: number;
+}): string {
+  const safeCompany = escapePowerShellDoubleQuotesSafe(params.companyName, 120);
+  const safeSlugStr = safeSlug(params.slug);
+  const regKeyName = `ZapSaaSPro-${safeSlugStr}`;
+
+  return [
+    `#Requires -Version 5.1`,
+    `param([switch]$Silent)`,
+    `$ErrorActionPreference = "SilentlyContinue"`,
+    `Add-Type -AssemblyName System.Windows.Forms`,
+    ``,
+    `$InstallDir = Split-Path -Parent $MyInvocation.MyCommand.Path`,
+    `$CompanyName = "${safeCompany}"`,
+    `$RegName = "${regKeyName}"`,
+    `$DefaultPort = ${params.appPort}`,
+    `$PortFile = Join-Path $InstallDir "runtime-port.txt"`,
+    ``,
+    `if (-not $Silent) {`,
+    `  $confirm = [System.Windows.Forms.MessageBox]::Show("Deseja realmente desinstalar o ZapSaaSPro Desktop (" + $CompanyName + ") deste computador?", "Desinstalar ZapSaaSPro", [System.Windows.Forms.MessageBoxButtons]::YesNo, [System.Windows.Forms.MessageBoxIcon]::Question)`,
+    `  if ($confirm -ne [System.Windows.Forms.DialogResult]::Yes) { exit 0 }`,
+    `}`,
+    ``,
+    `# 1. Stop local HTTP agent cleanly`,
+    `$port = $DefaultPort`,
+    `if (Test-Path $PortFile) {`,
+    `  $pTxt = (Get-Content -Raw $PortFile).Trim()`,
+    `  if ($pTxt -match '^\\d+$') { $port = [int]$pTxt }`,
+    `}`,
+    `try { Invoke-RestMethod -Uri ("http://127.0.0.1:" + $port + "/api/shutdown") -Method Post -TimeoutSec 2 | Out-Null } catch {}`,
+    `Start-Sleep -Milliseconds 350`,
+    ``,
+    `# 2. Terminate any remaining tray or node process tied to this InstallDir`,
+    `try {`,
+    `  $procs = Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -and $_.CommandLine -like ("*" + $InstallDir + "*") }`,
+    `  foreach ($p in $procs) {`,
+    `    if ($p.ProcessId -ne $PID) { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue }`,
+    `  }`,
+    `} catch {}`,
+    ``,
+    `# 3. Remove Desktop shortcut + Startup Run + Windows Apps & Features Uninstall entry`,
+    `$Desktop = [Environment]::GetFolderPath("Desktop")`,
+    `$ShortcutPath = Join-Path $Desktop ("ZapSaaSPro - " + $CompanyName + ".lnk")`,
+    `if (Test-Path $ShortcutPath) { Remove-Item -Force $ShortcutPath -ErrorAction SilentlyContinue }`,
+    ``,
+    `$RunKey = "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run"`,
+    `Remove-ItemProperty -Path $RunKey -Name $RegName -ErrorAction SilentlyContinue`,
+    ``,
+    `$UninstallKey = "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\" + $RegName`,
+    `if (Test-Path $UninstallKey) { Remove-Item -Path $UninstallKey -Recurse -Force -ErrorAction SilentlyContinue }`,
+    ``,
+    `# 4. Schedule directory removal outside InstallDir so locked handles release cleanly`,
+    `$cmdArgs = '/c ping 127.0.0.1 -n 3 > nul & rmdir /s /q "' + $InstallDir + '"'`,
+    `Start-Process -FilePath "cmd.exe" -ArgumentList $cmdArgs -WindowStyle Hidden`,
+    ``,
+    `if (-not $Silent) {`,
+    `  [System.Windows.Forms.MessageBox]::Show("ZapSaaSPro (" + $CompanyName + ") foi removido com sucesso.", "Desinstalacao concluida", [System.Windows.Forms.MessageBoxButtons]::OK, [System.Windows.Forms.MessageBoxIcon]::Information) | Out-Null`,
+    `}`,
+  ].join('\r\n');
+}
+
 /**
  * Builds the modern, animated Windows Forms GUI Installer script featuring Verdinho & Laranjinha
  * mascots working live, playful Portuguese sayings, background Runspace installation,
- * custom `.ico` desktop shortcut, Windows System Tray launch, and direct WhatsApp QR button!
+ * custom `.ico` desktop shortcut, Windows System Tray launch, and direct local Panel / QR button!
  */
 function buildAnimatedWindowsGuiInstallerPs1(params: {
   slug: string;
@@ -772,6 +2333,8 @@ function buildAnimatedWindowsGuiInstallerPs1(params: {
   tenantId: string;
   installSerial: string;
   licenseKey: string;
+  offlineSeal: string;
+  standaloneMode: boolean;
   cloudApiUrl: string;
   appPort: number;
   graceHours: number;
@@ -781,6 +2344,7 @@ function buildAnimatedWindowsGuiInstallerPs1(params: {
   const safeTenantId = escapePowerShellDoubleQuotesSafe(params.tenantId, 80);
   const safeSerial = escapePowerShellDoubleQuotesSafe(params.installSerial, 80);
   const safeLicense = escapePowerShellDoubleQuotesSafe(params.licenseKey, 120);
+  const safeSeal = escapePowerShellDoubleQuotesSafe(params.offlineSeal, 120);
   const safeUrl = escapePowerShellDoubleQuotesSafe(params.cloudApiUrl, 300);
   const safeSlugStr = safeSlug(params.slug);
 
@@ -791,27 +2355,29 @@ function buildAnimatedWindowsGuiInstallerPs1(params: {
     `Add-Type -AssemblyName System.Drawing`,
     `[System.Windows.Forms.Application]::EnableVisualStyles()`,
     ``,
-    `$TenantId      = "${safeTenantId}"`,
-    `$CompanyName   = "${safeCompany}"`,
-    `$NicheName     = "${safeNiche}"`,
-    `$InstallSerial = "${safeSerial}"`,
-    `$LicenseKey    = "${safeLicense}"`,
-    `$CloudApiUrl   = "${safeUrl}"`,
-    `$AppPort       = ${params.appPort}`,
-    `$GraceHours    = ${Math.max(0, Math.round(params.graceHours))}`,
-    `$Slug          = "${safeSlugStr}"`,
-    `$InstallDir    = Join-Path $env:LOCALAPPDATA ("ZapSaaSPro\\" + $Slug)`,
+    `$TenantId       = "${safeTenantId}"`,
+    `$CompanyName    = "${safeCompany}"`,
+    `$NicheName      = "${safeNiche}"`,
+    `$InstallSerial  = "${safeSerial}"`,
+    `$LicenseKey     = "${safeLicense}"`,
+    `$OfflineSeal    = "${safeSeal}"`,
+    `$StandaloneMode = "${params.standaloneMode ? 'true' : 'false'}"`,
+    `$CloudApiUrl    = "${safeUrl}"`,
+    `$AppPort        = ${params.appPort}`,
+    `$GraceHours     = ${Math.max(0, Math.round(params.graceHours))}`,
+    `$Slug           = "${safeSlugStr}"`,
+    `$InstallDir     = Join-Path $env:LOCALAPPDATA ("ZapSaaSPro\\" + $Slug)`,
     ``,
     `# Shared thread-safe state between background installer runspace and animated UI thread`,
     `$Sync = [Hashtable]::Synchronized(@{`,
     `  TargetPercent = 8`,
     `  Phase = "Validando acesso"`,
     `  Headline = "Opa! Verdinho e Laranjinha vestiram o capacete..."`,
-    `  Subline = "Conferindo sua Serial e Licenca no QG do ZapSaaSPro"`,
+    `  Subline = "Conferindo autenticidade da Serial e Licenca embarcadas"`,
     `  Done = $false`,
     `  Failed = $false`,
     `  ErrorMsg = ""`,
-    `  LaunchUrl = "http://127.0.0.1:$AppPort"`,
+    `  LaunchUrl = "http://127.0.0.1:$AppPort/painel"`,
     `  AutoStart = $true`,
     `  Logs = [System.Collections.ArrayList]::Synchronized((New-Object System.Collections.ArrayList))`,
     `})`,
@@ -942,7 +2508,7 @@ function buildAnimatedWindowsGuiInstallerPs1(params: {
     ``,
     `# Footer Action Buttons`,
     `$BtnConnect = New-Object System.Windows.Forms.Button`,
-    `$BtnConnect.Text = "Conectar WhatsApp Agora (QR Code)"`,
+    `$BtnConnect.Text = "Abrir Painel & Conectar WhatsApp"`,
     `$BtnConnect.Enabled = $false`,
     `$BtnConnect.BackColor = [System.Drawing.Color]::FromArgb(4, 120, 87)`,
     `$BtnConnect.ForeColor = [System.Drawing.Color]::White`,
@@ -950,7 +2516,7 @@ function buildAnimatedWindowsGuiInstallerPs1(params: {
     `$BtnConnect.FlatAppearance.BorderSize = 0`,
     `$BtnConnect.Font = New-Object System.Drawing.Font("Segoe UI Semibold", 9.5)`,
     `$BtnConnect.Location = New-Object System.Drawing.Point(22, 404)`,
-    `$BtnConnect.Size = New-Object System.Drawing.Size(270, 38)`,
+    `$BtnConnect.Size = New-Object System.Drawing.Size(276, 38)`,
     `$BtnConnect.Cursor = [System.Windows.Forms.Cursors]::Hand`,
     `$BtnConnect.Add_Click({ Start-Process $Sync.LaunchUrl; $Form.Close() })`,
     `$Form.Controls.Add($BtnConnect)`,
@@ -1122,83 +2688,182 @@ function buildAnimatedWindowsGuiInstallerPs1(params: {
     ``,
     `# Background Installation Worker Runspace (keeps GUI silky smooth at 20 FPS)`,
     `$WorkerScript = {`,
-    `  param($Sync, $Bundle, $TenantId, $CompanyName, $InstallSerial, $LicenseKey, $CloudApiUrl, $AppPort, $GraceHours, $Slug, $InstallDir)`,
+    `  param($Sync, $Bundle, $ZspKeyB64, $TenantId, $CompanyName, $InstallSerial, $LicenseKey, $OfflineSeal, $StandaloneMode, $CloudApiUrl, $AppPort, $GraceHours, $Slug, $InstallDir)`,
     `  function Log($msg) { [void]$Sync.Logs.Add(("[" + (Get-Date -Format "HH:mm:ss") + "] " + $msg)) }`,
+    `  function Resolve-LocalNodeExe($appDir) {`,
+    `    $runtimeExe = Join-Path $env:LOCALAPPDATA "ZapSaaSPro\\runtime\\node.exe"`,
+    `    $candidates = @(`,
+    `      (Join-Path $appDir "runtime\\node.exe"),`,
+    `      $runtimeExe,`,
+    `      "C:\\Program Files\\nodejs\\node.exe",`,
+    `      "C:\\Program Files (x86)\\nodejs\\node.exe"`,
+    `    )`,
+    `    $cmd = Get-Command node -ErrorAction SilentlyContinue`,
+    `    if ($cmd -and $cmd.Source) { $candidates += $cmd.Source }`,
+    `    foreach ($cand in $candidates) {`,
+    `      if (-not $cand -or -not (Test-Path $cand)) { continue }`,
+    `      try {`,
+    `        $vOut = (& $cand -p "parseInt(process.versions.node.split('.')[0], 10) >= 18" 2>$null)`,
+    `        if ($LASTEXITCODE -eq 0 -and "$vOut".Trim() -eq "true") { return $cand }`,
+    `      } catch {}`,
+    `    }`,
+    `    return $null`,
+    `  }`,
     `  try {`,
     `    $Sync.TargetPercent = 16`,
     `    $Sync.Headline = "Opa! Verdinho e Laranjinha estao conferindo sua licenca..."`,
-    `    $Sync.Subline = "Validando Serial " + $InstallSerial + " no servidor ZapSaaSPro"`,
-    `    Log ("Validando licenca " + $LicenseKey + " + serial " + $InstallSerial)`,
-    `    try {`,
-    `      [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12`,
-    `      $body = @{ licenseKey = $LicenseKey; installSerial = $InstallSerial } | ConvertTo-Json`,
-    `      $resp = Invoke-RestMethod -Uri ($CloudApiUrl + "/api/licenses/validate") -Method Post -ContentType "application/json" -Headers @{ Accept = "application/json" } -Body $body -TimeoutSec 12`,
-    `      $isValidJson = ($resp -is [PSCustomObject]) -and ($null -ne $resp.PSObject.Properties['found']) -and ($null -ne $resp.validation)`,
-    `      if ($isValidJson) {`,
-    `        if (-not $resp.found -or -not $resp.validation.allowed) {`,
-    `          $denyReason = if ($resp.validation.reason) { $resp.validation.reason } else { "Serial ou licenca revogada no servidor." }`,
-    `          throw ("Licenca ou serial nao autorizada: " + $denyReason)`,
-    `        }`,
-    `        Log ("Licenca aprovada -> " + $resp.validation.effectiveStatus + " (" + $resp.validation.daysRemaining + "d restantes)")`,
-    `      } else {`,
-    `        Log ("Servidor de licencas retornou resposta protegida/nao-JSON. Modo carencia (" + $GraceHours + "h) ativado com Serial e Licenca embarcadas.")`,
+    `    $Sync.Subline = "Verificando Serial " + $InstallSerial + " localmente"`,
+    `    Log ("Validando licenca " + $LicenseKey + " + serial " + $InstallSerial + " (Modo Autonomo: " + $StandaloneMode + ")")`,
+    `    $isLocalOnly = ($StandaloneMode -eq "true") -or (-not $CloudApiUrl) -or ($CloudApiUrl -match 'localhost|127\\.0\\.0\\.1|ais-dev-|ais-pre-')`,
+    `    if ($isLocalOnly) {`,
+    `      $sha = [System.Security.Cryptography.SHA256]::Create()`,
+    `      $sealInput = [System.Text.Encoding]::UTF8.GetBytes(($TenantId + ":" + $InstallSerial + ":" + $LicenseKey + ":zapsaas-standalone-v4"))`,
+    `      $computedSeal = ([BitConverter]::ToString($sha.ComputeHash($sealInput)) -replace '-', '').ToLowerInvariant()`,
+    `      $sha.Dispose()`,
+    `      if ($computedSeal -ne $OfflineSeal) {`,
+    `        throw "Selo criptografico offline invalido. Gere um novo instalador."`,
     `      }`,
-    `    } catch {`,
-    `      if ($_.Exception.Message -like "*Licenca ou serial nao autorizada*") { throw }`,
-    `      Log ("Servidor de licencas offline agora. Modo carencia (" + $GraceHours + "h) ativado.")`,
+    `      Log "Selo criptografico validado 100% offline (zero dependencia de servidor externo)."`,
+    `    } else {`,
+    `      try {`,
+    `        [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12`,
+    `        $body = @{ licenseKey = $LicenseKey; installSerial = $InstallSerial } | ConvertTo-Json`,
+    `        $resp = Invoke-RestMethod -Uri ($CloudApiUrl + "/api/licenses/validate") -Method Post -ContentType "application/json" -Headers @{ Accept = "application/json" } -Body $body -TimeoutSec 12`,
+    `        $isValidJson = ($resp -is [PSCustomObject]) -and ($null -ne $resp.PSObject.Properties['found']) -and ($null -ne $resp.validation)`,
+    `        if ($isValidJson) {`,
+    `          if (-not $resp.found -or -not $resp.validation.allowed) {`,
+    `            $denyReason = if ($resp.validation.reason) { $resp.validation.reason } else { "Serial ou licenca revogada no servidor." }`,
+    `            throw ("Licenca ou serial nao autorizada: " + $denyReason)`,
+    `          }`,
+    `          Log ("Licenca aprovada -> " + $resp.validation.effectiveStatus + " (" + $resp.validation.daysRemaining + "d restantes)")`,
+    `        } else {`,
+    `          Log ("Servidor retornou resposta nao-JSON. Modo autonomo/carencia (" + $GraceHours + "h) ativado.")`,
+    `        }`,
+    `      } catch {`,
+    `        if ($_.Exception.Message -like "*Licenca ou serial nao autorizada*") { throw }`,
+    `        Log ("Servidor indisponivel agora. Operando em modo autonomo com licenca embarcada.")`,
+    `      }`,
     `    }`,
     ``,
     `    $Sync.TargetPercent = 34`,
-    `    $Sync.Headline = "Show! Conferindo se o Node.js ta tinindo na sua maquina..."`,
-    `    $Sync.Subline = "Verificando ambiente de execucao para o motor WhatsApp local"`,
-    `    $env:Path = [Environment]::GetEnvironmentVariable("Path","Machine") + ";" + [Environment]::GetEnvironmentVariable("Path","User")`,
-    `    $nodeCmd = Get-Command node -ErrorAction SilentlyContinue`,
-    `    if (-not $nodeCmd) {`,
-    `      Log "Node.js nao encontrado. Instalando Node.js LTS automaticamente via WinGet..."`,
-    `      $Sync.Subline = "Instalando Node.js LTS rapidinho pra voce (pode levar 1 minutinho)..."`,
-    `      $pWinget = Start-Process -FilePath "winget" -ArgumentList "install --id OpenJS.NodeJS.LTS -e --silent --accept-package-agreements --accept-source-agreements" -Wait -PassThru -WindowStyle Hidden`,
-    `      $env:Path = [Environment]::GetEnvironmentVariable("Path","Machine") + ";" + [Environment]::GetEnvironmentVariable("Path","User")`,
-    `      $nodeCmd = Get-Command node -ErrorAction SilentlyContinue`,
-    `      if (-not $nodeCmd) {`,
-    `        throw "Node.js 20+ e necessario para rodar o WhatsApp local. Instale em https://nodejs.org e execute novamente."`,
+    `    $Sync.Headline = "Show! Conferindo o motor Node.js na sua maquina..."`,
+    `    $Sync.Subline = "Garantindo runtime Node.js 20+ (sem precisar de conta Administrador)"`,
+    `    $RuntimeDir = Join-Path $env:LOCALAPPDATA "ZapSaaSPro\\runtime"`,
+    `    $env:Path = $RuntimeDir + ";" + [Environment]::GetEnvironmentVariable("Path","Machine") + ";" + [Environment]::GetEnvironmentVariable("Path","User") + ";C:\\Program Files\\nodejs"`,
+    `    $nodeExePath = Resolve-LocalNodeExe $InstallDir`,
+    `    if (-not $nodeExePath) {`,
+    `      Log "Node.js 18+ nao encontrado. Instalando runtime portatil oficial (Node v20.18.3)..."`,
+    `      $Sync.Subline = "Baixando runtime Node.js v20 portatil oficial (sem janela UAC)..."`,
+    `      try {`,
+    `        [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12`,
+    `        New-Item -ItemType Directory -Force -Path $RuntimeDir | Out-Null`,
+    `        $portableNode = Join-Path $RuntimeDir "node.exe"`,
+    `        $portableTmp = $portableNode + ".tmp"`,
+    `        (New-Object System.Net.WebClient).DownloadFile("https://nodejs.org/dist/v20.18.3/win-x64/node.exe", $portableTmp)`,
+    `        Move-Item -Force $portableTmp $portableNode`,
+    `        $nodeExePath = Resolve-LocalNodeExe $InstallDir`,
+    `      } catch {`,
+    `        Log ("Download portatil falhou: " + $_.Exception.Message)`,
     `      }`,
     `    }`,
-    `    Log ("Node.js encontrado em: " + $nodeCmd.Source)`,
+    `    if (-not $nodeExePath) {`,
+    `      Log "Tentando instalar Node.js LTS via WinGet..."`,
+    `      $Sync.Subline = "Instalando Node.js LTS via WinGet..."`,
+    `      try {`,
+    `        Start-Process -FilePath "winget" -ArgumentList "install --id OpenJS.NodeJS.LTS -e --silent --accept-package-agreements --accept-source-agreements" -Wait -PassThru -WindowStyle Hidden | Out-Null`,
+    `      } catch {}`,
+    `      $env:Path = $RuntimeDir + ";" + [Environment]::GetEnvironmentVariable("Path","Machine") + ";" + [Environment]::GetEnvironmentVariable("Path","User") + ";C:\\Program Files\\nodejs"`,
+    `      $nodeExePath = Resolve-LocalNodeExe $InstallDir`,
+    `    }`,
+    `    if (-not $nodeExePath) {`,
+    `      Log "Tentando instalador oficial Node.js v20 LTS (.msi)..."`,
+    `      [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12`,
+    `      $msiPath = Join-Path $env:TEMP "zsp-node-v20-lts.msi"`,
+    `      (New-Object System.Net.WebClient).DownloadFile("https://nodejs.org/dist/v20.18.3/node-v20.18.3-x64.msi", $msiPath)`,
+    `      $pMsi = Start-Process -FilePath "msiexec.exe" -ArgumentList ('/i "' + $msiPath + '" /qn /norestart') -Wait -PassThru -WindowStyle Hidden`,
+    `      try { Remove-Item -Force $msiPath -ErrorAction SilentlyContinue } catch {}`,
+    `      $env:Path = $RuntimeDir + ";" + [Environment]::GetEnvironmentVariable("Path","Machine") + ";" + [Environment]::GetEnvironmentVariable("Path","User") + ";C:\\Program Files\\nodejs"`,
+    `      $nodeExePath = Resolve-LocalNodeExe $InstallDir`,
+    `    }`,
+    `    if (-not $nodeExePath) {`,
+    `      throw "Nao foi possivel preparar o Node.js 20+. Verifique sua conexao ou instale em https://nodejs.org e execute novamente."`,
+    `    }`,
+    `    Log ("Node.js pronto em: " + $nodeExePath)`,
     ``,
     `    $Sync.TargetPercent = 54`,
-    `    $Sync.Headline = "Quase la! Ligando os cabos e montando a pasta do agente..."`,
-    `    $Sync.Subline = "Gravando configuracao, icone mascote e motor WhatsApp em segundo plano"`,
+    `    $Sync.Headline = "Quase la! Gravando banco local, catalogo e agente IA..."`,
+    `    $Sync.Subline = "Instalando arquivos do painel local, mascote e motor WhatsApp no seu PC"`,
     `    New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null`,
+    `    New-Item -ItemType Directory -Force -Path (Join-Path $InstallDir "data") | Out-Null`,
     `    [IO.File]::WriteAllText((Join-Path $InstallDir ".env"), $Bundle.envContent, (New-Object System.Text.UTF8Encoding($false)))`,
+    `    [IO.File]::WriteAllText((Join-Path $InstallDir "tenant-config.json"), $Bundle.tenantConfigJson, (New-Object System.Text.UTF8Encoding($false)))`,
     `    [IO.File]::WriteAllText((Join-Path $InstallDir "package.json"), $Bundle.packageJson, (New-Object System.Text.UTF8Encoding($false)))`,
     `    [IO.File]::WriteAllText((Join-Path $InstallDir "agent.mjs"), $Bundle.agentMjs, (New-Object System.Text.UTF8Encoding($false)))`,
     `    [IO.File]::WriteAllText((Join-Path $InstallDir "tray.ps1"), $Bundle.trayPs1, (New-Object System.Text.UTF8Encoding($false)))`,
     `    [IO.File]::WriteAllText((Join-Path $InstallDir "ZapSaaSPro-Launcher.vbs"), $Bundle.launcherVbs, (New-Object System.Text.UTF8Encoding($false)))`,
+    `    [IO.File]::WriteAllText((Join-Path $InstallDir "uninstall.ps1"), $Bundle.uninstallPs1, (New-Object System.Text.UTF8Encoding($false)))`,
     `    [IO.File]::WriteAllBytes((Join-Path $InstallDir "zapsaaspro.ico"), [Convert]::FromBase64String($Bundle.iconIcoBase64))`,
-    `    Log ("Arquivos do agente instalados em " + $InstallDir)`,
+    `    Log ("Arquivos, desinstalador e snapshot do tenant gravados em " + $InstallDir)`,
     ``,
     `    $Sync.TargetPercent = 76`,
-    `    $Sync.Headline = "So falta encaixar as pecas do WhatsApp Multi-Device..."`,
-    `    $Sync.Subline = "Baixando motor WhatsApp (Baileys + QR Code) — aguarde so mais um pouquinho"`,
-    `    $npmLogFile = Join-Path $InstallDir "install-npm.log"`,
-    `    $psiNpm = New-Object System.Diagnostics.ProcessStartInfo`,
-    `    $psiNpm.FileName = "cmd.exe"`,
-    `    $psiNpm.Arguments = "/c npm install --omit=dev --no-audit --no-fund > install-npm.log 2>&1"`,
-    `    $psiNpm.WorkingDirectory = $InstallDir`,
-    `    $psiNpm.UseShellExecute = $false`,
-    `    $psiNpm.CreateNoWindow = $true`,
-    `    $pNpm = [System.Diagnostics.Process]::Start($psiNpm)`,
-    `    $pNpm.WaitForExit()`,
-    `    if ($pNpm.ExitCode -ne 0) {`,
-    `      $tailErr = if (Test-Path $npmLogFile) { ((Get-Content $npmLogFile -Tail 8) -join " | ") } else { "" }`,
-    `      if ($tailErr) { Log ("Erro npm: " + $tailErr) }`,
-    `      throw ("Falha ao instalar dependencias do WhatsApp local (codigo " + $pNpm.ExitCode + ").")`,
+    `    $Sync.Headline = "Extraindo todas as dependencias embarcada no .exe..."`,
+    `    $Sync.Subline = "Instalando Baileys, QR Code e motor local diretamente do pacote (sem depender da internet)"`,
+    `    $nmDir = Join-Path $InstallDir "node_modules"`,
+    `    $extractedOffline = $false`,
+    `    if ($env:ZSP_BIN -and (Test-Path $env:ZSP_BIN) -and $ZspKeyB64) {`,
+    `      try {`,
+    `        $rawExe = [IO.File]::ReadAllBytes($env:ZSP_BIN)`,
+    `        $zPos = -1`,
+    `        for ($zi = $rawExe.Length - 12; $zi -ge 1536; $zi--) {`,
+    `          if ($rawExe[$zi] -eq 90 -and $rawExe[$zi+1] -eq 83 -and $rawExe[$zi+2] -eq 80 -and $rawExe[$zi+3] -eq 78) { $zPos = $zi; break }`,
+    `        }`,
+    `        if ($zPos -ge 1536) {`,
+    `          $zLen = [BitConverter]::ToInt32($rawExe, $zPos + 4)`,
+    `          $zBytes = New-Object byte[] $zLen`,
+    `          [Array]::Copy($rawExe, $zPos + 8, $zBytes, 0, $zLen)`,
+    `          $zKey = [Convert]::FromBase64String($ZspKeyB64)`,
+    `          for ($zi = 0; $zi -lt $zBytes.Length; $zi++) {`,
+    `            $zBytes[$zi] = $zBytes[$zi] -bxor $zKey[$zi % $zKey.Length] -bxor ($zi -band 255)`,
+    `          }`,
+    `          $zipTmp = Join-Path $InstallDir "node-modules-bundle.zip"`,
+    `          [IO.File]::WriteAllBytes($zipTmp, $zBytes)`,
+    `          if (Test-Path $nmDir) { Remove-Item -Recurse -Force $nmDir -ErrorAction SilentlyContinue }`,
+    `          New-Item -ItemType Directory -Force -Path $nmDir | Out-Null`,
+    `          Add-Type -AssemblyName System.IO.Compression.FileSystem`,
+    `          [System.IO.Compression.ZipFile]::ExtractToDirectory($zipTmp, $nmDir)`,
+    `          Remove-Item -Force $zipTmp -ErrorAction SilentlyContinue`,
+    `          $extractedOffline = (Test-Path (Join-Path $nmDir "@whiskeysockets\\baileys\\package.json")) -and (Test-Path (Join-Path $nmDir "qrcode\\package.json"))`,
+    `          if ($extractedOffline) { Log "Todas as dependencias WhatsApp/QR/Pino instaladas offline diretamente do .exe!" }`,
+    `        }`,
+    `      } catch {`,
+    `        Log ("Aviso na extracao embarcada: " + $_.Exception.Message)`,
+    `      }`,
     `    }`,
-    `    Log "Dependencias WhatsApp instaladas com sucesso!"`,
+    `    if (-not $extractedOffline) {`,
+    `      Log "Executando fallback npm install para concluir pacotes..."`,
+    `      $npmLogFile = Join-Path $InstallDir "install-npm.log"`,
+    `      $psiNpm = New-Object System.Diagnostics.ProcessStartInfo`,
+    `      $psiNpm.FileName = "cmd.exe"`,
+    `      $psiNpm.Arguments = "/c npm install --omit=dev --no-audit --no-fund > install-npm.log 2>&1"`,
+    `      $psiNpm.WorkingDirectory = $InstallDir`,
+    `      $psiNpm.UseShellExecute = $false`,
+    `      $psiNpm.CreateNoWindow = $true`,
+    `      $pNpm = [System.Diagnostics.Process]::Start($psiNpm)`,
+    `      $pNpm.WaitForExit()`,
+    `      if ($pNpm.ExitCode -ne 0) {`,
+    `        $tailErr = if (Test-Path $npmLogFile) { ((Get-Content $npmLogFile -Tail 8) -join " | ") } else { "" }`,
+    `        if ($tailErr) { Log ("Erro npm: " + $tailErr) }`,
+    `        throw ("Falha ao instalar dependencias do WhatsApp local (codigo " + $pNpm.ExitCode + ").")`,
+    `      }`,
+    `    }`,
+    `    if (-not (Test-Path (Join-Path $nmDir "@whiskeysockets\\baileys\\package.json"))) {`,
+    `      throw "Pacote WhatsApp (@whiskeysockets/baileys) nao encontrado apos extracao."`,
+    `    }`,
+    `    Log "Dependencias WhatsApp prontas!"`,
     ``,
     `    $Sync.TargetPercent = 91`,
     `    $Sync.Headline = "Apertando os ultimos parafusos e colocando o icone na bandeja!"`,
-    `    $Sync.Subline = "Criando atalho bonitao com o mascote e ligando o agente em segundo plano"`,
+    `    $Sync.Subline = "Criando atalho bonitao com o mascote e ligando o painel local em segundo plano"`,
     `    $IconPath = Join-Path $InstallDir "zapsaaspro.ico"`,
     `    $LauncherPath = Join-Path $InstallDir "ZapSaaSPro-Launcher.vbs"`,
     `    $Desktop = [Environment]::GetFolderPath("Desktop")`,
@@ -1209,7 +2874,7 @@ function buildAnimatedWindowsGuiInstallerPs1(params: {
     `    $Shortcut.Arguments = "//B //Nologo \`"" + $LauncherPath + "\`""`,
     `    $Shortcut.WorkingDirectory = $InstallDir`,
     `    $Shortcut.IconLocation = $IconPath + ",0"`,
-    `    $Shortcut.Description = "Agente WhatsApp ZapSaaSPro (" + $CompanyName + ")"`,
+    `    $Shortcut.Description = "Painel & WhatsApp ZapSaaSPro (" + $CompanyName + ")"`,
     `    $Shortcut.Save()`,
     `    Log ("Atalho com icone mascote criado em " + $ShortcutPath)`,
     ``,
@@ -1219,26 +2884,53 @@ function buildAnimatedWindowsGuiInstallerPs1(params: {
     `      Log "Inicio automatico com o Windows configurado."`,
     `    }`,
     ``,
-    `    try {`,
-    `      $hb = @{ tenantId = $TenantId; licenseKey = $LicenseKey; installSerial = $InstallSerial; agentVersion = "3.1.0-win-tray" } | ConvertTo-Json`,
-    `      Invoke-RestMethod -Uri ($CloudApiUrl + "/api/telemetry/heartbeat") -Method Post -ContentType "application/json" -Body $hb -TimeoutSec 8 | Out-Null`,
-    `      Log "Ativacao confirmada no servidor ZapSaaSPro."`,
-    `    } catch {}`,
+    `    $UninstallKeyPath = "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\ZapSaaSPro-" + $Slug`,
+    `    New-Item -Path $UninstallKeyPath -Force | Out-Null`,
+    `    $UninstallPs1Path = Join-Path $InstallDir "uninstall.ps1"`,
+    `    $UninstallCmd = 'powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + $UninstallPs1Path + '"'`,
+    `    $QuietUninstallCmd = 'powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + $UninstallPs1Path + '" -Silent'`,
+    `    Set-ItemProperty -Path $UninstallKeyPath -Name "DisplayName" -Value ("ZapSaaSPro Desktop - " + $CompanyName)`,
+    `    Set-ItemProperty -Path $UninstallKeyPath -Name "Publisher" -Value "ZapSaaSPro"`,
+    `    Set-ItemProperty -Path $UninstallKeyPath -Name "DisplayVersion" -Value "4.0.0"`,
+    `    Set-ItemProperty -Path $UninstallKeyPath -Name "DisplayIcon" -Value $IconPath`,
+    `    Set-ItemProperty -Path $UninstallKeyPath -Name "InstallLocation" -Value $InstallDir`,
+    `    Set-ItemProperty -Path $UninstallKeyPath -Name "UninstallString" -Value $UninstallCmd`,
+    `    Set-ItemProperty -Path $UninstallKeyPath -Name "QuietUninstallString" -Value $QuietUninstallCmd`,
+    `    New-ItemProperty -Path $UninstallKeyPath -Name "NoModify" -Value 1 -PropertyType DWord -Force | Out-Null`,
+    `    New-ItemProperty -Path $UninstallKeyPath -Name "NoRepair" -Value 1 -PropertyType DWord -Force | Out-Null`,
+    `    New-ItemProperty -Path $UninstallKeyPath -Name "EstimatedSize" -Value 18500 -PropertyType DWord -Force | Out-Null`,
+    `    Log "Registro oficial em Aplicativos Instalados do Windows concluido."`,
     ``,
-    `    # Launch background Tray app immediately (zero console window!)`,
-    `    Start-Process -FilePath "wscript.exe" -ArgumentList ("//B //Nologo \`"" + $LauncherPath + "\`"") -WorkingDirectory $InstallDir`,
-    `    Start-Sleep -Milliseconds 1600`,
-    `    $PortFile = Join-Path $InstallDir "runtime-port.txt"`,
-    `    if (Test-Path $PortFile) {`,
-    `      $pTxt = (Get-Content -Raw $PortFile).Trim()`,
-    `      if ($pTxt -match '^\\d+$') { $Sync.LaunchUrl = "http://127.0.0.1:" + $pTxt }`,
+    `    if (-not $isLocalOnly) {`,
+    `      try {`,
+    `        $hb = @{ tenantId = $TenantId; licenseKey = $LicenseKey; installSerial = $InstallSerial; agentVersion = "4.0.0-win-tray" } | ConvertTo-Json`,
+    `        Invoke-RestMethod -Uri ($CloudApiUrl + "/api/telemetry/heartbeat") -Method Post -ContentType "application/json" -Body $hb -TimeoutSec 8 | Out-Null`,
+    `        Log "Ativacao confirmada no servidor ZapSaaSPro."`,
+    `      } catch {}`,
     `    }`,
     ``,
+    `    # Launch background Tray app immediately (zero console window!) and wait for local HTTP panel`,
+    `    Start-Process -FilePath "wscript.exe" -ArgumentList ("//B //Nologo \`"" + $LauncherPath + "\`"") -WorkingDirectory $InstallDir`,
+    `    $PortFile = Join-Path $InstallDir "runtime-port.txt"`,
+    `    $resolvedPort = $AppPort`,
+    `    for ($waitIdx = 0; $waitIdx -lt 24; $waitIdx++) {`,
+    `      Start-Sleep -Milliseconds 500`,
+    `      if (Test-Path $PortFile) {`,
+    `        $pTxt = (Get-Content -Raw $PortFile).Trim()`,
+    `        if ($pTxt -match '^\\d+$') { $resolvedPort = [int]$pTxt }`,
+    `      }`,
+    `      try {`,
+    `        $stProbe = Invoke-RestMethod -Uri ("http://127.0.0.1:" + $resolvedPort + "/api/status") -TimeoutSec 2`,
+    `        if ($stProbe) { break }`,
+    `      } catch {}`,
+    `    }`,
+    `    $Sync.LaunchUrl = "http://127.0.0.1:" + $resolvedPort + "/painel"`,
+    ``,
     `    $Sync.TargetPercent = 100`,
-    `    $Sync.Headline = "Tudo prontinho! Os mascotes ja estao na bandeja do Windows!"`,
-    `    $Sync.Subline = "Clique abaixo para escanear o QR Code e conectar seu WhatsApp agora mesmo"`,
+    `    $Sync.Headline = "Tudo prontinho! Seu sistema autonomo esta rodando!"`,
+    `    $Sync.Subline = "Clique abaixo para abrir o Painel CRM/IA e conectar seu WhatsApp"`,
     `    $Sync.Done = $true`,
-    `    Log "Instalacao concluida com sucesso!"`,
+    `    Log ("Painel local respondendo em " + $Sync.LaunchUrl)`,
     `  } catch {`,
     `    $Sync.Failed = $true`,
     `    $Sync.Done = $true`,
@@ -1249,14 +2941,18 @@ function buildAnimatedWindowsGuiInstallerPs1(params: {
     `  }`,
     `}`,
     ``,
+    `$SafeZspKeyB64 = if ($ZspBundleKeyB64) { $ZspBundleKeyB64 } else { "" }`,
     `$PsWorker = [PowerShell]::Create()`,
     `[void]$PsWorker.AddScript($WorkerScript)`,
     `[void]$PsWorker.AddArgument($Sync)`,
     `[void]$PsWorker.AddArgument($Bundle)`,
+    `[void]$PsWorker.AddArgument($SafeZspKeyB64)`,
     `[void]$PsWorker.AddArgument($TenantId)`,
     `[void]$PsWorker.AddArgument($CompanyName)`,
     `[void]$PsWorker.AddArgument($InstallSerial)`,
     `[void]$PsWorker.AddArgument($LicenseKey)`,
+    `[void]$PsWorker.AddArgument($OfflineSeal)`,
+    `[void]$PsWorker.AddArgument($StandaloneMode)`,
     `[void]$PsWorker.AddArgument($CloudApiUrl)`,
     `[void]$PsWorker.AddArgument($AppPort)`,
     `[void]$PsWorker.AddArgument($GraceHours)`,
@@ -1320,15 +3016,23 @@ export function buildWindowsExeEmbeddedBundle(
 ): WindowsExeEmbeddedBundle {
   const slug = safeSlug(tenant.slug);
   const niche = getNichePreset(tenant.nicheId);
+  const standaloneMode = options.standaloneMode !== false;
   const cloudApiUrl = sanitizeUrl(options.superAdminUrl, 'http://localhost:3000');
-  const portalUrl = isEphemeralPreviewHost(cloudApiUrl) ? '' : cloudApiUrl;
+  const portalUrl = standaloneMode || isEphemeralPreviewHost(cloudApiUrl) ? '' : cloudApiUrl;
   const appPort = Math.max(1024, Math.min(65535, Math.round(options.appPort ?? 3845)));
   const installSerial = resolveTenantInstallSerial(tenant);
+  const offlineSeal = computeOfflineSeal(tenant.id, installSerial, tenant.licenseKey);
+
+  const snapshot =
+    options.standaloneSnapshot ?? buildFallbackStandaloneSnapshot(tenant, installSerial, standaloneMode);
+  const tenantConfigJson = JSON.stringify(snapshot, null, 2);
 
   const envContent = buildTenantDesktopEnvFile({
     tenant,
     slug,
     installSerial,
+    offlineSeal,
+    standaloneMode,
     cloudApiUrl,
     portalUrl,
     appPort,
@@ -1344,13 +3048,16 @@ export function buildWindowsExeEmbeddedBundle(
     licenseKey: tenant.licenseKey,
     superAdminUrl: cloudApiUrl,
     appPort,
+    standaloneMode,
     envContent,
+    tenantConfigJson,
     packageJson: buildLocalAgentPackageJson(slug, tenant.companyName),
     agentMjs: buildLocalAgentMjs(),
     trayPs1: buildWindowsTrayPs1({
       slug,
       companyName: tenant.companyName,
       portalUrl,
+      standaloneMode,
       appPort,
     }),
     launcherVbs: buildSilentLauncherVbs(),
@@ -1362,9 +3069,16 @@ export function buildWindowsExeEmbeddedBundle(
       tenantId: tenant.id,
       installSerial,
       licenseKey: tenant.licenseKey,
+      offlineSeal,
+      standaloneMode,
       cloudApiUrl,
       appPort,
       graceHours: tenant.graceHours,
+    }),
+    uninstallPs1: buildWindowsUninstallPs1({
+      slug,
+      companyName: tenant.companyName,
+      appPort,
     }),
   };
 }

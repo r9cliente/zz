@@ -690,29 +690,38 @@ export function AdminLicenseTunnelPanel({
                 <div className="flex items-center justify-between gap-2">
                   <label
                     htmlFor="license-tunnel-subdomain"
-                    className="block text-xs font-semibold text-slate-700"
+                    className="block text-xs font-semibold text-slate-700 dark:text-slate-200"
                   >
                     Subdomínio Cloudflare (apenas licenças)
                     {enabled && tunnelAuthMode !== 'quick_trycloudflare' && (
-                      <span className="ml-1 text-red-600" aria-hidden="true">
+                      <span className="ml-1 text-red-600 dark:text-red-400" aria-hidden="true">
                         *
                       </span>
                     )}
                   </label>
                   {subdomainEvaluation.state === 'valid' && (
-                    <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700">
+                    <span
+                      data-testid="subdomain-status-valid"
+                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 whitespace-nowrap"
+                    >
                       <CheckCircle2 className="w-3.5 h-3.5" />
                       Subdomínio válido
                     </span>
                   )}
                   {subdomainEvaluation.state === 'warning' && (
-                    <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-700">
+                    <span
+                      data-testid="subdomain-status-warning"
+                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-700 dark:text-amber-400 whitespace-nowrap"
+                    >
                       <AlertTriangle className="w-3.5 h-3.5" />
-                      Prefira um subdomínio
+                      Atenção ao formato
                     </span>
                   )}
                   {showSubdomainError && (
-                    <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-red-700">
+                    <span
+                      data-testid="subdomain-status-invalid"
+                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-red-700 dark:text-red-400 whitespace-nowrap"
+                    >
                       <ShieldAlert className="w-3.5 h-3.5" />
                       Formato inválido
                     </span>
@@ -721,14 +730,14 @@ export function AdminLicenseTunnelPanel({
 
                 <div className="flex items-center">
                   <span
-                    className={`px-2.5 py-2 text-xs font-mono border border-r-0 rounded-l-lg ${
+                    className={`px-2.5 py-2 text-xs font-mono border border-r-0 rounded-l-lg transition-colors ${
                       showSubdomainError
-                        ? 'bg-red-50 border-red-400 text-red-700'
+                        ? 'bg-red-50 dark:bg-red-950/50 border-red-400 dark:border-red-700 text-red-700 dark:text-red-300'
                         : subdomainEvaluation.state === 'warning'
-                          ? 'bg-amber-50 border-amber-400 text-amber-800'
+                          ? 'bg-amber-50 dark:bg-amber-950/50 border-amber-400 dark:border-amber-700 text-amber-800 dark:text-amber-300'
                           : subdomainEvaluation.state === 'valid'
-                            ? 'bg-emerald-50 border-emerald-400 text-emerald-800'
-                            : 'bg-slate-100 border-slate-300 text-slate-500'
+                            ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-400 dark:border-emerald-700 text-emerald-800 dark:text-emerald-300'
+                            : 'bg-slate-100 dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-slate-500 dark:text-slate-400'
                     }`}
                   >
                     https://
@@ -758,34 +767,88 @@ export function AdminLicenseTunnelPanel({
                     placeholder="licencas.suaempresa.com.br"
                     aria-invalid={showSubdomainError}
                     aria-describedby="license-tunnel-subdomain-feedback license-tunnel-subdomain-hint"
-                    className={`w-full px-3 py-2 text-xs font-mono border rounded-r-lg text-slate-900 focus:outline-none focus:ring-2 transition-colors ${
+                    className={`w-full px-3 py-2 text-xs font-mono border rounded-r-lg text-slate-900 dark:text-slate-100 dark:bg-slate-950 focus:outline-none focus:ring-2 transition-colors ${
                       showSubdomainError
-                        ? 'border-red-400 bg-red-50/40 focus:ring-red-500'
+                        ? 'border-red-400 dark:border-red-700 bg-red-50/40 dark:bg-red-950/30 focus:ring-red-500'
                         : subdomainEvaluation.state === 'warning'
-                          ? 'border-amber-400 bg-amber-50/30 focus:ring-amber-500'
+                          ? 'border-amber-400 dark:border-amber-700 bg-amber-50/30 dark:bg-amber-950/30 focus:ring-amber-500'
                           : subdomainEvaluation.state === 'valid'
-                            ? 'border-emerald-400 focus:ring-emerald-600'
-                            : 'border-slate-300 focus:ring-emerald-600'
+                            ? 'border-emerald-400 dark:border-emerald-700 focus:ring-emerald-600'
+                            : 'border-slate-300 dark:border-slate-700 focus:ring-emerald-600'
                     }`}
                   />
                 </div>
 
-                {/* Real-time validation feedback */}
-                <div id="license-tunnel-subdomain-feedback" aria-live="polite">
+                {/* Real-time validation feedback & 1-click smart fix */}
+                <div id="license-tunnel-subdomain-feedback" aria-live="polite" className="space-y-2">
                   {showSubdomainError && subdomainEvaluation.message && (
-                    <p className="flex items-start gap-1.5 text-[11px] font-medium text-red-700">
-                      <ShieldAlert className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-                      <span>{subdomainEvaluation.message}</span>
-                    </p>
+                    <div
+                      role="alert"
+                      data-testid="subdomain-error-message"
+                      className="rounded-lg bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 px-3 py-2 space-y-1.5"
+                    >
+                      <p className="flex items-start gap-1.5 text-[11px] font-medium text-red-800 dark:text-red-300 leading-relaxed">
+                        <ShieldAlert className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                        <span>{subdomainEvaluation.message}</span>
+                      </p>
+                      {subdomainEvaluation.suggestedFix && (
+                        <div className="flex flex-wrap items-center gap-2 pl-5">
+                          <button
+                            type="button"
+                            data-testid="subdomain-suggestion-btn"
+                            onClick={() => {
+                              if (!subdomainEvaluation.suggestedFix) return;
+                              setSubdomain(subdomainEvaluation.suggestedFix);
+                              setSubdomainTouched(true);
+                              subdomainInputRef.current?.focus();
+                            }}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-semibold bg-white dark:bg-slate-900 text-red-800 dark:text-red-200 border border-red-300 dark:border-red-800 hover:bg-red-100/70 dark:hover:bg-red-900/40 transition-colors cursor-pointer"
+                          >
+                            Corrigir para{' '}
+                            <code className="font-mono">{subdomainEvaluation.suggestedFix}</code>
+                          </button>
+                        </div>
+                      )}
+                    </div>
                   )}
+
                   {subdomainEvaluation.state === 'warning' && subdomainEvaluation.message && (
-                    <p className="flex items-start gap-1.5 text-[11px] font-medium text-amber-800">
-                      <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-                      <span>{subdomainEvaluation.message}</span>
-                    </p>
+                    <div
+                      role="status"
+                      data-testid="subdomain-warning-message"
+                      className="rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900 px-3 py-2 space-y-1.5"
+                    >
+                      <p className="flex items-start gap-1.5 text-[11px] font-medium text-amber-900 dark:text-amber-300 leading-relaxed">
+                        <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                        <span>{subdomainEvaluation.message}</span>
+                      </p>
+                      {subdomainEvaluation.suggestedFix && (
+                        <div className="flex flex-wrap items-center gap-2 pl-5">
+                          <button
+                            type="button"
+                            data-testid="subdomain-suggestion-btn"
+                            onClick={() => {
+                              if (!subdomainEvaluation.suggestedFix) return;
+                              setSubdomain(subdomainEvaluation.suggestedFix);
+                              setSubdomainTouched(true);
+                              subdomainInputRef.current?.focus();
+                            }}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-semibold bg-white dark:bg-slate-900 text-amber-900 dark:text-amber-200 border border-amber-300 dark:border-amber-800 hover:bg-amber-100/70 dark:hover:bg-amber-900/40 transition-colors cursor-pointer"
+                          >
+                            Usar subdomínio dedicado:{' '}
+                            <code className="font-mono">{subdomainEvaluation.suggestedFix}</code>
+                          </button>
+                        </div>
+                      )}
+                    </div>
                   )}
+
                   {subdomainEvaluation.state === 'valid' && previewUrls.validateUrl && (
-                    <div className="space-y-0.5 text-[11px] text-emerald-700">
+                    <div
+                      role="status"
+                      data-testid="subdomain-valid-preview"
+                      className="space-y-0.5 text-[11px] text-emerald-700 dark:text-emerald-400"
+                    >
                       {subdomainEvaluation.wasNormalized && subdomainEvaluation.message && (
                         <p className="font-medium">{subdomainEvaluation.message}</p>
                       )}
@@ -794,36 +857,63 @@ export function AdminLicenseTunnelPanel({
                       </p>
                     </div>
                   )}
+
+                  {(subdomain.trim().length > 0 || showSubdomainError) && (
+                    <ul
+                      data-testid="subdomain-live-checks"
+                      className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-600 dark:text-slate-400 pt-0.5"
+                    >
+                      {subdomainEvaluation.checks.map((item) => (
+                        <li
+                          key={item.id}
+                          className={`inline-flex items-center gap-1 ${
+                            item.passed
+                              ? 'text-emerald-700 dark:text-emerald-400'
+                              : showSubdomainError
+                                ? 'text-red-700 dark:text-red-400'
+                                : 'text-amber-700 dark:text-amber-400'
+                          }`}
+                        >
+                          {item.passed ? (
+                            <Check className="w-3 h-3 shrink-0" />
+                          ) : (
+                            <AlertTriangle className="w-3 h-3 shrink-0" />
+                          )}
+                          <span>{item.label}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                 </div>
 
                 {/* Explanatory setup hint for Cloudflare Tunnel subdomain */}
                 <div
                   id="license-tunnel-subdomain-hint"
-                  className="rounded-lg bg-slate-50 border border-slate-200 px-3 py-2 text-[11px] text-slate-600 flex items-start gap-2 leading-relaxed"
+                  className="rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 px-3 py-2 text-[11px] text-slate-600 dark:text-slate-300 flex items-start gap-2 leading-relaxed"
                 >
-                  <Info className="w-3.5 h-3.5 text-slate-500 shrink-0 mt-0.5" />
+                  <Info className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400 shrink-0 mt-0.5" />
                   <div className="space-y-1">
                     {tunnelAuthMode === 'quick_trycloudflare' ? (
                       <p>
-                        <strong className="text-slate-800">Modo Quick Tunnel:</strong> o subdomínio é
+                        <strong className="text-slate-800 dark:text-slate-100">Modo Quick Tunnel:</strong> o subdomínio é
                         opcional — o Cloudflare gera uma URL temporária{' '}
-                        <code className="font-mono text-slate-800">*.trycloudflare.com</code> para testes
+                        <code className="font-mono text-slate-800 dark:text-slate-200">*.trycloudflare.com</code> para testes
                         rápidos. Para produção, prefira <strong>Token Zero Trust</strong> com subdomínio próprio.
                       </p>
                     ) : (
                       <>
                         <p>
-                          <strong className="text-slate-800">Como configurar no Cloudflare Zero Trust:</strong>{' '}
+                          <strong className="text-slate-800 dark:text-slate-100">Como configurar no Cloudflare Zero Trust:</strong>{' '}
                           digite apenas o subdomínio dedicado (ex.:{' '}
-                          <code className="font-mono text-slate-800">licencas.suaempresa.com.br</code>), sem{' '}
-                          <code className="font-mono text-slate-800">https://</code>, barra ou porta (não aceita{' '}
-                          <code className="font-mono text-slate-800">localhost</code>,{' '}
-                          <code className="font-mono text-slate-800">.local</code> ou IP).
+                          <code className="font-mono text-slate-800 dark:text-slate-200">licencas.suaempresa.com.br</code>), sem{' '}
+                          <code className="font-mono text-slate-800 dark:text-slate-200">https://</code>, barra ou porta (não aceita{' '}
+                          <code className="font-mono text-slate-800 dark:text-slate-200">localhost</code>,{' '}
+                          <code className="font-mono text-slate-800 dark:text-slate-200">.local</code> ou IP).
                         </p>
                         <p>
                           No painel <em>Zero Trust → Networks → Tunnels → Public Hostname</em>, aponte esse
                           subdomínio para{' '}
-                          <code className="font-mono text-slate-800">
+                          <code className="font-mono text-slate-800 dark:text-slate-200">
                             http://localhost:{Number(localPort) || 3090}
                           </code>
                           ; o Cloudflare cria o DNS CNAME e o certificado HTTPS automaticamente.
@@ -1037,8 +1127,14 @@ export function AdminLicenseTunnelPanel({
 
               <button
                 type="submit"
-                disabled={saving}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 transition-colors cursor-pointer"
+                data-testid="save-tunnel-config-btn"
+                disabled={saving || subdomainEvaluation.state === 'invalid'}
+                title={
+                  subdomainEvaluation.state === 'invalid'
+                    ? 'Corrija o formato do subdomínio Cloudflare antes de salvar.'
+                    : undefined
+                }
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 disabled:cursor-not-allowed transition-colors cursor-pointer"
               >
                 <ShieldCheck className="w-3.5 h-3.5" />
                 {saving ? 'Salvando...' : 'Salvar configuração do túnel'}
