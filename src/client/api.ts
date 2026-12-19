@@ -13,6 +13,7 @@ import type {
 } from '../shared/consortium';
 import type { BulkLeadAction, TeamOpsMetricsResponse } from '../shared/teamOps';
 import type { BulkInvoiceAction } from '../shared/opsHardening';
+import type { BulkToggleDeleteAction, BulkTrainingAction } from '../shared/studioHardening';
 import type { NichePreset } from '../shared/niches';
 import type {
   TemplateCategory,
@@ -741,6 +742,23 @@ export async function testTenantAiKeyApi(
   }>(res);
 }
 
+export async function bulkTenantAiKeysApi(
+  tenantId: string,
+  payload: { ids: string[]; action: 'enable' | 'disable' | 'delete' },
+): Promise<{
+  action: 'enable' | 'disable' | 'delete';
+  affectedCount: number;
+  missingIds: string[];
+  state: AppStateResponse;
+}> {
+  const res = await authFetch(`/api/tenants/${encodeURIComponent(tenantId)}/ai-keys/bulk`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson(res);
+}
+
 export async function addTenantWebhookApi(
   tenantId: string,
   payload: {
@@ -891,6 +909,45 @@ export async function retryTenantWebhookDeliveryApi(
     },
   );
   return parseJson<{ delivery: WebhookDeliveryRecord; state: AppStateResponse }>(res);
+}
+
+export async function bulkTenantWebhooksApi(
+  tenantId: string,
+  payload: { ids: string[]; action: 'enable' | 'disable' | 'delete' },
+): Promise<{
+  action: 'enable' | 'disable' | 'delete';
+  affectedCount: number;
+  missingIds: string[];
+  state: AppStateResponse;
+}> {
+  const res = await authFetch(`/api/tenants/${encodeURIComponent(tenantId)}/webhooks/bulk`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson(res);
+}
+
+export async function bulkRetryWebhookDeliveriesApi(
+  tenantId: string,
+  deliveryIds: string[],
+): Promise<{
+  retriedCount: number;
+  deliveredCount: number;
+  failedCount: number;
+  skippedCount: number;
+  deliveries: WebhookDeliveryRecord[];
+  state: AppStateResponse;
+}> {
+  const res = await authFetch(
+    `/api/tenants/${encodeURIComponent(tenantId)}/webhooks/deliveries/bulk-retry`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ deliveryIds }),
+    },
+  );
+  return parseJson(res);
 }
 
 export async function fetchInvoiceById(id: string): Promise<Invoice> {
@@ -1298,6 +1355,18 @@ export async function decideTrainingQaApi(
   payload: { status: 'approved' | 'dismissed' | 'pending'; suggestedAnswer?: string },
 ): Promise<{ platformConfig: TenantPlatformConfig; state: AppStateResponse }> {
   const res = await authFetch(`/api/platform/training/${encodeURIComponent(id)}/decision`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson(res);
+}
+
+export async function bulkDecideTrainingQaApi(payload: {
+  ids: string[];
+  action: BulkTrainingAction;
+}): Promise<{ affectedCount: number; platformConfig: TenantPlatformConfig; state: AppStateResponse }> {
+  const res = await authFetch('/api/platform/training/bulk', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
@@ -3052,6 +3121,42 @@ export async function toggleMascotObjectionApi(
 export async function deleteMascotObjectionApi(id: string): Promise<MascotBrainResponse> {
   const res = await authFetch(`/api/mascot-brain/objections/${encodeURIComponent(id)}`, {
     method: 'DELETE',
+  });
+  return parseJson(res);
+}
+
+export async function bulkMascotCommandsApi(payload: {
+  ids: string[];
+  action: BulkToggleDeleteAction;
+}): Promise<MascotBrainResponse & { affectedCount: number }> {
+  const res = await authFetch('/api/mascot-brain/commands/bulk', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson(res);
+}
+
+export async function bulkMascotMaterialsApi(payload: {
+  ids: string[];
+  action: BulkToggleDeleteAction;
+}): Promise<MascotBrainResponse & { affectedCount: number }> {
+  const res = await authFetch('/api/mascot-brain/materials/bulk', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson(res);
+}
+
+export async function bulkMascotObjectionsApi(payload: {
+  ids: string[];
+  action: BulkToggleDeleteAction;
+}): Promise<MascotBrainResponse & { affectedCount: number }> {
+  const res = await authFetch('/api/mascot-brain/objections/bulk', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
   });
   return parseJson(res);
 }

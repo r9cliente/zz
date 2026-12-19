@@ -51,6 +51,9 @@ import {
   deletePartnerApi,
   deleteTenantAiKeyApi,
   deleteTenantApi,
+  bulkRetryWebhookDeliveriesApi,
+  bulkTenantAiKeysApi,
+  bulkTenantWebhooksApi,
   deleteTenantWebhookApi,
   downloadTenantInstallerExe,
   downloadTenantInstallerZip,
@@ -96,6 +99,7 @@ import {
   autoGenerateAgentTeamApi,
   createBroadcastCampaignApi,
   createCalendarEventApi,
+  bulkDecideTrainingQaApi,
   decideTrainingQaApi,
   deleteBroadcastCampaignApi,
   dispatchBroadcastCampaignApi,
@@ -1807,6 +1811,10 @@ export function App() {
                     const res = await decideTrainingQaApi(id, payload);
                     setState(res.state);
                   }}
+                  onBulkDecideTraining={async (payload) => {
+                    const res = await bulkDecideTrainingQaApi(payload);
+                    setState(res.state);
+                  }}
                   onAddTraining={async (payload) => {
                     const res = await addTrainingQaApi(payload);
                     setState(res.state);
@@ -2332,6 +2340,11 @@ export function App() {
                     setState(res.state);
                     return res.result;
                   }}
+                  onBulkKeys={async (tenantId, ids, action) => {
+                    const res = await bulkTenantAiKeysApi(tenantId, { ids, action });
+                    setState(res.state);
+                    return { affectedCount: res.affectedCount, missingIds: res.missingIds };
+                  }}
                 />
               )}
 
@@ -2385,6 +2398,21 @@ export function App() {
                     );
                     setState(res.state);
                     return res.delivery;
+                  }}
+                  onBulkWebhooks={async (tenantId, ids, action) => {
+                    const res = await bulkTenantWebhooksApi(tenantId, { ids, action });
+                    setState(res.state);
+                    return { affectedCount: res.affectedCount, missingIds: res.missingIds };
+                  }}
+                  onBulkRetryDeliveries={async (tenantId, deliveryIds) => {
+                    const res = await bulkRetryWebhookDeliveriesApi(tenantId, deliveryIds);
+                    setState(res.state);
+                    return {
+                      retriedCount: res.retriedCount,
+                      deliveredCount: res.deliveredCount,
+                      failedCount: res.failedCount,
+                      skippedCount: res.skippedCount,
+                    };
                   }}
                 />
               )}

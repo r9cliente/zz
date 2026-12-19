@@ -186,6 +186,9 @@ export function AgentStudioView({
   const [mascotMood, setMascotMood] = useState<'happy' | 'thinking' | 'speaking' | 'alert'>('happy');
   const [sandboxMessages, setSandboxMessages] = useState<SandboxMessage[]>([]);
   const [customizingAgentId, setCustomizingAgentId] = useState<string | null>(null);
+  const [agentCardSearch, setAgentCardSearch] = useState('');
+  const [agentCardStatus, setAgentCardStatus] = useState<'todos' | 'ativos' | 'pausados'>('todos');
+  const [confirmDeleteAgentId, setConfirmDeleteAgentId] = useState<string | null>(null);
 
   useEffect(() => {
     const el = sandboxScrollRef.current;
@@ -221,6 +224,19 @@ export function AgentStudioView({
     () => draftConfig.agentTeam.find((a) => a.isEntryAgent) ?? draftConfig.agentTeam[0],
     [draftConfig.agentTeam],
   );
+  const filteredAgentTeam = useMemo(() => {
+    const q = agentCardSearch.trim().toLowerCase();
+    return draftConfig.agentTeam.filter((agent) => {
+      if (agentCardStatus === 'ativos' && !agent.enabled) return false;
+      if (agentCardStatus === 'pausados' && agent.enabled) return false;
+      if (!q) return true;
+      return (
+        agent.name.toLowerCase().includes(q) ||
+        agent.role.toLowerCase().includes(q) ||
+        agent.objective.toLowerCase().includes(q)
+      );
+    });
+  }, [draftConfig.agentTeam, agentCardSearch, agentCardStatus]);
   const entryAgentTitle = entryAgent
     ? entryAgent.name.includes(companyName)
       ? entryAgent.name
@@ -549,10 +565,10 @@ export function AgentStudioView({
             className="hidden sm:inline-flex shrink-0"
           />
           <div className="min-w-0">
-            <h1 className="text-lg font-bold tracking-tight text-slate-900 leading-tight">
+            <h1 className="text-lg font-bold tracking-tight text-slate-900 dark:text-white leading-tight">
               Agentes &amp; Estúdio IA
             </h1>
-            <p className="text-xs text-slate-500 truncate">
+            <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
               Configure o ritmo das mensagens, teste ao vivo ou crie um agente em &lt; 2 min.
             </p>
           </div>
@@ -560,7 +576,7 @@ export function AgentStudioView({
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           {/* 3-Mode Switcher */}
-          <div className="inline-flex rounded-xl bg-white p-1 border border-slate-200 shadow-xs">
+          <div className="inline-flex rounded-xl bg-white dark:bg-slate-900 p-1 border border-slate-200 dark:border-slate-700 shadow-xs">
             <button
               type="button"
               data-testid="studio-mode-advanced-editor"
@@ -568,7 +584,7 @@ export function AgentStudioView({
               className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
                 studioMode === 'advanced_editor'
                   ? 'bg-[#00bc7d] text-white shadow-xs'
-                  : 'text-slate-700 hover:text-slate-900'
+                  : 'text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
               <Layers className="w-3.5 h-3.5" />
@@ -580,8 +596,8 @@ export function AgentStudioView({
               onClick={() => setStudioMode('quick_creator')}
               className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
                 studioMode === 'quick_creator'
-                  ? 'bg-slate-900 text-white shadow-xs'
-                  : 'text-slate-700 hover:text-slate-900'
+                  ? 'bg-slate-900 dark:bg-emerald-600 text-white shadow-xs'
+                  : 'text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
               <Sparkles className="w-3.5 h-3.5" />
@@ -593,8 +609,8 @@ export function AgentStudioView({
               onClick={() => setStudioMode('agent_cards')}
               className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
                 studioMode === 'agent_cards'
-                  ? 'bg-slate-900 text-white shadow-xs'
-                  : 'text-slate-700 hover:text-slate-900'
+                  ? 'bg-slate-900 dark:bg-emerald-600 text-white shadow-xs'
+                  : 'text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
               <Bot className="w-3.5 h-3.5" />
@@ -619,8 +635,8 @@ export function AgentStudioView({
           role={feedback.type === 'err' ? 'alert' : 'status'}
           className={`px-4 py-2.5 rounded-lg border text-xs font-medium flex items-center gap-2 ${
             feedback.type === 'ok'
-              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-              : 'bg-red-50 border-red-200 text-red-800'
+              ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200'
+              : 'bg-red-50 dark:bg-red-950/40 border-red-200 dark:border-red-800 text-red-800 dark:text-red-200'
           }`}
         >
           {feedback.type === 'ok' ? (
@@ -660,23 +676,55 @@ export function AgentStudioView({
       {studioMode === 'agent_cards' && (
         <section
           data-testid="agent-cards-grid-section"
-          className="rounded-3xl bg-white border border-slate-200 p-6 shadow-sm space-y-5"
+          className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 shadow-sm space-y-5"
         >
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h2 className="text-lg font-bold text-slate-900">Agentes de IA</h2>
-              <p className="text-xs text-slate-500">
+              <h2 className="text-lg font-bold text-slate-900 dark:text-white">Agentes de IA</h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
                 Gerencie seus agentes ativos, edite o prompt ou crie um novo agente conversando com IA.
               </p>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={agentCardSearch}
+                  onChange={(e) => setAgentCardSearch(e.target.value)}
+                  placeholder="Buscar agente..."
+                  className="pl-8 pr-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs text-slate-900 dark:text-slate-100 w-44"
+                />
+              </div>
+              <div className="inline-flex items-center gap-0.5 p-0.5 bg-slate-100 dark:bg-slate-800 rounded-xl">
+                {(
+                  [
+                    { key: 'todos', label: 'Todos' },
+                    { key: 'ativos', label: 'Ativos' },
+                    { key: 'pausados', label: 'Pausados' },
+                  ] as const
+                ).map((st) => (
+                  <button
+                    key={st.key}
+                    type="button"
+                    onClick={() => setAgentCardStatus(st.key)}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer ${
+                      agentCardStatus === st.key
+                        ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                        : 'text-slate-600 dark:text-slate-300'
+                    }`}
+                  >
+                    {st.label}
+                  </button>
+                ))}
+              </div>
               <button
                 type="button"
                 onClick={() => {
                   setStudioMode('advanced_editor');
                   setActiveTab('team');
                 }}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 transition cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 transition cursor-pointer"
               >
                 <Users className="w-3.5 h-3.5" />
                 <span>Roteamento da Equipe</span>
@@ -693,7 +741,11 @@ export function AgentStudioView({
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {draftConfig.agentTeam.map((agent, index) => {
+            {filteredAgentTeam.length === 0 ? (
+              <div className="col-span-full rounded-2xl border border-dashed border-slate-200 dark:border-slate-700 p-8 text-center text-xs text-slate-500 dark:text-slate-400">
+                Nenhum agente encontrado para o filtro atual.
+              </div>
+            ) : filteredAgentTeam.map((agent, index) => {
               const mascotPreset = resolveAgentMascot(agent, index);
               const otherUsedIds = draftConfig.agentTeam
                 .filter((a) => a.id !== agent.id)
@@ -706,8 +758,8 @@ export function AgentStudioView({
                   data-mascot-id={mascotPreset.id}
                   className={`rounded-2xl border p-4 flex flex-col justify-between transition shadow-sm ${
                     agent.isEntryAgent
-                      ? 'border-emerald-400 bg-emerald-50/15'
-                      : 'border-slate-200 bg-white'
+                      ? 'border-emerald-400 dark:border-emerald-600 bg-emerald-50/15 dark:bg-emerald-950/25'
+                      : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900'
                   }`}
                 >
                   <div>
@@ -728,10 +780,10 @@ export function AgentStudioView({
                           />
                         </div>
                         <div className="min-w-0">
-                          <h3 className="text-sm font-bold text-slate-900 truncate">
+                          <h3 className="text-sm font-bold text-slate-900 dark:text-white truncate">
                             {agent.name}
                           </h3>
-                          <p className="text-[11px] font-medium text-slate-500 truncate">
+                          <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400 truncate">
                             {agent.role}
                           </p>
                           <p className="text-[11px] text-slate-500 mt-0.5 flex items-center gap-1.5">
@@ -1351,13 +1403,13 @@ export function AgentStudioView({
           )}
 
           {activeTab === 'team' && (
-            <section className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
+            <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5 space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
-                  <h2 className="text-sm font-semibold text-slate-900">
+                  <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
                     Equipe de Agentes no Mesmo Número
                   </h2>
-                  <p className="text-xs text-slate-500">
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
                     Um agente recebe o contato e transfere automaticamente para especialistas (Vendas, Suporte, Agenda) sem trocar de conversa.
                   </p>
                 </div>
@@ -1366,7 +1418,7 @@ export function AgentStudioView({
                     type="button"
                     disabled={generatingTeam}
                     onClick={() => void handleAutoTeam()}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg cursor-pointer disabled:opacity-60"
+                    className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-emerald-800 dark:text-emerald-200 bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 border border-emerald-200 dark:border-emerald-800 rounded-lg cursor-pointer disabled:opacity-60"
                   >
                     <Sparkles className="w-3.5 h-3.5" />
                     {generatingTeam ? 'Montando...' : 'Montar Equipe com IA'}
@@ -1374,7 +1426,7 @@ export function AgentStudioView({
                   <button
                     type="button"
                     onClick={handleAddTeamMember}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-800 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-800 dark:text-slate-100 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 rounded-lg cursor-pointer"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     Novo Agente
@@ -1394,7 +1446,7 @@ export function AgentStudioView({
                     key={member.id}
                     data-testid={`team-member-row-${memberIdx}`}
                     data-mascot-id={memberMascot.id}
-                    className="border border-slate-200 rounded-lg p-4 space-y-3 bg-slate-50/50"
+                    className="border border-slate-200 dark:border-slate-700 rounded-lg p-4 space-y-3 bg-slate-50/50 dark:bg-slate-800/40"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2.5">
@@ -1410,7 +1462,7 @@ export function AgentStudioView({
                               ),
                             }))
                           }
-                          className="rounded border-slate-300 text-emerald-700"
+                          className="rounded border-slate-300 dark:border-slate-600 text-emerald-700"
                         />
                         <div
                           className="h-10 w-10 rounded-xl flex items-center justify-center shrink-0 border"
@@ -1438,7 +1490,7 @@ export function AgentStudioView({
                               ),
                             }))
                           }
-                          className="px-2.5 py-1 text-xs font-semibold text-slate-900 bg-white border border-slate-200 rounded-md"
+                          className="px-2.5 py-1 text-xs font-semibold text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-md"
                         />
                         <span
                           className="text-[11px] font-semibold"
@@ -1447,7 +1499,7 @@ export function AgentStudioView({
                           {memberMascot.name}
                         </span>
                         {member.isEntryAgent && (
-                          <span className="text-[11px] font-semibold text-emerald-700">
+                          <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
                             · Recepção Principal
                           </span>
                         )}
@@ -1465,32 +1517,61 @@ export function AgentStudioView({
                                 })),
                               }))
                             }
-                            className="text-xs text-slate-600 hover:text-slate-900 underline cursor-pointer"
+                            className="text-xs text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white underline cursor-pointer"
                           >
                             Definir como entrada
                           </button>
                         )}
                         {draftConfig.agentTeam.length > 1 && (
-                          <button
-                            type="button"
-                            aria-label={`Remover ${member.name}`}
-                            onClick={() =>
-                              updateDraft((prev) => ({
-                                ...prev,
-                                agentTeam: prev.agentTeam.filter((a) => a.id !== member.id),
-                              }))
-                            }
-                            className="p-1.5 text-slate-400 hover:text-red-600 cursor-pointer"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                          confirmDeleteAgentId === member.id ? (
+                            <div className="inline-flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  updateDraft((prev) => {
+                                    const remaining = prev.agentTeam.filter((a) => a.id !== member.id);
+                                    const hasEntry = remaining.some((a) => a.isEntryAgent);
+                                    return {
+                                      ...prev,
+                                      agentTeam:
+                                        !hasEntry && remaining.length > 0
+                                          ? remaining.map((a, idx) =>
+                                              idx === 0 ? { ...a, isEntryAgent: true } : a,
+                                            )
+                                          : remaining,
+                                    };
+                                  });
+                                  setConfirmDeleteAgentId(null);
+                                }}
+                                className="px-2 py-1 rounded-md bg-red-600 text-white text-[11px] font-semibold cursor-pointer"
+                              >
+                                Confirmar
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteAgentId(null)}
+                                className="px-1.5 py-1 text-[11px] text-slate-500 dark:text-slate-400 cursor-pointer"
+                              >
+                                Não
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              aria-label={`Remover ${member.name}`}
+                              onClick={() => setConfirmDeleteAgentId(member.id)}
+                              className="p-1.5 text-slate-400 hover:text-red-600 dark:hover:text-red-400 cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )
                         )}
                       </div>
                     </div>
 
-                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white border border-slate-200/80 px-3 py-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-700 px-3 py-2">
                       <div className="flex items-center gap-2.5">
-                        <span className="text-[11px] font-medium text-slate-600">
+                        <span className="text-[11px] font-medium text-slate-600 dark:text-slate-300">
                           Mascote exclusivo ({memberMascot.colorLabel})
                         </span>
                         <button

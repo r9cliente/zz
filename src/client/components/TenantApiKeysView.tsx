@@ -4,6 +4,7 @@ import {
   ArrowUp,
   BookOpen,
   Check,
+  Download,
   ExternalLink,
   Eye,
   EyeOff,
@@ -11,6 +12,7 @@ import {
   Pause,
   Play,
   Plus,
+  Search,
   ShieldCheck,
   Star,
   Trash2,
@@ -24,6 +26,12 @@ import {
   type AiProviderSpec,
   type TenantAiKeyPublic,
 } from '../../shared/aiProviders';
+import {
+  downloadCsvFile,
+  exportAiKeysToCsv,
+  filterTenantAiKeys,
+  type BulkIntegrationAction,
+} from '../../shared/integrationsHardening';
 import type { TenantRecord } from '../../shared/tenants';
 import { GuidedConfigModal, type GuidedModalStep } from './GuidedConfigModal';
 
@@ -61,6 +69,11 @@ interface TenantApiKeysViewProps {
     tenantId: string,
     keyId: string,
   ) => Promise<{ ok: boolean; latencyMs: number; message: string }>;
+  onBulkKeys?: (
+    tenantId: string,
+    ids: string[],
+    action: BulkIntegrationAction,
+  ) => Promise<{ affectedCount: number; missingIds: string[] }>;
 }
 
 const ADD_KEY_STEPS: GuidedModalStep[] = [
@@ -85,6 +98,7 @@ export function TenantApiKeysView({
   onUpdateKey,
   onDeleteKey,
   onTestKey,
+  onBulkKeys,
 }: TenantApiKeysViewProps) {
   const [targetTenantId, setTargetTenantId] = useState<string>(activeTenantId);
   const [addModalOpen, setAddModalOpen] = useState(false);
@@ -106,11 +120,27 @@ export function TenantApiKeysView({
   const [feedback, setFeedback] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  const [searchQuery, setSearchQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'todos' | 'ativas' | 'pausadas'>('todos');
+  const [providerFilter, setProviderFilter] = useState<string>('todos');
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [pendingConfirm, setPendingConfirm] = useState<
+    | { kind: 'single_delete'; key: TenantAiKeyPublic }
+    | { kind: 'bulk'; action: BulkIntegrationAction; ids: string[] }
+    | null
+  >(null);
+
   useEffect(() => {
     if (!tenants.some((t) => t.id === targetTenantId)) {
       setTargetTenantId(activeTenantId);
     }
   }, [tenants, activeTenantId, targetTenantId]);
+
+  useEffect(() => {
+    setSelectedIds([]);
+    setPendingConfirm(null);
+  }, [targetTenantId]);
 
   const targetTenant = useMemo(
     () => tenants.find((t) => t.id === targetTenantId) ?? tenants[0] ?? null,
@@ -121,6 +151,24 @@ export function TenantApiKeysView({
     const raw = targetTenant?.aiKeys ?? [];
     return raw.slice().sort((a, b) => a.priority - b.priority);
   }, [targetTenant]);
+
+  const filteredKeys = useMemo(
+    () =>
+      filterTenantAiKeys(tenantKeys, {
+        search: searchQuery,
+        status: statusFilter,
+        provider: providerFilter,
+      }),
+    [tenantKeys, searchQuery, statusFilter, providerFilter],
+  );
+
+  const filteredIdSet = useMemo(() => new Set(filteredKeys.map((k) => k.id)), [filteredKeys]);
+  const visibleSelectedIds = useMemo(
+    () => selectedIds.filter((id) => filteredIdSet.has(id)),
+    [selectedIds, filteredIdSet],
+  );
+  const allVisibleSelected =
+    filteredKeys.length > 0 && visibleSelectedIds.length === filteredKeys.length;
 
   const selectedSpec = AI_PROVIDER_MAP[providerId] ?? providers[0];
 
@@ -226,17 +274,76 @@ export function TenantApiKeysView({
     }
   };
 
+  const toggleSelectKey = (keyId: string) => {
+    setSelectedIds((prev) =>
+      prev.includes(keyId) ? prev.filter((id) => id !== keyId) : [...prev, keyId],
+    );
+  };
+
+  const toggleSelectAllVisible = () => {
+    if (allVisibleSelected) {
+      setSelectedIds((prev) => prev.filter((id) => !filteredIdSet.has(id)));
+    } else {
+      setSelectedIds((prev) => Array.from(new Set([...prev, ...filteredKeys.map((k) => k.id)])));
+    }
+  };
+
+  const handleExportCsv = () => {
+    const csv = exportAiKeysToCsv(filteredKeys);
+    downloadCsvFile(`chaves-api-${targetTenant?.slug ?? 'tenant'}.csv`, csv);
+    setFeedback(
+      `Exportadas ${filteredKeys.length} chave(s) para CSV (somente metadados mascarados, sem segredos).`,
+    );
+  };
+
+  const executeConfirmedAction = async () => {
+    if (!targetTenant || !pendingConfirm) return;
+    setErrorMsg(null);
+    setFeedback(null);
+    if (pendingConfirm.kind === 'single_delete') {
+      const targetKey = pendingConfirm.key;
+      setPendingConfirm(null);
+      await handleKeyMutation(
+        targetKey.id,
+        `Chave "${targetKey.label}" removida do cofre.`,
+        () => onDeleteKey(targetTenant.id, targetKey.id),
+      );
+      setSelectedIds((prev) => prev.filter((id) => id !== targetKey.id));
+      return;
+    }
+
+    const { action, ids } = pendingConfirm;
+    setPendingConfirm(null);
+    if (!onBulkKeys) return;
+    setBulkBusy(true);
+    try {
+      const res = await onBulkKeys(targetTenant.id, ids, action);
+      const labelAction =
+        action === 'delete'
+          ? 'removida(s)'
+          : action === 'enable'
+            ? 'ativada(s)'
+            : 'pausada(s)';
+      setFeedback(`${res.affectedCount} chave(s) ${labelAction} em lote.`);
+      setSelectedIds([]);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Erro ao executar ação em lote.');
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
   const activeCount = tenantKeys.filter((k) => k.enabled).length;
 
   return (
     <div className="space-y-5">
       {/* Compact Header & Primary Action */}
-      <section className="bg-white border border-slate-200 rounded-xl px-5 py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl px-5 py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div className="space-y-0.5 min-w-0">
-          <h2 className="text-base font-semibold text-slate-900">
+          <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
             Cofre de Chaves de API e Provedores de IA (BYOK)
           </h2>
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-slate-500 dark:text-slate-400">
             Gerencie suas chaves com failover automático entre {providers.length} provedores suportados.
           </p>
         </div>
@@ -252,7 +359,7 @@ export function TenantApiKeysView({
                 setFeedback(null);
                 setErrorMsg(null);
               }}
-              className="px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              className="px-3 py-2 text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-600"
             >
               {tenants.map((t) => (
                 <option key={t.id} value={t.id}>
@@ -260,6 +367,17 @@ export function TenantApiKeysView({
                 </option>
               ))}
             </select>
+          )}
+
+          {tenantKeys.length > 0 && (
+            <button
+              type="button"
+              onClick={handleExportCsv}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <Download className="w-3.5 h-3.5" />
+              Exportar CSV
+            </button>
           )}
 
           <button
@@ -277,7 +395,7 @@ export function TenantApiKeysView({
       {feedback && (
         <div
           role="status"
-          className="px-4 py-2.5 text-xs font-medium text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg"
+          className="px-4 py-2.5 text-xs font-medium text-emerald-800 dark:text-emerald-200 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 rounded-lg"
         >
           {feedback}
         </div>
@@ -285,37 +403,180 @@ export function TenantApiKeysView({
       {errorMsg && !addModalOpen && (
         <div
           role="alert"
-          className="px-4 py-2.5 text-xs font-medium text-red-700 bg-red-50 border border-red-200 rounded-lg"
+          className="px-4 py-2.5 text-xs font-medium text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 rounded-lg"
         >
           {errorMsg}
         </div>
       )}
 
+      {pendingConfirm && (
+        <div
+          role="alertdialog"
+          aria-live="assertive"
+          className="px-4 py-3 text-xs bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+        >
+          <p className="text-amber-950 dark:text-amber-100 font-medium">
+            {pendingConfirm.kind === 'single_delete'
+              ? `Confirmar exclusão permanente da chave "${pendingConfirm.key.label}" (${pendingConfirm.key.maskedKey})?`
+              : pendingConfirm.action === 'delete'
+                ? `Confirmar exclusão permanente de ${pendingConfirm.ids.length} chave(s) selecionada(s)?`
+                : `Confirmar ${pendingConfirm.action === 'enable' ? 'ativação' : 'pausa'} de ${pendingConfirm.ids.length} chave(s) selecionada(s)?`}
+          </p>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setPendingConfirm(null)}
+              className="px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 rounded-md hover:bg-slate-50 cursor-pointer"
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              disabled={bulkBusy}
+              onClick={() => void executeConfirmedAction()}
+              className={`px-3 py-1.5 text-xs font-semibold text-white rounded-md cursor-pointer disabled:opacity-60 ${
+                pendingConfirm.kind === 'single_delete' || pendingConfirm.action === 'delete'
+                  ? 'bg-red-700 hover:bg-red-800'
+                  : 'bg-emerald-700 hover:bg-emerald-800'
+              }`}
+            >
+              Confirmar
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Vault List: Directly visible without scrolling */}
-      <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-        <div className="px-5 py-3.5 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+        <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>
-            <h3 className="text-sm font-semibold text-slate-900">
+            <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
               Chaves cadastradas — {targetTenant?.companyName}
             </h3>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-slate-500 dark:text-slate-400">
               Ordem de failover automático: a chave principal responde primeiro, seguida pelas próximas ativas.
             </p>
           </div>
-          <span className="text-xs font-mono tabular-nums text-slate-600">
+          <span className="text-xs font-mono tabular-nums text-slate-600 dark:text-slate-300">
             {activeCount} ativa{activeCount === 1 ? '' : 's'} · {tenantKeys.length} cadastrada
             {tenantKeys.length === 1 ? '' : 's'}
           </span>
         </div>
 
+        {tenantKeys.length > 0 && (
+          <div className="px-5 py-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              {onBulkKeys && (
+                <label className="inline-flex items-center gap-1.5 text-xs text-slate-700 dark:text-slate-200 mr-1 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={allVisibleSelected}
+                    onChange={toggleSelectAllVisible}
+                    aria-label="Selecionar todas as chaves visíveis"
+                    className="w-3.5 h-3.5 rounded border-slate-300 dark:border-slate-600 text-emerald-700 focus:ring-emerald-600"
+                  />
+                  Todas
+                </label>
+              )}
+              <div className="flex items-center gap-1 p-1 bg-slate-200/70 dark:bg-slate-800 rounded-lg">
+                {(
+                  [
+                    { id: 'todos', label: 'Todas' },
+                    { id: 'ativas', label: 'Ativas' },
+                    { id: 'pausadas', label: 'Pausadas' },
+                  ] as const
+                ).map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setStatusFilter(tab.id)}
+                    className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                      statusFilter === tab.id
+                        ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-2xs'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+              <select
+                aria-label="Filtrar por provedor"
+                value={providerFilter}
+                onChange={(e) => setProviderFilter(e.target.value)}
+                className="px-2.5 py-1.5 text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
+              >
+                <option value="todos">Todos os provedores</option>
+                {providers.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="search"
+                aria-label="Buscar chaves de API"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Buscar apelido, modelo ou provedor..."
+                className="w-full lg:w-64 pl-8 pr-3 py-1.5 text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              />
+            </div>
+          </div>
+        )}
+
+        {onBulkKeys && visibleSelectedIds.length > 0 && (
+          <div className="px-5 py-2.5 border-b border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/30 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="font-medium text-emerald-900 dark:text-emerald-200">
+              {visibleSelectedIds.length} chave(s) selecionada(s)
+            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={bulkBusy}
+                onClick={() =>
+                  setPendingConfirm({ kind: 'bulk', action: 'enable', ids: visibleSelectedIds })
+                }
+                className="px-2.5 py-1 font-medium text-emerald-800 dark:text-emerald-200 bg-white dark:bg-slate-800 border border-emerald-300 dark:border-emerald-700 rounded-md hover:bg-emerald-50 cursor-pointer"
+              >
+                Ativar selecionadas
+              </button>
+              <button
+                type="button"
+                disabled={bulkBusy}
+                onClick={() =>
+                  setPendingConfirm({ kind: 'bulk', action: 'disable', ids: visibleSelectedIds })
+                }
+                className="px-2.5 py-1 font-medium text-amber-800 dark:text-amber-200 bg-white dark:bg-slate-800 border border-amber-300 dark:border-amber-700 rounded-md hover:bg-amber-50 cursor-pointer"
+              >
+                Pausar selecionadas
+              </button>
+              <button
+                type="button"
+                disabled={bulkBusy}
+                onClick={() =>
+                  setPendingConfirm({ kind: 'bulk', action: 'delete', ids: visibleSelectedIds })
+                }
+                className="px-2.5 py-1 font-medium text-red-700 dark:text-red-300 bg-white dark:bg-slate-800 border border-red-300 dark:border-red-700 rounded-md hover:bg-red-50 cursor-pointer"
+              >
+                Excluir selecionadas
+              </button>
+            </div>
+          </div>
+        )}
+
         {tenantKeys.length === 0 ? (
           <div className="p-8 text-center space-y-4">
             <KeyRound className="w-6 h-6 text-slate-400 mx-auto" />
             <div className="space-y-1">
-              <p className="text-sm font-semibold text-slate-900">
+              <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
                 Nenhuma chave própria cadastrada ainda
               </p>
-              <p className="text-xs text-slate-500 max-w-md mx-auto">
+              <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto">
                 Escolha um provedor abaixo para abrir o passo a passo guiado e conectar sua chave em segundos.
               </p>
             </div>
@@ -325,34 +586,49 @@ export function TenantApiKeysView({
                   key={spec.id}
                   type="button"
                   onClick={() => openAddKeyModal(spec.id, 0)}
-                  className="px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:border-emerald-700 hover:text-emerald-800 rounded-lg transition-colors cursor-pointer"
+                  className="px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:border-emerald-700 hover:text-emerald-800 dark:hover:text-emerald-300 rounded-lg transition-colors cursor-pointer"
                 >
                   Configurar {spec.name}
                 </button>
               ))}
             </div>
           </div>
+        ) : filteredKeys.length === 0 ? (
+          <div className="p-8 text-center text-xs text-slate-500 dark:text-slate-400">
+            Nenhuma chave encontrada para os filtros aplicados.
+          </div>
         ) : (
-          <ul className="divide-y divide-slate-200">
-            {tenantKeys.map((key, idx) => {
+          <ul className="divide-y divide-slate-200 dark:divide-slate-800">
+            {filteredKeys.map((key) => {
+              const idx = tenantKeys.findIndex((k) => k.id === key.id);
               const spec = AI_PROVIDER_MAP[key.providerId];
               const isBusy = busyKeyId === key.id;
               const isTesting = testingKeyId === key.id;
+              const checked = selectedIds.includes(key.id);
 
               return (
                 <li
                   key={key.id}
-                  className="px-5 py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4 hover:bg-slate-50/70 transition-colors"
+                  className="px-5 py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4 hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors"
                 >
                   <div className="flex items-start gap-3.5 min-w-0">
+                    {onBulkKeys && (
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => toggleSelectKey(key.id)}
+                        aria-label={`Selecionar chave ${key.label}`}
+                        className="mt-1.5 w-3.5 h-3.5 rounded border-slate-300 dark:border-slate-600 text-emerald-700 focus:ring-emerald-600 shrink-0"
+                      />
+                    )}
                     <div className="flex flex-col items-center gap-0.5 pt-0.5 shrink-0">
-                      <span className="text-xs font-mono font-semibold text-slate-500 tabular-nums">
+                      <span className="text-xs font-mono font-semibold text-slate-500 dark:text-slate-400 tabular-nums">
                         #{idx + 1}
                       </span>
                       <div className="flex items-center gap-0.5">
                         <button
                           type="button"
-                          disabled={idx === 0 || isBusy || !targetTenant}
+                          disabled={idx <= 0 || isBusy || !targetTenant}
                           aria-label={`Subir prioridade de ${key.label}`}
                           onClick={() =>
                             targetTenant &&
@@ -362,7 +638,7 @@ export function TenantApiKeysView({
                               () => onUpdateKey(targetTenant.id, key.id, { priority: idx }),
                             )
                           }
-                          className="p-0.5 text-slate-400 hover:text-slate-800 disabled:opacity-30 cursor-pointer"
+                          className="p-0.5 text-slate-400 hover:text-slate-800 dark:hover:text-slate-100 disabled:opacity-30 cursor-pointer"
                         >
                           <ArrowUp className="w-3 h-3" />
                         </button>
@@ -378,7 +654,7 @@ export function TenantApiKeysView({
                               () => onUpdateKey(targetTenant.id, key.id, { priority: idx + 2 }),
                             )
                           }
-                          className="p-0.5 text-slate-400 hover:text-slate-800 disabled:opacity-30 cursor-pointer"
+                          className="p-0.5 text-slate-400 hover:text-slate-800 dark:hover:text-slate-100 disabled:opacity-30 cursor-pointer"
                         >
                           <ArrowDown className="w-3 h-3" />
                         </button>
@@ -387,33 +663,43 @@ export function TenantApiKeysView({
 
                     <div className="min-w-0 space-y-1">
                       <div className="flex flex-wrap items-center gap-2 text-sm">
-                        <span className="font-semibold text-slate-900">{key.label}</span>
+                        <span className="font-semibold text-slate-900 dark:text-slate-100">
+                          {key.label}
+                        </span>
                         {key.isDefault && (
-                          <span className="text-xs font-semibold text-emerald-700">· Principal</span>
+                          <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
+                            · Principal
+                          </span>
                         )}
                         <span
                           className={`text-xs font-medium ${
-                            key.enabled ? 'text-emerald-700' : 'text-amber-700'
+                            key.enabled
+                              ? 'text-emerald-700 dark:text-emerald-400'
+                              : 'text-amber-700 dark:text-amber-400'
                           }`}
                         >
                           · {key.enabled ? 'Ativa' : 'Pausada'}
                         </span>
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500">
-                        <span className="font-medium text-slate-700">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500 dark:text-slate-400">
+                        <span className="font-medium text-slate-700 dark:text-slate-200">
                           {spec?.name ?? key.providerId}
                         </span>
                         <span aria-hidden="true">·</span>
-                        <span className="font-mono text-slate-700">{key.model}</span>
+                        <span className="font-mono text-slate-700 dark:text-slate-300">
+                          {key.model}
+                        </span>
                         <span aria-hidden="true">·</span>
-                        <span className="font-mono text-slate-600">{key.maskedKey}</span>
+                        <span className="font-mono text-slate-600 dark:text-slate-300">
+                          {key.maskedKey}
+                        </span>
                         <span aria-hidden="true">·</span>
                         <span>{AI_KEY_ROLE_LABELS[key.role]}</span>
                       </div>
 
                       {key.baseUrl && (
-                        <p className="text-[11px] font-mono text-slate-500 truncate">
+                        <p className="text-[11px] font-mono text-slate-500 dark:text-slate-400 truncate">
                           Endpoint: {key.baseUrl}
                         </p>
                       )}
@@ -421,7 +707,9 @@ export function TenantApiKeysView({
                       {key.lastTestMessage && (
                         <p
                           className={`text-xs ${
-                            key.lastTestOk ? 'text-emerald-700' : 'text-red-700'
+                            key.lastTestOk
+                              ? 'text-emerald-700 dark:text-emerald-400'
+                              : 'text-red-700 dark:text-red-400'
                           }`}
                         >
                           Último teste: {key.lastTestMessage}
@@ -443,7 +731,7 @@ export function TenantApiKeysView({
                             () => onUpdateKey(targetTenant.id, key.id, { isDefault: true }),
                           )
                         }
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-emerald-800 bg-emerald-50 hover:bg-emerald-100 rounded-md whitespace-nowrap cursor-pointer"
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-emerald-800 dark:text-emerald-200 bg-emerald-50 dark:bg-emerald-950/50 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 rounded-md whitespace-nowrap cursor-pointer"
                       >
                         <Star className="w-3.5 h-3.5" />
                         Definir principal
@@ -454,7 +742,7 @@ export function TenantApiKeysView({
                       type="button"
                       disabled={isTesting || isBusy}
                       onClick={() => void handleTest(key)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md whitespace-nowrap cursor-pointer"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-md whitespace-nowrap cursor-pointer"
                     >
                       <Zap className="w-3.5 h-3.5" />
                       {isTesting ? 'Testando...' : 'Testar'}
@@ -473,7 +761,7 @@ export function TenantApiKeysView({
                           () => onUpdateKey(targetTenant.id, key.id, { enabled: !key.enabled }),
                         )
                       }
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md whitespace-nowrap cursor-pointer"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-md whitespace-nowrap cursor-pointer"
                     >
                       {key.enabled ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
                       {key.enabled ? 'Pausar' : 'Ativar'}
@@ -483,15 +771,8 @@ export function TenantApiKeysView({
                       type="button"
                       disabled={isBusy || !targetTenant}
                       aria-label={`Remover chave ${key.label}`}
-                      onClick={() =>
-                        targetTenant &&
-                        void handleKeyMutation(
-                          key.id,
-                          `Chave "${key.label}" removida do cofre.`,
-                          () => onDeleteKey(targetTenant.id, key.id),
-                        )
-                      }
-                      className="p-1.5 text-slate-400 hover:text-red-700 border border-transparent hover:border-red-200 rounded-md cursor-pointer"
+                      onClick={() => setPendingConfirm({ kind: 'single_delete', key })}
+                      className="p-1.5 text-slate-400 hover:text-red-700 dark:hover:text-red-400 border border-transparent hover:border-red-200 dark:hover:border-red-800 rounded-md cursor-pointer"
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>

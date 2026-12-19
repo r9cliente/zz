@@ -27,6 +27,12 @@ import {
 import type { AgentMascotId } from '../shared/agentMascots.js';
 import { extractStructuredSignalsFromHtml } from '../shared/tenantKnowledge.js';
 import { assertPublicHttpsEndpoint } from './networkGuard.js';
+import {
+  isAllowedTrainingContentType,
+  sanitizeStudioText,
+  validateMascotUploadInput,
+  type BulkToggleDeleteAction,
+} from '../shared/studioHardening.js';
 
 const DATA_DIR = path.resolve(process.cwd(), '.data');
 const STORE_FILE = path.join(DATA_DIR, 'mascot-sales-brains.json');
@@ -34,7 +40,6 @@ const MAX_MATERIALS_PER_TENANT = 40;
 const MAX_COMMANDS_PER_TENANT = 40;
 const MAX_OBJECTIONS_PER_TENANT = 30;
 const MAX_SPARRING_HISTORY = 30;
-const MAX_UPLOAD_BYTES = 2 * 1024 * 1024; // 2 MB
 const MAX_WEB_FETCH_BYTES = 350 * 1024; // 350 KB
 const WEB_FETCH_TIMEOUT_MS = 7500;
 
@@ -110,7 +115,9 @@ function loadAll(): Record<string, TenantMascotSalesBrain> {
 function saveAll(): void {
   try {
     fs.mkdirSync(DATA_DIR, { recursive: true });
-    fs.writeFileSync(STORE_FILE, JSON.stringify(brainsByTenant, null, 2), { mode: 0o600 });
+    const tmpFile = `${STORE_FILE}.${process.pid}.${Date.now()}.tmp`;
+    fs.writeFileSync(tmpFile, JSON.stringify(brainsByTenant, null, 2), { mode: 0o600 });
+    fs.renameSync(tmpFile, STORE_FILE);
   } catch {
     // ignore disk persistence failures in restricted environments
   }
@@ -175,17 +182,25 @@ export function updateTenantMascotProfile(
 ): { brain: TenantMascotSalesBrain; readiness: MascotReadinessReport } {
   const brain = ensureBrain(tenantId, companyName);
 
-  if (typeof patch.mascotName === 'string' && patch.mascotName.trim().length >= 2) {
-    brain.profile.mascotName = patch.mascotName.trim().slice(0, 80);
+  if (typeof patch.mascotName === 'string') {
+    const clean = sanitizeStudioText(patch.mascotName, 80);
+    if (clean.length < 2) {
+      throw new Error('O nome do mascote deve ter pelo menos 2 caracteres.');
+    }
+    brain.profile.mascotName = clean;
   }
   if (patch.mascotId && VALID_MASCOT_IDS.has(patch.mascotId)) {
     brain.profile.mascotId = patch.mascotId;
   }
   if (typeof patch.customFaceSpec === 'string') {
-    brain.profile.customFaceSpec = patch.customFaceSpec.trim().slice(0, 160);
+    brain.profile.customFaceSpec = sanitizeStudioText(patch.customFaceSpec, 160);
   }
-  if (typeof patch.roleTitle === 'string' && patch.roleTitle.trim().length >= 2) {
-    brain.profile.roleTitle = patch.roleTitle.trim().slice(0, 100);
+  if (typeof patch.roleTitle === 'string') {
+    const clean = sanitizeStudioText(patch.roleTitle, 100);
+    if (clean.length < 2) {
+      throw new Error('O cargo/função do mascote deve ter pelo menos 2 caracteres.');
+    }
+    brain.profile.roleTitle = clean;
   }
   if (patch.aggressionLevel && VALID_AGGRESSION.has(patch.aggressionLevel)) {
     brain.profile.aggressionLevel = patch.aggressionLevel;
@@ -199,16 +214,20 @@ export function updateTenantMascotProfile(
     brain.profile.conversionGoal = patch.conversionGoal;
   }
   if (typeof patch.closingOfferHook === 'string') {
-    brain.profile.closingOfferHook = patch.closingOfferHook.trim().slice(0, 400);
+    brain.profile.closingOfferHook = sanitizeStudioText(patch.closingOfferHook, 400);
   }
   if (typeof patch.checkoutOrPixInstruction === 'string') {
-    brain.profile.checkoutOrPixInstruction = patch.checkoutOrPixInstruction.trim().slice(0, 500);
+    brain.profile.checkoutOrPixInstruction = sanitizeStudioText(patch.checkoutOrPixInstruction, 500);
   }
   if (Array.isArray(patch.forbiddenTopics)) {
-    brain.profile.forbiddenTopics = patch.forbiddenTopics
-      .filter((t): t is string => typeof t === 'string' && t.trim().length > 0)
-      .map((t) => t.trim().slice(0, 180))
-      .slice(0, 12);
+    brain.profile.forbiddenTopics = Array.from(
+      new Set(
+        patch.forbiddenTopics
+          .filter((t): t is string => typeof t === 'string')
+          .map((t) => sanitizeStudioText(t, 180))
+          .filter(Boolean),
+      ),
+    ).slice(0, 12);
   }
 
   brain.updatedAt = new Date().toISOString();
@@ -226,7 +245,7 @@ export function addTenantMascotCommand(
   companyName?: string,
 ): { command: MascotDirectCommand; brain: TenantMascotSalesBrain; readiness: MascotReadinessReport } {
   const brain = ensureBrain(tenantId, companyName);
-  const text = String(input.commandText || '').trim().slice(0, 420);
+  const text = sanitizeStudioText(input.commandText, 420);
   if (text.length < 5) {
     throw new Error('Digite uma ordem ou instrução com pelo menos 5 caracteres para o mascote.');
   }
@@ -263,8 +282,12 @@ export function updateTenantMascotCommand(
   if (!target) throw new Error('Ordem não encontrada.');
   if (typeof patch.active === 'boolean') target.active = patch.active;
   if (patch.priority && VALID_PRIORITIES.has(patch.priority)) target.priority = patch.priority;
-  if (typeof patch.commandText === 'string' && patch.commandText.trim().length >= 5) {
-    target.commandText = patch.commandText.trim().slice(0, 420);
+  if (typeof patch.commandText === 'string') {
+    const clean = sanitizeStudioText(patch.commandText, 420);
+    if (clean.length < 5) {
+      throw new Error('A ordem precisa ter pelo menos 5 caracteres.');
+    }
+    target.commandText = clean;
   }
   brain.updatedAt = new Date().toISOString();
   saveAll();
@@ -280,6 +303,34 @@ export function deleteTenantMascotCommand(
   brain.updatedAt = new Date().toISOString();
   saveAll();
   return getTenantMascotBrainWithReadiness(tenantId);
+}
+
+export function bulkUpdateTenantMascotCommands(
+  tenantId: string,
+  ids: readonly string[],
+  action: BulkToggleDeleteAction,
+): { affectedCount: number; brain: TenantMascotSalesBrain; readiness: MascotReadinessReport } {
+  const brain = ensureBrain(tenantId);
+  const idSet = new Set(ids);
+  let affectedCount = 0;
+  if (action === 'delete') {
+    const before = brain.commands.length;
+    brain.commands = brain.commands.filter((c) => !idSet.has(c.id));
+    affectedCount = before - brain.commands.length;
+  } else {
+    const nextActive = action === 'enable';
+    for (const cmd of brain.commands) {
+      if (idSet.has(cmd.id) && cmd.active !== nextActive) {
+        cmd.active = nextActive;
+        affectedCount += 1;
+      }
+    }
+  }
+  if (affectedCount > 0) {
+    brain.updatedAt = new Date().toISOString();
+    saveAll();
+  }
+  return { affectedCount, ...getTenantMascotBrainWithReadiness(tenantId) };
 }
 
 function storeMaterialInBrain(
@@ -396,20 +447,19 @@ export function ingestTenantUploadedFile(
   companyName?: string,
 ): { material: MascotTrainingMaterial; brain: TenantMascotSalesBrain; readiness: MascotReadinessReport } {
   const brain = ensureBrain(tenantId, companyName);
-  const fileName = path.basename(String(input.fileName || 'arquivo.txt')).slice(0, 140);
-  const base64Clean = String(input.base64Content || '').replace(/^data:[^;]+;base64,/, '').trim();
-  if (!base64Clean) {
-    throw new Error('Arquivo vazio ou inválido.');
+  const checked = validateMascotUploadInput({
+    fileName: input.fileName,
+    mimeType: input.mimeType,
+    base64Content: input.base64Content,
+  });
+  if (!checked.ok) {
+    throw new Error(checked.error);
   }
+  const { fileName, mimeType, base64Clean } = checked.value;
   const buffer = Buffer.from(base64Clean, 'base64');
   if (buffer.byteLength === 0) {
     throw new Error('O arquivo enviado não contém dados.');
   }
-  if (buffer.byteLength > MAX_UPLOAD_BYTES) {
-    throw new Error('O arquivo excede o limite máximo de 2 MB por upload.');
-  }
-
-  const mimeType = String(input.mimeType || 'text/plain').slice(0, 100);
   const extracted = extractReadableTextFromUploadedFile({
     fileName,
     mimeType,
@@ -480,6 +530,11 @@ export async function ingestTenantWebsiteUrl(
       throw new Error(`O site retornou HTTP ${res.status}. Verifique se a página é pública.`);
     }
     contentType = (res.headers.get('content-type') || '').toLowerCase();
+    if (!isAllowedTrainingContentType(contentType)) {
+      throw new Error(
+        `Tipo de conteúdo não suportado (${contentType.split(';')[0] || 'desconhecido'}). Informe uma página HTML ou texto público.`,
+      );
+    }
     const reader = res.body?.getReader();
     if (!reader) {
       bodyText = (await res.text()).slice(0, MAX_WEB_FETCH_BYTES);
@@ -584,6 +639,36 @@ export function deleteTenantMaterial(
   return getTenantMascotBrainWithReadiness(tenantId);
 }
 
+export function bulkUpdateTenantMaterials(
+  tenantId: string,
+  ids: readonly string[],
+  action: BulkToggleDeleteAction,
+): { affectedCount: number; brain: TenantMascotSalesBrain; readiness: MascotReadinessReport } {
+  const brain = ensureBrain(tenantId);
+  const idSet = new Set(ids);
+  let affectedCount = 0;
+  const nowIso = new Date().toISOString();
+  if (action === 'delete') {
+    const before = brain.materials.length;
+    brain.materials = brain.materials.filter((m) => !idSet.has(m.id));
+    affectedCount = before - brain.materials.length;
+  } else {
+    const nextEnabled = action === 'enable';
+    for (const mat of brain.materials) {
+      if (idSet.has(mat.id) && mat.enabled !== nextEnabled) {
+        mat.enabled = nextEnabled;
+        mat.updatedAt = nowIso;
+        affectedCount += 1;
+      }
+    }
+  }
+  if (affectedCount > 0) {
+    brain.updatedAt = nowIso;
+    saveAll();
+  }
+  return { affectedCount, ...getTenantMascotBrainWithReadiness(tenantId) };
+}
+
 export function addTenantObjection(
   tenantId: string,
   input: {
@@ -595,8 +680,8 @@ export function addTenantObjection(
   companyName?: string,
 ): { objection: SalesObjectionPlaybook; brain: TenantMascotSalesBrain; readiness: MascotReadinessReport } {
   const brain = ensureBrain(tenantId, companyName);
-  const triggerPhrase = String(input.triggerPhrase || '').trim().slice(0, 160);
-  const winningResponse = String(input.winningResponse || '').trim().slice(0, 600);
+  const triggerPhrase = sanitizeStudioText(input.triggerPhrase, 160);
+  const winningResponse = sanitizeStudioText(input.winningResponse, 600);
   if (triggerPhrase.length < 3 || winningResponse.length < 10) {
     throw new Error('Informe a objeção do cliente e a resposta vencedora de conversão.');
   }
@@ -652,6 +737,34 @@ export function deleteTenantObjection(
   brain.updatedAt = new Date().toISOString();
   saveAll();
   return getTenantMascotBrainWithReadiness(tenantId);
+}
+
+export function bulkUpdateTenantObjections(
+  tenantId: string,
+  ids: readonly string[],
+  action: BulkToggleDeleteAction,
+): { affectedCount: number; brain: TenantMascotSalesBrain; readiness: MascotReadinessReport } {
+  const brain = ensureBrain(tenantId);
+  const idSet = new Set(ids);
+  let affectedCount = 0;
+  if (action === 'delete') {
+    const before = brain.objections.length;
+    brain.objections = brain.objections.filter((o) => !idSet.has(o.id));
+    affectedCount = before - brain.objections.length;
+  } else {
+    const nextEnabled = action === 'enable';
+    for (const obj of brain.objections) {
+      if (idSet.has(obj.id) && obj.enabled !== nextEnabled) {
+        obj.enabled = nextEnabled;
+        affectedCount += 1;
+      }
+    }
+  }
+  if (affectedCount > 0) {
+    brain.updatedAt = new Date().toISOString();
+    saveAll();
+  }
+  return { affectedCount, ...getTenantMascotBrainWithReadiness(tenantId) };
 }
 
 export function recordTenantSparringTurn(

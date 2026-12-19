@@ -17,6 +17,7 @@ import {
   Pencil,
   Plus,
   RefreshCw,
+  Search,
   Sparkles,
   TrendingDown,
   TrendingUp,
@@ -27,6 +28,7 @@ import {
   computeAiAutonomyMetrics,
   type TenantPlatformConfig,
 } from '../../shared/agentPlatform';
+import { filterTrainingItems, type BulkTrainingAction, type TrainingDecisionStatus } from '../../shared/studioHardening';
 import { AgentMascot, GreenMascot } from './BrandMascots';
 
 type DashboardPeriod = 'hoje' | '7d' | '30d';
@@ -48,6 +50,10 @@ interface DashboardIaViewProps {
     id: string,
     payload: { status: 'approved' | 'dismissed' | 'pending'; suggestedAnswer?: string },
   ) => Promise<void>;
+  onBulkDecideTraining?: (payload: {
+    ids: string[];
+    action: BulkTrainingAction;
+  }) => Promise<void>;
   onAddTraining: (payload: {
     question: string;
     suggestedAnswer: string;
@@ -416,6 +422,7 @@ export function DashboardIaView({
   ownerName = 'Gestor',
   onRefresh,
   onDecideTraining,
+  onBulkDecideTraining,
   onAddTraining,
   onOpenLeadConversation,
   onOpenFollowUp,
@@ -462,6 +469,12 @@ export function DashboardIaView({
   const [newCategory, setNewCategory] = useState('Comercial');
   const [addingQa, setAddingQa] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [trainingSearch, setTrainingSearch] = useState('');
+  const [trainingStatusFilter, setTrainingStatusFilter] = useState<'todos' | TrainingDecisionStatus>('todos');
+  const [selectedTrainingIds, setSelectedTrainingIds] = useState<string[]>([]);
+  const [confirmBulkTrainingDelete, setConfirmBulkTrainingDelete] = useState(false);
+  const [bulkTrainingBusy, setBulkTrainingBusy] = useState(false);
+  const [trainingFeedback, setTrainingFeedback] = useState<string | null>(null);
 
   // Flying Q&A approval animation state (matching DashboardScene.tsx frames)
   const treinoContainerRef = useRef<HTMLElement | null>(null);
@@ -675,9 +688,16 @@ export function DashboardIaView({
     [platformConfig.trainingItems],
   );
   const visibleTrainingQueue = useMemo(() => {
+    const hasFilter = trainingSearch.trim().length > 0 || trainingStatusFilter !== 'todos';
+    if (hasFilter) {
+      return filterTrainingItems(platformConfig.trainingItems, {
+        search: trainingSearch,
+        status: trainingStatusFilter,
+      }).slice(0, 6);
+    }
     if (pendingTrainingItems.length > 0) return pendingTrainingItems.slice(0, 4);
     return platformConfig.trainingItems.slice(0, 3);
-  }, [pendingTrainingItems, platformConfig.trainingItems]);
+  }, [pendingTrainingItems, platformConfig.trainingItems, trainingSearch, trainingStatusFilter]);
 
   const goalPct = 90;
   const deltaPts = useMemo(() => {
@@ -757,11 +777,29 @@ export function DashboardIaView({
       launchFlyingApproval(id, questionText, event);
     }
     setBusyId(id);
+    setTrainingFeedback(null);
     try {
       await onDecideTraining(id, { status, suggestedAnswer });
       if (editingId === id) setEditingId(null);
+    } catch (err) {
+      setTrainingFeedback(err instanceof Error ? err.message : 'Não foi possível atualizar esta pergunta.');
     } finally {
       setBusyId(null);
+    }
+  };
+
+  const handleBulkTrainingAction = async (action: BulkTrainingAction) => {
+    if (!onBulkDecideTraining || selectedTrainingIds.length === 0) return;
+    setBulkTrainingBusy(true);
+    setTrainingFeedback(null);
+    try {
+      await onBulkDecideTraining({ ids: selectedTrainingIds, action });
+      setSelectedTrainingIds([]);
+      setConfirmBulkTrainingDelete(false);
+    } catch (err) {
+      setTrainingFeedback(err instanceof Error ? err.message : 'Falha na ação em lote.');
+    } finally {
+      setBulkTrainingBusy(false);
     }
   };
 
@@ -1069,6 +1107,89 @@ export function DashboardIaView({
                 </span>
               </div>
 
+              {platformConfig.trainingItems.length > 0 && (
+                <div className="mb-2 space-y-1.5">
+                  <div className="flex items-center gap-1.5">
+                    <div className="relative flex-1 min-w-0">
+                      <Search className="w-3 h-3 text-slate-400 absolute left-2 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        value={trainingSearch}
+                        onChange={(e) => setTrainingSearch(e.target.value)}
+                        placeholder="Filtrar dúvidas..."
+                        className="w-full pl-6 pr-2 py-1 text-[11px] rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100"
+                      />
+                    </div>
+                    <select
+                      aria-label="Filtrar status de treino"
+                      value={trainingStatusFilter}
+                      onChange={(e) => setTrainingStatusFilter(e.target.value as 'todos' | TrainingDecisionStatus)}
+                      className="px-1.5 py-1 text-[11px] rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200"
+                    >
+                      <option value="todos">Todos</option>
+                      <option value="pending">Pendentes</option>
+                      <option value="approved">Aprovados</option>
+                      <option value="dismissed">Ignorados</option>
+                    </select>
+                  </div>
+                  {onBulkDecideTraining && selectedTrainingIds.length > 0 && (
+                    <div className="flex flex-wrap items-center justify-between gap-1 px-2 py-1 rounded-md bg-emerald-50/80 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-[10px]">
+                      <span className="font-semibold text-emerald-900 dark:text-emerald-200">
+                        {selectedTrainingIds.length} sel.
+                      </span>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          disabled={bulkTrainingBusy}
+                          onClick={() => void handleBulkTrainingAction('approve')}
+                          className="px-1.5 py-0.5 rounded bg-emerald-600 text-white font-semibold cursor-pointer"
+                        >
+                          Aprovar
+                        </button>
+                        <button
+                          type="button"
+                          disabled={bulkTrainingBusy}
+                          onClick={() => void handleBulkTrainingAction('dismiss')}
+                          className="px-1.5 py-0.5 rounded border border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200 cursor-pointer"
+                        >
+                          Ignorar
+                        </button>
+                        {confirmBulkTrainingDelete ? (
+                          <>
+                            <button
+                              type="button"
+                              disabled={bulkTrainingBusy}
+                              onClick={() => void handleBulkTrainingAction('delete')}
+                              className="px-1.5 py-0.5 rounded bg-rose-600 text-white font-semibold cursor-pointer"
+                            >
+                              Confirmar
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmBulkTrainingDelete(false)}
+                              className="px-1 text-slate-500 cursor-pointer"
+                            >
+                              Não
+                            </button>
+                          </>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmBulkTrainingDelete(true)}
+                            className="px-1.5 py-0.5 rounded border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 cursor-pointer"
+                          >
+                            Excluir
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                  {trainingFeedback && (
+                    <p className="text-[11px] text-rose-600 dark:text-rose-400">{trainingFeedback}</p>
+                  )}
+                </div>
+              )}
+
               {visibleTrainingQueue.length === 0 ? (
                 <div className="rounded-xl border border-dashed border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/40 px-3.5 py-4 text-center space-y-1">
                   <p className="text-xs font-semibold text-slate-700 dark:text-slate-200">
@@ -1144,6 +1265,21 @@ export function DashboardIaView({
                             </div>
                           ) : (
                             <div className="flex items-start gap-2">
+                              {onBulkDecideTraining && (
+                                <input
+                                  type="checkbox"
+                                  checked={selectedTrainingIds.includes(item.id)}
+                                  onChange={() =>
+                                    setSelectedTrainingIds((prev) =>
+                                      prev.includes(item.id)
+                                        ? prev.filter((id) => id !== item.id)
+                                        : [...prev, item.id],
+                                    )
+                                  }
+                                  aria-label={`Selecionar "${item.question}"`}
+                                  className="mt-1 rounded border-slate-300 dark:border-slate-600 text-emerald-600"
+                                />
+                              )}
                               <HelpCircle
                                 className={`mt-0.5 h-3.5 w-3.5 shrink-0 ${
                                   item.confidence >= 80

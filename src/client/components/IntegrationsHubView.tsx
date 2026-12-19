@@ -9,6 +9,7 @@ import {
   Calendar,
   Check,
   Copy,
+  Download,
   ExternalLink,
   FileSpreadsheet,
   KeyRound,
@@ -16,6 +17,7 @@ import {
   Plus,
   RefreshCw,
   Save,
+  Search,
   Terminal,
   Trash2,
 } from 'lucide-react';
@@ -41,6 +43,12 @@ import { GoogleWorkspacePanel } from './GoogleWorkspacePanel';
 import { GuidedConfigModal, type GuidedModalStep } from './GuidedConfigModal';
 import { IntegrationsInteractiveDocs } from './IntegrationsInteractiveDocs';
 import type { IntegrationDocCategory } from '../../shared/integrationsDocs';
+import {
+  downloadCsvFile,
+  exportExternalToolsToCsv,
+  filterExternalTools,
+  type BulkIntegrationAction,
+} from '../../shared/integrationsHardening';
 
 interface IntegrationsHubViewProps {
   tenantId?: string;
@@ -243,6 +251,17 @@ export function IntegrationsHubView({
     url: '',
   });
   const [savingTool, setSavingTool] = useState(false);
+
+  const [connectorSearch, setConnectorSearch] = useState('');
+  const [connectorStatusFilter, setConnectorStatusFilter] = useState<'todos' | 'conectados' | 'pendentes'>('todos');
+  const [toolSearch, setToolSearch] = useState('');
+  const [toolStatusFilter, setToolStatusFilter] = useState<'todos' | 'ativas' | 'pausadas'>('todos');
+  const [selectedToolIds, setSelectedToolIds] = useState<string[]>([]);
+  const [pendingToolConfirm, setPendingToolConfirm] = useState<
+    | { kind: 'single_delete'; tool: ExternalToolIntegration }
+    | { kind: 'bulk'; action: BulkIntegrationAction; ids: string[] }
+    | null
+  >(null);
 
   useEffect(() => {
     setCalendarDraft(platformConfig.calendar);
@@ -454,11 +473,82 @@ export function IntegrationsHubView({
       await onSavePlatformConfig({
         externalTools: platformConfig.externalTools.filter((t) => t.id !== toolId),
       });
+      setSelectedToolIds((prev) => prev.filter((id) => id !== toolId));
       setFeedback({ type: 'ok', text: 'Integração externa removida.' });
     } catch (err) {
       setFeedback({
         type: 'err',
         text: err instanceof Error ? err.message : 'Falha ao remover integração.',
+      });
+    }
+  };
+
+  const filteredTools = useMemo(
+    () =>
+      filterExternalTools(platformConfig.externalTools, {
+        search: toolSearch,
+        status: toolStatusFilter,
+      }),
+    [platformConfig.externalTools, toolSearch, toolStatusFilter],
+  );
+
+  const filteredToolIdSet = useMemo(() => new Set(filteredTools.map((t) => t.id)), [filteredTools]);
+  const visibleSelectedToolIds = useMemo(
+    () => selectedToolIds.filter((id) => filteredToolIdSet.has(id)),
+    [selectedToolIds, filteredToolIdSet],
+  );
+  const allVisibleToolsSelected =
+    filteredTools.length > 0 && visibleSelectedToolIds.length === filteredTools.length;
+
+  const toggleSelectTool = (toolId: string) => {
+    setSelectedToolIds((prev) =>
+      prev.includes(toolId) ? prev.filter((id) => id !== toolId) : [...prev, toolId],
+    );
+  };
+
+  const toggleSelectAllTools = () => {
+    if (allVisibleToolsSelected) {
+      setSelectedToolIds((prev) => prev.filter((id) => !filteredToolIdSet.has(id)));
+    } else {
+      setSelectedToolIds((prev) => Array.from(new Set([...prev, ...filteredTools.map((t) => t.id)])));
+    }
+  };
+
+  const handleExportToolsCsv = () => {
+    const csv = exportExternalToolsToCsv(filteredTools);
+    downloadCsvFile(`ferramentas-http-${tenantId ?? 'workspace'}.csv`, csv);
+    setFeedback({ type: 'ok', text: `Exportadas ${filteredTools.length} ferramenta(s) para CSV.` });
+  };
+
+  const executePendingToolConfirm = async () => {
+    if (!pendingToolConfirm) return;
+    const confirmData = pendingToolConfirm;
+    setPendingToolConfirm(null);
+    if (confirmData.kind === 'single_delete') {
+      await handleDeleteTool(confirmData.tool.id);
+      return;
+    }
+    const idSet = new Set(confirmData.ids);
+    const nextTools =
+      confirmData.action === 'delete'
+        ? platformConfig.externalTools.filter((t) => !idSet.has(t.id))
+        : platformConfig.externalTools.map((t) =>
+            idSet.has(t.id) ? { ...t, enabled: confirmData.action === 'enable' } : t,
+          );
+    try {
+      await onSavePlatformConfig({ externalTools: nextTools });
+      const label =
+        confirmData.action === 'delete'
+          ? 'removida(s)'
+          : confirmData.action === 'enable'
+            ? 'ativada(s)'
+            : 'pausada(s)';
+      setSelectedToolIds([]);
+      setFeedback({ type: 'ok', text: `${confirmData.ids.length} ferramenta(s) ${label} em lote.` });
+    } catch (err) {
+      setFeedback({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Falha ao executar ação em lote.',
       });
     }
   };
@@ -470,13 +560,49 @@ export function IntegrationsHubView({
   ).length;
   const activeToolsCount = platformConfig.externalTools.filter((t) => t.enabled).length;
 
+  const matchesConnectorFilter = (text: string, connected: boolean) => {
+    if (connectorStatusFilter === 'conectados' && !connected) return false;
+    if (connectorStatusFilter === 'pendentes' && connected) return false;
+    const q = connectorSearch.trim().toLowerCase();
+    if (!q) return true;
+    return text.toLowerCase().includes(q);
+  };
+
+  const showWorkspaceCard = matchesConnectorFilter(
+    'google workspace sheets drive apps script oauth planilhas',
+    hasWorkspaceAuth,
+  );
+  const showCalendarCard = matchesConnectorFilter(
+    'google calendar agenda lembretes meet reunioes',
+    platformConfig.calendar.whatsappReminderEnabled,
+  );
+  const showStockCard = matchesConnectorFilter(
+    'estoque externo fornecedores api rest axios loja virtual encomenda',
+    stockEnabled,
+  );
+  const showMcpCard = matchesConnectorFilter(
+    'claude ai mcp desktop web token rpc',
+    platformConfig.mcp.enabled,
+  );
+  const showToolsCard = matchesConnectorFilter(
+    'ferramentas http externas api get post erp json',
+    activeToolsCount > 0,
+  );
+  const visibleConnectorCount = [
+    showWorkspaceCard,
+    showCalendarCard,
+    showStockCard,
+    showMcpCard,
+    showToolsCard,
+  ].filter(Boolean).length;
+
   const feedbackBanner = feedback && (
     <div
       role={feedback.type === 'err' ? 'alert' : 'status'}
       className={`px-3.5 py-2 rounded-lg border text-xs font-medium flex items-center gap-2 ${
         feedback.type === 'ok'
-          ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-          : 'bg-red-50 border-red-200 text-red-800'
+          ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200'
+          : 'bg-red-50 dark:bg-red-950/40 border-red-200 dark:border-red-800 text-red-800 dark:text-red-300'
       }`}
     >
       {feedback.type === 'ok' ? (
@@ -562,20 +688,63 @@ export function IntegrationsHubView({
         />
       ) : (
         /* Integrations Hub Grid */
+        <div className="space-y-4">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-lg self-start">
+              {(
+                [
+                  { id: 'todos', label: 'Todos' },
+                  { id: 'conectados', label: 'Ativos' },
+                  { id: 'pendentes', label: 'Pendentes' },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setConnectorStatusFilter(tab.id)}
+                  className={`px-3 py-1 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                    connectorStatusFilter === tab.id
+                      ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-2xs'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="search"
+                aria-label="Buscar conectores"
+                value={connectorSearch}
+                onChange={(e) => setConnectorSearch(e.target.value)}
+                placeholder="Buscar conector..."
+                className="w-full sm:w-64 pl-8 pr-3 py-1.5 text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              />
+            </div>
+          </div>
+
+          {visibleConnectorCount === 0 ? (
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-8 text-center text-xs text-slate-500 dark:text-slate-400">
+              Nenhum conector encontrado para os filtros aplicados.
+            </div>
+          ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {/* Card 0: Google Workspace (Sheets, Drive & Apps Script) */}
-        <article className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col justify-between gap-4 hover:border-emerald-300 transition-colors md:col-span-2">
+        {showWorkspaceCard && (
+        <article className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 flex flex-col justify-between gap-4 hover:border-emerald-300 dark:hover:border-emerald-700 transition-colors md:col-span-2">
           <div className="space-y-3">
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-9 h-9 rounded-lg bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
+                <div className="w-9 h-9 rounded-lg bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-400 flex items-center justify-center shrink-0">
                   <FileSpreadsheet className="w-4.5 h-4.5" />
                 </div>
                 <div className="min-w-0">
-                  <h2 className="text-sm font-semibold text-slate-900">
+                  <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
                     Google Sheets, Drive &amp; Apps Script
                   </h2>
-                  <p className="text-xs text-slate-500 truncate">
+                  <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
                     {hasWorkspaceAuth
                       ? `Autorizado (${grantedWorkspaceScopes.length} escopo(s) ativo(s) na sessão)`
                       : 'Crie e edite planilhas reais, pastas no Drive e scripts Apps Script com OAuth Google'}
@@ -584,20 +753,20 @@ export function IntegrationsHubView({
               </div>
               <span
                 className={`text-[11px] font-semibold whitespace-nowrap shrink-0 ${
-                  hasWorkspaceAuth ? 'text-emerald-700' : 'text-slate-500'
+                  hasWorkspaceAuth ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-500 dark:text-slate-400'
                 }`}
               >
                 {hasWorkspaceAuth ? 'Google conectado' : 'Conectar conta'}
               </span>
             </div>
 
-            <p className="text-xs text-slate-600 leading-relaxed">
+            <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
               Sincronize leads, faturas e catálogo reais do seu workspace com o Google Sheets, organize documentos no Google Drive e salve scripts de automação Google Apps Script (.gs) — sempre com confirmação explícita antes de criar, editar ou excluir.
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100">
-            <span className="text-[11px] font-mono tabular-nums text-slate-500">
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+            <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
               {leads.length} lead(s) · {invoices.length} fatura(s) · {catalogItems.length} item(ns) prontos p/ sync
             </span>
             <button
@@ -611,20 +780,22 @@ export function IntegrationsHubView({
             </button>
           </div>
         </article>
+        )}
 
         {/* Card 1: Google Calendar */}
-        <article className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col justify-between gap-4 hover:border-slate-300 transition-colors">
+        {showCalendarCard && (
+        <article className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 flex flex-col justify-between gap-4 hover:border-slate-300 dark:hover:border-slate-700 transition-colors">
           <div className="space-y-3">
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-9 h-9 rounded-lg bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
+                <div className="w-9 h-9 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center justify-center shrink-0">
                   <Calendar className="w-4.5 h-4.5" />
                 </div>
                 <div className="min-w-0">
-                  <h2 className="text-sm font-semibold text-slate-900">
+                  <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
                     Google Calendar &amp; Lembretes
                   </h2>
-                  <p className="text-xs text-slate-500 truncate">
+                  <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
                     {platformConfig.calendar.calendarEmail || 'Conta Google não informada'}
                   </p>
                 </div>
@@ -632,25 +803,25 @@ export function IntegrationsHubView({
               <span
                 className={`text-[11px] font-semibold whitespace-nowrap shrink-0 ${
                   platformConfig.calendar.whatsappReminderEnabled
-                    ? 'text-emerald-700'
-                    : 'text-slate-500'
+                    ? 'text-emerald-700 dark:text-emerald-400'
+                    : 'text-slate-500 dark:text-slate-400'
                 }`}
               >
                 {platformConfig.calendar.whatsappReminderEnabled ? 'Lembretes ativos' : 'Pausado'}
               </span>
             </div>
 
-            <p className="text-xs text-slate-600 leading-relaxed">
+            <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
               Agende reuniões automaticamente pela IA e envie lembretes com link do Meet direto no WhatsApp do cliente.
             </p>
 
-            <p className="text-[11px] text-slate-500 pt-2 border-t border-slate-100">
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 pt-2 border-t border-slate-100 dark:border-slate-800">
               Passos: 1. Regras e expediente · 2. Gerenciar reuniões e lembretes
             </p>
           </div>
 
           <div className="flex items-center justify-between gap-3">
-            <span className="text-[11px] font-mono tabular-nums text-slate-500">
+            <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
               {platformConfig.calendar.events.length} reunião(ões) ·{' '}
               {platformConfig.calendar.workingHoursStart}–{platformConfig.calendar.workingHoursEnd}
             </span>
@@ -658,51 +829,53 @@ export function IntegrationsHubView({
               type="button"
               data-testid="integrations-tab-calendar"
               onClick={() => openModal('calendar', 0)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-900 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
             >
               Configurar agenda
               <ArrowRight className="w-3.5 h-3.5" />
             </button>
           </div>
         </article>
+        )}
 
         {/* Card 2: External Stock API & Axios Storefront Scanner */}
-        <article className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col justify-between gap-4 hover:border-slate-300 transition-colors">
+        {showStockCard && (
+        <article className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 flex flex-col justify-between gap-4 hover:border-slate-300 dark:hover:border-slate-700 transition-colors">
           <div className="space-y-3">
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-9 h-9 rounded-lg bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
+                <div className="w-9 h-9 rounded-lg bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-400 flex items-center justify-center shrink-0">
                   <Boxes className="w-4.5 h-4.5" />
                 </div>
                 <div className="min-w-0">
-                  <h2 className="text-sm font-semibold text-slate-900">
+                  <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
                     Estoque Externo &amp; Fornecedores
                   </h2>
-                  <p className="text-xs text-slate-500 truncate">
+                  <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
                     {stockCfg?.apiUrl || stockCfg?.storefrontUrl || 'API REST ou link da loja virtual (Axios)'}
                   </p>
                 </div>
               </div>
               <span
                 className={`text-[11px] font-semibold whitespace-nowrap shrink-0 ${
-                  stockEnabled ? 'text-emerald-700' : 'text-slate-500'
+                  stockEnabled ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-500 dark:text-slate-400'
                 }`}
               >
                 {stockEnabled ? 'Conectado' : 'Inativo'}
               </span>
             </div>
 
-            <p className="text-xs text-slate-600 leading-relaxed">
+            <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
               Consulte disponibilidade e similares em tempo real via API REST ou varredura Axios da loja virtual, com pedidos sob encomenda.
             </p>
 
-            <p className="text-[11px] text-slate-500 pt-2 border-t border-slate-100">
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 pt-2 border-t border-slate-100 dark:border-slate-800">
               Passos: 1. Informar API ou link da loja · 2. Testar busca e sob encomenda
             </p>
           </div>
 
           <div className="flex items-center justify-between gap-3">
-            <span className="text-[11px] font-mono tabular-nums text-slate-500">
+            <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
               {backorderPendingCount} sob encomenda pendente(s)
             </span>
             <button
@@ -716,18 +889,20 @@ export function IntegrationsHubView({
             </button>
           </div>
         </article>
+        )}
 
         {/* Card 3: Claude & MCP */}
-        <article className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col justify-between gap-4 hover:border-slate-300 transition-colors">
+        {showMcpCard && (
+        <article className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 flex flex-col justify-between gap-4 hover:border-slate-300 dark:hover:border-slate-700 transition-colors">
           <div className="space-y-3">
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-9 h-9 rounded-lg bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
+                <div className="w-9 h-9 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center justify-center shrink-0">
                   <Terminal className="w-4.5 h-4.5" />
                 </div>
                 <div className="min-w-0">
-                  <h2 className="text-sm font-semibold text-slate-900">Claude AI via MCP</h2>
-                  <p className="text-xs text-slate-500 font-mono tabular-nums truncate">
+                  <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">Claude AI via MCP</h2>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums truncate">
                     {platformConfig.mcp.allowedTools.length} ferramentas ·{' '}
                     {platformConfig.mcp.callsCount} chamadas
                   </p>
@@ -735,24 +910,24 @@ export function IntegrationsHubView({
               </div>
               <span
                 className={`text-[11px] font-semibold whitespace-nowrap shrink-0 ${
-                  platformConfig.mcp.enabled ? 'text-emerald-700' : 'text-slate-500'
+                  platformConfig.mcp.enabled ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-500 dark:text-slate-400'
                 }`}
               >
                 {platformConfig.mcp.enabled ? 'MCP Ativo' : 'Pausado'}
               </span>
             </div>
 
-            <p className="text-xs text-slate-600 leading-relaxed">
+            <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
               Permita que o Claude Desktop ou Web leia conversas, pause a IA, responda leads e atualize o prompt com token seguro.
             </p>
 
-            <p className="text-[11px] text-slate-500 pt-2 border-t border-slate-100">
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 pt-2 border-t border-slate-100 dark:border-slate-800">
               Passos: 1. Ativar e gerar token MCP · 2. Copiar JSON para o Claude
             </p>
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-[11px] font-mono text-slate-500 truncate">
+            <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400 truncate">
               /api/mcp/rpc
             </span>
             <div className="flex items-center gap-2">
@@ -760,7 +935,7 @@ export function IntegrationsHubView({
                 type="button"
                 data-testid="integrations-mcp-docs-shortcut"
                 onClick={() => openInteractiveDocs('mcp', 'mcp-list-conversations')}
-                className="inline-flex items-center gap-1 px-2.5 py-2 text-xs font-medium text-emerald-700 hover:bg-emerald-50 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center gap-1 px-2.5 py-2 text-xs font-medium text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
               >
                 <BookOpen className="w-3.5 h-3.5" />
                 Payloads MCP
@@ -769,7 +944,7 @@ export function IntegrationsHubView({
                 type="button"
                 data-testid="integrations-tab-claude_mcp"
                 onClick={() => openModal('claude_mcp', 0)}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-900 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
               >
                 Configurar MCP
                 <ArrowRight className="w-3.5 h-3.5" />
@@ -777,56 +952,61 @@ export function IntegrationsHubView({
             </div>
           </div>
         </article>
+        )}
 
         {/* Card 4: External HTTP Tools */}
-        <article className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col justify-between gap-4 hover:border-slate-300 transition-colors">
+        {showToolsCard && (
+        <article className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 flex flex-col justify-between gap-4 hover:border-slate-300 dark:hover:border-slate-700 transition-colors">
           <div className="space-y-3">
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-9 h-9 rounded-lg bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
+                <div className="w-9 h-9 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center justify-center shrink-0">
                   <Plug className="w-4.5 h-4.5" />
                 </div>
                 <div className="min-w-0">
-                  <h2 className="text-sm font-semibold text-slate-900">
+                  <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
                     Ferramentas HTTP Externas
                   </h2>
-                  <p className="text-xs text-slate-500 font-mono tabular-nums truncate">
+                  <p className="text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums truncate">
                     {activeToolsCount} ativa(s) de {platformConfig.externalTools.length} cadastrada(s)
                   </p>
                 </div>
               </div>
               <span
                 className={`text-[11px] font-semibold whitespace-nowrap shrink-0 ${
-                  activeToolsCount > 0 ? 'text-emerald-700' : 'text-slate-500'
+                  activeToolsCount > 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-500 dark:text-slate-400'
                 }`}
               >
                 {activeToolsCount > 0 ? `${activeToolsCount} ativa(s)` : 'Nenhuma ativa'}
               </span>
             </div>
 
-            <p className="text-xs text-slate-600 leading-relaxed">
+            <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
               Conecte endpoints HTTPS do seu ERP ou sistema próprio para o agente consultar status de pedido, preços ou cadastros.
             </p>
 
-            <p className="text-[11px] text-slate-500 pt-2 border-t border-slate-100">
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 pt-2 border-t border-slate-100 dark:border-slate-800">
               Passos: 1. Revisar APIs ativas · 2. Cadastrar nova ferramenta HTTPS
             </p>
           </div>
 
           <div className="flex items-center justify-between gap-3">
-            <span className="text-[11px] text-slate-500">GET / POST JSON HTTPS</span>
+            <span className="text-[11px] text-slate-500 dark:text-slate-400">GET / POST JSON HTTPS</span>
             <button
               type="button"
               data-testid="integrations-tab-external_tools"
               onClick={() => openModal('external_tools', 0)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-900 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
             >
               Gerenciar APIs
               <ArrowRight className="w-3.5 h-3.5" />
             </button>
           </div>
         </article>
+        )}
       </div>
+          )}
+        </div>
       )}
 
       {/* MODAL 0: Google Sheets, Drive & Apps Script */}
@@ -1312,9 +1492,44 @@ export function IntegrationsHubView({
 
           {modalStep === 0 && (
             <div className="space-y-3">
+              {pendingToolConfirm && (
+                <div
+                  role="alertdialog"
+                  className="p-3 rounded-lg border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
+                >
+                  <span className="font-medium text-amber-950 dark:text-amber-100">
+                    {pendingToolConfirm.kind === 'single_delete'
+                      ? `Confirmar exclusão da ferramenta "${pendingToolConfirm.tool.name}"?`
+                      : pendingToolConfirm.action === 'delete'
+                        ? `Confirmar exclusão de ${pendingToolConfirm.ids.length} ferramenta(s) selecionada(s)?`
+                        : `Confirmar ${pendingToolConfirm.action === 'enable' ? 'ativação' : 'pausa'} de ${pendingToolConfirm.ids.length} ferramenta(s)?`}
+                  </span>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setPendingToolConfirm(null)}
+                      className="px-2.5 py-1 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 rounded cursor-pointer"
+                    >
+                      Cancelar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void executePendingToolConfirm()}
+                      className={`px-2.5 py-1 text-xs font-semibold text-white rounded cursor-pointer ${
+                        pendingToolConfirm.kind === 'single_delete' || pendingToolConfirm.action === 'delete'
+                          ? 'bg-red-700 hover:bg-red-800'
+                          : 'bg-emerald-700 hover:bg-emerald-800'
+                      }`}
+                    >
+                      Confirmar
+                    </button>
+                  </div>
+                </div>
+              )}
+
               {platformConfig.externalTools.length === 0 ? (
-                <div className="p-8 text-center border border-dashed border-slate-200 rounded-lg space-y-3">
-                  <p className="text-xs text-slate-600">
+                <div className="p-8 text-center border border-dashed border-slate-200 dark:border-slate-700 rounded-lg space-y-3">
+                  <p className="text-xs text-slate-600 dark:text-slate-300">
                     Nenhuma integração HTTP externa cadastrada ainda.
                   </p>
                   <button
@@ -1327,48 +1542,173 @@ export function IntegrationsHubView({
                   </button>
                 </div>
               ) : (
-                <div className="space-y-2.5">
-                  {platformConfig.externalTools.map((tool) => (
-                    <div
-                      key={tool.id}
-                      className="p-4 border border-slate-200 rounded-lg flex items-start justify-between gap-4"
-                    >
-                      <div className="min-w-0 space-y-1">
-                        <div className="flex items-center gap-2">
-                          <span className="text-[11px] font-mono font-semibold text-emerald-800">
-                            {tool.method}
-                          </span>
-                          <p className="text-xs font-semibold text-slate-900 truncate">
-                            {tool.name}
-                          </p>
-                        </div>
-                        <p className="text-xs text-slate-600">{tool.description}</p>
-                        <p className="text-[11px] font-mono text-slate-500 flex items-center gap-1 break-all">
-                          <ExternalLink className="w-3 h-3 shrink-0" />
-                          {tool.url}
-                        </p>
+                <div className="space-y-3">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <label className="inline-flex items-center gap-1.5 text-xs text-slate-700 dark:text-slate-200 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={allVisibleToolsSelected}
+                          onChange={toggleSelectAllTools}
+                          aria-label="Selecionar todas as ferramentas visíveis"
+                          className="w-3.5 h-3.5 rounded border-slate-300 dark:border-slate-600 text-emerald-700"
+                        />
+                        Todas
+                      </label>
+                      <div className="flex items-center gap-1 p-0.5 bg-slate-100 dark:bg-slate-800 rounded-md">
+                        {(
+                          [
+                            { id: 'todos', label: 'Todas' },
+                            { id: 'ativas', label: 'Ativas' },
+                            { id: 'pausadas', label: 'Pausadas' },
+                          ] as const
+                        ).map((tab) => (
+                          <button
+                            key={tab.id}
+                            type="button"
+                            onClick={() => setToolStatusFilter(tab.id)}
+                            className={`px-2 py-1 text-[11px] font-medium rounded cursor-pointer ${
+                              toolStatusFilter === tab.id
+                                ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white'
+                                : 'text-slate-600 dark:text-slate-400'
+                            }`}
+                          >
+                            {tab.label}
+                          </button>
+                        ))}
                       </div>
-                      <div className="flex items-center gap-2 shrink-0">
-                        <label className="inline-flex items-center gap-1.5 text-xs text-slate-700 cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={tool.enabled}
-                            onChange={(e) => void handleToggleTool(tool.id, e.target.checked)}
-                            className="rounded border-slate-300 text-emerald-700"
-                          />
-                          Ativa
-                        </label>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <div className="relative flex-1 sm:flex-initial">
+                        <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <input
+                          type="search"
+                          aria-label="Buscar ferramentas HTTP"
+                          value={toolSearch}
+                          onChange={(e) => setToolSearch(e.target.value)}
+                          placeholder="Buscar nome ou URL..."
+                          className="w-full sm:w-48 pl-8 pr-2.5 py-1.5 text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleExportToolsCsv}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 rounded-lg cursor-pointer whitespace-nowrap"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        CSV
+                      </button>
+                    </div>
+                  </div>
+
+                  {visibleSelectedToolIds.length > 0 && (
+                    <div className="px-3 py-2 rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/30 flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <span className="font-medium text-emerald-900 dark:text-emerald-200">
+                        {visibleSelectedToolIds.length} ferramenta(s) selecionada(s)
+                      </span>
+                      <div className="flex items-center gap-1.5">
                         <button
                           type="button"
-                          aria-label={`Remover integração ${tool.name}`}
-                          onClick={() => void handleDeleteTool(tool.id)}
-                          className="p-1.5 text-slate-400 hover:text-red-600 cursor-pointer"
+                          onClick={() =>
+                            setPendingToolConfirm({
+                              kind: 'bulk',
+                              action: 'enable',
+                              ids: visibleSelectedToolIds,
+                            })
+                          }
+                          className="px-2 py-1 font-medium text-emerald-800 dark:text-emerald-200 bg-white dark:bg-slate-800 border border-emerald-300 dark:border-emerald-700 rounded cursor-pointer"
                         >
-                          <Trash2 className="w-3.5 h-3.5" />
+                          Ativar
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPendingToolConfirm({
+                              kind: 'bulk',
+                              action: 'disable',
+                              ids: visibleSelectedToolIds,
+                            })
+                          }
+                          className="px-2 py-1 font-medium text-amber-800 dark:text-amber-200 bg-white dark:bg-slate-800 border border-amber-300 dark:border-amber-700 rounded cursor-pointer"
+                        >
+                          Pausar
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPendingToolConfirm({
+                              kind: 'bulk',
+                              action: 'delete',
+                              ids: visibleSelectedToolIds,
+                            })
+                          }
+                          className="px-2 py-1 font-medium text-red-700 dark:text-red-300 bg-white dark:bg-slate-800 border border-red-300 dark:border-red-700 rounded cursor-pointer"
+                        >
+                          Excluir
                         </button>
                       </div>
                     </div>
-                  ))}
+                  )}
+
+                  {filteredTools.length === 0 ? (
+                    <div className="p-6 text-center text-xs text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-800 rounded-lg">
+                      Nenhuma ferramenta encontrada para os filtros aplicados.
+                    </div>
+                  ) : (
+                    <div className="space-y-2.5">
+                      {filteredTools.map((tool) => (
+                        <div
+                          key={tool.id}
+                          className="p-4 border border-slate-200 dark:border-slate-700 rounded-lg flex items-start justify-between gap-4 bg-white dark:bg-slate-900"
+                        >
+                          <div className="flex items-start gap-3 min-w-0">
+                            <input
+                              type="checkbox"
+                              checked={selectedToolIds.includes(tool.id)}
+                              onChange={() => toggleSelectTool(tool.id)}
+                              aria-label={`Selecionar ferramenta ${tool.name}`}
+                              className="mt-0.5 w-3.5 h-3.5 rounded border-slate-300 dark:border-slate-600 text-emerald-700 shrink-0"
+                            />
+                            <div className="min-w-0 space-y-1">
+                              <div className="flex items-center gap-2">
+                                <span className="text-[11px] font-mono font-semibold text-emerald-800 dark:text-emerald-400">
+                                  {tool.method}
+                                </span>
+                                <p className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
+                                  {tool.name}
+                                </p>
+                              </div>
+                              <p className="text-xs text-slate-600 dark:text-slate-300">{tool.description}</p>
+                              <p className="text-[11px] font-mono text-slate-500 dark:text-slate-400 flex items-center gap-1 break-all">
+                                <ExternalLink className="w-3 h-3 shrink-0" />
+                                {tool.url}
+                              </p>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <label className="inline-flex items-center gap-1.5 text-xs text-slate-700 dark:text-slate-200 cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={tool.enabled}
+                                onChange={(e) => void handleToggleTool(tool.id, e.target.checked)}
+                                className="rounded border-slate-300 dark:border-slate-600 text-emerald-700"
+                              />
+                              Ativa
+                            </label>
+                            <button
+                              type="button"
+                              aria-label={`Remover integração ${tool.name}`}
+                              onClick={() => setPendingToolConfirm({ kind: 'single_delete', tool })}
+                              className="p-1.5 text-slate-400 hover:text-red-600 dark:hover:text-red-400 cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               )}
             </div>

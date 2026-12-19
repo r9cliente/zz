@@ -1147,7 +1147,7 @@ export function validateCustomTemplateInput(input: {
   return {
     valid: true,
     template: {
-      id: `tpl-custom-${Date.now()}`,
+      id: `tpl-custom-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       title,
       nicheId: resolvedNicheId,
       audience: resolvedAudience,

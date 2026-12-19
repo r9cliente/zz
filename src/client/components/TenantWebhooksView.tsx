@@ -4,6 +4,7 @@ import {
   ChevronDown,
   ChevronUp,
   Copy,
+  Download,
   Eye,
   EyeOff,
   KeyRound,
@@ -34,6 +35,14 @@ import {
   type WebhookSystemPreset,
   type WebhookSystemPresetId,
 } from '../../shared/webhooks';
+import {
+  MAX_BULK_WEBHOOK_RETRIES,
+  downloadCsvFile,
+  exportWebhookDeliveriesToCsv,
+  exportWebhooksToCsv,
+  filterTenantWebhooks,
+  type BulkIntegrationAction,
+} from '../../shared/integrationsHardening';
 import type { TenantRecord } from '../../shared/tenants';
 import { GuidedConfigModal, type GuidedModalStep } from './GuidedConfigModal';
 import {
@@ -97,6 +106,20 @@ interface TenantWebhooksViewProps {
     webhookId: string,
     deliveryId: string,
   ) => Promise<WebhookDeliveryRecord>;
+  onBulkWebhooks?: (
+    tenantId: string,
+    ids: string[],
+    action: BulkIntegrationAction,
+  ) => Promise<{ affectedCount: number; missingIds: string[] }>;
+  onBulkRetryDeliveries?: (
+    tenantId: string,
+    deliveryIds: string[],
+  ) => Promise<{
+    retriedCount: number;
+    deliveredCount: number;
+    failedCount: number;
+    skippedCount: number;
+  }>;
 }
 
 const CREATE_WEBHOOK_STEPS: GuidedModalStep[] = [
@@ -151,6 +174,8 @@ export function TenantWebhooksView({
   onDispatchSingleWebhook,
   onDispatchBroadcastWebhook,
   onRetryDelivery,
+  onBulkWebhooks,
+  onBulkRetryDeliveries,
 }: TenantWebhooksViewProps) {
   const [targetTenantId, setTargetTenantId] = useState<string>(activeTenantId);
   const [activeListTab, setActiveListTab] = useState<'endpoints' | 'history'>('endpoints');
@@ -189,11 +214,30 @@ export function TenantWebhooksView({
   const [deliverySearch, setDeliverySearch] = useState('');
   const [expandedDeliveryId, setExpandedDeliveryId] = useState<string | null>(null);
 
+  const [webhookSearch, setWebhookSearch] = useState('');
+  const [webhookStatusFilter, setWebhookStatusFilter] = useState<'todos' | 'ativos' | 'pausados'>('todos');
+  const [selectedWebhookIds, setSelectedWebhookIds] = useState<string[]>([]);
+  const [selectedRetryIds, setSelectedRetryIds] = useState<string[]>([]);
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [pendingConfirm, setPendingConfirm] = useState<
+    | { kind: 'single_delete'; webhook: TenantWebhookPublic }
+    | { kind: 'single_rotate'; webhook: TenantWebhookPublic }
+    | { kind: 'bulk_webhooks'; action: BulkIntegrationAction; ids: string[] }
+    | { kind: 'bulk_retry'; deliveryIds: string[] }
+    | null
+  >(null);
+
   useEffect(() => {
     if (!tenants.some((t) => t.id === targetTenantId)) {
       setTargetTenantId(activeTenantId);
     }
   }, [tenants, activeTenantId, targetTenantId]);
+
+  useEffect(() => {
+    setSelectedWebhookIds([]);
+    setSelectedRetryIds([]);
+    setPendingConfirm(null);
+  }, [targetTenantId]);
 
   const targetTenant = useMemo(
     () => tenants.find((t) => t.id === targetTenantId) ?? tenants[0] ?? null,
@@ -204,6 +248,26 @@ export function TenantWebhooksView({
     () => targetTenant?.webhooks ?? [],
     [targetTenant],
   );
+
+  const filteredWebhooks = useMemo(
+    () =>
+      filterTenantWebhooks(webhooks, {
+        search: webhookSearch,
+        status: webhookStatusFilter,
+      }),
+    [webhooks, webhookSearch, webhookStatusFilter],
+  );
+
+  const filteredWebhookIdSet = useMemo(
+    () => new Set(filteredWebhooks.map((w) => w.id)),
+    [filteredWebhooks],
+  );
+  const visibleSelectedWebhookIds = useMemo(
+    () => selectedWebhookIds.filter((id) => filteredWebhookIdSet.has(id)),
+    [selectedWebhookIds, filteredWebhookIdSet],
+  );
+  const allVisibleWebhooksSelected =
+    filteredWebhooks.length > 0 && visibleSelectedWebhookIds.length === filteredWebhooks.length;
 
   const deliveries: WebhookDeliveryRecord[] = useMemo(
     () => targetTenant?.webhookDeliveries ?? [],
@@ -424,6 +488,129 @@ export function TenantWebhooksView({
     }
   };
 
+  const retryableFilteredIds = useMemo(
+    () =>
+      filteredDeliveries
+        .filter((d) => d.status === 'failed' && webhooks.some((w) => w.id === d.webhookId))
+        .map((d) => d.id),
+    [filteredDeliveries, webhooks],
+  );
+  const visibleSelectedRetryIds = useMemo(
+    () => selectedRetryIds.filter((id) => retryableFilteredIds.includes(id)),
+    [selectedRetryIds, retryableFilteredIds],
+  );
+
+  const toggleSelectWebhook = (id: string) => {
+    setSelectedWebhookIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
+    );
+  };
+
+  const toggleSelectAllWebhooks = () => {
+    if (allVisibleWebhooksSelected) {
+      setSelectedWebhookIds((prev) => prev.filter((id) => !filteredWebhookIdSet.has(id)));
+    } else {
+      setSelectedWebhookIds((prev) =>
+        Array.from(new Set([...prev, ...filteredWebhooks.map((w) => w.id)])),
+      );
+    }
+  };
+
+  const toggleSelectRetry = (deliveryId: string) => {
+    setSelectedRetryIds((prev) => {
+      if (prev.includes(deliveryId)) return prev.filter((id) => id !== deliveryId);
+      if (prev.length >= MAX_BULK_WEBHOOK_RETRIES) return prev;
+      return [...prev, deliveryId];
+    });
+  };
+
+  const selectUpToRetryCap = () => {
+    if (visibleSelectedRetryIds.length > 0) {
+      setSelectedRetryIds((prev) => prev.filter((id) => !retryableFilteredIds.includes(id)));
+      return;
+    }
+    setSelectedRetryIds(retryableFilteredIds.slice(0, MAX_BULK_WEBHOOK_RETRIES));
+  };
+
+  const handleExportWebhooksCsv = () => {
+    const csv = exportWebhooksToCsv(filteredWebhooks);
+    downloadCsvFile(`webhooks-${targetTenant?.slug ?? 'tenant'}.csv`, csv);
+    setFeedback(
+      `Exportados ${filteredWebhooks.length} webhook(s) para CSV (segredos mascarados).`,
+    );
+  };
+
+  const handleExportDeliveriesCsv = () => {
+    const csv = exportWebhookDeliveriesToCsv(filteredDeliveries);
+    downloadCsvFile(`historico-webhooks-${targetTenant?.slug ?? 'tenant'}.csv`, csv);
+    setFeedback(`Exportadas ${filteredDeliveries.length} entrega(s) para CSV.`);
+  };
+
+  const executeConfirmedAction = async () => {
+    if (!targetTenant || !pendingConfirm) return;
+    setErrorMsg(null);
+    setFeedback(null);
+
+    if (pendingConfirm.kind === 'single_delete') {
+      const wh = pendingConfirm.webhook;
+      setPendingConfirm(null);
+      await handleWebhookAction(wh.id, `Webhook "${wh.name}" removido.`, () =>
+        onDeleteWebhook(targetTenant.id, wh.id),
+      );
+      setSelectedWebhookIds((prev) => prev.filter((id) => id !== wh.id));
+      return;
+    }
+
+    if (pendingConfirm.kind === 'single_rotate') {
+      const wh = pendingConfirm.webhook;
+      setPendingConfirm(null);
+      await handleWebhookAction(
+        wh.id,
+        `Novo segredo HMAC gerado para "${wh.name}".`,
+        () => onUpdateWebhook(targetTenant.id, wh.id, { rotateSecret: true }),
+        wh.name,
+      );
+      return;
+    }
+
+    if (pendingConfirm.kind === 'bulk_webhooks') {
+      const { action, ids } = pendingConfirm;
+      setPendingConfirm(null);
+      if (!onBulkWebhooks) return;
+      setBulkBusy(true);
+      try {
+        const res = await onBulkWebhooks(targetTenant.id, ids, action);
+        const labelAction =
+          action === 'delete' ? 'removido(s)' : action === 'enable' ? 'ativado(s)' : 'pausado(s)';
+        setFeedback(`${res.affectedCount} webhook(s) ${labelAction} em lote.`);
+        setSelectedWebhookIds([]);
+      } catch (err) {
+        setErrorMsg(err instanceof Error ? err.message : 'Erro ao executar ação em lote.');
+      } finally {
+        setBulkBusy(false);
+      }
+      return;
+    }
+
+    const { deliveryIds } = pendingConfirm;
+    setPendingConfirm(null);
+    if (!onBulkRetryDeliveries) return;
+    setBulkBusy(true);
+    try {
+      const res = await onBulkRetryDeliveries(targetTenant.id, deliveryIds);
+      setFeedback(
+        `Reenvio em lote concluído: ${res.deliveredCount} entregue(s), ${res.failedCount} falha(s)${
+          res.skippedCount > 0 ? `, ${res.skippedCount} ignorada(s)` : ''
+        }.`,
+      );
+      setSelectedRetryIds([]);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Erro ao reenviar entregas em lote.');
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
   const activeWebhooksCount = webhooks.filter((w) => w.enabled).length;
   const deliveredCount = deliveries.filter((d) => d.status === 'delivered').length;
   const failedCount = deliveries.filter((d) => d.status === 'failed').length;
@@ -431,12 +618,12 @@ export function TenantWebhooksView({
   return (
     <div className="space-y-5">
       {/* Compact Header & Primary Action */}
-      <section className="bg-white border border-slate-200 rounded-xl px-5 py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl px-5 py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div className="space-y-0.5 min-w-0">
-          <h2 className="text-base font-semibold text-slate-900">
+          <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
             Webhooks de Integração (CRM &amp; ERP)
           </h2>
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-slate-500 dark:text-slate-400">
             Envie eventos JSON assinados com HMAC-SHA256 em tempo real para seu CRM, ERP ou n8n/Make.
           </p>
         </div>
@@ -454,7 +641,7 @@ export function TenantWebhooksView({
                 setRevealedSecret(null);
                 setExpandedDeliveryId(null);
               }}
-              className="px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              className="px-3 py-2 text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-600"
             >
               {tenants.map((t) => {
                 const count = t.webhooks?.length ?? 0;
@@ -471,7 +658,7 @@ export function TenantWebhooksView({
             type="button"
             data-testid="open-dispatch-webhook-modal"
             onClick={() => openDispatchModal(null)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-emerald-800 dark:text-emerald-200 bg-emerald-50 dark:bg-emerald-950/50 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 border border-emerald-200 dark:border-emerald-800 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
           >
             <Zap className="w-3.5 h-3.5" />
             Disparar evento
@@ -533,7 +720,7 @@ export function TenantWebhooksView({
       {feedback && (
         <div
           role="status"
-          className="px-4 py-2.5 text-xs font-medium text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg"
+          className="px-4 py-2.5 text-xs font-medium text-emerald-800 dark:text-emerald-200 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 rounded-lg"
         >
           {feedback}
         </div>
@@ -541,23 +728,65 @@ export function TenantWebhooksView({
       {errorMsg && !createModalOpen && (
         <div
           role="alert"
-          className="px-4 py-2.5 text-xs font-medium text-red-700 bg-red-50 border border-red-200 rounded-lg"
+          className="px-4 py-2.5 text-xs font-medium text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 rounded-lg"
         >
           {errorMsg}
         </div>
       )}
 
+      {pendingConfirm && (
+        <div
+          role="alertdialog"
+          aria-live="assertive"
+          className="px-4 py-3 text-xs bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+        >
+          <p className="text-amber-950 dark:text-amber-100 font-medium">
+            {pendingConfirm.kind === 'single_delete'
+              ? `Confirmar exclusão permanente do webhook "${pendingConfirm.webhook.name}"?`
+              : pendingConfirm.kind === 'single_rotate'
+                ? `Rotacionar o segredo HMAC de "${pendingConfirm.webhook.name}"? O segredo anterior deixará de validar entregas.`
+                : pendingConfirm.kind === 'bulk_webhooks'
+                  ? pendingConfirm.action === 'delete'
+                    ? `Confirmar exclusão permanente de ${pendingConfirm.ids.length} webhook(s)?`
+                    : `Confirmar ${pendingConfirm.action === 'enable' ? 'ativação' : 'pausa'} de ${pendingConfirm.ids.length} webhook(s)?`
+                  : `Confirmar reenvio em lote de ${pendingConfirm.deliveryIds.length} entrega(s) com falha?`}
+          </p>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setPendingConfirm(null)}
+              className="px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 rounded-md hover:bg-slate-50 cursor-pointer"
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              disabled={bulkBusy}
+              onClick={() => void executeConfirmedAction()}
+              className={`px-3 py-1.5 text-xs font-semibold text-white rounded-md cursor-pointer disabled:opacity-60 ${
+                pendingConfirm.kind === 'single_delete' ||
+                (pendingConfirm.kind === 'bulk_webhooks' && pendingConfirm.action === 'delete')
+                  ? 'bg-red-700 hover:bg-red-800'
+                  : 'bg-emerald-700 hover:bg-emerald-800'
+              }`}
+            >
+              Confirmar
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Compact Main Container: Switch between Endpoints and Delivery History */}
-      <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-        <div className="px-5 py-3.5 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg self-start">
+      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+        <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-lg self-start">
             <button
               type="button"
               onClick={() => setActiveListTab('endpoints')}
               className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
                 activeListTab === 'endpoints'
-                  ? 'bg-white text-slate-900 shadow-2xs'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-2xs'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
               }`}
             >
               Endpoints configurados ({webhooks.length})
@@ -567,15 +796,15 @@ export function TenantWebhooksView({
               onClick={() => setActiveListTab('history')}
               className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
                 activeListTab === 'history'
-                  ? 'bg-white text-slate-900 shadow-2xs'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-2xs'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
               }`}
             >
               Histórico de disparos ({deliveries.length})
             </button>
           </div>
 
-          <span className="text-xs font-mono tabular-nums text-slate-500">
+          <span className="text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400">
             {activeWebhooksCount} ativo{activeWebhooksCount === 1 ? '' : 's'} · {deliveredCount}{' '}
             entregue{deliveredCount === 1 ? '' : 's'} · {failedCount} falha
             {failedCount === 1 ? '' : 's'}
@@ -585,14 +814,129 @@ export function TenantWebhooksView({
         {/* TAB A: Endpoints */}
         {activeListTab === 'endpoints' && (
           <>
+            {webhooks.length > 0 && (
+              <div className="px-5 py-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  {onBulkWebhooks && (
+                    <label className="inline-flex items-center gap-1.5 text-xs text-slate-700 dark:text-slate-200 mr-1 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={allVisibleWebhooksSelected}
+                        onChange={toggleSelectAllWebhooks}
+                        aria-label="Selecionar todos os webhooks visíveis"
+                        className="w-3.5 h-3.5 rounded border-slate-300 dark:border-slate-600 text-emerald-700 focus:ring-emerald-600"
+                      />
+                      Todos
+                    </label>
+                  )}
+                  <div className="flex items-center gap-1 p-1 bg-slate-200/70 dark:bg-slate-800 rounded-lg">
+                    {(
+                      [
+                        { id: 'todos', label: 'Todos' },
+                        { id: 'ativos', label: 'Ativos' },
+                        { id: 'pausados', label: 'Pausados' },
+                      ] as const
+                    ).map((tab) => (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => setWebhookStatusFilter(tab.id)}
+                        className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                          webhookStatusFilter === tab.id
+                            ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-2xs'
+                            : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                        }`}
+                      >
+                        {tab.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="relative flex-1 sm:flex-initial">
+                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="search"
+                      aria-label="Buscar webhooks"
+                      value={webhookSearch}
+                      onChange={(e) => setWebhookSearch(e.target.value)}
+                      placeholder="Buscar nome, URL ou evento..."
+                      className="w-full sm:w-56 pl-8 pr-3 py-1.5 text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleExportWebhooksCsv}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-lg cursor-pointer whitespace-nowrap"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    CSV
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {onBulkWebhooks && visibleSelectedWebhookIds.length > 0 && (
+              <div className="px-5 py-2.5 border-b border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/30 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="font-medium text-emerald-900 dark:text-emerald-200">
+                  {visibleSelectedWebhookIds.length} webhook(s) selecionado(s)
+                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={bulkBusy}
+                    onClick={() =>
+                      setPendingConfirm({
+                        kind: 'bulk_webhooks',
+                        action: 'enable',
+                        ids: visibleSelectedWebhookIds,
+                      })
+                    }
+                    className="px-2.5 py-1 font-medium text-emerald-800 dark:text-emerald-200 bg-white dark:bg-slate-800 border border-emerald-300 dark:border-emerald-700 rounded-md hover:bg-emerald-50 cursor-pointer"
+                  >
+                    Ativar
+                  </button>
+                  <button
+                    type="button"
+                    disabled={bulkBusy}
+                    onClick={() =>
+                      setPendingConfirm({
+                        kind: 'bulk_webhooks',
+                        action: 'disable',
+                        ids: visibleSelectedWebhookIds,
+                      })
+                    }
+                    className="px-2.5 py-1 font-medium text-amber-800 dark:text-amber-200 bg-white dark:bg-slate-800 border border-amber-300 dark:border-amber-700 rounded-md hover:bg-amber-50 cursor-pointer"
+                  >
+                    Pausar
+                  </button>
+                  <button
+                    type="button"
+                    disabled={bulkBusy}
+                    onClick={() =>
+                      setPendingConfirm({
+                        kind: 'bulk_webhooks',
+                        action: 'delete',
+                        ids: visibleSelectedWebhookIds,
+                      })
+                    }
+                    className="px-2.5 py-1 font-medium text-red-700 dark:text-red-300 bg-white dark:bg-slate-800 border border-red-300 dark:border-red-700 rounded-md hover:bg-red-50 cursor-pointer"
+                  >
+                    Excluir
+                  </button>
+                </div>
+              </div>
+            )}
+
             {webhooks.length === 0 ? (
               <div className="p-8 text-center space-y-4">
                 <Webhook className="w-6 h-6 text-slate-400 mx-auto" />
                 <div className="space-y-1">
-                  <p className="text-sm font-semibold text-slate-900">
+                  <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
                     Nenhum webhook configurado ainda
                   </p>
-                  <p className="text-xs text-slate-500 max-w-md mx-auto">
+                  <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto">
                     Selecione um modelo abaixo para abrir o assistente passo a passo e conectar seu CRM, ERP ou automação.
                   </p>
                 </div>
@@ -602,70 +946,92 @@ export function TenantWebhooksView({
                       key={preset.id}
                       type="button"
                       onClick={() => openCreateModal(preset.id, 0)}
-                      className="px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:border-emerald-700 hover:text-emerald-800 rounded-lg transition-colors cursor-pointer"
+                      className="px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:border-emerald-700 hover:text-emerald-800 dark:hover:text-emerald-300 rounded-lg transition-colors cursor-pointer"
                     >
                       {preset.name}
                     </button>
                   ))}
                 </div>
               </div>
+            ) : filteredWebhooks.length === 0 ? (
+              <div className="p-8 text-center text-xs text-slate-500 dark:text-slate-400">
+                Nenhum webhook encontrado para os filtros aplicados.
+              </div>
             ) : (
-              <ul className="divide-y divide-slate-200">
-                {webhooks.map((wh) => {
+              <ul className="divide-y divide-slate-200 dark:divide-slate-800">
+                {filteredWebhooks.map((wh) => {
                   const preset = WEBHOOK_PRESET_MAP[wh.targetSystem];
                   const isBusy = busyWebhookId === wh.id;
                   const isTesting = testingWebhookId === wh.id;
+                  const checked = selectedWebhookIds.includes(wh.id);
 
                   return (
                     <li
                       key={wh.id}
-                      className="px-5 py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4 hover:bg-slate-50/70 transition-colors"
+                      className="px-5 py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4 hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors"
                     >
-                      <div className="min-w-0 space-y-1.5">
-                        <div className="flex flex-wrap items-center gap-2 text-sm">
-                          <span className="font-semibold text-slate-900">{wh.name}</span>
-                          <span
-                            className={`text-xs font-medium ${
-                              wh.enabled ? 'text-emerald-700' : 'text-amber-700'
-                            }`}
-                          >
-                            · {wh.enabled ? 'Ativo' : 'Pausado'}
-                          </span>
-                          <span className="text-xs text-slate-500">
-                            · {preset?.name ?? wh.targetSystem}
-                          </span>
+                      <div className="flex items-start gap-3 min-w-0">
+                        {onBulkWebhooks && (
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => toggleSelectWebhook(wh.id)}
+                            aria-label={`Selecionar webhook ${wh.name}`}
+                            className="mt-1 w-3.5 h-3.5 rounded border-slate-300 dark:border-slate-600 text-emerald-700 focus:ring-emerald-600 shrink-0"
+                          />
+                        )}
+                        <div className="min-w-0 space-y-1.5">
+                          <div className="flex flex-wrap items-center gap-2 text-sm">
+                            <span className="font-semibold text-slate-900 dark:text-slate-100">
+                              {wh.name}
+                            </span>
+                            <span
+                              className={`text-xs font-medium ${
+                                wh.enabled
+                                  ? 'text-emerald-700 dark:text-emerald-400'
+                                  : 'text-amber-700 dark:text-amber-400'
+                              }`}
+                            >
+                              · {wh.enabled ? 'Ativo' : 'Pausado'}
+                            </span>
+                            <span className="text-xs text-slate-500 dark:text-slate-400">
+                              · {preset?.name ?? wh.targetSystem}
+                            </span>
+                          </div>
+
+                          <p className="text-xs font-mono text-slate-700 dark:text-slate-300 break-all">
+                            {wh.url}
+                          </p>
+
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500 dark:text-slate-400">
+                            <span className="font-mono">{wh.maskedSecret}</span>
+                            <span aria-hidden="true">·</span>
+                            <span className="font-mono tabular-nums">
+                              {wh.successCount} ok · {wh.failureCount} falhas
+                            </span>
+                            {wh.headers.length > 0 && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span>
+                                  {wh.headers.length} cabeçalho{wh.headers.length === 1 ? '' : 's'}
+                                </span>
+                              </>
+                            )}
+                            {wh.lastDeliveryAt && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span className="font-mono tabular-nums">
+                                  Último: {formatTimeBR(wh.lastDeliveryAt)}
+                                  {wh.lastStatusCode ? ` (HTTP ${wh.lastStatusCode})` : ''}
+                                </span>
+                              </>
+                            )}
+                          </div>
+
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400 font-mono">
+                            Eventos: {wh.events.join(' · ')}
+                          </p>
                         </div>
-
-                        <p className="text-xs font-mono text-slate-700 break-all">{wh.url}</p>
-
-                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500">
-                          <span className="font-mono">{wh.maskedSecret}</span>
-                          <span aria-hidden="true">·</span>
-                          <span className="font-mono tabular-nums">
-                            {wh.successCount} ok · {wh.failureCount} falhas
-                          </span>
-                          {wh.headers.length > 0 && (
-                            <>
-                              <span aria-hidden="true">·</span>
-                              <span>
-                                {wh.headers.length} cabeçalho{wh.headers.length === 1 ? '' : 's'}
-                              </span>
-                            </>
-                          )}
-                          {wh.lastDeliveryAt && (
-                            <>
-                              <span aria-hidden="true">·</span>
-                              <span className="font-mono tabular-nums">
-                                Último: {formatTimeBR(wh.lastDeliveryAt)}
-                                {wh.lastStatusCode ? ` (HTTP ${wh.lastStatusCode})` : ''}
-                              </span>
-                            </>
-                          )}
-                        </div>
-
-                        <p className="text-[11px] text-slate-500 font-mono">
-                          Eventos: {wh.events.join(' · ')}
-                        </p>
                       </div>
 
                       <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -685,7 +1051,7 @@ export function TenantWebhooksView({
                           disabled={isTesting || isBusy}
                           aria-label={`Testar envio para ${wh.name}`}
                           onClick={() => void handleTest(wh)}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-emerald-800 bg-emerald-50 hover:bg-emerald-100 rounded-md whitespace-nowrap cursor-pointer"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-emerald-800 dark:text-emerald-200 bg-emerald-50 dark:bg-emerald-950/50 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 rounded-md whitespace-nowrap cursor-pointer"
                         >
                           <Send className="w-3.5 h-3.5" />
                           {isTesting ? 'Enviando...' : 'Testar envio'}
@@ -705,7 +1071,7 @@ export function TenantWebhooksView({
                               () => onUpdateWebhook(targetTenant.id, wh.id, { enabled: !wh.enabled }),
                             )
                           }
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md whitespace-nowrap cursor-pointer"
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-md whitespace-nowrap cursor-pointer"
                         >
                           {wh.enabled ? (
                             <Pause className="w-3.5 h-3.5" />
@@ -719,16 +1085,8 @@ export function TenantWebhooksView({
                           type="button"
                           disabled={isBusy}
                           aria-label={`Rotacionar segredo de ${wh.name}`}
-                          onClick={() =>
-                            targetTenant &&
-                            void handleWebhookAction(
-                              wh.id,
-                              `Novo segredo HMAC gerado para "${wh.name}".`,
-                              () => onUpdateWebhook(targetTenant.id, wh.id, { rotateSecret: true }),
-                              wh.name,
-                            )
-                          }
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md whitespace-nowrap cursor-pointer"
+                          onClick={() => setPendingConfirm({ kind: 'single_rotate', webhook: wh })}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-md whitespace-nowrap cursor-pointer"
                         >
                           <KeyRound className="w-3.5 h-3.5" />
                           Rotacionar
@@ -738,15 +1096,8 @@ export function TenantWebhooksView({
                           type="button"
                           disabled={isBusy}
                           aria-label={`Remover webhook ${wh.name}`}
-                          onClick={() =>
-                            targetTenant &&
-                            void handleWebhookAction(
-                              wh.id,
-                              `Webhook "${wh.name}" removido.`,
-                              () => onDeleteWebhook(targetTenant.id, wh.id),
-                            )
-                          }
-                          className="p-1.5 text-slate-400 hover:text-red-700 border border-transparent hover:border-red-200 rounded-md cursor-pointer"
+                          onClick={() => setPendingConfirm({ kind: 'single_delete', webhook: wh })}
+                          className="p-1.5 text-slate-400 hover:text-red-700 dark:hover:text-red-400 border border-transparent hover:border-red-200 dark:hover:border-red-800 rounded-md cursor-pointer"
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>
@@ -762,45 +1113,90 @@ export function TenantWebhooksView({
         {/* TAB B: Delivery History */}
         {activeListTab === 'history' && (
           <div>
-            <div className="px-5 py-3 border-b border-slate-200 bg-slate-50/50 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-              <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg self-start">
-                {(
-                  [
-                    { id: 'all', label: 'Todos' },
-                    { id: 'delivered', label: 'Entregues' },
-                    { id: 'failed', label: 'Falhas' },
-                  ] as const
-                ).map((tab) => (
+            <div className="px-5 py-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/40 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-lg self-start">
+                  {(
+                    [
+                      { id: 'all', label: 'Todos' },
+                      { id: 'delivered', label: 'Entregues' },
+                      { id: 'failed', label: 'Falhas' },
+                    ] as const
+                  ).map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setDeliveryFilter(tab.id)}
+                      className={`px-3 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                        deliveryFilter === tab.id
+                          ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-2xs'
+                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+                {onBulkRetryDeliveries && retryableFilteredIds.length > 0 && (
                   <button
-                    key={tab.id}
                     type="button"
-                    onClick={() => setDeliveryFilter(tab.id)}
-                    className={`px-3 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
-                      deliveryFilter === tab.id
-                        ? 'bg-white text-slate-900 shadow-2xs'
-                        : 'text-slate-600 hover:text-slate-900'
-                    }`}
+                    onClick={selectUpToRetryCap}
+                    className="px-2.5 py-1 text-xs font-medium text-amber-800 dark:text-amber-200 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 rounded-md hover:bg-amber-100 cursor-pointer whitespace-nowrap"
                   >
-                    {tab.label}
+                    {visibleSelectedRetryIds.length > 0
+                      ? 'Limpar seleção'
+                      : `Selecionar falhas (até ${MAX_BULK_WEBHOOK_RETRIES})`}
                   </button>
-                ))}
+                )}
               </div>
 
-              <div className="relative">
-                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  type="search"
-                  aria-label="Filtrar histórico de disparos"
-                  value={deliverySearch}
-                  onChange={(e) => setDeliverySearch(e.target.value)}
-                  placeholder="Buscar evento ou URL..."
-                  className="w-full sm:w-56 pl-8 pr-3 py-1.5 text-xs bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
-                />
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="relative flex-1 sm:flex-initial">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="search"
+                    aria-label="Filtrar histórico de disparos"
+                    value={deliverySearch}
+                    onChange={(e) => setDeliverySearch(e.target.value)}
+                    placeholder="Buscar evento ou URL..."
+                    className="w-full sm:w-56 pl-8 pr-3 py-1.5 text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  />
+                </div>
+                {filteredDeliveries.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleExportDeliveriesCsv}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-lg cursor-pointer whitespace-nowrap"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    CSV
+                  </button>
+                )}
               </div>
             </div>
 
+            {onBulkRetryDeliveries && visibleSelectedRetryIds.length > 0 && (
+              <div className="px-5 py-2.5 border-b border-amber-200 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-950/30 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="font-medium text-amber-900 dark:text-amber-200">
+                  {visibleSelectedRetryIds.length} entrega(s) com falha selecionada(s) (máx.{' '}
+                  {MAX_BULK_WEBHOOK_RETRIES} por lote)
+                </span>
+                <button
+                  type="button"
+                  disabled={bulkBusy}
+                  onClick={() =>
+                    setPendingConfirm({ kind: 'bulk_retry', deliveryIds: visibleSelectedRetryIds })
+                  }
+                  className="inline-flex items-center gap-1.5 px-3 py-1 font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-md cursor-pointer disabled:opacity-60"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  Reenviar selecionadas
+                </button>
+              </div>
+            )}
+
             {filteredDeliveries.length === 0 ? (
-              <div className="p-8 text-center text-xs text-slate-500">
+              <div className="p-8 text-center text-xs text-slate-500 dark:text-slate-400">
                 {deliveries.length === 0
                   ? 'Nenhum evento disparado ainda. Clique em "Testar envio" em um endpoint para registrar o primeiro disparo.'
                   : 'Nenhum disparo encontrado para os filtros aplicados.'}
@@ -809,7 +1205,7 @@ export function TenantWebhooksView({
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse">
                   <thead>
-                    <tr className="border-b border-slate-200 bg-slate-50/70 text-[11px] font-semibold text-slate-600">
+                    <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/60 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
                       <th className="py-2.5 px-4">Evento</th>
                       <th className="py-2.5 px-4">Destino</th>
                       <th className="py-2.5 px-4">Resultado</th>
@@ -818,19 +1214,35 @@ export function TenantWebhooksView({
                       <th className="py-2.5 px-4 text-right">Ações</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-200 text-xs">
+                  <tbody className="divide-y divide-slate-200 dark:divide-slate-800 text-xs">
                     {filteredDeliveries.map((d) => {
                       const isExpanded = expandedDeliveryId === d.id;
                       const isRetrying = retryingDeliveryId === d.id;
                       const webhookExists = webhooks.some((w) => w.id === d.webhookId);
+                      const canBulkRetry = Boolean(onBulkRetryDeliveries) && d.status === 'failed' && webhookExists;
+                      const retryChecked = selectedRetryIds.includes(d.id);
+                      const retryLimitReached =
+                        !retryChecked && selectedRetryIds.length >= MAX_BULK_WEBHOOK_RETRIES;
                       return (
                         <Fragment key={d.id}>
-                          <tr className="hover:bg-slate-50/70 transition-colors">
+                          <tr className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors">
                             <td className="py-3 px-4">
-                              <span className="font-mono font-medium text-slate-900">
-                                {d.event}
-                              </span>
-                              <span className="block text-[11px] text-slate-500">
+                              <div className="flex items-start gap-2">
+                                {canBulkRetry && (
+                                  <input
+                                    type="checkbox"
+                                    checked={retryChecked}
+                                    disabled={retryLimitReached}
+                                    onChange={() => toggleSelectRetry(d.id)}
+                                    aria-label={`Selecionar entrega ${d.id} para reenvio`}
+                                    className="mt-0.5 w-3.5 h-3.5 rounded border-slate-300 dark:border-slate-600 text-emerald-700 focus:ring-emerald-600 shrink-0 disabled:opacity-40"
+                                  />
+                                )}
+                                <div className="min-w-0">
+                                  <span className="font-mono font-medium text-slate-900 dark:text-slate-100">
+                                    {d.event}
+                                  </span>
+                                  <span className="block text-[11px] text-slate-500 dark:text-slate-400">
                                 {WEBHOOK_EVENT_MAP[d.event as WebhookEventType]?.label ??
                                   'Evento personalizado'}{' '}
                                 ·{' '}
@@ -841,13 +1253,15 @@ export function TenantWebhooksView({
                                     : d.triggeredBy === 'manual'
                                       ? 'Manual'
                                       : 'Automático'}
-                              </span>
+                                  </span>
+                                </div>
+                              </div>
                             </td>
                             <td className="py-3 px-4 max-w-[240px]">
-                              <span className="font-medium text-slate-800 block truncate">
+                              <span className="font-medium text-slate-800 dark:text-slate-200 block truncate">
                                 {d.webhookName}
                               </span>
-                              <span className="text-[11px] font-mono text-slate-500 block truncate">
+                              <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400 block truncate">
                                 {d.targetUrl}
                               </span>
                             </td>
@@ -867,10 +1281,10 @@ export function TenantWebhooksView({
                                 {d.responsePreview}
                               </span>
                             </td>
-                            <td className="py-3 px-4 text-right font-mono tabular-nums text-slate-700 whitespace-nowrap">
+                            <td className="py-3 px-4 text-right font-mono tabular-nums text-slate-700 dark:text-slate-300 whitespace-nowrap">
                               {d.latencyMs} ms
                             </td>
-                            <td className="py-3 px-4 text-right font-mono tabular-nums text-slate-500 whitespace-nowrap">
+                            <td className="py-3 px-4 text-right font-mono tabular-nums text-slate-500 dark:text-slate-400 whitespace-nowrap">
                               {formatTimeBR(d.occurredAt)}
                             </td>
                             <td className="py-3 px-4 text-right whitespace-nowrap">
@@ -881,7 +1295,7 @@ export function TenantWebhooksView({
                                   onClick={() =>
                                     setExpandedDeliveryId(isExpanded ? null : d.id)
                                   }
-                                  className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded cursor-pointer"
+                                  className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded cursor-pointer"
                                 >
                                   {isExpanded ? (
                                     <ChevronUp className="w-3 h-3" />
@@ -896,7 +1310,7 @@ export function TenantWebhooksView({
                                     disabled={isRetrying}
                                     aria-label={`Reenviar disparo ${d.id}`}
                                     onClick={() => void handleRetry(d)}
-                                    className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-emerald-800 bg-emerald-50 hover:bg-emerald-100 rounded cursor-pointer"
+                                    className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-emerald-800 dark:text-emerald-200 bg-emerald-50 dark:bg-emerald-950/50 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 rounded cursor-pointer"
                                   >
                                     <RefreshCw className="w-3 h-3" />
                                     {isRetrying ? 'Reenviando...' : 'Reenviar'}
@@ -906,11 +1320,11 @@ export function TenantWebhooksView({
                             </td>
                           </tr>
                           {isExpanded && (
-                            <tr className="bg-slate-50/90">
+                            <tr className="bg-slate-50/90 dark:bg-slate-800/50">
                               <td colSpan={6} className="p-4 space-y-3">
                                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                                   <div className="space-y-1">
-                                    <p className="text-[11px] font-semibold text-slate-700">
+                                    <p className="text-[11px] font-semibold text-slate-700 dark:text-slate-200">
                                       Payload enviado (JSON)
                                     </p>
                                     <pre className="p-3 bg-slate-900 text-slate-100 rounded-md text-[11px] font-mono overflow-x-auto max-h-56 leading-relaxed">
@@ -918,10 +1332,10 @@ export function TenantWebhooksView({
                                     </pre>
                                   </div>
                                   <div className="space-y-1">
-                                    <p className="text-[11px] font-semibold text-slate-700">
+                                    <p className="text-[11px] font-semibold text-slate-700 dark:text-slate-200">
                                       Resposta do servidor externo
                                     </p>
-                                    <div className="p-3 bg-white border border-slate-200 rounded-md text-xs font-mono text-slate-700 whitespace-pre-wrap break-words">
+                                    <div className="p-3 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md text-xs font-mono text-slate-700 dark:text-slate-200 whitespace-pre-wrap break-words">
                                       {d.responsePreview || 'Sem corpo de resposta.'}
                                     </div>
                                   </div>

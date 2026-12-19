@@ -406,6 +406,19 @@ import {
   validateSafeHttpsUrl,
 } from './shared/opsHardening.js';
 import {
+  isValidTrainingDecisionStatus,
+  sanitizeStudioText,
+  validateBulkStudioIds,
+  validateTrainingQaCreateInput,
+  type BulkToggleDeleteAction,
+  type BulkTrainingAction,
+} from './shared/studioHardening.js';
+import {
+  BULK_INTEGRATION_ACTIONS,
+  validateBulkIntegrationIds,
+  validateBulkWebhookRetryIds,
+} from './shared/integrationsHardening.js';
+import {
   PLAN_SPECS,
   calculateFleetTelemetrySummary,
   evaluateLicenseStatus,
@@ -468,6 +481,9 @@ import {
   addTenantMascotCommand,
   addTenantObjection,
   addTenantTextOrPresetMaterial,
+  bulkUpdateTenantMascotCommands,
+  bulkUpdateTenantMaterials,
+  bulkUpdateTenantObjections,
   clearTenantSparringHistory,
   deleteTenantMascotCommand,
   deleteTenantMaterial,
@@ -3020,6 +3036,24 @@ export async function createApp() {
     res.json(deleteTenantMascotCommand(active.id, String(req.params.id || '')));
   });
 
+  app.post('/api/mascot-brain/commands/bulk', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'mascot_commands_bulk', 20, 60_000)) {
+      res.status(429).json({ error: 'Muitas ações em lote em sequência. Aguarde alguns segundos.' });
+      return;
+    }
+    const validation = validateBulkStudioIds(
+      (req.body ?? {}) as Record<string, unknown>,
+      new Set<BulkToggleDeleteAction>(['enable', 'disable', 'delete']),
+      'ordens',
+    );
+    if (!validation.ok) {
+      res.status(400).json({ error: validation.error });
+      return;
+    }
+    const active = getActiveTenant();
+    res.json(bulkUpdateTenantMascotCommands(active.id, validation.value.ids, validation.value.action));
+  });
+
   app.post('/api/mascot-brain/materials/text', (req: Request, res: Response) => {
     try {
       const active = getActiveTenant();
@@ -3042,6 +3076,10 @@ export async function createApp() {
   });
 
   app.post('/api/mascot-brain/materials/file', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'mascot_upload_file', 15, 60_000)) {
+      res.status(429).json({ error: 'Muitos uploads em sequência. Aguarde alguns segundos.' });
+      return;
+    }
     try {
       const active = getActiveTenant();
       const body = (req.body ?? {}) as Record<string, unknown>;
@@ -3063,6 +3101,10 @@ export async function createApp() {
   });
 
   app.post('/api/mascot-brain/materials/url', async (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'mascot_ingest_url', 10, 60_000)) {
+      res.status(429).json({ error: 'Muitas leituras de site em sequência. Aguarde alguns segundos.' });
+      return;
+    }
     try {
       const active = getActiveTenant();
       const body = (req.body ?? {}) as Record<string, unknown>;
@@ -3096,6 +3138,24 @@ export async function createApp() {
   app.delete('/api/mascot-brain/materials/:id', (req: Request, res: Response) => {
     const active = getActiveTenant();
     res.json(deleteTenantMaterial(active.id, String(req.params.id || '')));
+  });
+
+  app.post('/api/mascot-brain/materials/bulk', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'mascot_materials_bulk', 20, 60_000)) {
+      res.status(429).json({ error: 'Muitas ações em lote em sequência. Aguarde alguns segundos.' });
+      return;
+    }
+    const validation = validateBulkStudioIds(
+      (req.body ?? {}) as Record<string, unknown>,
+      new Set<BulkToggleDeleteAction>(['enable', 'disable', 'delete']),
+      'materiais',
+    );
+    if (!validation.ok) {
+      res.status(400).json({ error: validation.error });
+      return;
+    }
+    const active = getActiveTenant();
+    res.json(bulkUpdateTenantMaterials(active.id, validation.value.ids, validation.value.action));
   });
 
   app.post('/api/mascot-brain/objections', (req: Request, res: Response) => {
@@ -3137,15 +3197,37 @@ export async function createApp() {
     res.json(deleteTenantObjection(active.id, String(req.params.id || '')));
   });
 
+  app.post('/api/mascot-brain/objections/bulk', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'mascot_objections_bulk', 20, 60_000)) {
+      res.status(429).json({ error: 'Muitas ações em lote em sequência. Aguarde alguns segundos.' });
+      return;
+    }
+    const validation = validateBulkStudioIds(
+      (req.body ?? {}) as Record<string, unknown>,
+      new Set<BulkToggleDeleteAction>(['enable', 'disable', 'delete']),
+      'objeções',
+    );
+    if (!validation.ok) {
+      res.status(400).json({ error: validation.error });
+      return;
+    }
+    const active = getActiveTenant();
+    res.json(bulkUpdateTenantObjections(active.id, validation.value.ids, validation.value.action));
+  });
+
   app.delete('/api/mascot-brain/sparring', (_req: Request, res: Response) => {
     const active = getActiveTenant();
     res.json(clearTenantSparringHistory(active.id));
   });
 
   app.post('/api/mascot-brain/sparring', async (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'mascot_sparring_test', 25, 60_000)) {
+      res.status(429).json({ error: 'Muitos testes na arena em sequência. Aguarde alguns segundos.' });
+      return;
+    }
     const active = getActiveTenant();
     const body = (req.body ?? {}) as Record<string, unknown>;
-    const buyerMessage = String(body.buyerMessage ?? '').trim().slice(0, 800);
+    const buyerMessage = sanitizeStudioText(body.buyerMessage, 800);
     if (buyerMessage.length < 2) {
       res.status(400).json({ error: 'Escreva a mensagem do lead para testar o seu mascote.' });
       return;
@@ -5263,6 +5345,10 @@ export async function createApp() {
   app.post('/api/tenants/:id/ai-keys', (req: Request, res: Response) => {
     const tenantId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
     if (!assertTenantAccess(req, res, tenantId)) return;
+    if (!checkOpsRateLimit(req, 'ai_keys_write', 30, 60_000)) {
+      res.status(429).json({ error: 'Muitas alterações em chaves de API. Aguarde um instante.' });
+      return;
+    }
     const body = req.body as Record<string, unknown>;
     const validation = validateNewAiKeyInput({
       providerId: typeof body.providerId === 'string' ? body.providerId : '',
@@ -5291,9 +5377,52 @@ export async function createApp() {
     });
   });
 
+  app.post('/api/tenants/:id/ai-keys/bulk', (req: Request, res: Response) => {
+    const tenantId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    if (!assertTenantAccess(req, res, tenantId)) return;
+    if (!checkOpsRateLimit(req, 'ai_keys_bulk', 20, 60_000)) {
+      res.status(429).json({ error: 'Muitas ações em lote em chaves de API. Aguarde um instante.' });
+      return;
+    }
+    const validation = validateBulkIntegrationIds(
+      (req.body ?? {}) as Record<string, unknown>,
+      BULK_INTEGRATION_ACTIONS,
+      'chaves de API',
+    );
+    if (!validation.ok) {
+      res.status(400).json({ error: validation.error });
+      return;
+    }
+    const safeTenantId = tenantId ?? '';
+    let affectedCount = 0;
+    const missingIds: string[] = [];
+    for (const keyId of validation.value.ids) {
+      if (validation.value.action === 'delete') {
+        if (deleteTenantAiKey(safeTenantId, keyId)) affectedCount += 1;
+        else missingIds.push(keyId);
+      } else {
+        const updated = updateTenantAiKey(safeTenantId, keyId, {
+          enabled: validation.value.action === 'enable',
+        });
+        if (updated) affectedCount += 1;
+        else missingIds.push(keyId);
+      }
+    }
+    res.json({
+      action: validation.value.action,
+      affectedCount,
+      missingIds,
+      state: buildStatePayload({ isSuperAdmin: Boolean(req.authUser?.isSuperAdmin) }),
+    });
+  });
+
   app.patch('/api/tenants/:id/ai-keys/:keyId', (req: Request, res: Response) => {
     const tenantId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
     if (!assertTenantAccess(req, res, tenantId)) return;
+    if (!checkOpsRateLimit(req, 'ai_keys_write', 30, 60_000)) {
+      res.status(429).json({ error: 'Muitas alterações em chaves de API. Aguarde um instante.' });
+      return;
+    }
     const keyId = Array.isArray(req.params.keyId) ? req.params.keyId[0] : req.params.keyId;
     const body = req.body as Record<string, unknown>;
 
@@ -5346,6 +5475,10 @@ export async function createApp() {
   app.delete('/api/tenants/:id/ai-keys/:keyId', (req: Request, res: Response) => {
     const tenantId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
     if (!assertTenantAccess(req, res, tenantId)) return;
+    if (!checkOpsRateLimit(req, 'ai_keys_write', 30, 60_000)) {
+      res.status(429).json({ error: 'Muitas alterações em chaves de API. Aguarde um instante.' });
+      return;
+    }
     const keyId = Array.isArray(req.params.keyId) ? req.params.keyId[0] : req.params.keyId;
     const deleted = deleteTenantAiKey(tenantId ?? '', keyId ?? '');
     if (!deleted) {
@@ -5361,6 +5494,10 @@ export async function createApp() {
   app.post('/api/tenants/:id/ai-keys/:keyId/test', async (req: Request, res: Response) => {
     const tenantId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
     if (!assertTenantAccess(req, res, tenantId)) return;
+    if (!checkOpsRateLimit(req, 'ai_keys_test', 20, 60_000)) {
+      res.status(429).json({ error: 'Muitos testes de chave em seguida. Aguarde um instante.' });
+      return;
+    }
     const keyId = Array.isArray(req.params.keyId) ? req.params.keyId[0] : req.params.keyId;
     const keyMeta = getTenantAiKeys(tenantId ?? '').find((k) => k.id === keyId);
     if (!keyMeta) {
@@ -5385,6 +5522,10 @@ export async function createApp() {
   app.post('/api/tenants/:id/webhooks', (req: Request, res: Response) => {
     const tenantId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
     if (!assertTenantAccess(req, res, tenantId)) return;
+    if (!checkOpsRateLimit(req, 'webhooks_write', 30, 60_000)) {
+      res.status(429).json({ error: 'Muitas alterações em webhooks. Aguarde um instante.' });
+      return;
+    }
     const body = req.body as Record<string, unknown>;
     const validation = validateNewWebhookInput({
       name: body.name,
@@ -5415,9 +5556,112 @@ export async function createApp() {
     });
   });
 
+  app.post('/api/tenants/:id/webhooks/bulk', (req: Request, res: Response) => {
+    const tenantId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    if (!assertTenantAccess(req, res, tenantId)) return;
+    if (!checkOpsRateLimit(req, 'webhooks_bulk', 20, 60_000)) {
+      res.status(429).json({ error: 'Muitas ações em lote em webhooks. Aguarde um instante.' });
+      return;
+    }
+    const validation = validateBulkIntegrationIds(
+      (req.body ?? {}) as Record<string, unknown>,
+      BULK_INTEGRATION_ACTIONS,
+      'webhooks',
+    );
+    if (!validation.ok) {
+      res.status(400).json({ error: validation.error });
+      return;
+    }
+    const safeTenantId = tenantId ?? '';
+    let affectedCount = 0;
+    const missingIds: string[] = [];
+    for (const webhookId of validation.value.ids) {
+      if (validation.value.action === 'delete') {
+        if (deleteTenantWebhook(safeTenantId, webhookId)) affectedCount += 1;
+        else missingIds.push(webhookId);
+      } else {
+        const updated = updateTenantWebhook(safeTenantId, webhookId, {
+          enabled: validation.value.action === 'enable',
+        });
+        if (updated) affectedCount += 1;
+        else missingIds.push(webhookId);
+      }
+    }
+    res.json({
+      action: validation.value.action,
+      affectedCount,
+      missingIds,
+      state: buildStatePayload({ isSuperAdmin: Boolean(req.authUser?.isSuperAdmin) }),
+    });
+  });
+
+  app.post('/api/tenants/:id/webhooks/deliveries/bulk-retry', async (req: Request, res: Response) => {
+    const tenantId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    if (!assertTenantAccess(req, res, tenantId)) return;
+    if (!checkOpsRateLimit(req, 'webhooks_bulk_retry', 8, 60_000)) {
+      res.status(429).json({ error: 'Limite de reenvios em lote atingido. Aguarde um minuto.' });
+      return;
+    }
+    const tenant = store.tenants.find((t) => t.id === tenantId);
+    if (!tenant) {
+      res.status(404).json({ error: 'Tenant não encontrado.' });
+      return;
+    }
+    const validation = validateBulkWebhookRetryIds((req.body ?? {}) as Record<string, unknown>);
+    if (!validation.ok) {
+      res.status(400).json({ error: validation.error });
+      return;
+    }
+    const webhooks = getTenantWebhooks(tenant.id);
+    const deliveriesLog = getTenantWebhookDeliveries(tenant.id);
+    const newDeliveries = [];
+    let deliveredCount = 0;
+    let failedCount = 0;
+    let skippedCount = 0;
+    for (const deliveryId of validation.value.deliveryIds) {
+      const previous = deliveriesLog.find((d) => d.id === deliveryId);
+      const webhook = previous ? webhooks.find((w) => w.id === previous.webhookId) : undefined;
+      if (!previous || !webhook || previous.status !== 'failed') {
+        skippedCount += 1;
+        continue;
+      }
+      let data: Record<string, unknown> = { retriedFromDeliveryId: previous.id };
+      try {
+        const parsed = JSON.parse(previous.payloadPreview) as { data?: Record<string, unknown> };
+        if (parsed?.data && typeof parsed.data === 'object') {
+          data = { ...parsed.data, retriedFromDeliveryId: previous.id };
+        }
+      } catch {
+        // fallback to minimal retry payload
+      }
+      const retried = await dispatchWebhookToEndpoint(
+        tenant,
+        webhook,
+        previous.event,
+        data,
+        'retry',
+      );
+      newDeliveries.push(retried);
+      if (retried.status === 'delivered') deliveredCount += 1;
+      else failedCount += 1;
+    }
+    res.json({
+      retriedCount: newDeliveries.length,
+      deliveredCount,
+      failedCount,
+      skippedCount,
+      deliveries: newDeliveries,
+      state: buildStatePayload({ isSuperAdmin: Boolean(req.authUser?.isSuperAdmin) }),
+    });
+  });
+
   app.patch('/api/tenants/:id/webhooks/:webhookId', (req: Request, res: Response) => {
     const tenantId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
     if (!assertTenantAccess(req, res, tenantId)) return;
+    if (!checkOpsRateLimit(req, 'webhooks_write', 30, 60_000)) {
+      res.status(429).json({ error: 'Muitas alterações em webhooks. Aguarde um instante.' });
+      return;
+    }
     const webhookId = Array.isArray(req.params.webhookId)
       ? req.params.webhookId[0]
       : req.params.webhookId;
@@ -5504,6 +5748,10 @@ export async function createApp() {
   app.delete('/api/tenants/:id/webhooks/:webhookId', (req: Request, res: Response) => {
     const tenantId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
     if (!assertTenantAccess(req, res, tenantId)) return;
+    if (!checkOpsRateLimit(req, 'webhooks_write', 30, 60_000)) {
+      res.status(429).json({ error: 'Muitas alterações em webhooks. Aguarde um instante.' });
+      return;
+    }
     const webhookId = Array.isArray(req.params.webhookId)
       ? req.params.webhookId[0]
       : req.params.webhookId;
@@ -5521,6 +5769,10 @@ export async function createApp() {
   app.post('/api/tenants/:id/webhooks/dispatch', async (req: Request, res: Response) => {
     const tenantId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
     if (!assertTenantAccess(req, res, tenantId)) return;
+    if (!checkOpsRateLimit(req, 'webhooks_dispatch', 20, 60_000)) {
+      res.status(429).json({ error: 'Muitos disparos manuais de webhook. Aguarde um instante.' });
+      return;
+    }
 
     const tenant = store.tenants.find((t) => t.id === tenantId);
     if (!tenant) {
@@ -5572,6 +5824,10 @@ export async function createApp() {
     async (req: Request, res: Response) => {
       const tenantId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
       if (!assertTenantAccess(req, res, tenantId)) return;
+      if (!checkOpsRateLimit(req, 'webhooks_dispatch', 20, 60_000)) {
+        res.status(429).json({ error: 'Muitos disparos manuais de webhook. Aguarde um instante.' });
+        return;
+      }
       const webhookId = Array.isArray(req.params.webhookId)
         ? req.params.webhookId[0]
         : req.params.webhookId;
@@ -5617,6 +5873,10 @@ export async function createApp() {
   app.post('/api/tenants/:id/webhooks/:webhookId/test', async (req: Request, res: Response) => {
     const tenantId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
     if (!assertTenantAccess(req, res, tenantId)) return;
+    if (!checkOpsRateLimit(req, 'webhooks_test', 20, 60_000)) {
+      res.status(429).json({ error: 'Muitos testes de webhook em seguida. Aguarde um instante.' });
+      return;
+    }
     const webhookId = Array.isArray(req.params.webhookId)
       ? req.params.webhookId[0]
       : req.params.webhookId;
@@ -5661,6 +5921,10 @@ export async function createApp() {
     async (req: Request, res: Response) => {
       const tenantId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
       if (!assertTenantAccess(req, res, tenantId)) return;
+      if (!checkOpsRateLimit(req, 'webhooks_retry', 20, 60_000)) {
+        res.status(429).json({ error: 'Muitos reenvios de webhook em seguida. Aguarde um instante.' });
+        return;
+      }
       const webhookId = Array.isArray(req.params.webhookId)
         ? req.params.webhookId[0]
         : req.params.webhookId;
@@ -6804,17 +7068,18 @@ export async function createApp() {
     if (Array.isArray(body.customMessageTemplates)) {
       const activeTenant = getActiveTenant();
       const validatedTemplates: WhatsAppMessageTemplate[] = [];
+      const seenTemplateIds = new Set<string>();
       for (const item of body.customMessageTemplates.slice(0, 60)) {
         const check = validateCustomTemplateInput({
-          title: typeof item?.title === 'string' ? item.title : '',
+          title: sanitizeStudioText(item?.title, 100),
           nicheId: item?.nicheId ?? activeTenant.nicheId,
           audience: item?.audience ?? activeTenant.nicheId,
           category: item?.category,
-          body: typeof item?.body === 'string' ? item.body : '',
-          timingHint: typeof item?.timingHint === 'string' ? item.timingHint : undefined,
+          body: sanitizeStudioText(item?.body, 2000),
+          timingHint: typeof item?.timingHint === 'string' ? sanitizeStudioText(item.timingHint, 120) : undefined,
           recommendedUse:
-            typeof item?.recommendedUse === 'string' ? item.recommendedUse : undefined,
-          ethicsNote: typeof item?.ethicsNote === 'string' ? item.ethicsNote : undefined,
+            typeof item?.recommendedUse === 'string' ? sanitizeStudioText(item.recommendedUse, 200) : undefined,
+          ethicsNote: typeof item?.ethicsNote === 'string' ? sanitizeStudioText(item.ethicsNote, 120) : undefined,
           variables: Array.isArray(item?.variables) ? item.variables : undefined,
           aiGenerated: Boolean(item?.aiGenerated),
         });
@@ -6822,20 +7087,18 @@ export async function createApp() {
           res.status(400).json({ error: check.error });
           return;
         }
+        let templateId = sanitizeStudioText(item?.id, 80);
+        if (!templateId || seenTemplateIds.has(templateId)) {
+          templateId = `tpl-custom-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`;
+        }
+        seenTemplateIds.add(templateId);
         validatedTemplates.push({
           ...check.template,
-          id:
-            typeof item?.id === 'string' && item.id.trim()
-              ? item.id.trim().slice(0, 80)
-              : `tpl-custom-${Date.now()}-${validatedTemplates.length}`,
+          id: templateId,
           ethicsNote:
-            typeof item?.ethicsNote === 'string' && item.ethicsNote.trim()
-              ? item.ethicsNote.trim().slice(0, 120)
-              : check.template.ethicsNote,
+            sanitizeStudioText(item?.ethicsNote, 120) || check.template.ethicsNote,
           recommendedUse:
-            typeof item?.recommendedUse === 'string' && item.recommendedUse.trim()
-              ? item.recommendedUse.trim().slice(0, 200)
-              : check.template.recommendedUse,
+            sanitizeStudioText(item?.recommendedUse, 200) || check.template.recommendedUse,
           isCustom: true,
           aiGenerated: Boolean(item?.aiGenerated),
         });
@@ -6844,7 +7107,7 @@ export async function createApp() {
     }
 
     if (typeof body.systemPrompt === 'string' && body.systemPrompt.trim()) {
-      store.settings.systemPrompt = body.systemPrompt.trim().slice(0, 4000);
+      store.settings.systemPrompt = sanitizeStudioText(body.systemPrompt, 4000);
     }
 
     const updated = updateTenantPlatformConfig(store.activeTenantId, patch);
@@ -6855,13 +7118,17 @@ export async function createApp() {
   });
 
   app.post('/api/templates/ai-generate', async (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'templates_ai_generate', 20, 60_000)) {
+      res.status(429).json({ error: 'Muitas gerações de modelo em sequência. Aguarde alguns segundos.' });
+      return;
+    }
     const body = req.body as {
       brief?: string;
       tone?: string;
       category?: string;
     };
-    const brief = typeof body.brief === 'string' ? body.brief.trim() : '';
-    if (brief.length < 5 || brief.length > 600) {
+    const brief = sanitizeStudioText(body.brief, 600);
+    if (brief.length < 5) {
       res.status(400).json({
         error: 'Descreva a ideia do modelo com pelo menos 5 caracteres (máx. 600).',
       });
@@ -6922,22 +7189,20 @@ export async function createApp() {
   });
 
   app.post('/api/platform/training', (req: Request, res: Response) => {
-    const body = req.body as {
-      question?: string;
-      suggestedAnswer?: string;
-      category?: string;
-    };
-    const question = String(body.question ?? '').trim();
-    const suggestedAnswer = String(body.suggestedAnswer ?? '').trim();
-    if (question.length < 4 || suggestedAnswer.length < 4) {
-      res.status(400).json({ error: 'Informe pergunta e resposta com pelo menos 4 caracteres.' });
+    if (!checkOpsRateLimit(req, 'training_create', 30, 60_000)) {
+      res.status(429).json({ error: 'Muitos cadastros de treino em sequência. Aguarde alguns segundos.' });
+      return;
+    }
+    const validation = validateTrainingQaCreateInput((req.body ?? {}) as Record<string, unknown>);
+    if (!validation.ok) {
+      res.status(400).json({ error: validation.error });
       return;
     }
     const updated = addOrUpdateTrainingQa(store.activeTenantId, {
-      id: `qa-${Date.now()}-${Math.floor(Math.random() * 999)}`,
-      question: question.slice(0, 240),
-      suggestedAnswer: suggestedAnswer.slice(0, 800),
-      category: String(body.category ?? 'Geral').trim().slice(0, 40) || 'Geral',
+      id: `qa-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
+      question: validation.value.question,
+      suggestedAnswer: validation.value.suggestedAnswer,
+      category: validation.value.category,
       confidence: 100,
       status: 'approved',
       createdAt: new Date().toISOString(),
@@ -6948,29 +7213,72 @@ export async function createApp() {
     });
   });
 
+  app.post('/api/platform/training/bulk', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'training_bulk', 20, 60_000)) {
+      res.status(429).json({ error: 'Muitas ações em lote em sequência. Aguarde alguns segundos.' });
+      return;
+    }
+    const validation = validateBulkStudioIds(
+      (req.body ?? {}) as Record<string, unknown>,
+      new Set<BulkTrainingAction>(['approve', 'dismiss', 'pending', 'delete']),
+      'itens de treino',
+    );
+    if (!validation.ok) {
+      res.status(400).json({ error: validation.error });
+      return;
+    }
+    const cfg = getTenantPlatformConfig(store.activeTenantId);
+    const idSet = new Set(validation.value.ids);
+    const nowIso = new Date().toISOString();
+    let affectedCount = 0;
+    let nextItems = cfg.trainingItems;
+    if (validation.value.action === 'delete') {
+      nextItems = cfg.trainingItems.filter((item) => !idSet.has(item.id));
+      affectedCount = cfg.trainingItems.length - nextItems.length;
+    } else {
+      const nextStatus =
+        validation.value.action === 'approve'
+          ? 'approved'
+          : validation.value.action === 'dismiss'
+            ? 'dismissed'
+            : 'pending';
+      nextItems = cfg.trainingItems.map((item) => {
+        if (!idSet.has(item.id) || item.status === nextStatus) return item;
+        affectedCount += 1;
+        return { ...item, status: nextStatus, updatedAt: nowIso };
+      });
+    }
+    const updated =
+      affectedCount > 0
+        ? updateTenantPlatformConfig(store.activeTenantId, { trainingItems: nextItems })
+        : cfg;
+    res.json({
+      affectedCount,
+      platformConfig: updated,
+      state: buildStatePayload({ isSuperAdmin: req.authUser?.isSuperAdmin }),
+    });
+  });
+
   app.post('/api/platform/training/:id/decision', (req: Request, res: Response) => {
     const { id } = req.params;
-    const body = req.body as {
-      status?: 'approved' | 'dismissed' | 'pending';
-      suggestedAnswer?: string;
-    };
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    if (!isValidTrainingDecisionStatus(body.status)) {
+      res.status(400).json({
+        error: 'Status inválido. Use approved, dismissed ou pending.',
+      });
+      return;
+    }
     const cfg = getTenantPlatformConfig(store.activeTenantId);
     const existing = cfg.trainingItems.find((item) => item.id === id);
     if (!existing) {
       res.status(404).json({ error: 'Item de treino não encontrado.' });
       return;
     }
-    const nextStatus =
-      body.status === 'approved' || body.status === 'dismissed' || body.status === 'pending'
-        ? body.status
-        : 'approved';
+    const cleanAnswer = sanitizeStudioText(body.suggestedAnswer, 800);
     const updated = addOrUpdateTrainingQa(store.activeTenantId, {
       ...existing,
-      status: nextStatus,
-      suggestedAnswer:
-        typeof body.suggestedAnswer === 'string' && body.suggestedAnswer.trim().length >= 3
-          ? body.suggestedAnswer.trim().slice(0, 800)
-          : existing.suggestedAnswer,
+      status: body.status,
+      suggestedAnswer: cleanAnswer.length >= 3 ? cleanAnswer : existing.suggestedAnswer,
       updatedAt: new Date().toISOString(),
     });
     res.json({
@@ -7316,6 +7624,10 @@ export async function createApp() {
   });
 
   app.post('/api/platform/team/auto-generate', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'team_auto_generate', 10, 60_000)) {
+      res.status(429).json({ error: 'Muitas recriações de equipe em sequência. Aguarde alguns segundos.' });
+      return;
+    }
     const activeTenant = getActiveTenant();
     const activeNiche = getActiveNiche();
     const generatedTeam = buildDefaultAgentTeamForNiche(activeNiche, activeTenant.companyName);

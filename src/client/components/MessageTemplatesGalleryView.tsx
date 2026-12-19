@@ -6,6 +6,7 @@ import {
   CheckCheck,
   Clock,
   Copy,
+  Download,
   FileText,
   Layers,
   Loader2,
@@ -37,6 +38,7 @@ import {
   type TemplateTone,
   type WhatsAppMessageTemplate,
 } from '../../shared/messageTemplates';
+import { exportTemplatesToCsv } from '../../shared/studioHardening';
 
 interface MessageTemplatesGalleryViewProps {
   activeNiche: Pick<NichePreset, 'id' | 'name' | 'sector' | 'tagline'>;
@@ -94,8 +96,12 @@ export function MessageTemplatesGalleryView({
   onOpenLeadConversation,
 }: MessageTemplatesGalleryViewProps) {
   const [categoryFilter, setCategoryFilter] = useState<TemplateCategory | 'todas'>('todas');
-  const [sourceFilter, setSourceFilter] = useState<'todos' | 'custom'>('todos');
+  const [sourceFilter, setSourceFilter] = useState<'todos' | 'custom' | 'ai'>('todos');
   const [search, setSearch] = useState('');
+  const [selectedCustomIds, setSelectedCustomIds] = useState<string[]>([]);
+  const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [selectedTemplateId, setSelectedTemplateId] = useState<string>('');
   const [selectedLeadId, setSelectedLeadId] = useState<string>(leads[0]?.id ?? '');
   const [variableValues, setVariableValues] = useState<Record<string, string>>({});
@@ -142,6 +148,11 @@ export function MessageTemplatesGalleryView({
   );
   const builtInCount = tenantTemplates.length - tenantCustomTemplates.length;
 
+  const tenantAiTemplates = useMemo(
+    () => tenantCustomTemplates.filter((t) => t.aiGenerated),
+    [tenantCustomTemplates],
+  );
+
   const availableCategories = useMemo(() => {
     const present = new Set(tenantTemplates.map((t) => t.category));
     return nicheCategories.filter((cat) => present.has(cat));
@@ -151,21 +162,22 @@ export function MessageTemplatesGalleryView({
     const counts: Partial<Record<TemplateCategory, number>> = {};
     for (const tpl of tenantTemplates) {
       if (sourceFilter === 'custom' && !tpl.isCustom) continue;
+      if (sourceFilter === 'ai' && !tpl.aiGenerated) continue;
       counts[tpl.category] = (counts[tpl.category] ?? 0) + 1;
     }
     return counts;
   }, [tenantTemplates, sourceFilter]);
 
-  const filteredTemplates = useMemo(
-    () =>
-      filterTemplateGallery(tenantTemplates, {
-        nicheId: activeNiche.id,
-        category: categoryFilter,
-        search,
-        onlyCustom: sourceFilter === 'custom',
-      }),
-    [tenantTemplates, activeNiche.id, categoryFilter, search, sourceFilter],
-  );
+  const filteredTemplates = useMemo(() => {
+    const base = filterTemplateGallery(tenantTemplates, {
+      nicheId: activeNiche.id,
+      category: categoryFilter,
+      search,
+      onlyCustom: sourceFilter === 'custom' || sourceFilter === 'ai',
+    });
+    if (sourceFilter === 'ai') return base.filter((t) => t.aiGenerated);
+    return base;
+  }, [tenantTemplates, activeNiche.id, categoryFilter, search, sourceFilter]);
 
   const selectedTemplate = useMemo(
     () =>
@@ -363,12 +375,69 @@ export function MessageTemplatesGalleryView({
   };
 
   const handleDeleteCustomTemplate = async (templateId: string) => {
-    const next = customTemplates.filter((t) => t.id !== templateId);
-    await onSaveCustomTemplates(next);
-    if (selectedTemplateId === templateId) {
-      const fallback = tenantTemplates.find((t) => t.id !== templateId);
-      setSelectedTemplateId(fallback?.id ?? '');
+    try {
+      const next = customTemplates.filter((t) => t.id !== templateId);
+      await onSaveCustomTemplates(next);
+      setConfirmDeleteId(null);
+      setSelectedCustomIds((prev) => prev.filter((id) => id !== templateId));
+      if (selectedTemplateId === templateId) {
+        const fallback = tenantTemplates.find((t) => t.id !== templateId);
+        setSelectedTemplateId(fallback?.id ?? '');
+      }
+      setFeedback({ type: 'success', text: 'Modelo personalizado removido.' });
+    } catch (err) {
+      setFeedback({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Não foi possível excluir o modelo.',
+      });
     }
+  };
+
+  const handleBulkDeleteCustom = async () => {
+    if (selectedCustomIds.length === 0) return;
+    setBulkBusy(true);
+    try {
+      const idSet = new Set(selectedCustomIds);
+      const next = customTemplates.filter((t) => !idSet.has(t.id));
+      await onSaveCustomTemplates(next);
+      const removedCount = customTemplates.length - next.length;
+      setSelectedCustomIds([]);
+      setConfirmBulkDelete(false);
+      if (idSet.has(selectedTemplateId)) {
+        const fallback = tenantTemplates.find((t) => !idSet.has(t.id));
+        setSelectedTemplateId(fallback?.id ?? '');
+      }
+      setFeedback({
+        type: 'success',
+        text: `${removedCount} modelo${removedCount === 1 ? '' : 's'} personalizado${removedCount === 1 ? '' : 's'} excluído${removedCount === 1 ? '' : 's'}.`,
+      });
+    } catch (err) {
+      setFeedback({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Erro ao excluir modelos em lote.',
+      });
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
+  const toggleSelectCustom = (id: string) => {
+    setSelectedCustomIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
+    );
+  };
+
+  const handleExportCsv = () => {
+    const csv = exportTemplatesToCsv(filteredTemplates);
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `modelos-whatsapp-${activeNiche.id}-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
   };
 
   return (
@@ -382,11 +451,11 @@ export function MessageTemplatesGalleryView({
             <span className="text-slate-300">·</span>
             <span className="font-medium text-slate-500">{companyName}</span>
           </div>
-          <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-900">
+          <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
             Galeria de Modelos WhatsApp
           </h1>
-          <p className="mt-1 text-sm text-slate-600">
-            Modelos exclusivos para <span className="font-semibold text-slate-900">{activeNiche.name}</span>{' '}
+          <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
+            Modelos exclusivos para <span className="font-semibold text-slate-900 dark:text-slate-100">{activeNiche.name}</span>{' '}
             ({builtInCount} prontos do setor
             {tenantCustomTemplates.length > 0
               ? ` · ${tenantCustomTemplates.length} criado${tenantCustomTemplates.length === 1 ? '' : 's'} por você`
@@ -398,24 +467,24 @@ export function MessageTemplatesGalleryView({
         <button
           type="button"
           onClick={draftMode === 'manual' ? () => setDraftMode('closed') : handleOpenManualCreator}
-          className="inline-flex items-center justify-center gap-2 self-start rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-xs transition hover:border-slate-400 hover:bg-slate-50 sm:self-auto"
+          className="inline-flex items-center justify-center gap-2 self-start rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 shadow-xs transition hover:border-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800 sm:self-auto cursor-pointer"
         >
-          <PenLine className="h-3.5 w-3.5 text-slate-500" />
+          <PenLine className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400" />
           {draftMode === 'manual' ? 'Fechar editor manual' : 'Escrever manualmente'}
         </button>
       </div>
 
       {/* Prominent, Effortless AI Template Creator */}
-      <section className="rounded-2xl border border-emerald-200 bg-gradient-to-br from-white via-white to-emerald-50/60 p-5 shadow-xs">
+      <section className="rounded-2xl border border-emerald-200 dark:border-emerald-900/70 bg-gradient-to-br from-white via-white to-emerald-50/60 dark:from-slate-900 dark:via-slate-900 dark:to-emerald-950/30 p-5 shadow-xs">
         <div className="flex items-start gap-3">
           <OrangeMascot size={40} status={aiGenerating ? 'digitando' : 'respondendo'} className="shrink-0" />
           <div className="min-w-0 flex-1">
-            <h2 className="text-sm font-bold text-slate-900">
+            <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
               Criar novo modelo com IA em segundos
             </h2>
-            <p className="mt-0.5 text-xs text-slate-600">
+            <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-400">
               Digite um texto breve com sua ideia — a IA escreve no formato ideal de WhatsApp para{' '}
-              <span className="font-semibold text-slate-800">{companyName}</span> e já prepara os
+              <span className="font-semibold text-slate-800 dark:text-slate-200">{companyName}</span> e já prepara os
               campos dinâmicos automaticamente.
             </p>
           </div>
@@ -715,35 +784,95 @@ export function MessageTemplatesGalleryView({
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder={`Buscar nos modelos de ${activeNiche.name}...`}
-              className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-3 text-xs text-slate-900 placeholder:text-slate-400 shadow-xs focus:border-emerald-500 focus:outline-none"
+              className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 py-2 pl-9 pr-3 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 shadow-xs focus:border-emerald-500 focus:outline-none"
             />
           </div>
 
-          <div className="inline-flex rounded-xl border border-slate-200 bg-slate-100/80 p-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-100/80 dark:bg-slate-800 p-1">
+              <button
+                type="button"
+                onClick={() => setSourceFilter('todos')}
+                className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                  sourceFilter === 'todos'
+                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                }`}
+              >
+                Todos ({tenantTemplates.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setSourceFilter('custom')}
+                className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                  sourceFilter === 'custom'
+                    ? 'bg-emerald-600 text-white shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                }`}
+              >
+                Meus ({tenantCustomTemplates.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setSourceFilter('ai')}
+                className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                  sourceFilter === 'ai'
+                    ? 'bg-emerald-700 text-white shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                }`}
+              >
+                IA ({tenantAiTemplates.length})
+              </button>
+            </div>
+
             <button
               type="button"
-              onClick={() => setSourceFilter('todos')}
-              className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                sourceFilter === 'todos'
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
+              disabled={filteredTemplates.length === 0}
+              onClick={handleExportCsv}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 cursor-pointer"
             >
-              Todos ({tenantTemplates.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setSourceFilter('custom')}
-              className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                sourceFilter === 'custom'
-                  ? 'bg-emerald-600 text-white shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              Criados por você ({tenantCustomTemplates.length})
+              <Download className="h-3.5 w-3.5" />
+              CSV
             </button>
           </div>
         </div>
+
+        {selectedCustomIds.length > 0 && (
+          <div className="rounded-xl border border-rose-200 dark:border-rose-900 bg-rose-50 dark:bg-rose-950/40 px-4 py-2.5 flex flex-wrap items-center gap-2 text-xs">
+            <span className="font-semibold text-rose-900 dark:text-rose-200">
+              {selectedCustomIds.length} modelo{selectedCustomIds.length === 1 ? '' : 's'} selecionado{selectedCustomIds.length === 1 ? '' : 's'}
+            </span>
+            {confirmBulkDelete ? (
+              <button
+                type="button"
+                disabled={bulkBusy}
+                onClick={() => void handleBulkDeleteCustom()}
+                className="rounded-lg bg-rose-700 hover:bg-rose-800 text-white font-semibold px-3 py-1 cursor-pointer disabled:opacity-50"
+              >
+                Confirmar exclusão ({selectedCustomIds.length})
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={bulkBusy}
+                onClick={() => setConfirmBulkDelete(true)}
+                className="rounded-lg border border-rose-300 dark:border-rose-800 bg-white dark:bg-slate-900 text-rose-700 dark:text-rose-300 font-semibold px-3 py-1 cursor-pointer"
+              >
+                Excluir selecionados
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedCustomIds([]);
+                setConfirmBulkDelete(false);
+              }}
+              className="ml-auto text-rose-700 dark:text-rose-300 underline cursor-pointer"
+            >
+              Cancelar
+            </button>
+          </div>
+        )}
 
         {/* Categories strictly relevant to this tenant */}
         <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
@@ -825,53 +954,77 @@ export function MessageTemplatesGalleryView({
                     }}
                     className={`group flex cursor-pointer flex-col justify-between rounded-2xl border p-4 text-left transition ${
                       isSelected
-                        ? 'border-emerald-500 bg-white ring-2 ring-emerald-500/15 shadow-sm'
-                        : 'border-slate-200 bg-white hover:border-slate-300 hover:shadow-xs'
+                        ? 'border-emerald-500 bg-white dark:bg-slate-900 ring-2 ring-emerald-500/15 shadow-sm'
+                        : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-slate-300 dark:hover:border-slate-700 hover:shadow-xs'
                     }`}
                   >
                     <div>
                       <div className="flex items-start justify-between gap-2">
-                        <span className="text-[11px] font-semibold text-emerald-700">
-                          {TEMPLATE_CATEGORY_LABELS[tpl.category]}
-                        </span>
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex items-center gap-2 min-w-0">
+                          {tpl.isCustom && (
+                            <input
+                              type="checkbox"
+                              checked={selectedCustomIds.includes(tpl.id)}
+                              onClick={(e) => e.stopPropagation()}
+                              onChange={() => toggleSelectCustom(tpl.id)}
+                              aria-label={`Selecionar modelo ${tpl.title}`}
+                              className="w-3.5 h-3.5 rounded border-slate-300 dark:border-slate-600 text-emerald-700 cursor-pointer shrink-0"
+                            />
+                          )}
+                          <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 truncate">
+                            {TEMPLATE_CATEGORY_LABELS[tpl.category]}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
                           {tpl.aiGenerated ? (
-                            <span className="inline-flex items-center gap-1 rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800">
+                            <span className="inline-flex items-center gap-1 rounded bg-emerald-100 dark:bg-emerald-950 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800 dark:text-emerald-300">
                               <Sparkles className="h-2.5 w-2.5" />
                               IA
                             </span>
                           ) : tpl.isCustom ? (
-                            <span className="rounded bg-sky-100 px-1.5 py-0.5 text-[10px] font-bold text-sky-800">
+                            <span className="rounded bg-sky-100 dark:bg-sky-950 px-1.5 py-0.5 text-[10px] font-bold text-sky-800 dark:text-sky-300">
                               Meu modelo
                             </span>
                           ) : null}
 
-                          {tpl.isCustom && (
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                void handleDeleteCustomTemplate(tpl.id);
-                              }}
-                              title="Excluir modelo personalizado"
-                              className="rounded-md p-1 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
-                          )}
+                          {tpl.isCustom &&
+                            (confirmDeleteId === tpl.id ? (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  void handleDeleteCustomTemplate(tpl.id);
+                                }}
+                                className="rounded-md bg-rose-700 px-1.5 py-0.5 text-[10px] font-semibold text-white hover:bg-rose-800 cursor-pointer"
+                              >
+                                Confirmar
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setConfirmDeleteId(tpl.id);
+                                }}
+                                title="Excluir modelo personalizado"
+                                className="rounded-md p-1 text-slate-400 transition hover:bg-rose-50 dark:hover:bg-rose-950/50 hover:text-rose-600 cursor-pointer"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            ))}
                         </div>
                       </div>
 
-                      <h3 className="mt-1.5 text-sm font-bold leading-snug text-slate-900">
+                      <h3 className="mt-1.5 text-sm font-bold leading-snug text-slate-900 dark:text-slate-100">
                         {tpl.title}
                       </h3>
 
-                      <p className="mt-1 flex items-center gap-1.5 text-[11px] text-slate-500">
+                      <p className="mt-1 flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
                         <Clock className="h-3 w-3 shrink-0 text-slate-400" />
                         <span className="truncate">{tpl.timingHint}</span>
                       </p>
 
-                      <p className="mt-3 line-clamp-3 rounded-xl border border-slate-100 bg-slate-50 px-3 py-2.5 text-xs leading-relaxed text-slate-700">
+                      <p className="mt-3 line-clamp-3 rounded-xl border border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 px-3 py-2.5 text-xs leading-relaxed text-slate-700 dark:text-slate-300">
                         {tpl.body.replace(/\s*\n+\s*/g, ' ')}
                       </p>
                     </div>
@@ -901,16 +1054,16 @@ export function MessageTemplatesGalleryView({
         {/* Right: Sticky Personalizer & Live WhatsApp Preview */}
         <div className="xl:col-span-5">
           {selectedTemplate ? (
-            <div className="sticky top-6 space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-              <div className="border-b border-slate-100 pb-3.5">
+            <div className="sticky top-6 space-y-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-xs">
+              <div className="border-b border-slate-100 dark:border-slate-800 pb-3.5">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] font-semibold text-emerald-700">
+                  <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
                     {TEMPLATE_CATEGORY_LABELS[selectedTemplate.category]}
                   </span>
                   <button
                     type="button"
                     onClick={() => void handleCopyText(renderedText, selectedTemplate.id)}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-700 transition hover:border-slate-300 hover:bg-slate-100"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 py-1 text-[11px] font-semibold text-slate-700 dark:text-slate-200 transition hover:border-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer"
                   >
                     {copiedId === selectedTemplate.id ? (
                       <>
@@ -925,10 +1078,10 @@ export function MessageTemplatesGalleryView({
                     )}
                   </button>
                 </div>
-                <h2 className="mt-1 text-base font-bold text-slate-900">
+                <h2 className="mt-1 text-base font-bold text-slate-900 dark:text-slate-100">
                   {selectedTemplate.title}
                 </h2>
-                <p className="mt-0.5 text-xs text-slate-500">{selectedTemplate.recommendedUse}</p>
+                <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">{selectedTemplate.recommendedUse}</p>
               </div>
 
               {/* Lead selector */}
