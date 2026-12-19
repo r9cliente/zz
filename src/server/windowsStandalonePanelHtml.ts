@@ -461,7 +461,7 @@ let SELECTED_PHONE = '';
 let ACTIVE_SESSION = 'principal';
 let LAST_SESSIONS = [];
 
-function esc(v){return String(v||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+function esc(v){return String(v||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;').replace(/\\\\/g,'&#92;');}
 function toast(msg, isErr){
   const t = document.getElementById('toast');
   t.textContent = msg;

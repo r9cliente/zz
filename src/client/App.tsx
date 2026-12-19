@@ -82,6 +82,8 @@ import {
   updateCommissionStatusApi,
   updateGatewayConfigApi,
   updateInvoiceStatus,
+  remindInvoiceApi,
+  bulkUpdateInvoicesApi,
   updateLead,
   updatePartnerApi,
   updatePixWebhookConfigApi,
@@ -195,6 +197,7 @@ import { NewLeadModal } from './components/NewLeadModal';
 import { QrMatrix } from './components/QrMatrix';
 import { ThemeToggleButton } from './components/ThemeProvider';
 import { ProductionGlobalStatusBar } from './components/ProductionGlobalStatusBar';
+import { AppErrorBoundary } from './components/AppErrorBoundary';
 import { getSectionMotionPreset } from '../shared/theme';
 import type { PublicVerticalPath } from '../shared/ecommercePlaybook';
 
@@ -1667,6 +1670,7 @@ export function App() {
         <ProductionGlobalStatusBar isSuperAdmin={isSuperAdmin} />
 
         <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto space-y-5">
+          <AppErrorBoundary key={section} sectionLabel={section}>
           {/* Welcome banner for newly provisioned tenant */}
           {welcomeTenant && (
             <div className="bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800/70 rounded-lg p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -1872,8 +1876,8 @@ export function App() {
                     setState(res.state);
                     return res.campaign;
                   }}
-                  onDispatchCampaign={async (campaignId) => {
-                    const res = await dispatchBroadcastCampaignApi(campaignId);
+                  onDispatchCampaign={async (campaignId, force) => {
+                    const res = await dispatchBroadcastCampaignApi(campaignId, force);
                     setState(res.state);
                     return res.campaign;
                   }}
@@ -2252,6 +2256,20 @@ export function App() {
                         ? { ...prev, invoices: prev.invoices.map((inv) => (inv.id === id ? updated : inv)) }
                         : prev,
                     );
+                  }}
+                  onRemindInvoice={async (id, force) => {
+                    const res = await remindInvoiceApi(id, force);
+                    setState(res.state);
+                    return { whatsappDelivered: res.whatsappDelivered };
+                  }}
+                  onBulkInvoiceAction={async (payload) => {
+                    const res = await bulkUpdateInvoicesApi(payload);
+                    setState(res.state);
+                    return {
+                      updatedCount: res.updatedCount,
+                      remindedCount: res.remindedCount,
+                      skippedCount: res.skippedCount,
+                    };
                   }}
                   onUpdatePixWebhookConfig={async (patch) => {
                     const res = await updatePixWebhookConfigApi(patch);
@@ -2735,6 +2753,7 @@ export function App() {
               </motion.div>
             </AnimatePresence>
           )}
+          </AppErrorBoundary>
         </main>
       </div>
 

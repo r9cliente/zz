@@ -393,6 +393,19 @@ import {
   validateMessagePayload,
 } from './shared/teamOps.js';
 import {
+  buildInvoiceReminderMessage,
+  evaluateBroadcastDispatchGuard,
+  filterEligibleCampaignLeads,
+  formatCurrentLocalDateTime,
+  generateUniqueInvoiceId,
+  isValidInvoiceStatusValue,
+  validateAgentSandboxInput,
+  validateBotCommanderTestInput,
+  validateBulkInvoiceActionInput,
+  validateInvoiceCreateInput,
+  validateSafeHttpsUrl,
+} from './shared/opsHardening.js';
+import {
   PLAN_SPECS,
   calculateFleetTelemetrySummary,
   evaluateLicenseStatus,
@@ -1893,20 +1906,14 @@ export async function createApp() {
   });
 
   app.post('/api/invoices', (req: Request, res: Response) => {
-    const body = req.body as Record<string, unknown>;
-    const customerName = typeof body.customerName === 'string' ? body.customerName.trim() : '';
-    const description = typeof body.description === 'string' ? body.description.trim() : '';
-    const amount = Number(body.amount);
-    const dueDate = typeof body.dueDate === 'string' && body.dueDate ? body.dueDate : '2026-12-20';
-    const leadId = typeof body.leadId === 'string' ? body.leadId : '';
-
-    if (!customerName || !description || !Number.isFinite(amount) || amount <= 0) {
-      res.status(400).json({ error: 'Informe cliente, descrição e valor válido para gerar a fatura.' });
+    const validation = validateInvoiceCreateInput((req.body ?? {}) as Record<string, unknown>);
+    if (!validation.ok) {
+      res.status(400).json({ error: validation.error });
       return;
     }
 
-    const seq = String(store.invoices.length + 85).padStart(3, '0');
-    const id = `FAT-2026-${seq}`;
+    const { customerName, description, amount, dueDate, leadId } = validation.value;
+    const id = generateUniqueInvoiceId(store.invoices.map((i) => i.id));
     const invoice = {
       id,
       leadId,
@@ -1933,18 +1940,230 @@ export async function createApp() {
     res.status(201).json(invoice);
   });
 
+  app.post('/api/invoices/bulk', async (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'invoices_bulk', 12, 60_000)) {
+      res.status(429).json({
+        error: 'Muitas operações em lote de faturas. Aguarde alguns segundos e tente novamente.',
+      });
+      return;
+    }
+    const validation = validateBulkInvoiceActionInput((req.body ?? {}) as Record<string, unknown>);
+    if (!validation.ok) {
+      res.status(400).json({ error: validation.error });
+      return;
+    }
+
+    const { invoiceIds, action, force } = validation.value;
+    const activeTenant = getActiveTenant();
+    const cfg = getTenantPlatformConfig(activeTenant.id);
+    if (
+      action === 'send_reminder' &&
+      !force &&
+      isWithinQuietHours(cfg.followUp.quietHoursStart, cfg.followUp.quietHoursEnd)
+    ) {
+      res.status(409).json({
+        error: `Horário de silêncio ativo (${cfg.followUp.quietHoursStart} às ${cfg.followUp.quietHoursEnd}). Confirme o envio forçado se desejar enviar lembretes agora.`,
+        code: 'QUIET_HOURS',
+      });
+      return;
+    }
+
+    const baseUrl =
+      `${req.protocol}://${req.get('host') || 'localhost:3000'}`;
+    const actor = resolveActorName(req);
+    let updatedCount = 0;
+    let remindedCount = 0;
+    let skippedCount = 0;
+
+    for (const id of invoiceIds) {
+      const inv = store.invoices.find((i) => i.id === id);
+      if (!inv) {
+        skippedCount += 1;
+        continue;
+      }
+
+      if (action === 'mark_paid') {
+        if (inv.status === 'pago') {
+          skippedCount += 1;
+          continue;
+        }
+        inv.status = 'pago';
+        inv.paidAt = formatCurrentLocalDateTime();
+        inv.paidVia = 'manual';
+        emitTenantWebhookEvent(store.activeTenantId, 'invoice.paid', {
+          invoiceId: inv.id,
+          leadId: inv.leadId || null,
+          customerName: inv.customerName,
+          amountBRL: inv.amount,
+          paidAt: inv.paidAt,
+          paidVia: 'manual',
+          status: 'pago',
+        });
+        updatedCount += 1;
+      } else if (action === 'mark_pending' || action === 'mark_overdue') {
+        const targetStatus: InvoiceStatus = action === 'mark_pending' ? 'pendente' : 'vencido';
+        if (inv.status === targetStatus) {
+          skippedCount += 1;
+          continue;
+        }
+        inv.status = targetStatus;
+        delete inv.paidAt;
+        delete inv.paidVia;
+        delete inv.pixEndToEndId;
+        delete inv.pixTxid;
+        delete inv.pixPayerName;
+        delete inv.pixProvider;
+        updatedCount += 1;
+      } else if (action === 'send_reminder') {
+        if (inv.status === 'pago') {
+          skippedCount += 1;
+          continue;
+        }
+        const matchedLead = store.leads.find(
+          (l) =>
+            (inv.leadId && l.id === inv.leadId) ||
+            l.name.trim().toLowerCase() === inv.customerName.trim().toLowerCase(),
+        );
+        if (!matchedLead) {
+          skippedCount += 1;
+          continue;
+        }
+        const reminderMsg = buildInvoiceReminderMessage({
+          invoice: inv,
+          companyName: activeTenant.companyName,
+          publicBaseUrl: baseUrl,
+        });
+        let delivered = false;
+        if (whatsappManager.hasConnectedSession()) {
+          delivered = await whatsappManager
+            .sendText(matchedLead.jid || matchedLead.phone, reminderMsg)
+            .catch(() => false);
+        }
+        const nowTime = getTimeStampShort();
+        matchedLead.messages.push({
+          id: `msg-inv-${Date.now()}-${remindedCount}`,
+          sender: 'corretor',
+          text: reminderMsg,
+          timestamp: nowTime,
+          mediaType: 'text',
+          authorName: `Cobrança: ${actor}`,
+          whatsappDelivered: delivered,
+        });
+        matchedLead.lastInteraction = `Hoje, ${nowTime}`;
+        appendLeadActivity(matchedLead, {
+          action: 'followup_sent',
+          summary: `Lembrete de pagamento da fatura ${inv.id} (${formatBRL(inv.amount)}) enviado.`,
+          actor,
+        });
+        remindedCount += 1;
+      }
+    }
+
+    if (updatedCount > 0 || remindedCount > 0) {
+      notifyStoreChanged();
+    }
+
+    res.json({
+      updatedCount,
+      remindedCount,
+      skippedCount,
+      state: buildStatePayload({ isSuperAdmin: Boolean(req.authUser?.isSuperAdmin) }),
+    });
+  });
+
+  app.post('/api/invoices/:id/remind', async (req: Request, res: Response) => {
+    const invoice = store.invoices.find((inv) => inv.id === req.params.id);
+    if (!invoice) {
+      res.status(404).json({ error: 'Fatura não encontrada.' });
+      return;
+    }
+    if (invoice.status === 'pago') {
+      res.status(409).json({ error: 'Esta fatura já está paga.' });
+      return;
+    }
+    const activeTenant = getActiveTenant();
+    const cfg = getTenantPlatformConfig(activeTenant.id);
+    const force = Boolean((req.body as { force?: boolean } | undefined)?.force);
+    if (!force && isWithinQuietHours(cfg.followUp.quietHoursStart, cfg.followUp.quietHoursEnd)) {
+      res.status(409).json({
+        error: `Horário de silêncio ativo (${cfg.followUp.quietHoursStart} às ${cfg.followUp.quietHoursEnd}). Confirme para enviar mesmo assim.`,
+        code: 'QUIET_HOURS',
+      });
+      return;
+    }
+
+    const quotaGate = evaluateTenantQuotaGate(activeTenant, 'whatsapp_message', store.sessions.length);
+    if (!quotaGate.allowed) {
+      res.status(quotaGate.httpStatus).json({ error: quotaGate.reason, code: quotaGate.code });
+      return;
+    }
+
+    const matchedLead = store.leads.find(
+      (l) =>
+        (invoice.leadId && l.id === invoice.leadId) ||
+        l.name.trim().toLowerCase() === invoice.customerName.trim().toLowerCase(),
+    );
+    if (!matchedLead) {
+      res.status(404).json({
+        error: 'Nenhum lead vinculado a este cliente foi encontrado no CRM para envio no WhatsApp.',
+      });
+      return;
+    }
+
+    const baseUrl = `${req.protocol}://${req.get('host') || 'localhost:3000'}`;
+    const reminderMsg = buildInvoiceReminderMessage({
+      invoice,
+      companyName: activeTenant.companyName,
+      publicBaseUrl: baseUrl,
+    });
+    let delivered = false;
+    if (whatsappManager.hasConnectedSession()) {
+      delivered = await whatsappManager
+        .sendText(matchedLead.jid || matchedLead.phone, reminderMsg)
+        .catch(() => false);
+    }
+
+    const nowTime = getTimeStampShort();
+    matchedLead.messages.push({
+      id: `msg-inv-${Date.now()}`,
+      sender: 'corretor',
+      text: reminderMsg,
+      timestamp: nowTime,
+      mediaType: 'text',
+      authorName: `Cobrança: ${resolveActorName(req)}`,
+      whatsappDelivered: delivered,
+    });
+    matchedLead.lastInteraction = `Hoje, ${nowTime}`;
+    appendLeadActivity(matchedLead, {
+      action: 'followup_sent',
+      summary: `Lembrete PIX da fatura ${invoice.id} (${formatBRL(invoice.amount)}) enviado.`,
+      actor: resolveActorName(req),
+    });
+    notifyStoreChanged();
+
+    res.json({
+      whatsappDelivered: delivered,
+      message: reminderMsg,
+      state: buildStatePayload({ isSuperAdmin: Boolean(req.authUser?.isSuperAdmin) }),
+    });
+  });
+
   app.patch('/api/invoices/:id', (req: Request, res: Response) => {
     const invoice = store.invoices.find((inv) => inv.id === req.params.id);
     if (!invoice) {
       res.status(404).json({ error: 'Fatura não encontrada.' });
       return;
     }
-    const body = req.body as Record<string, unknown>;
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    if (body.status !== undefined && !isValidInvoiceStatusValue(body.status)) {
+      res.status(400).json({ error: 'Status de fatura inválido. Use pendente, pago ou vencido.' });
+      return;
+    }
     const previousStatus = invoice.status;
     if (isValidInvoiceStatus(body.status)) {
       invoice.status = body.status;
       if (body.status === 'pago') {
-        invoice.paidAt = `2026-12-09 ${getTimeStampShort()}`;
+        invoice.paidAt = formatCurrentLocalDateTime();
         invoice.paidVia = 'manual';
       } else {
         delete invoice.paidAt;
@@ -2673,10 +2892,20 @@ export async function createApp() {
   });
 
   app.post('/api/whatsapp/bot-mode/test-command', (req: Request, res: Response) => {
-    const body = (req.body ?? {}) as Record<string, unknown>;
-    const commanderPhone = typeof body.commanderPhone === 'string' ? body.commanderPhone : '';
-    const text = typeof body.text === 'string' ? body.text : '';
-    const result = applyBotCommanderMessage(store.activeTenantId, commanderPhone, text);
+    if (!checkOpsRateLimit(req, 'bot_cmd_test', 30, 60_000)) {
+      res.status(429).json({ error: 'Muitos testes de comando em sequência. Aguarde alguns segundos.' });
+      return;
+    }
+    const validation = validateBotCommanderTestInput((req.body ?? {}) as Record<string, unknown>);
+    if (!validation.ok) {
+      res.status(400).json({ error: validation.error });
+      return;
+    }
+    const result = applyBotCommanderMessage(
+      store.activeTenantId,
+      validation.value.commanderPhone,
+      validation.value.text,
+    );
     if (!result.handled) {
       res.status(400).json({ error: result.error || 'Não foi possível aplicar o comando.' });
       return;
@@ -7062,23 +7291,20 @@ export async function createApp() {
   });
 
   app.post('/api/platform/agent/test', (req: Request, res: Response) => {
-    const body = req.body as {
-      message?: string;
-      systemPrompt?: string;
-    };
-    const message = String(body.message ?? '').trim();
-    if (!message) {
-      res.status(400).json({ error: 'Digite uma mensagem de teste para o agente.' });
+    if (!checkOpsRateLimit(req, 'agent_sandbox_test', 30, 60_000)) {
+      res.status(429).json({ error: 'Muitos testes de agente em sequência. Aguarde alguns segundos.' });
+      return;
+    }
+    const validation = validateAgentSandboxInput((req.body ?? {}) as Record<string, unknown>);
+    if (!validation.ok) {
+      res.status(400).json({ error: validation.error });
       return;
     }
     const activeTenant = getActiveTenant();
     const cfg = getTenantPlatformConfig(activeTenant.id);
     const result = simulateAgentSandboxReply({
-      message,
-      systemPrompt:
-        typeof body.systemPrompt === 'string' && body.systemPrompt.trim()
-          ? body.systemPrompt
-          : store.settings.systemPrompt,
+      message: validation.value.message,
+      systemPrompt: validation.value.systemPrompt ?? store.settings.systemPrompt,
       companyName: activeTenant.companyName,
       team: cfg.agentTeam,
       funnel: cfg.customFunnel,
@@ -7110,8 +7336,10 @@ export async function createApp() {
       res.status(400).json({ error: 'Informe nome, WhatsApp, data e horário da reunião.' });
       return;
     }
-    const rawLink = String(body.meetingLink ?? 'https://meet.google.com/zap-reuniao').trim();
-    const safeLink = rawLink.startsWith('https://') ? rawLink : 'https://meet.google.com/zap-reuniao';
+    const safeLink = validateSafeHttpsUrl(
+      String(body.meetingLink ?? ''),
+      'https://meet.google.com/zap-reuniao',
+    );
     const cfg = getTenantPlatformConfig(store.activeTenantId);
     const created = upsertTenantCalendarEvent(store.activeTenantId, {
       id: `cal-${Date.now()}`,
@@ -7159,10 +7387,11 @@ export async function createApp() {
   async function executeBroadcastCampaignDispatch(
     tenantId: string,
     campaign: BroadcastCampaign,
+    actorName = 'Sistema',
   ): Promise<BroadcastCampaign> {
     const activeNiche = getActiveNiche();
     const activeTenant = getActiveTenant();
-    const targetLeads = filterLeadsForCampaign(store.leads, {
+    const targetLeads = filterEligibleCampaignLeads(store.leads, {
       targetStages: campaign.targetStages,
       targetCategories: campaign.targetCategories,
       onlyActiveAiLeads: campaign.onlyActiveAiLeads,
@@ -7197,6 +7426,11 @@ export async function createApp() {
         whatsappDelivered: delivered,
       });
       lead.lastInteraction = `Hoje, ${timeShort}`;
+      appendLeadActivity(lead, {
+        action: 'followup_sent',
+        summary: `Campanha "${campaign.name}" enviada (${delivered ? 'entregue' : 'registrada'}).`,
+        actor: actorName,
+      });
 
       sentCount += 1;
       if (delivered) {
@@ -7275,7 +7509,27 @@ export async function createApp() {
 
     let finalCampaign = upsertTenantBroadcastCampaign(store.activeTenantId, created);
     if (Boolean(body.dispatchNow)) {
-      finalCampaign = await executeBroadcastCampaignDispatch(store.activeTenantId, finalCampaign);
+      const cfg = getTenantPlatformConfig(store.activeTenantId);
+      const guard = evaluateBroadcastDispatchGuard({
+        campaignStatus: finalCampaign.status,
+        quietHoursStart: cfg.followUp.quietHoursStart,
+        quietHoursEnd: cfg.followUp.quietHoursEnd,
+        force: Boolean(body.force),
+      });
+      if (!guard.allowed) {
+        res.status(guard.status).json({ error: guard.error, code: guard.code, campaign: finalCampaign });
+        return;
+      }
+      const quotaGate = evaluateTenantQuotaGate(getActiveTenant(), 'whatsapp_message', store.sessions.length);
+      if (!quotaGate.allowed) {
+        res.status(quotaGate.httpStatus).json({ error: quotaGate.reason, code: quotaGate.code, campaign: finalCampaign });
+        return;
+      }
+      finalCampaign = await executeBroadcastCampaignDispatch(
+        store.activeTenantId,
+        finalCampaign,
+        resolveActorName(req),
+      );
     }
 
     res.status(201).json({
@@ -7346,6 +7600,12 @@ export async function createApp() {
   });
 
   app.post('/api/platform/campaigns/:id/dispatch', async (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'campaign_dispatch', 8, 60_000)) {
+      res.status(429).json({
+        error: 'Muitos disparos de campanha em sequência. Aguarde um minuto antes de tentar novamente.',
+      });
+      return;
+    }
     const cfg = getTenantPlatformConfig(store.activeTenantId);
     const list = cfg.broadcastCampaigns ?? [];
     const existing = list.find((c) => c.id === req.params.id);
@@ -7353,8 +7613,28 @@ export async function createApp() {
       res.status(404).json({ error: 'Campanha de transmissão não encontrada.' });
       return;
     }
+    const force = Boolean((req.body as { force?: boolean } | undefined)?.force);
+    const guard = evaluateBroadcastDispatchGuard({
+      campaignStatus: existing.status,
+      quietHoursStart: cfg.followUp.quietHoursStart,
+      quietHoursEnd: cfg.followUp.quietHoursEnd,
+      force,
+    });
+    if (!guard.allowed) {
+      res.status(guard.status).json({ error: guard.error, code: guard.code });
+      return;
+    }
+    const quotaGate = evaluateTenantQuotaGate(getActiveTenant(), 'whatsapp_message', store.sessions.length);
+    if (!quotaGate.allowed) {
+      res.status(quotaGate.httpStatus).json({ error: quotaGate.reason, code: quotaGate.code });
+      return;
+    }
 
-    const dispatched = await executeBroadcastCampaignDispatch(store.activeTenantId, existing);
+    const dispatched = await executeBroadcastCampaignDispatch(
+      store.activeTenantId,
+      existing,
+      resolveActorName(req),
+    );
     res.json({
       campaign: dispatched,
       state: buildStatePayload({ isSuperAdmin: req.authUser?.isSuperAdmin }),

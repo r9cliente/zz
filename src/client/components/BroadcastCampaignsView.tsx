@@ -25,11 +25,12 @@ import {
   BROADCAST_STAGE_PRESETS,
   computeBroadcastSummary,
   countLeadsByStage,
-  filterLeadsForCampaign,
   renderCampaignMessageForLead,
   type BroadcastCampaign,
   type BroadcastCampaignStatus,
 } from '../../shared/broadcastCampaigns';
+import { filterEligibleCampaignLeads } from '../../shared/opsHardening';
+import { ApiError } from '../api';
 
 interface BroadcastCampaignsViewProps {
   activeNiche: NichePreset;
@@ -68,7 +69,7 @@ interface BroadcastCampaignsViewProps {
       status: BroadcastCampaignStatus;
     }>,
   ) => Promise<BroadcastCampaign>;
-  onDispatchCampaign: (campaignId: string) => Promise<BroadcastCampaign>;
+  onDispatchCampaign: (campaignId: string, force?: boolean) => Promise<BroadcastCampaign>;
   onDeleteCampaign: (campaignId: string) => Promise<void>;
   onOpenLeadConversation: (leadId: string) => void;
 }
@@ -187,12 +188,17 @@ export function BroadcastCampaignsView({
   const [expandedCampaignId, setExpandedCampaignId] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<'todas' | BroadcastCampaignStatus>('todas');
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [dispatchGuardConfirm, setDispatchGuardConfirm] = useState<{
+    campaignId: string;
+    campaignName: string;
+    message: string;
+  } | null>(null);
 
   const stageCounts = useMemo(() => countLeadsByStage(leads), [leads]);
 
   const segmentedLeads = useMemo(
     () =>
-      filterLeadsForCampaign(leads, {
+      filterEligibleCampaignLeads(leads, {
         targetStages: selectedStages,
         targetCategories: selectedCategory === 'todas' ? [] : [selectedCategory],
         onlyActiveAiLeads,
@@ -296,21 +302,33 @@ export function BroadcastCampaignsView({
     }
   };
 
-  const handleDispatchExisting = async (camp: BroadcastCampaign) => {
+  const handleDispatchExisting = async (camp: BroadcastCampaign, force = false) => {
     setDispatchingId(camp.id);
     setFeedback(null);
+    setDispatchGuardConfirm(null);
     try {
-      const updated = await onDispatchCampaign(camp.id);
+      const updated = await onDispatchCampaign(camp.id, force);
       setExpandedCampaignId(updated.id);
       setFeedback({
         type: 'ok',
         text: `Transmissão "${updated.name}" concluída para ${updated.sentCount} lead(s) dos estágios selecionados.`,
       });
     } catch (err) {
-      setFeedback({
-        type: 'err',
-        text: err instanceof Error ? err.message : 'Falha ao disparar campanha.',
-      });
+      if (
+        err instanceof ApiError &&
+        (err.code === 'QUIET_HOURS' || err.code === 'ALREADY_COMPLETED')
+      ) {
+        setDispatchGuardConfirm({
+          campaignId: camp.id,
+          campaignName: camp.name,
+          message: err.message,
+        });
+      } else {
+        setFeedback({
+          type: 'err',
+          text: err instanceof Error ? err.message : 'Falha ao disparar campanha.',
+        });
+      }
     } finally {
       setDispatchingId(null);
     }
@@ -381,56 +399,58 @@ export function BroadcastCampaignsView({
         aria-label="Resumo de campanhas de transmissão"
         className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4"
       >
-        <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-1">
-          <p className="text-xs text-slate-500">Campanhas agendadas</p>
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-1">
+          <p className="text-xs text-slate-500 dark:text-slate-400">Campanhas agendadas</p>
           <p
             data-testid="campaigns-scheduled-count"
-            className="text-2xl font-bold text-slate-900 font-mono tabular-nums"
+            className="text-2xl font-bold text-slate-900 dark:text-slate-100 font-mono tabular-nums"
           >
             {summary.scheduledCount}
           </p>
-          <p className="text-xs text-emerald-700 font-medium truncate">
+          <p className="text-xs text-emerald-700 dark:text-emerald-400 font-medium truncate">
             {summary.nextScheduledLabel
               ? `Próximo disparo: ${summary.nextScheduledLabel}`
               : 'Nenhum disparo pendente'}
           </p>
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-1">
-          <p className="text-xs text-slate-500">Público no recorte atual do funil</p>
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-1">
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Público no recorte atual do funil
+          </p>
           <p
             data-testid="campaigns-segmented-leads-count"
-            className="text-2xl font-bold text-emerald-700 font-mono tabular-nums"
+            className="text-2xl font-bold text-emerald-700 dark:text-emerald-400 font-mono tabular-nums"
           >
             {segmentedLeads.length}{' '}
-            <span className="text-xs font-normal text-slate-500">
+            <span className="text-xs font-normal text-slate-500 dark:text-slate-400">
               de {summary.activeFunnelLeadsCount} leads
             </span>
           </p>
-          <p className="text-xs text-slate-500 truncate">
-            {selectedStages.length} estágio(s) selecionado(s)
+          <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+            {selectedStages.length} estágio(s) · leads perdidos excluídos automaticamente
           </p>
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-1">
-          <p className="text-xs text-slate-500">Mensagens transmitidas</p>
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-1">
+          <p className="text-xs text-slate-500 dark:text-slate-400">Mensagens transmitidas</p>
           <p
             data-testid="campaigns-total-sent"
-            className="text-2xl font-bold text-slate-900 font-mono tabular-nums"
+            className="text-2xl font-bold text-slate-900 dark:text-slate-100 font-mono tabular-nums"
           >
             {summary.totalSentMessages}
           </p>
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-slate-500 dark:text-slate-400">
             Em {summary.completedCount} campanha(s) concluída(s)
           </p>
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-1">
-          <p className="text-xs text-slate-500">Cadência segura anti-bloqueio</p>
-          <p className="text-2xl font-bold text-slate-900 font-mono tabular-nums">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-1">
+          <p className="text-xs text-slate-500 dark:text-slate-400">Cadência segura anti-bloqueio</p>
+          <p className="text-2xl font-bold text-slate-900 dark:text-slate-100 font-mono tabular-nums">
             {throttleDelaySec}s
           </p>
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-slate-500 dark:text-slate-400">
             Intervalo automático entre envios no WhatsApp
           </p>
         </div>
@@ -442,16 +462,51 @@ export function BroadcastCampaignsView({
           role={feedback.type === 'err' ? 'alert' : 'status'}
           className={`px-4 py-3 rounded-lg border text-xs font-medium flex items-center gap-2 ${
             feedback.type === 'ok'
-              ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
-              : 'bg-red-50 border-red-200 text-red-800'
+              ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-900 text-emerald-900 dark:text-emerald-200'
+              : 'bg-red-50 dark:bg-red-950/40 border-red-200 dark:border-red-900 text-red-800 dark:text-red-200'
           }`}
         >
           {feedback.type === 'ok' ? (
-            <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
+            <CheckCircle2 className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0" />
           ) : (
-            <AlertTriangle className="w-4 h-4 text-red-700 shrink-0" />
+            <AlertTriangle className="w-4 h-4 text-red-700 dark:text-red-400 shrink-0" />
           )}
           <span>{feedback.text}</span>
+        </div>
+      )}
+
+      {/* Dispatch Guard Confirmation Banner (QUIET_HOURS / ALREADY_COMPLETED) */}
+      {dispatchGuardConfirm && (
+        <div
+          role="alert"
+          className="px-4 py-3 rounded-lg border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 text-amber-900 dark:text-amber-200 text-xs flex flex-wrap items-center justify-between gap-3"
+        >
+          <span className="inline-flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 text-amber-700 dark:text-amber-400 shrink-0" />
+            <span>
+              <strong>{dispatchGuardConfirm.campaignName}:</strong> {dispatchGuardConfirm.message}
+            </span>
+          </span>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setDispatchGuardConfirm(null)}
+              className="px-2.5 py-1.5 rounded-md border border-amber-300 dark:border-amber-700 bg-white dark:bg-slate-900 text-amber-900 dark:text-amber-200 font-medium cursor-pointer"
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              disabled={dispatchingId !== null}
+              onClick={() => {
+                const target = campaigns.find((c) => c.id === dispatchGuardConfirm.campaignId);
+                if (target) void handleDispatchExisting(target, true);
+              }}
+              className="px-3 py-1.5 rounded-md bg-amber-700 hover:bg-amber-800 text-white font-semibold cursor-pointer disabled:opacity-60"
+            >
+              Confirmar envio mesmo assim
+            </button>
+          </div>
         </div>
       )}
 
@@ -461,15 +516,15 @@ export function BroadcastCampaignsView({
         className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start"
       >
         {/* Left 7 Cols: Funnel Stage Segmenter + Schedule Configuration + Message Editor */}
-        <div className="xl:col-span-7 bg-white border border-slate-200 rounded-xl p-5 sm:p-6 space-y-6">
-          <div className="space-y-3 pb-4 border-b border-slate-100">
+        <div className="xl:col-span-7 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 sm:p-6 space-y-6">
+          <div className="space-y-3 pb-4 border-b border-slate-100 dark:border-slate-800">
             <div className="space-y-0.5">
-              <h2 className="text-base font-semibold text-slate-900 inline-flex items-center gap-2">
+              <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100 inline-flex items-center gap-2">
                 <Megaphone className="w-4 h-4 text-emerald-600 shrink-0" />
                 <span>Nova Campanha de Transmissão por Estágio do Funil</span>
               </h2>
-              <p className="text-xs text-slate-500">
-                Segmente leads pelas etapas do CRM Kanban e programe a data e o horário exatos do disparo.
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Segmente leads pelas etapas do CRM Kanban e programe a data e o horário exatos do disparo. Leads marcados como perdidos ficam fora do envio automático.
               </p>
             </div>
 
@@ -504,19 +559,19 @@ export function BroadcastCampaignsView({
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="Ex: Retomada de Propostas em Aberto"
-                className="w-full px-3 py-2 text-xs sm:text-sm border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                className="w-full px-3 py-2 text-xs sm:text-sm bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-600"
               />
             </div>
 
             <div className="sm:col-span-5 space-y-1">
-              <label htmlFor="camp-session" className="block text-xs font-semibold text-slate-700">
+              <label htmlFor="camp-session" className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
                 Número WhatsApp remetente
               </label>
               <select
                 id="camp-session"
                 value={sessionId}
                 onChange={(e) => setSessionId(e.target.value)}
-                className="w-full px-3 py-2 text-xs sm:text-sm bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                className="w-full px-3 py-2 text-xs sm:text-sm bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-600"
               >
                 {sessions.map((sess) => (
                   <option key={sess.id} value={sess.id}>
@@ -531,7 +586,7 @@ export function BroadcastCampaignsView({
           <div className="space-y-3 pt-2 border-t border-slate-100">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="space-y-0.5">
-                <p className="text-xs font-semibold text-slate-900 inline-flex items-center gap-1.5">
+                <p className="text-xs font-semibold text-slate-900 dark:text-slate-100 inline-flex items-center gap-1.5">
                   <Filter className="w-3.5 h-3.5 text-emerald-600" />
                   1. Segmentação por Estágio do Funil ({activeNiche.name})
                 </p>
@@ -579,26 +634,26 @@ export function BroadcastCampaignsView({
                     onClick={() => toggleStage(stageKey)}
                     className={`text-left p-3 rounded-xl border transition-colors flex flex-col justify-between gap-2 cursor-pointer ${
                       isSelected
-                        ? 'bg-emerald-50/70 border-emerald-600 ring-1 ring-emerald-600/20'
-                        : 'bg-white border-slate-200 hover:border-slate-300'
+                        ? 'bg-emerald-50/70 dark:bg-emerald-950/40 border-emerald-600 ring-1 ring-emerald-600/20'
+                        : 'bg-white dark:bg-slate-950/60 border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-1">
-                      <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
+                      <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
                         {stageKey}
                       </span>
                       <span
                         className={`w-4 h-4 rounded flex items-center justify-center text-[10px] ${
                           isSelected
                             ? 'bg-emerald-600 text-white'
-                            : 'border border-slate-300 bg-white text-transparent'
+                            : 'border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-transparent'
                         }`}
                       >
                         <Check className="w-3 h-3" />
                       </span>
                     </div>
                     <div>
-                      <p className="text-xs font-bold text-slate-900 leading-snug line-clamp-1">
+                      <p className="text-xs font-bold text-slate-900 dark:text-slate-100 leading-snug line-clamp-1">
                         {label}
                       </p>
                       <p className="text-xs font-mono tabular-nums text-emerald-700 font-semibold mt-0.5">
@@ -620,7 +675,7 @@ export function BroadcastCampaignsView({
                   id="camp-category"
                   value={selectedCategory}
                   onChange={(e) => setSelectedCategory(e.target.value)}
-                  className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg text-slate-900"
+                  className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
                 >
                   <option value="todas">Todas as categorias ({activeNiche.categories.length})</option>
                   {activeNiche.categories.map((cat) => (
@@ -651,7 +706,7 @@ export function BroadcastCampaignsView({
           <div className="space-y-3 pt-4 border-t border-slate-100">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="space-y-0.5">
-                <p className="text-xs font-semibold text-slate-900 inline-flex items-center gap-1.5">
+                <p className="text-xs font-semibold text-slate-900 dark:text-slate-100 inline-flex items-center gap-1.5">
                   <Clock className="w-3.5 h-3.5 text-emerald-600" />
                   2. Agendamento de Data, Horário e Cadência
                 </p>
@@ -705,12 +760,12 @@ export function BroadcastCampaignsView({
                   required
                   value={scheduledDateIso}
                   onChange={(e) => setScheduledDateIso(e.target.value)}
-                  className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg text-slate-900"
+                  className="w-full px-3 py-2 text-xs font-mono bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
                 />
               </div>
 
               <div>
-                <label htmlFor="camp-time" className="block text-[11px] font-medium text-slate-600 mb-1">
+                <label htmlFor="camp-time" className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
                   Horário programado (HH:MM)
                 </label>
                 <input
@@ -719,19 +774,19 @@ export function BroadcastCampaignsView({
                   required
                   value={scheduledTimeSlot}
                   onChange={(e) => setScheduledTimeSlot(e.target.value)}
-                  className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg text-slate-900"
+                  className="w-full px-3 py-2 text-xs font-mono bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
                 />
               </div>
 
               <div>
-                <label htmlFor="camp-timezone" className="block text-[11px] font-medium text-slate-600 mb-1">
+                <label htmlFor="camp-timezone" className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
                   Fuso horário da operação
                 </label>
                 <select
                   id="camp-timezone"
                   value={timezone}
                   onChange={(e) => setTimezone(e.target.value)}
-                  className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg text-slate-900"
+                  className="w-full px-3 py-2 text-xs bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
                 >
                   {SUPPORTED_TIMEZONES.map((tz) => (
                     <option key={tz} value={tz}>
@@ -742,14 +797,14 @@ export function BroadcastCampaignsView({
               </div>
 
               <div>
-                <label htmlFor="camp-throttle" className="block text-[11px] font-medium text-slate-600 mb-1">
+                <label htmlFor="camp-throttle" className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
                   Cadência segura entre envios
                 </label>
                 <select
                   id="camp-throttle"
                   value={throttleDelaySec}
                   onChange={(e) => setThrottleDelaySec(Number(e.target.value))}
-                  className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg text-slate-900 font-mono"
+                  className="w-full px-3 py-2 text-xs bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 font-mono"
                 >
                   <option value={3}>3 seg por lead (Rápido)</option>
                   <option value={5}>5 seg por lead (Recomendado)</option>
@@ -764,7 +819,7 @@ export function BroadcastCampaignsView({
           {/* 4. Message Template with Dynamic Variables */}
           <div className="space-y-2.5 pt-4 border-t border-slate-100">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <label htmlFor="camp-message" className="text-xs font-semibold text-slate-900">
+              <label htmlFor="camp-message" className="text-xs font-semibold text-slate-900 dark:text-slate-100">
                 3. Mensagem da Transmissão (personalizada por lead)
               </label>
               <span className="text-[11px] font-mono tabular-nums text-slate-500">
@@ -793,7 +848,7 @@ export function BroadcastCampaignsView({
               value={messageTemplate}
               onChange={(e) => setMessageTemplate(e.target.value)}
               placeholder="Digite a mensagem usando variáveis como {{primeiro_nome}}, {{estagio}} e {{valor}}..."
-              className="w-full px-3 py-2.5 text-xs sm:text-sm border border-slate-300 rounded-lg text-slate-900 leading-relaxed focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              className="w-full px-3 py-2.5 text-xs sm:text-sm bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 leading-relaxed focus:outline-none focus:ring-2 focus:ring-emerald-600"
             />
           </div>
 
@@ -824,8 +879,8 @@ export function BroadcastCampaignsView({
 
         {/* Right 5 Cols: Real-Time WhatsApp Preview & Segmented Audience Inspector */}
         <aside className="xl:col-span-5 space-y-4">
-          <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-            <div className="px-4 py-3 border-b border-slate-200 bg-slate-50/70 flex items-center justify-between gap-2">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+            <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 flex items-center justify-between gap-2">
               <div className="space-y-0.5">
                 <p className="text-xs font-semibold text-emerald-700 inline-flex items-center gap-1.5">
                   <MessageSquare className="w-3.5 h-3.5" />
@@ -849,7 +904,7 @@ export function BroadcastCampaignsView({
                   id="camp-preview-lead"
                   value={previewLead?.id ?? ''}
                   onChange={(e) => setPreviewLeadId(e.target.value)}
-                  className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md text-slate-900"
+                  className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100"
                 >
                   {segmentedLeads.length === 0 ? (
                     <option value="">Nenhum lead nos estágios selecionados</option>
@@ -878,9 +933,9 @@ export function BroadcastCampaignsView({
           </div>
 
           {/* Segmented Leads List for the Active Funnel Stages */}
-          <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-3">
             <div className="flex items-center justify-between gap-2">
-              <h3 className="text-xs font-semibold text-slate-900 inline-flex items-center gap-1.5">
+              <h3 className="text-xs font-semibold text-slate-900 dark:text-slate-100 inline-flex items-center gap-1.5">
                 <Users className="w-3.5 h-3.5 text-emerald-700" />
                 Destinatários nos estágios selecionados
               </h3>
@@ -901,7 +956,7 @@ export function BroadcastCampaignsView({
                     className="py-2 first:pt-0 last:pb-0 flex items-center justify-between gap-2 text-xs"
                   >
                     <div className="min-w-0">
-                      <p className="font-semibold text-slate-900 truncate">{lead.name}</p>
+                      <p className="font-semibold text-slate-900 dark:text-slate-100 truncate">{lead.name}</p>
                       <p className="text-[11px] text-slate-500 truncate">
                         {activeNiche.stageLabels[lead.stage]} · {lead.phone}
                       </p>
@@ -918,13 +973,13 @@ export function BroadcastCampaignsView({
       </form>
 
       {/* Scheduled & Dispatched Campaigns Queue */}
-      <section className="bg-white border border-slate-200 rounded-xl p-5 sm:p-6 space-y-5">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100">
+      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 sm:p-6 space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100 dark:border-slate-800">
           <div>
-            <h2 className="text-base font-semibold text-slate-900">
+            <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
               Fila de Agendamentos e Histórico de Transmissões
             </h2>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-slate-500 dark:text-slate-400">
               Acompanhe campanhas programadas, reagende horários ou dispare imediatamente para o funil.
             </p>
           </div>
@@ -962,7 +1017,7 @@ export function BroadcastCampaignsView({
 
         {filteredCampaigns.length === 0 ? (
           <div className="border border-dashed border-slate-200 rounded-xl p-8 text-center space-y-2">
-            <p className="text-sm font-semibold text-slate-900">
+            <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
               Nenhuma campanha encontrada para este filtro
             </p>
             <p className="text-xs text-slate-500">
@@ -982,7 +1037,7 @@ export function BroadcastCampaignsView({
                 <article
                   key={camp.id}
                   data-testid={`campaign-card-${camp.id}`}
-                  className="border border-slate-200 rounded-xl p-4 sm:p-5 space-y-4 bg-slate-50/30"
+                  className="border border-slate-200 dark:border-slate-800 rounded-xl p-4 sm:p-5 space-y-4 bg-slate-50/30 dark:bg-slate-950/40"
                 >
                   <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
                     <div className="space-y-1.5 flex-1 min-w-0">
@@ -1006,7 +1061,7 @@ export function BroadcastCampaignsView({
                         </span>
                       </div>
 
-                      <h3 className="text-sm sm:text-base font-bold text-slate-900">
+                      <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100">
                         {camp.name}
                       </h3>
 
@@ -1176,11 +1231,11 @@ export function BroadcastCampaignsView({
                         {camp.recipientLogs.map((log) => (
                           <div
                             key={`${camp.id}-${log.leadId}`}
-                            className="bg-white border border-slate-200 rounded-lg p-3 space-y-1.5 text-xs"
+                            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-3 space-y-1.5 text-xs"
                           >
                             <div className="flex items-center justify-between gap-2">
                               <div>
-                                <span className="font-semibold text-slate-900">{log.leadName}</span>
+                                <span className="font-semibold text-slate-900 dark:text-slate-100">{log.leadName}</span>
                                 <span className="text-slate-400"> · </span>
                                 <span className="text-slate-500">
                                   {activeNiche.stageLabels[log.stage] ?? log.stage}

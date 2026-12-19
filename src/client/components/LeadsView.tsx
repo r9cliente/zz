@@ -329,41 +329,41 @@ export function LeadsView({
   return (
     <div className="space-y-6">
       <section aria-label="Indicadores comerciais" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white border border-slate-200 rounded-xl p-5 flex items-start justify-between gap-3 crm-card-enter crm-enter-delay-0">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 flex items-start justify-between gap-3 crm-card-enter crm-enter-delay-0">
           <div>
-            <p className="text-xs font-medium text-slate-500">Pipeline em negociação</p>
-            <p className="mt-2 text-2xl font-bold text-slate-900 font-mono tabular-nums">
+            <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Pipeline em negociação</p>
+            <p className="mt-2 text-2xl font-bold text-slate-900 dark:text-slate-100 font-mono tabular-nums">
               {formatBRL(metrics.pipelineCreditVolume)}
             </p>
-            <p className="mt-1 text-xs text-slate-500">
+            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
               {metrics.totalLeads} contatos · {metrics.activeAiCount} com IA ativa
             </p>
           </div>
           <GreenMascot size={32} status="respondendo" interactive={false} className="shrink-0" />
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-lg p-5 crm-card-enter crm-enter-delay-1">
-          <p className="text-xs font-medium text-slate-500">Vendas / Fechamentos</p>
-          <p className="mt-2 text-2xl font-semibold text-emerald-700 font-mono tabular-nums">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5 crm-card-enter crm-enter-delay-1">
+          <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Vendas / Fechamentos</p>
+          <p className="mt-2 text-2xl font-semibold text-emerald-700 dark:text-emerald-400 font-mono tabular-nums">
             {formatBRL(metrics.closedCreditVolume)}
           </p>
-          <p className="mt-1 text-xs text-slate-500">Ambiente {activeNiche.name}</p>
+          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Ambiente {activeNiche.name}</p>
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-lg p-5 crm-card-enter crm-enter-delay-2">
-          <p className="text-xs font-medium text-slate-500">Faturas PIX recebidas</p>
-          <p className="mt-2 text-2xl font-semibold text-slate-900 font-mono tabular-nums">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5 crm-card-enter crm-enter-delay-2">
+          <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Faturas PIX recebidas</p>
+          <p className="mt-2 text-2xl font-semibold text-slate-900 dark:text-slate-100 font-mono tabular-nums">
             {formatBRL(metrics.paidInvoicesAmount)}
           </p>
-          <p className="mt-1 text-xs text-slate-500">Liquidações confirmadas</p>
+          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Liquidações confirmadas</p>
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-lg p-5 crm-card-enter crm-enter-delay-3">
-          <p className="text-xs font-medium text-slate-500">A receber (em aberto)</p>
-          <p className="mt-2 text-2xl font-semibold text-amber-700 font-mono tabular-nums">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5 crm-card-enter crm-enter-delay-3">
+          <p className="text-xs font-medium text-slate-500 dark:text-slate-400">A receber (em aberto)</p>
+          <p className="mt-2 text-2xl font-semibold text-amber-700 dark:text-amber-400 font-mono tabular-nums">
             {formatBRL(metrics.pendingInvoicesAmount)}
           </p>
-          <p className="mt-1 text-xs text-slate-500">Aguardando pagamento PIX ou boleto</p>
+          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Aguardando pagamento PIX ou boleto</p>
         </div>
       </section>
 
@@ -414,10 +414,10 @@ export function LeadsView({
 
       <section
         aria-label="Gestão de leads CRM"
-        className="bg-white border border-slate-200 rounded-lg overflow-hidden"
+        className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden"
       >
         {/* CRM Toolbar */}
-        <div className="p-4 sm:p-5 border-b border-slate-200 space-y-3">
+        <div className="p-4 sm:p-5 border-b border-slate-200 dark:border-slate-800 space-y-3">
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
               <div className="relative">
@@ -431,7 +431,7 @@ export function LeadsView({
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   placeholder="Buscar nome, WhatsApp ou nota..."
-                  className="w-full sm:w-72 pl-9 pr-3 py-2 text-sm bg-white border border-slate-300 rounded-lg text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:border-emerald-600"
+                  className="w-full sm:w-72 pl-9 pr-3 py-2 text-sm bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:border-emerald-600"
                 />
               </div>
 
@@ -442,7 +442,7 @@ export function LeadsView({
                 id="crm-category"
                 value={categoryFilter}
                 onChange={(e) => setCategoryFilter(e.target.value)}
-                className="px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:border-emerald-600"
+                className="px-3 py-2 text-sm bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:border-emerald-600"
               >
                 <option value="todas">Todas as categorias</option>
                 {activeNiche.categories.map((cat) => (
@@ -459,7 +459,7 @@ export function LeadsView({
                 id="crm-assignee"
                 value={assigneeFilter}
                 onChange={(e) => setAssigneeFilter(e.target.value)}
-                className="px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:border-emerald-600"
+                className="px-3 py-2 text-sm bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:border-emerald-600"
               >
                 <option value="todos">Todos responsáveis</option>
                 <option value="Sem responsável">Sem responsável</option>
@@ -475,7 +475,7 @@ export function LeadsView({
               <div
                 role="group"
                 aria-label="Alternar visualização CRM"
-                className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-lg"
+                className="inline-flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-lg"
               >
                 <button
                   type="button"
@@ -483,8 +483,8 @@ export function LeadsView({
                   onClick={() => setDisplayMode('kanban')}
                   className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
                     displayMode === 'kanban'
-                      ? 'bg-white text-slate-900 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
+                      ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                   }`}
                 >
                   <Kanban className="w-3.5 h-3.5" />
@@ -496,8 +496,8 @@ export function LeadsView({
                   onClick={() => setDisplayMode('lista')}
                   className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
                     displayMode === 'lista'
-                      ? 'bg-white text-slate-900 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
+                      ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                   }`}
                 >
                   <List className="w-3.5 h-3.5" />
@@ -509,7 +509,7 @@ export function LeadsView({
                 type="button"
                 onClick={handleExportCsv}
                 disabled={leads.length === 0}
-                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 whitespace-nowrap cursor-pointer disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap cursor-pointer disabled:opacity-50"
               >
                 <Download className="w-3.5 h-3.5" />
                 Exportar CSV
@@ -807,7 +807,7 @@ export function LeadsView({
               </div>
             </div>
           ) : (
-            <div className="p-4 sm:p-5 overflow-x-auto bg-slate-50/70">
+            <div className="p-4 sm:p-5 overflow-x-auto bg-slate-50/70 dark:bg-slate-950/60">
               <div
                 data-testid="crm-kanban-board"
                 className="grid grid-cols-1 md:grid-cols-3 xl:grid-cols-5 gap-3 min-w-0"
@@ -831,21 +831,21 @@ export function LeadsView({
                       }}
                       className={`rounded-lg border transition-all duration-200 ease-out flex flex-col min-h-[280px] min-w-0 crm-kanban-col-enter ${colDelayClass} ${
                         isDropTarget
-                          ? 'border-emerald-500 bg-emerald-50/40 ring-2 ring-emerald-500/20'
-                          : 'border-slate-200 bg-white'
+                          ? 'border-emerald-500 bg-emerald-50/40 dark:bg-emerald-950/30 ring-2 ring-emerald-500/20'
+                          : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900'
                       }`}
                     >
                       {/* Column header */}
-                      <div className="px-3.5 py-3 border-b border-slate-200 flex items-center justify-between gap-2">
+                      <div className="px-3.5 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
                         <div className="min-w-0">
-                          <h3 className="text-xs font-semibold text-slate-900 truncate">
+                          <h3 className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
                             {col.label}
                           </h3>
-                          <p className="text-[11px] font-mono tabular-nums text-slate-500 mt-0.5">
+                          <p className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400 mt-0.5">
                             {formatBRL(col.totalVolumeBRL)}
                           </p>
                         </div>
-                        <span className="text-xs font-mono tabular-nums font-semibold text-slate-600">
+                        <span className="text-xs font-mono tabular-nums font-semibold text-slate-600 dark:text-slate-300">
                           {col.leads.length}
                         </span>
                       </div>
@@ -853,8 +853,8 @@ export function LeadsView({
                       {/* Cards */}
                       <div className="p-2.5 space-y-2.5 flex-1">
                         {col.leads.length === 0 ? (
-                          <div className="h-24 border border-dashed border-slate-200 rounded-md flex items-center justify-center px-3 text-center transition-colors duration-200">
-                            <span className="text-[11px] text-slate-400">
+                          <div className="h-24 border border-dashed border-slate-200 dark:border-slate-700 rounded-md flex items-center justify-center px-3 text-center transition-colors duration-200">
+                            <span className="text-[11px] text-slate-400 dark:text-slate-500">
                               Arraste um lead para {col.label}
                             </span>
                           </div>
@@ -878,12 +878,12 @@ export function LeadsView({
                                   setDraggingLeadId(null);
                                   setDragOverStage(null);
                                 }}
-                                className={`bg-white border rounded-md p-2.5 space-y-2 hover:border-slate-300 hover:-translate-y-0.5 hover:shadow-xs transition-all duration-200 ease-out cursor-grab active:cursor-grabbing overflow-hidden ${
+                                className={`bg-white dark:bg-slate-950/70 border rounded-md p-2.5 space-y-2 hover:border-slate-300 dark:hover:border-slate-600 hover:-translate-y-0.5 hover:shadow-xs transition-all duration-200 ease-out cursor-grab active:cursor-grabbing overflow-hidden ${
                                   isChecked
                                     ? 'border-emerald-500 ring-1 ring-emerald-500/30'
                                     : isRecentlyMoved
-                                      ? 'crm-kanban-card-moved border-emerald-300'
-                                      : `border-slate-200 crm-card-enter ${cardDelayClass}`
+                                      ? 'crm-kanban-card-moved border-emerald-300 dark:border-emerald-700'
+                                      : `border-slate-200 dark:border-slate-800 crm-card-enter ${cardDelayClass}`
                                 } ${
                                   draggingLeadId === lead.id ? 'opacity-50 scale-[0.98]' : ''
                                 }`}
@@ -896,7 +896,7 @@ export function LeadsView({
                                         checked={isChecked}
                                         onChange={() => toggleSelectLead(lead.id)}
                                         aria-label={`Selecionar ${lead.name}`}
-                                        className="mt-0.5 w-3.5 h-3.5 rounded border-slate-300 text-emerald-700 cursor-pointer shrink-0"
+                                        className="mt-0.5 w-3.5 h-3.5 rounded border-slate-300 dark:border-slate-600 text-emerald-700 cursor-pointer shrink-0"
                                       />
                                     )}
                                     <button
@@ -904,10 +904,10 @@ export function LeadsView({
                                       onClick={() => setSelectedLeadId(lead.id)}
                                       className="text-left min-w-0 cursor-pointer group"
                                     >
-                                      <p className="text-xs font-semibold text-slate-900 group-hover:text-emerald-700 truncate">
+                                      <p className="text-xs font-semibold text-slate-900 dark:text-slate-100 group-hover:text-emerald-700 dark:group-hover:text-emerald-400 truncate">
                                         {lead.name}
                                       </p>
-                                      <p className="text-[11px] font-mono tabular-nums text-slate-500 mt-0.5">
+                                      <p className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400 mt-0.5">
                                         {lead.phone}
                                       </p>
                                     </button>
@@ -915,10 +915,10 @@ export function LeadsView({
                                   <span
                                     className={`text-[11px] font-medium shrink-0 ${
                                       isLeadLost(lead)
-                                        ? 'text-rose-700'
+                                        ? 'text-rose-700 dark:text-rose-400'
                                         : lead.aiPaused
-                                          ? 'text-amber-700'
-                                          : 'text-emerald-700'
+                                          ? 'text-amber-700 dark:text-amber-400'
+                                          : 'text-emerald-700 dark:text-emerald-400'
                                     }`}
                                   >
                                     {isLeadLost(lead) ? 'Perdido' : lead.aiPaused ? 'Humano' : 'IA'}
@@ -939,7 +939,7 @@ export function LeadsView({
                                       </span>
                                     )}
                                     {lead.assignee && (
-                                      <span className="text-slate-500 truncate">
+                                      <span className="text-slate-500 dark:text-slate-400 truncate">
                                         @{lead.assignee}
                                       </span>
                                     )}
@@ -947,16 +947,16 @@ export function LeadsView({
                                 )}
 
                                 <div className="flex items-baseline justify-between gap-2">
-                                  <span className="text-xs font-mono tabular-nums font-semibold text-slate-900">
+                                  <span className="text-xs font-mono tabular-nums font-semibold text-slate-900 dark:text-slate-100">
                                     {formatBRL(lead.creditAmount)}
                                   </span>
-                                  <span className="text-[11px] text-slate-500 truncate">
+                                  <span className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
                                     {categoryLabelMap[lead.category] ?? lead.category} · {lead.termMonths}x
                                   </span>
                                 </div>
 
                                 {(lead.notes || lastMsg) && (
-                                  <p className="text-[11px] text-slate-500 line-clamp-2 leading-relaxed">
+                                  <p className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-2 leading-relaxed">
                                     {lead.notes || lastMsg?.text}
                                   </p>
                                 )}
@@ -1051,7 +1051,7 @@ export function LeadsView({
           <div className="overflow-x-auto crm-thread-switch">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="border-b border-slate-200 bg-slate-50 text-xs font-medium text-slate-500">
+                <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 text-xs font-medium text-slate-500 dark:text-slate-400">
                   {onBulkAction && (
                     <th className="py-3 pl-4 w-8">
                       <input
@@ -1059,7 +1059,7 @@ export function LeadsView({
                         checked={allVisibleSelected}
                         onChange={toggleSelectAllVisible}
                         aria-label="Selecionar todos os leads visíveis"
-                        className="w-3.5 h-3.5 rounded border-slate-300 text-emerald-700 cursor-pointer"
+                        className="w-3.5 h-3.5 rounded border-slate-300 dark:border-slate-600 text-emerald-700 cursor-pointer"
                       />
                     </th>
                   )}
@@ -1071,15 +1071,15 @@ export function LeadsView({
                   <th className="py-3 px-4 text-right">Ações</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-200 text-sm">
+              <tbody className="divide-y divide-slate-200 dark:divide-slate-800 text-sm">
                 {filteredLeads.map((lead, rowIndex) => {
                   const sla = computeLeadSlaStatus(lead, slaThresholds);
                   const isChecked = selectedIdSet.has(lead.id);
                   return (
                   <tr
                     key={lead.id}
-                    className={`hover:bg-slate-50/80 transition-colors crm-card-enter crm-enter-delay-${Math.min(rowIndex, 8)} ${
-                      isChecked ? 'bg-emerald-50/40' : ''
+                    className={`hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors crm-card-enter crm-enter-delay-${Math.min(rowIndex, 8)} ${
+                      isChecked ? 'bg-emerald-50/40 dark:bg-emerald-950/25' : ''
                     }`}
                   >
                     {onBulkAction && (
@@ -1089,7 +1089,7 @@ export function LeadsView({
                           checked={isChecked}
                           onChange={() => toggleSelectLead(lead.id)}
                           aria-label={`Selecionar ${lead.name}`}
-                          className="w-3.5 h-3.5 rounded border-slate-300 text-emerald-700 cursor-pointer"
+                          className="w-3.5 h-3.5 rounded border-slate-300 dark:border-slate-600 text-emerald-700 cursor-pointer"
                         />
                       </td>
                     )}
@@ -1099,23 +1099,23 @@ export function LeadsView({
                         onClick={() => setSelectedLeadId(lead.id)}
                         className="text-left group cursor-pointer"
                       >
-                        <div className="font-medium text-slate-900 group-hover:text-emerald-700">
+                        <div className="font-medium text-slate-900 dark:text-slate-100 group-hover:text-emerald-700 dark:group-hover:text-emerald-400">
                           {lead.name}
                         </div>
-                        <div className="text-xs text-slate-500 font-mono tabular-nums">
+                        <div className="text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">
                           {lead.phone} · {lead.lastInteraction}
                           {lead.assignee ? ` · @${lead.assignee}` : ''}
                         </div>
                       </button>
                     </td>
-                    <td className="py-3.5 px-4 text-slate-700">
+                    <td className="py-3.5 px-4 text-slate-700 dark:text-slate-300">
                       <span>{categoryLabelMap[lead.category] ?? lead.category}</span>
-                      <span className="text-slate-400"> · </span>
-                      <span className="font-mono tabular-nums text-xs text-slate-500">
+                      <span className="text-slate-400 dark:text-slate-500"> · </span>
+                      <span className="font-mono tabular-nums text-xs text-slate-500 dark:text-slate-400">
                         {lead.termMonths}x
                       </span>
                     </td>
-                    <td className="py-3.5 px-4 text-right font-mono tabular-nums font-medium text-slate-900">
+                    <td className="py-3.5 px-4 text-right font-mono tabular-nums font-medium text-slate-900 dark:text-slate-100">
                       {formatBRL(lead.creditAmount)}
                     </td>
                     <td className="py-3.5 px-4">
@@ -1127,7 +1127,7 @@ export function LeadsView({
                         disabled={busyId === lead.id}
                         value={lead.stage}
                         onChange={(e) => void handleStage(lead.id, e.target.value as LeadStage)}
-                        className="px-2.5 py-1.5 text-xs font-medium bg-white border border-slate-300 rounded-md text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                        className="px-2.5 py-1.5 text-xs font-medium bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                       >
                         {(Object.entries(activeNiche.stageLabels) as Array<[LeadStage, string]>).map(
                           ([key, label]) => (

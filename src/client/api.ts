@@ -12,6 +12,7 @@ import type {
   WhatsAppSession,
 } from '../shared/consortium';
 import type { BulkLeadAction, TeamOpsMetricsResponse } from '../shared/teamOps';
+import type { BulkInvoiceAction } from '../shared/opsHardening';
 import type { NichePreset } from '../shared/niches';
 import type {
   TemplateCategory,
@@ -1029,6 +1030,36 @@ export async function updateInvoiceStatus(id: string, status: InvoiceStatus): Pr
   return parseJson<Invoice>(res);
 }
 
+export async function remindInvoiceApi(
+  id: string,
+  force = false,
+): Promise<{ whatsappDelivered: boolean; message: string; state: AppStateResponse }> {
+  const res = await authFetch(`/api/invoices/${encodeURIComponent(id)}/remind`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ force }),
+  });
+  return parseJson(res);
+}
+
+export async function bulkUpdateInvoicesApi(payload: {
+  invoiceIds: string[];
+  action: BulkInvoiceAction;
+  force?: boolean;
+}): Promise<{
+  updatedCount: number;
+  remindedCount: number;
+  skippedCount: number;
+  state: AppStateResponse;
+}> {
+  const res = await authFetch('/api/invoices/bulk', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson(res);
+}
+
 export async function createSession(payload: {
   name: string;
   phone: string;
@@ -1459,10 +1490,15 @@ export async function updateBroadcastCampaignApi(
 
 export async function dispatchBroadcastCampaignApi(
   campaignId: string,
+  force = false,
 ): Promise<{ campaign: BroadcastCampaign; state: AppStateResponse }> {
   const res = await authFetch(
     `/api/platform/campaigns/${encodeURIComponent(campaignId)}/dispatch`,
-    { method: 'POST' },
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ force }),
+    },
   );
   return parseJson(res);
 }
