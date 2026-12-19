@@ -60,6 +60,7 @@ export function filterInboxLeads(
   queue: InboxQueueFilter,
 ): Lead[] {
   const q = search.trim().toLowerCase();
+  const qDigits = q.replace(/\D/g, '');
   return leads.filter((lead) => {
     if (queue === 'aguardando' && !isLeadWaitingReply(lead)) return false;
     if (queue === 'humano' && !lead.aiPaused) return false;
@@ -67,7 +68,9 @@ export function filterInboxLeads(
 
     if (!q) return true;
     const inName = lead.name.toLowerCase().includes(q);
-    const inPhone = lead.phone.toLowerCase().includes(q);
+    const inPhone =
+      lead.phone.toLowerCase().includes(q) ||
+      (qDigits.length >= 2 && lead.phone.replace(/\D/g, '').includes(qDigits));
     const inAssignee = (lead.assignee ?? '').toLowerCase().includes(q);
     const inTags = (lead.tags ?? []).some((t) => t.toLowerCase().includes(q));
     const inMessages = lead.messages.some((m) => m.text.toLowerCase().includes(q));
@@ -252,4 +255,180 @@ export function isThreadNearBottom(
   const distanceFromBottom = metrics.scrollHeight - metrics.scrollTop - metrics.clientHeight;
   return distanceFromBottom <= Math.max(0, thresholdPx);
 }
+
+export type ThreadMessageFilter = 'todas' | 'midia' | 'notas' | 'cliente';
+
+export interface SlashCommandSuggestion {
+  id: string;
+  shortcut: string;
+  title: string;
+  preview: string;
+  resolvedText: string;
+}
+
+export function filterThreadMessages<
+  T extends {
+    sender: 'cliente' | 'ia' | 'corretor';
+    text: string;
+    mediaType?: string;
+    transcript?: string;
+    isInternalNote?: boolean;
+    authorName?: string;
+  },
+>(messages: readonly T[], search: string, filter: ThreadMessageFilter): T[] {
+  const q = search.trim().toLowerCase();
+  return messages.filter((msg) => {
+    if (filter === 'notas' && !msg.isInternalNote) return false;
+    if (filter === 'midia' && (!msg.mediaType || msg.mediaType === 'text')) return false;
+    if (filter === 'cliente' && (msg.isInternalNote || msg.sender !== 'cliente')) return false;
+
+    if (!q) return true;
+    const inText = msg.text.toLowerCase().includes(q);
+    const inTranscript = (msg.transcript ?? '').toLowerCase().includes(q);
+    const inAuthor = (msg.authorName ?? '').toLowerCase().includes(q);
+    return inText || inTranscript || inAuthor;
+  });
+}
+
+export function matchSlashCommands(params: {
+  draft: string;
+  snippets: readonly CollaboratorSnippet[];
+  quickReplies: readonly string[];
+  lead: Lead;
+  categoryLabel: string;
+  stageLabel: string;
+}): SlashCommandSuggestion[] {
+  const trimmed = params.draft.trimStart();
+  if (!trimmed.startsWith('/')) return [];
+  const firstToken = trimmed.split(/\s+/)[0].toLowerCase();
+  if (trimmed.includes('\n') || (trimmed.includes(' ') && firstToken.length > 1)) {
+    return [];
+  }
+
+  const query = firstToken.slice(1);
+  const allCommands: SlashCommandSuggestion[] = [
+    ...params.snippets.map((snippet) => {
+      const resolved = interpolateCollaboratorTemplate(
+        snippet.template,
+        params.lead,
+        params.categoryLabel,
+        params.stageLabel,
+      );
+      return {
+        id: snippet.id,
+        shortcut: snippet.shortcut,
+        title: snippet.title,
+        preview: resolved.slice(0, 90) + (resolved.length > 90 ? '…' : ''),
+        resolvedText: resolved,
+      };
+    }),
+    ...params.quickReplies.slice(0, 4).map((qr, idx) => {
+      const resolved = interpolateCollaboratorTemplate(
+        qr,
+        params.lead,
+        params.categoryLabel,
+        params.stageLabel,
+      );
+      return {
+        id: `niche-qr-${idx}`,
+        shortcut: `/rapida${idx + 1}`,
+        title: `Resposta rápida ${idx + 1}`,
+        preview: resolved.slice(0, 90) + (resolved.length > 90 ? '…' : ''),
+        resolvedText: resolved,
+      };
+    }),
+  ];
+
+  if (!query) return allCommands;
+  return allCommands.filter(
+    (cmd) =>
+      cmd.shortcut.toLowerCase().includes(query) ||
+      cmd.title.toLowerCase().includes(query),
+  );
+}
+
+export function formatQuotedReplyPreview(
+  msg: { sender: 'cliente' | 'ia' | 'corretor'; text: string; transcript?: string; isInternalNote?: boolean },
+  leadName: string,
+): { authorLabel: string; snippet: string } {
+  const authorLabel = msg.isInternalNote
+    ? 'Nota interna'
+    : msg.sender === 'cliente'
+      ? leadName
+      : msg.sender === 'ia'
+        ? 'Assistente IA'
+        : 'Atendente';
+  const raw = (msg.text || msg.transcript || '').replace(/\s+/g, ' ').trim();
+  const snippet = raw.length > 110 ? `${raw.slice(0, 107)}…` : raw || 'Mensagem de mídia';
+  return { authorLabel, snippet };
+}
+
+export function composeMessageWithQuote(
+  quote: { authorLabel: string; snippet: string } | null,
+  bodyText: string,
+): string {
+  const cleanBody = bodyText.trim();
+  if (!quote) return cleanBody;
+  if (!cleanBody) return '';
+  return `> ${quote.authorLabel}: "${quote.snippet}"\n\n${cleanBody}`;
+}
+
+export function formatConversationTranscript(params: {
+  lead: Lead;
+  categoryLabel: string;
+  stageLabel: string;
+  includeInternalNotes?: boolean;
+}): string {
+  const { lead, categoryLabel, stageLabel, includeInternalNotes = true } = params;
+  const header = [
+    `Conversa: ${lead.name} (${lead.phone})`,
+    `Categoria: ${categoryLabel} | Valor: ${formatBRL(lead.creditAmount)} | Etapa: ${stageLabel}`,
+    lead.assignee ? `Responsável: ${lead.assignee}` : null,
+    `Exportado em: ${new Date().toLocaleString('pt-BR')}`,
+    '----------------------------------------',
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  const lines = lead.messages
+    .filter((m) => includeInternalNotes || !m.isInternalNote)
+    .map((m) => {
+      const author = m.isInternalNote
+        ? `Nota Interna (${m.authorName ?? 'Equipe'})`
+        : m.sender === 'cliente'
+          ? lead.name
+          : m.sender === 'ia'
+            ? 'Assistente IA'
+            : 'Atendente';
+      const mediaTag = m.mediaType && m.mediaType !== 'text' ? ` [${m.mediaType.toUpperCase()}]` : '';
+      const body = m.text || m.transcript || '';
+      return `[${m.timestamp}] ${author}${mediaTag}: ${body}`;
+    });
+
+  return `${header}\n${lines.join('\n')}`;
+}
+
+export function computeFollowUpPresetIso(
+  preset: '2h' | 'amanha_9h' | '3d',
+  baseDate: Date = new Date(),
+): string {
+  const target = new Date(baseDate.getTime());
+  if (preset === '2h') {
+    target.setHours(target.getHours() + 2, 0, 0, 0);
+  } else if (preset === 'amanha_9h') {
+    target.setDate(target.getDate() + 1);
+    target.setHours(9, 0, 0, 0);
+  } else {
+    target.setDate(target.getDate() + 3);
+    target.setHours(10, 0, 0, 0);
+  }
+
+  const yyyy = target.getFullYear();
+  const mm = String(target.getMonth() + 1).padStart(2, '0');
+  const dd = String(target.getDate()).padStart(2, '0');
+  const hh = String(target.getHours()).padStart(2, '0');
+  const min = String(target.getMinutes()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}T${hh}:${min}`;
+}
+
 

@@ -371,6 +371,28 @@ import {
   sanitizeLeadTags,
 } from './shared/inbox.js';
 import {
+  isLeadLost,
+  toggleLeadLostTag,
+} from './shared/crm.js';
+import {
+  DEFAULT_BULK_COOLDOWN_MIN,
+  MAX_BULK_FOLLOWUP_IDS,
+  MAX_FOLLOWUP_MESSAGE_LEN,
+  appendLeadActivity,
+  computeTeamOpsMetrics,
+  getSlaThresholds,
+  isLeadOnFollowUpCooldown,
+  isWithinQuietHours,
+  normalizePhoneDigits,
+  resolveStageFollowUpDraft,
+  stripControlChars,
+  validateBulkLeadActionInput,
+  validateFollowUpConfigPatch,
+  validateLeadCreateInput,
+  validateLeadPatchInput,
+  validateMessagePayload,
+} from './shared/teamOps.js';
+import {
   PLAN_SPECS,
   calculateFleetTelemetrySummary,
   evaluateLicenseStatus,
@@ -922,41 +944,278 @@ export async function createApp() {
     res.sendFile(resolved.filePath);
   });
 
-  app.post('/api/leads', (req: Request, res: Response) => {
-    const body = req.body as Record<string, unknown>;
-    const activeNiche = getActiveNiche();
-    const name = typeof body.name === 'string' ? body.name.trim() : '';
-    const phone = typeof body.phone === 'string' ? body.phone.trim() : '';
-    const creditAmount = Number(body.creditAmount);
-    const termMonths = Number(body.termMonths || activeNiche.categories[0]?.defaultTerm || 12);
-    const requestedCat = typeof body.category === 'string' ? body.category.trim() : '';
-    const category =
-      activeNiche.categories.find((c) => c.id === requestedCat)?.id ??
-      activeNiche.categories[0]?.id ??
-      'geral';
-    const notes = typeof body.notes === 'string' ? body.notes.trim() : '';
+  const opsRateBuckets = new Map<string, { count: number; resetAtMs: number }>();
+  function checkOpsRateLimit(req: Request, bucket: string, maxRequests: number, windowMs: number): boolean {
+    const key = `${bucket}:${req.authUser?.uid || req.ip || 'anon'}`;
+    const now = Date.now();
+    const current = opsRateBuckets.get(key);
+    if (!current || current.resetAtMs <= now) {
+      opsRateBuckets.set(key, { count: 1, resetAtMs: now + windowMs });
+      if (opsRateBuckets.size > 500) {
+        for (const [k, v] of opsRateBuckets) {
+          if (v.resetAtMs <= now) opsRateBuckets.delete(k);
+        }
+      }
+      return true;
+    }
+    if (current.count >= maxRequests) return false;
+    current.count += 1;
+    return true;
+  }
 
-    if (!name || !phone || !Number.isFinite(creditAmount) || creditAmount <= 0) {
-      res.status(400).json({
-        error: 'Informe nome, telefone WhatsApp e valor estimado maior que zero.',
+  function resolveActorName(req: Request): string {
+    if (req.authUser?.name?.trim()) return req.authUser.name.trim().slice(0, 60);
+    if (req.authUser?.email?.trim()) return req.authUser.email.split('@')[0].slice(0, 60);
+    return 'Equipe';
+  }
+
+  app.get('/api/crm/team-metrics', (req: Request, res: Response) => {
+    const cfg = getTenantPlatformConfig(store.activeTenantId);
+    const thresholds = getSlaThresholds(cfg.followUp);
+    const metrics = computeTeamOpsMetrics(
+      store.leads,
+      store.invoices,
+      cfg.followUp.history,
+      thresholds,
+    );
+    res.json(metrics);
+  });
+
+  app.get('/api/leads/:id/activity', (req: Request, res: Response) => {
+    const lead = store.leads.find((l) => l.id === req.params.id);
+    if (!lead) {
+      res.status(404).json({ error: 'Lead não encontrado.' });
+      return;
+    }
+    res.json({
+      leadId: lead.id,
+      activityLog: Array.isArray(lead.activityLog) ? lead.activityLog : [],
+    });
+  });
+
+  app.post('/api/leads/bulk', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'leads_bulk', 20, 60_000)) {
+      res.status(429).json({
+        error: 'Muitas operações em lote seguidas. Aguarde alguns segundos e tente novamente.',
       });
       return;
     }
 
-    const catLabel = activeNiche.categories.find((c) => c.id === category)?.label ?? category;
+    const validation = validateBulkLeadActionInput((req.body ?? {}) as Record<string, unknown>);
+    if (!validation.ok) {
+      res.status(400).json({ error: validation.error });
+      return;
+    }
 
-    const newLead = {
+    const { leadIds, action, stage, assignee, tags, followUpAt } = validation.value;
+    const actor = resolveActorName(req);
+    const activeNiche = getActiveNiche();
+    const errors: Array<{ leadId: string; error: string }> = [];
+    let updatedCount = 0;
+    let deletedCount = 0;
+    let skippedCount = 0;
+
+    for (const id of leadIds) {
+      const idx = store.leads.findIndex((l) => l.id === id);
+      if (idx === -1) {
+        skippedCount += 1;
+        errors.push({ leadId: id, error: 'Lead não encontrado.' });
+        continue;
+      }
+      const lead = store.leads[idx];
+
+      if (action === 'delete') {
+        store.leads.splice(idx, 1);
+        deletedCount += 1;
+        continue;
+      }
+
+      if (action === 'set_stage' && stage) {
+        if (lead.stage === stage) {
+          skippedCount += 1;
+          continue;
+        }
+        const previousStage = lead.stage;
+        lead.stage = stage;
+        if (stage === 'fechado') delete lead.waitingSinceIso;
+        appendLeadActivity(lead, {
+          action: 'stage_changed',
+          summary: `Etapa alterada de "${activeNiche.stageLabels[previousStage] ?? previousStage}" para "${activeNiche.stageLabels[stage] ?? stage}" (em lote).`,
+          actor,
+        });
+        emitTenantWebhookEvent(store.activeTenantId, 'lead.stage_changed', {
+          leadId: lead.id,
+          name: lead.name,
+          phone: lead.phone,
+          previousStage,
+          currentStage: stage,
+          estimatedValueBRL: lead.creditAmount,
+        });
+        updatedCount += 1;
+      } else if (action === 'assign') {
+        const cleanAssignee = assignee ?? '';
+        if (cleanAssignee) {
+          lead.assignee = cleanAssignee;
+        } else {
+          delete lead.assignee;
+        }
+        appendLeadActivity(lead, {
+          action: 'assigned',
+          summary: cleanAssignee
+            ? `Atribuído para @${cleanAssignee} (em lote).`
+            : 'Responsável removido (em lote).',
+          actor,
+        });
+        updatedCount += 1;
+      } else if (action === 'add_tags' && tags) {
+        const merged = sanitizeLeadTags([...(lead.tags ?? []), ...tags]);
+        lead.tags = merged;
+        appendLeadActivity(lead, {
+          action: 'tags_updated',
+          summary: `Tags adicionadas: ${tags.join(', ')}.`,
+          actor,
+        });
+        updatedCount += 1;
+      } else if (action === 'remove_tags' && tags) {
+        const removeSet = new Set(tags.map((t) => t.toLowerCase()));
+        lead.tags = (lead.tags ?? []).filter((t) => !removeSet.has(t.toLowerCase()));
+        appendLeadActivity(lead, {
+          action: 'tags_updated',
+          summary: `Tags removidas: ${tags.join(', ')}.`,
+          actor,
+        });
+        updatedCount += 1;
+      } else if (action === 'pause_ai') {
+        if (lead.aiPaused) {
+          skippedCount += 1;
+          continue;
+        }
+        lead.aiPaused = true;
+        appendLeadActivity(lead, {
+          action: 'ai_toggled',
+          summary: 'IA pausada para atendimento humano (em lote).',
+          actor,
+        });
+        updatedCount += 1;
+      } else if (action === 'resume_ai') {
+        if (!lead.aiPaused) {
+          skippedCount += 1;
+          continue;
+        }
+        lead.aiPaused = false;
+        appendLeadActivity(lead, {
+          action: 'ai_toggled',
+          summary: 'IA reativada (em lote).',
+          actor,
+        });
+        updatedCount += 1;
+      } else if (action === 'mark_lost') {
+        lead.tags = toggleLeadLostTag(lead.tags, true);
+        delete lead.waitingSinceIso;
+        appendLeadActivity(lead, {
+          action: 'marked_lost',
+          summary: 'Lead marcado como perdido (em lote).',
+          actor,
+        });
+        updatedCount += 1;
+      } else if (action === 'reopen') {
+        lead.tags = toggleLeadLostTag(lead.tags, false);
+        appendLeadActivity(lead, {
+          action: 'reopened',
+          summary: 'Lead reaberto para atendimento (em lote).',
+          actor,
+        });
+        updatedCount += 1;
+      } else if (action === 'schedule_followup') {
+        if (followUpAt) {
+          lead.followUpAt = followUpAt;
+        } else {
+          delete lead.followUpAt;
+        }
+        appendLeadActivity(lead, {
+          action: 'followup_scheduled',
+          summary: followUpAt
+            ? `Retorno agendado para ${followUpAt.replace('T', ' ')} (em lote).`
+            : 'Agendamento de retorno removido (em lote).',
+          actor,
+        });
+        updatedCount += 1;
+      }
+    }
+
+    if (updatedCount > 0 || deletedCount > 0) {
+      notifyStoreChanged();
+    }
+
+    res.json({
+      updatedCount,
+      deletedCount,
+      skippedCount,
+      errors,
+      state: buildStatePayload({ isSuperAdmin: Boolean(req.authUser?.isSuperAdmin) }),
+    });
+  });
+
+  app.post('/api/leads', (req: Request, res: Response) => {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const activeNiche = getActiveNiche();
+    const validCatIds = activeNiche.categories.map((c) => c.id);
+    const validation = validateLeadCreateInput(body, validCatIds);
+    if (!validation.ok) {
+      res.status(400).json({ error: validation.error });
+      return;
+    }
+
+    const {
+      name,
+      phone,
+      creditAmount,
+      termMonths,
+      category,
+      notes,
+      assignee,
+      tags,
+      followUpAt,
+      allowDuplicate,
+    } = validation.value;
+
+    const incomingDigits = normalizePhoneDigits(phone);
+    if (!allowDuplicate && incomingDigits.length >= 10) {
+      const existing = store.leads.find(
+        (l) => !isLeadLost(l) && normalizePhoneDigits(l.phone) === incomingDigits,
+      );
+      if (existing) {
+        res.status(409).json({
+          error: `Já existe um lead ativo com este WhatsApp: ${existing.name}.`,
+          code: 'DUPLICATE_PHONE',
+          existingLeadId: existing.id,
+        });
+        return;
+      }
+    }
+
+    const catLabel = activeNiche.categories.find((c) => c.id === category)?.label ?? category;
+    const nowIso = new Date().toISOString();
+    const actor = resolveActorName(req);
+
+    const newLead: Lead = {
       id: `lead-${Date.now()}`,
       name,
       phone,
       jid: phoneToWhatsAppJid(phone),
       category,
       creditAmount,
-      termMonths: Math.max(1, Math.min(240, Math.round(termMonths))),
+      termMonths,
       stage: 'novo' as LeadStage,
       aiPaused: false,
+      ...(assignee ? { assignee } : {}),
+      ...(tags.length > 0 ? { tags } : {}),
+      ...(followUpAt ? { followUpAt } : {}),
+      waitingSinceIso: nowIso,
+      lastClientMessageAt: nowIso,
       lastInteraction: `Hoje, ${getTimeStampShort()}`,
       notes,
+      activityLog: [],
       messages: [
         {
           id: `msg-${Date.now()}`,
@@ -967,6 +1226,13 @@ export async function createApp() {
         },
       ],
     };
+
+    appendLeadActivity(newLead, {
+      action: 'created',
+      summary: `Lead cadastrado manualmente em "${catLabel}" (${formatBRL(creditAmount)}).`,
+      actor,
+      at: nowIso,
+    });
 
     store.leads.unshift(newLead);
     recordTenantTelemetry(
@@ -997,58 +1263,73 @@ export async function createApp() {
       return;
     }
 
-    const body = req.body as Record<string, unknown>;
-    const previousStage = lead.stage;
-    if (typeof body.name === 'string' && body.name.trim()) {
-      lead.name = body.name.trim().slice(0, 100);
+    const validation = validateLeadPatchInput((req.body ?? {}) as Record<string, unknown>);
+    if (!validation.ok) {
+      res.status(400).json({ error: validation.error });
+      return;
     }
-    if (typeof body.phone === 'string' && body.phone.trim()) {
-      lead.phone = body.phone.trim().slice(0, 40);
+
+    const patch = validation.value;
+    const actor = resolveActorName(req);
+    const activeNiche = getActiveNiche();
+    const previousStage = lead.stage;
+    const wasLost = isLeadLost(lead);
+    const prevAssignee = lead.assignee ?? '';
+    const prevAiPaused = lead.aiPaused;
+
+    if (patch.name !== undefined) lead.name = patch.name;
+    if (patch.phone !== undefined) {
+      lead.phone = patch.phone;
       lead.jid = phoneToWhatsAppJid(lead.phone);
     }
-    if (typeof body.category === 'string' && body.category.trim()) {
-      lead.category = body.category.trim().slice(0, 60);
-    }
-    if (isValidStage(body.stage)) lead.stage = body.stage;
-    if (typeof body.aiPaused === 'boolean') lead.aiPaused = body.aiPaused;
-    if (typeof body.assignee === 'string') {
-      const cleanAssignee = body.assignee.trim().slice(0, 80);
-      if (cleanAssignee) {
-        lead.assignee = cleanAssignee;
+    if (patch.category !== undefined) lead.category = patch.category;
+    if (patch.stage !== undefined) lead.stage = patch.stage;
+    if (patch.aiPaused !== undefined) lead.aiPaused = patch.aiPaused;
+    if (patch.assignee !== undefined) {
+      if (patch.assignee) {
+        lead.assignee = patch.assignee;
       } else {
         delete lead.assignee;
       }
     }
-    if (Array.isArray(body.tags)) {
-      lead.tags = sanitizeLeadTags(body.tags);
+    if (patch.tags !== undefined) {
+      lead.tags = patch.tags;
     }
-    if (typeof body.followUpAt === 'string') {
-      const cleanFollowUp = body.followUpAt.trim().slice(0, 40);
-      if (cleanFollowUp) {
-        lead.followUpAt = cleanFollowUp;
+    if (patch.followUpAt !== undefined) {
+      if (patch.followUpAt) {
+        lead.followUpAt = patch.followUpAt;
       } else {
         delete lead.followUpAt;
       }
     }
-    if (typeof body.notes === 'string') lead.notes = body.notes.trim().slice(0, 800);
-    if (typeof body.creditAmount === 'number' && Number.isFinite(body.creditAmount) && body.creditAmount > 0) {
-      lead.creditAmount = body.creditAmount;
-    }
-    if (typeof body.termMonths === 'number' && Number.isFinite(body.termMonths) && body.termMonths >= 1) {
-      lead.termMonths = Math.round(body.termMonths);
-    }
-    if (typeof body.proposalNote === 'string' && body.proposalNote.trim()) {
+    if (patch.notes !== undefined) lead.notes = patch.notes;
+    if (patch.creditAmount !== undefined) lead.creditAmount = patch.creditAmount;
+    if (patch.termMonths !== undefined) lead.termMonths = patch.termMonths;
+    if (patch.proposalNote) {
+      const nowTime = getTimeStampShort();
       lead.messages.push({
         id: `msg-${Date.now()}`,
         sender: 'corretor',
-        text: body.proposalNote.trim(),
-        timestamp: getTimeStampShort(),
+        text: patch.proposalNote,
+        timestamp: nowTime,
         mediaType: 'text',
       });
-      lead.lastInteraction = `Hoje, ${getTimeStampShort()}`;
+      lead.lastInteraction = `Hoje, ${nowTime}`;
+      lead.lastOperatorReplyAt = new Date().toISOString();
+      delete lead.waitingSinceIso;
+    }
+
+    const nowLost = isLeadLost(lead);
+    if (lead.stage === 'fechado' || nowLost) {
+      delete lead.waitingSinceIso;
     }
 
     if (lead.stage !== previousStage) {
+      appendLeadActivity(lead, {
+        action: 'stage_changed',
+        summary: `Movido de "${activeNiche.stageLabels[previousStage] ?? previousStage}" para "${activeNiche.stageLabels[lead.stage] ?? lead.stage}".`,
+        actor,
+      });
       emitTenantWebhookEvent(store.activeTenantId, 'lead.stage_changed', {
         leadId: lead.id,
         name: lead.name,
@@ -1056,6 +1337,50 @@ export async function createApp() {
         previousStage,
         currentStage: lead.stage,
         estimatedValueBRL: lead.creditAmount,
+      });
+    } else if (patch.assignee !== undefined && (lead.assignee ?? '') !== prevAssignee) {
+      appendLeadActivity(lead, {
+        action: 'assigned',
+        summary: lead.assignee ? `Atribuído para @${lead.assignee}.` : 'Responsável removido.',
+        actor,
+      });
+    } else if (patch.aiPaused !== undefined && lead.aiPaused !== prevAiPaused) {
+      appendLeadActivity(lead, {
+        action: 'ai_toggled',
+        summary: lead.aiPaused ? 'IA pausada para atendimento humano.' : 'IA reativada.',
+        actor,
+      });
+    } else if (!wasLost && nowLost) {
+      appendLeadActivity(lead, {
+        action: 'marked_lost',
+        summary: 'Lead marcado como perdido.',
+        actor,
+      });
+    } else if (wasLost && !nowLost) {
+      appendLeadActivity(lead, {
+        action: 'reopened',
+        summary: 'Lead reaberto no funil.',
+        actor,
+      });
+    } else if (patch.followUpAt !== undefined) {
+      appendLeadActivity(lead, {
+        action: 'followup_scheduled',
+        summary: patch.followUpAt
+          ? `Retorno agendado para ${patch.followUpAt.replace('T', ' ')}.`
+          : 'Agendamento de retorno removido.',
+        actor,
+      });
+    } else if (patch.tags !== undefined) {
+      appendLeadActivity(lead, {
+        action: 'tags_updated',
+        summary: patch.tags.length > 0 ? `Tags atualizadas: ${patch.tags.join(', ')}.` : 'Tags removidas.',
+        actor,
+      });
+    } else if (patch.name || patch.phone || patch.notes !== undefined || patch.creditAmount !== undefined) {
+      appendLeadActivity(lead, {
+        action: 'updated',
+        summary: 'Dados cadastrais do lead atualizados.',
+        actor,
       });
     }
 
@@ -1081,35 +1406,32 @@ export async function createApp() {
       return;
     }
 
-    const body = req.body as Record<string, unknown>;
-    const text = typeof body.text === 'string' ? body.text.trim() : '';
-    const sender = body.sender === 'corretor' ? 'corretor' : 'cliente';
-    const isInternalNote = Boolean(body.isInternalNote);
-    const authorName =
-      typeof body.authorName === 'string' && body.authorName.trim()
-        ? body.authorName.trim().slice(0, 60)
-        : undefined;
-    const triggerAi = !isInternalNote && Boolean(body.triggerAi);
-    const sendAsVoiceTts = !isInternalNote && Boolean(body.sendAsVoiceTts);
-    const mediaBase64 = typeof body.mediaBase64 === 'string' ? body.mediaBase64 : '';
-    const mediaMimeType = typeof body.mediaMimeType === 'string' ? body.mediaMimeType : '';
-    const mediaType =
-      body.mediaType === 'image' || body.mediaType === 'audio' ? body.mediaType : 'text';
-
-    if (!text && !mediaBase64) {
-      res.status(400).json({ error: 'Digite uma mensagem ou anexe uma imagem/áudio antes de enviar.' });
+    const msgValidation = validateMessagePayload((req.body ?? {}) as Record<string, unknown>);
+    if (!msgValidation.ok) {
+      res.status(400).json({ error: msgValidation.error });
       return;
     }
+    const {
+      text,
+      sender,
+      isInternalNote,
+      authorName,
+      triggerAi,
+      sendAsVoiceTts,
+      mediaBase64,
+      mediaMimeType,
+      mediaType,
+    } = msgValidation.value;
 
     if (isInternalNote) {
       lead.messages.push({
         id: `note-${Date.now()}`,
         sender: 'corretor',
-        text: text.slice(0, 1500),
+        text,
         timestamp: getTimeStampShort(),
         mediaType: 'text',
         isInternalNote: true,
-        authorName: authorName ?? req.authUser?.email?.split('@')[0] ?? 'Equipe',
+        authorName: authorName ?? resolveActorName(req),
       });
       notifyStoreChanged();
       res.json({ lead, aiError: null, whatsappDelivered: false });
@@ -1235,7 +1557,23 @@ export async function createApp() {
       });
     }
 
+    const nowIso = new Date().toISOString();
     lead.lastInteraction = `Hoje, ${time}`;
+    if (sender === 'cliente') {
+      lead.lastClientMessageAt = nowIso;
+      if (!lead.waitingSinceIso && lead.stage !== 'fechado' && !isLeadLost(lead)) {
+        lead.waitingSinceIso = nowIso;
+      }
+    } else {
+      lead.lastOperatorReplyAt = nowIso;
+      if (lead.firstResponseTimeMin === undefined && lead.waitingSinceIso) {
+        const startMs = Date.parse(lead.waitingSinceIso);
+        if (Number.isFinite(startMs)) {
+          lead.firstResponseTimeMin = Math.max(1, Math.round((Date.now() - startMs) / 60_000));
+        }
+      }
+      delete lead.waitingSinceIso;
+    }
 
     if (sender === 'corretor' && text) {
       recordCatalogMentionsFromText(store.activeTenantId, text);
@@ -6221,7 +6559,18 @@ export async function createApp() {
     if (body.aiRuntime) patch.aiRuntime = body.aiRuntime;
     if (body.calendar) patch.calendar = body.calendar;
     if (body.mcp) patch.mcp = body.mcp;
-    if (body.followUp) patch.followUp = body.followUp;
+    if (body.followUp) {
+      const currentCfg = getTenantPlatformConfig(store.activeTenantId);
+      const fuValidation = validateFollowUpConfigPatch(
+        body.followUp as unknown as Record<string, unknown>,
+        currentCfg.followUp.history,
+      );
+      if (!fuValidation.ok) {
+        res.status(400).json({ error: fuValidation.error });
+        return;
+      }
+      patch.followUp = fuValidation.value;
+    }
 
     if (Array.isArray(body.customMessageTemplates)) {
       const activeTenant = getActiveTenant();
@@ -6401,19 +6750,88 @@ export async function createApp() {
     });
   });
 
+  app.get('/api/platform/followup/stage-preview/:leadId', (req: Request, res: Response) => {
+    const lead = store.leads.find((l) => l.id === req.params.leadId);
+    if (!lead) {
+      res.status(404).json({ error: 'Lead não encontrado.' });
+      return;
+    }
+    const activeNiche = getActiveNiche();
+    const activeTenant = getActiveTenant();
+    const cfg = getTenantPlatformConfig(activeTenant.id);
+    const categoryLabel =
+      activeNiche.categories.find((c) => c.id === lead.category)?.label ?? lead.category;
+    const stageLabel = activeNiche.stageLabels[lead.stage] ?? lead.stage;
+    const message = resolveStageFollowUpDraft({
+      lead,
+      companyName: activeTenant.companyName,
+      categoryLabel,
+      stageLabel,
+      stageRules: cfg.followUp.stageRules,
+    });
+    res.json({ leadId: lead.id, stage: lead.stage, stageLabel, message });
+  });
+
   app.post('/api/platform/followup/send', async (req: Request, res: Response) => {
-    const body = req.body as { leadId?: string; sessionId?: string; message?: string };
+    const body = (req.body ?? {}) as {
+      leadId?: string;
+      sessionId?: string;
+      message?: string;
+      triggerType?: 'manual' | 'stage_auto' | 'bulk';
+      force?: boolean;
+    };
     const lead = store.leads.find((l) => l.id === body.leadId);
     if (!lead) {
       res.status(404).json({ error: 'Lead não encontrado para follow-up.' });
       return;
     }
-    const message = String(body.message ?? '').trim();
-    if (message.length < 3) {
-      res.status(400).json({ error: 'Escreva a mensagem de follow-up antes de enviar.' });
+    const message = stripControlChars(String(body.message ?? '').trim());
+    if (message.length < 3 || message.length > MAX_FOLLOWUP_MESSAGE_LEN) {
+      res.status(400).json({
+        error: `A mensagem de follow-up deve ter entre 3 e ${MAX_FOLLOWUP_MESSAGE_LEN} caracteres.`,
+      });
       return;
     }
-    const sessionId = String(body.sessionId ?? store.sessions[0]?.id ?? 'sess-1');
+
+    const activeTenant = getActiveTenant();
+    const cfg = getTenantPlatformConfig(activeTenant.id);
+    const force = Boolean(body.force);
+
+    if (!force && (lead.stage === 'fechado' || isLeadLost(lead))) {
+      res.status(409).json({
+        error: 'Este lead já está encerrado ou marcado como perdido. Reabra antes de enviar follow-up.',
+        code: 'LEAD_CLOSED',
+      });
+      return;
+    }
+
+    if (!force && isWithinQuietHours(cfg.followUp.quietHoursStart, cfg.followUp.quietHoursEnd)) {
+      res.status(409).json({
+        error: `Horário de silêncio ativo (${cfg.followUp.quietHoursStart} às ${cfg.followUp.quietHoursEnd}). Confirme o envio forçado se desejar disparar mesmo assim.`,
+        code: 'QUIET_HOURS',
+      });
+      return;
+    }
+
+    const cooldownMin = cfg.followUp.bulkCooldownMinutes ?? DEFAULT_BULK_COOLDOWN_MIN;
+    if (!force) {
+      const cd = isLeadOnFollowUpCooldown(lead.id, cfg.followUp.history, cooldownMin);
+      if (cd.onCooldown) {
+        res.status(409).json({
+          error: `Proteção anti-duplicação ativa: este lead já recebeu follow-up recentemente (aguarde ${cd.remainingMinutes} min ou force o envio).`,
+          code: 'COOLDOWN_ACTIVE',
+        });
+        return;
+      }
+    }
+
+    const quotaGate = evaluateTenantQuotaGate(activeTenant, 'whatsapp_message', store.sessions.length);
+    if (!quotaGate.allowed) {
+      res.status(quotaGate.httpStatus).json({ error: quotaGate.reason, code: quotaGate.code });
+      return;
+    }
+
+    const sessionId = String(body.sessionId ?? store.sessions[0]?.id ?? 'sess-1').slice(0, 60);
     const time = getTimeStampShort();
     let delivered = false;
     let errorMessage: string | undefined;
@@ -6435,6 +6853,15 @@ export async function createApp() {
       whatsappDelivered: delivered,
     });
     lead.lastInteraction = `Hoje, ${time}`;
+    lead.lastOperatorReplyAt = new Date().toISOString();
+    delete lead.waitingSinceIso;
+    appendLeadActivity(lead, {
+      action: 'followup_sent',
+      summary: errorMessage
+        ? `Tentativa de follow-up falhou: ${errorMessage}`
+        : `Follow-up enviado (${delivered ? 'entregue no WhatsApp' : 'registrado na conversa'}).`,
+      actor: resolveActorName(req),
+    });
 
     const historyItem = recordFollowUpSent(store.activeTenantId, {
       leadId: lead.id,
@@ -6442,12 +6869,194 @@ export async function createApp() {
       sessionId,
       message,
       status: errorMessage ? 'error' : 'sent',
+      stage: lead.stage,
+      triggerType: body.triggerType ?? 'manual',
       ...(errorMessage ? { errorMessage } : {}),
     });
 
     res.json({
       historyItem,
       whatsappDelivered: delivered,
+      state: buildStatePayload({ isSuperAdmin: req.authUser?.isSuperAdmin }),
+    });
+  });
+
+  app.post('/api/platform/followup/send-bulk', async (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'followup_bulk', 6, 60_000)) {
+      res.status(429).json({
+        error: 'Muitos disparos em lote em sequência. Aguarde um minuto antes de tentar novamente.',
+      });
+      return;
+    }
+
+    const body = (req.body ?? {}) as {
+      leadIds?: unknown;
+      sessionId?: string;
+      messageOverrides?: Record<string, string>;
+      useStageTemplate?: boolean;
+      force?: boolean;
+    };
+
+    if (!Array.isArray(body.leadIds) || body.leadIds.length === 0) {
+      res.status(400).json({ error: 'Selecione pelo menos um lead para o disparo de follow-up.' });
+      return;
+    }
+
+    const uniqueIds = Array.from(
+      new Set(
+        body.leadIds
+          .filter((id): id is string => typeof id === 'string')
+          .map((id) => id.trim())
+          .filter(Boolean),
+      ),
+    );
+    if (uniqueIds.length === 0 || uniqueIds.length > MAX_BULK_FOLLOWUP_IDS) {
+      res.status(400).json({
+        error: `Selecione entre 1 e ${MAX_BULK_FOLLOWUP_IDS} leads por lote de follow-up.`,
+      });
+      return;
+    }
+
+    const activeTenant = getActiveTenant();
+    const activeNiche = getActiveNiche();
+    const cfg = getTenantPlatformConfig(activeTenant.id);
+    const force = Boolean(body.force);
+    const sessionId = String(body.sessionId ?? store.sessions[0]?.id ?? 'sess-1').slice(0, 60);
+    const cooldownMin = cfg.followUp.bulkCooldownMinutes ?? DEFAULT_BULK_COOLDOWN_MIN;
+
+    if (!force && isWithinQuietHours(cfg.followUp.quietHoursStart, cfg.followUp.quietHoursEnd)) {
+      res.status(409).json({
+        error: `Horário de silêncio ativo (${cfg.followUp.quietHoursStart} às ${cfg.followUp.quietHoursEnd}). Marque "Forçar envio fora do horário" se realmente quiser disparar agora.`,
+        code: 'QUIET_HOURS',
+      });
+      return;
+    }
+
+    const quotaGate = evaluateTenantQuotaGate(activeTenant, 'whatsapp_message', store.sessions.length);
+    if (!quotaGate.allowed) {
+      res.status(quotaGate.httpStatus).json({ error: quotaGate.reason, code: quotaGate.code });
+      return;
+    }
+
+    const overrides =
+      body.messageOverrides && typeof body.messageOverrides === 'object'
+        ? body.messageOverrides
+        : {};
+    const actor = resolveActorName(req);
+
+    const results: Array<{
+      leadId: string;
+      leadName: string;
+      status: 'sent' | 'skipped' | 'error';
+      reason?: string;
+      whatsappDelivered?: boolean;
+    }> = [];
+    let sentCount = 0;
+    let skippedCount = 0;
+    let errorCount = 0;
+
+    for (const leadId of uniqueIds) {
+      const lead = store.leads.find((l) => l.id === leadId);
+      if (!lead) {
+        skippedCount += 1;
+        results.push({ leadId, leadName: leadId, status: 'skipped', reason: 'Lead não encontrado.' });
+        continue;
+      }
+      if (!force && (lead.stage === 'fechado' || isLeadLost(lead))) {
+        skippedCount += 1;
+        results.push({ leadId, leadName: lead.name, status: 'skipped', reason: 'Lead encerrado/perdido.' });
+        continue;
+      }
+      if (!force) {
+        const cd = isLeadOnFollowUpCooldown(lead.id, cfg.followUp.history, cooldownMin);
+        if (cd.onCooldown) {
+          skippedCount += 1;
+          results.push({
+            leadId,
+            leadName: lead.name,
+            status: 'skipped',
+            reason: `Cooldown ativo (${cd.remainingMinutes} min restantes).`,
+          });
+          continue;
+        }
+      }
+
+      const categoryLabel =
+        activeNiche.categories.find((c) => c.id === lead.category)?.label ?? lead.category;
+      const stageLabel = activeNiche.stageLabels[lead.stage] ?? lead.stage;
+      const rawOverride = typeof overrides[leadId] === 'string' ? overrides[leadId] : '';
+      const message = stripControlChars(
+        (rawOverride.trim() ||
+          resolveStageFollowUpDraft({
+            lead,
+            companyName: activeTenant.companyName,
+            categoryLabel,
+            stageLabel,
+            stageRules: cfg.followUp.stageRules,
+          })).trim(),
+      ).slice(0, MAX_FOLLOWUP_MESSAGE_LEN);
+
+      if (message.length < 3) {
+        skippedCount += 1;
+        results.push({ leadId, leadName: lead.name, status: 'skipped', reason: 'Mensagem muito curta.' });
+        continue;
+      }
+
+      let delivered = false;
+      let errorMessage: string | undefined;
+      if (whatsappManager.hasConnectedSession()) {
+        try {
+          delivered = await whatsappManager.sendText(lead.jid || lead.phone, message);
+        } catch (err) {
+          errorMessage = err instanceof Error ? err.message : 'Erro ao enviar no WhatsApp';
+        }
+      }
+
+      const time = getTimeStampShort();
+      lead.messages.push({
+        id: `msg-fub-${Date.now()}-${sentCount + errorCount}`,
+        sender: 'ia',
+        text: message,
+        timestamp: time,
+        mediaType: 'text',
+        whatsappDelivered: delivered,
+      });
+      lead.lastInteraction = `Hoje, ${time}`;
+      lead.lastOperatorReplyAt = new Date().toISOString();
+      delete lead.waitingSinceIso;
+      appendLeadActivity(lead, {
+        action: 'followup_sent',
+        summary: errorMessage
+          ? `Follow-up em lote falhou: ${errorMessage}`
+          : `Follow-up enviado em lote (${delivered ? 'entregue' : 'registrado'}).`,
+        actor,
+      });
+
+      recordFollowUpSent(store.activeTenantId, {
+        leadId: lead.id,
+        leadName: lead.name,
+        sessionId,
+        message,
+        status: errorMessage ? 'error' : 'sent',
+        stage: lead.stage,
+        triggerType: body.useStageTemplate ? 'stage_auto' : 'bulk',
+        ...(errorMessage ? { errorMessage } : {}),
+      });
+
+      if (errorMessage) {
+        errorCount += 1;
+        results.push({ leadId, leadName: lead.name, status: 'error', reason: errorMessage });
+      } else {
+        sentCount += 1;
+        results.push({ leadId, leadName: lead.name, status: 'sent', whatsappDelivered: delivered });
+      }
+    }
+
+    res.json({
+      sentCount,
+      skippedCount,
+      errorCount,
+      results,
       state: buildStatePayload({ isSuperAdmin: req.authUser?.isSuperAdmin }),
     });
   });

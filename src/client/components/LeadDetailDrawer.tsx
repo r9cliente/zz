@@ -1,7 +1,9 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import {
   Check,
+  Clock,
   FileText,
+  History,
   MessageSquare,
   Pause,
   Play,
@@ -12,12 +14,14 @@ import {
 } from 'lucide-react';
 import { formatBRL, type Invoice, type Lead, type LeadStage } from '../../shared/consortium';
 import { isLeadLost, toggleLeadLostTag } from '../../shared/crm';
+import { computeLeadSlaStatus, type SlaThresholds } from '../../shared/teamOps';
 import type { NichePreset } from '../../shared/niches';
 
 interface LeadDetailDrawerProps {
   lead: Lead;
   activeNiche: NichePreset;
   leadInvoices: Invoice[];
+  slaThresholds?: SlaThresholds;
   onClose: () => void;
   onUpdateLead: (
     leadId: string,
@@ -48,12 +52,14 @@ export function LeadDetailDrawer({
   lead,
   activeNiche,
   leadInvoices,
+  slaThresholds,
   onClose,
   onUpdateLead,
   onSelectConversation,
   onCreateQuickInvoice,
   onDeleteLead,
 }: LeadDetailDrawerProps) {
+  const slaStatus = computeLeadSlaStatus(lead, slaThresholds);
   const [name, setName] = useState(lead.name);
   const [phone, setPhone] = useState(lead.phone);
   const [category, setCategory] = useState(lead.category);
@@ -534,6 +540,57 @@ export function LeadDetailDrawer({
                   </div>
                 ))}
               </div>
+            )}
+          </div>
+
+          {/* SLA Status & Team Activity Timeline */}
+          <div className="border-t border-slate-200 dark:border-slate-800 pt-5 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400 inline-flex items-center gap-1.5">
+                <History className="w-3.5 h-3.5" />
+                Histórico da equipe
+              </h3>
+              {(slaStatus.level === 'ok' ||
+                slaStatus.level === 'warning' ||
+                slaStatus.level === 'critical') && (
+                <span
+                  className={`inline-flex items-center gap-1 text-[11px] font-mono font-semibold ${
+                    slaStatus.level === 'critical'
+                      ? 'text-rose-700 dark:text-rose-400'
+                      : slaStatus.level === 'warning'
+                        ? 'text-amber-700 dark:text-amber-400'
+                        : 'text-emerald-700 dark:text-emerald-400'
+                  }`}
+                >
+                  <Clock className="w-3 h-3" />
+                  Aguardando {slaStatus.waitingLabel}
+                </span>
+              )}
+            </div>
+
+            {!lead.activityLog || lead.activityLog.length === 0 ? (
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Nenhuma alteração de equipe registrada ainda. Movimentações de etapa, atribuições e follow-ups aparecerão aqui.
+              </p>
+            ) : (
+              <ol className="space-y-2 border-l-2 border-slate-200 dark:border-slate-700 pl-3.5">
+                {lead.activityLog.slice(0, 12).map((item) => (
+                  <li key={item.id} className="text-xs space-y-0.5">
+                    <p className="text-slate-800 dark:text-slate-200 leading-snug">
+                      {item.summary}
+                    </p>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 font-mono">
+                      @{item.actor} ·{' '}
+                      {new Date(item.at).toLocaleString('pt-BR', {
+                        day: '2-digit',
+                        month: '2-digit',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })}
+                    </p>
+                  </li>
+                ))}
+              </ol>
             )}
           </div>
         </div>

@@ -196,6 +196,12 @@ export interface ClaudeMcpConfig {
   callsCount: number;
 }
 
+export interface StageFollowUpRule {
+  enabled: boolean;
+  delayHours: number;
+  template: string;
+}
+
 export interface FollowUpHistoryItem {
   id: string;
   leadId: string;
@@ -204,6 +210,8 @@ export interface FollowUpHistoryItem {
   message: string;
   sentAt: string;
   status: 'sent' | 'error';
+  stage?: string;
+  triggerType?: 'manual' | 'stage_auto' | 'bulk';
   errorMessage?: string;
 }
 
@@ -214,6 +222,10 @@ export interface FollowUpConfig {
   quietHoursStart: string;
   quietHoursEnd: string;
   strategyPrompt: string;
+  slaWarningMinutes?: number;
+  slaCriticalMinutes?: number;
+  bulkCooldownMinutes?: number;
+  stageRules?: Partial<Record<'novo' | 'qualificado' | 'simulacao' | 'proposta', StageFollowUpRule>>;
   history: FollowUpHistoryItem[];
 }
 
@@ -550,6 +562,35 @@ export function createDefaultPlatformConfig(
       quietHoursEnd: '08:00',
       strategyPrompt:
         'Retome conversas paradas de forma cordial, citando a última dúvida ou proposta enviada e oferecendo um próximo passo simples.',
+      slaWarningMinutes: 15,
+      slaCriticalMinutes: 60,
+      bulkCooldownMinutes: 120,
+      stageRules: {
+        novo: {
+          enabled: true,
+          delayHours: 2,
+          template:
+            'Olá {{nome}}! Aqui é da {{empresa}}. Vi seu interesse em {{categoria}} ({{valor}}). Posso te passar as melhores opções ainda hoje?',
+        },
+        qualificado: {
+          enabled: true,
+          delayHours: 6,
+          template:
+            'Oi {{nome}}, tudo bem? Preparei condições personalizadas para {{categoria}} ({{valor}}) para avançarmos no seu atendimento. Qual o melhor horário para conversarmos?',
+        },
+        simulacao: {
+          enabled: true,
+          delayHours: 12,
+          template:
+            'Olá {{nome}}! Ficou alguma dúvida sobre os valores de {{valor}} em {{categoria}}? Consigo ajustar prazo ou entrada para caber no seu planejamento.',
+        },
+        proposta: {
+          enabled: true,
+          delayHours: 24,
+          template:
+            'Oi {{nome}}! Passando para validar se recebeu certinho nossa proposta de {{valor}} ({{categoria}}). Se aprovar hoje, já agilizo os próximos passos por aqui!',
+        },
+      },
       history: [],
     },
     broadcastCampaigns: emptyData ? [] : createDefaultBroadcastCampaignsForNiche(niche, companyName),

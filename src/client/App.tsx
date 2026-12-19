@@ -100,6 +100,8 @@ import {
   rotateMcpTokenApi,
   sendCalendarReminderApi,
   sendFollowUpDraftApi,
+  sendBulkFollowUpApi,
+  bulkUpdateLeadsApi,
   testAgentSandboxApi,
   updateBroadcastCampaignApi,
   updatePlatformConfigApi,
@@ -167,6 +169,7 @@ import { SidebarIndexedResults, SidebarQuickSearchInput } from './components/Sid
 import { DashboardIaView } from './components/DashboardIaView';
 import { GreenMascot, MascotDuo } from './components/BrandMascots';
 import { FollowUpView } from './components/FollowUpView';
+import { getSlaThresholds } from '../shared/teamOps';
 import { BroadcastCampaignsView } from './components/BroadcastCampaignsView';
 import { AgentStudioView } from './components/AgentStudioView';
 import { MascotSalesTrainerView } from './components/MascotSalesTrainerView';
@@ -1819,11 +1822,25 @@ export function App() {
                   leads={state.leads}
                   sessions={state.sessions}
                   companyName={state.activeTenant.companyName}
+                  stageLabels={state.activeNiche.stageLabels}
+                  categoryLabels={Object.fromEntries(
+                    state.activeNiche.categories.map((c) => [c.id, c.label]),
+                  )}
                   platformConfig={state.platformConfig}
                   onSendFollowUp={async (payload) => {
                     const res = await sendFollowUpDraftApi(payload);
                     setState(res.state);
                     return { whatsappDelivered: res.whatsappDelivered };
+                  }}
+                  onSendBulkFollowUp={async (payload) => {
+                    const res = await sendBulkFollowUpApi(payload);
+                    setState(res.state);
+                    return {
+                      sentCount: res.sentCount,
+                      skippedCount: res.skippedCount,
+                      errorCount: res.errorCount,
+                      results: res.results,
+                    };
                   }}
                   onSaveFollowUpConfig={async (followUp) => {
                     const res = await updatePlatformConfigApi({ followUp });
@@ -2053,6 +2070,17 @@ export function App() {
                       prev ? { ...prev, leads: prev.leads.filter((l) => l.id !== leadId) } : prev,
                     );
                   }}
+                  slaThresholds={getSlaThresholds(state.platformConfig.followUp)}
+                  operatorName={user?.displayName || user?.email?.split('@')[0] || state.activeTenant.ownerName}
+                  onBulkAction={async (payload) => {
+                    const res = await bulkUpdateLeadsApi(payload);
+                    setState(res.state);
+                    return {
+                      updatedCount: res.updatedCount,
+                      deletedCount: res.deletedCount,
+                      skippedCount: res.skippedCount,
+                    };
+                  }}
                 />
               )}
 
@@ -2119,6 +2147,16 @@ export function App() {
                         : prev,
                     );
                     return aiError;
+                  }}
+                  slaThresholds={getSlaThresholds(state.platformConfig.followUp)}
+                  onBulkAction={async (payload) => {
+                    const res = await bulkUpdateLeadsApi(payload);
+                    setState(res.state);
+                    return {
+                      updatedCount: res.updatedCount,
+                      deletedCount: res.deletedCount,
+                      skippedCount: res.skippedCount,
+                    };
                   }}
                 />
               )}

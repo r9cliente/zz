@@ -3,13 +3,20 @@ import assert from 'node:assert/strict';
 import type { Lead } from './consortium.js';
 import {
   buildFallbackCopilotResult,
+  COLLABORATOR_SNIPPETS,
+  composeMessageWithQuote,
+  computeFollowUpPresetIso,
   computeInboxQueueCounts,
   computeNewMessageEntrances,
   filterInboxLeads,
+  filterThreadMessages,
+  formatConversationTranscript,
+  formatQuotedReplyPreview,
   getMessageEntranceVariant,
   interpolateCollaboratorTemplate,
   isLeadWaitingReply,
   isThreadNearBottom,
+  matchSlashCommands,
   sanitizeLeadTags,
 } from './inbox.js';
 
@@ -65,6 +72,8 @@ test('filterInboxLeads and computeInboxQueueCounts filter by queue, assignee, ta
   assert.equal(filterInboxLeads(LEADS, 'Carla', 'todas')[0].id, 'l-1');
   assert.equal(filterInboxLeads(LEADS, 'vip', 'todas')[0].id, 'l-1');
   assert.equal(filterInboxLeads(LEADS, 'parcela', 'todas')[0].id, 'l-2');
+  assert.equal(filterInboxLeads(LEADS, '1199812', 'todas')[0].id, 'l-1');
+  assert.equal(filterInboxLeads(LEADS, '98199', 'todas')[0].id, 'l-2');
 });
 
 test('interpolateCollaboratorTemplate replaces variables with formatted lead values', () => {
@@ -159,4 +168,66 @@ test('isThreadNearBottom preserves scroll position when operator is reading olde
     isThreadNearBottom({ scrollTop: 120, scrollHeight: 900, clientHeight: 380 }, 120),
     false,
   );
+});
+
+test('filterThreadMessages filters by type and searches text, transcripts, and internal note authors', () => {
+  const msgs = [
+    ...LEADS[0].messages,
+    { id: 'm3', sender: 'cliente' as const, text: '', mediaType: 'audio', transcript: 'Quero parcelar em 180 vezes' },
+  ];
+  assert.equal(filterThreadMessages(msgs, '', 'todas').length, 3);
+  assert.equal(filterThreadMessages(msgs, '', 'notas').length, 1);
+  assert.equal(filterThreadMessages(msgs, '', 'midia').length, 1);
+  assert.equal(filterThreadMessages(msgs, '', 'cliente').length, 2);
+  assert.equal(filterThreadMessages(msgs, '180 vezes', 'todas')[0].id, 'm3');
+  assert.equal(filterThreadMessages(msgs, 'vip', 'todas')[0].id, 'm2');
+});
+
+test('matchSlashCommands matches snippets and interpolates lead variables', () => {
+  const all = matchSlashCommands({
+    draft: '/',
+    snippets: COLLABORATOR_SNIPPETS,
+    quickReplies: ['Oi {{nome}}, temos condição especial!'],
+    lead: LEADS[0],
+    categoryLabel: 'Imóvel',
+    stageLabel: 'Simulação',
+  });
+  assert.equal(all.length, COLLABORATOR_SNIPPETS.length + 1);
+  assert.ok(all[0].resolvedText.includes('Mariana'));
+
+  const filtered = matchSlashCommands({
+    draft: '/fech',
+    snippets: COLLABORATOR_SNIPPETS,
+    quickReplies: [],
+    lead: LEADS[0],
+    categoryLabel: 'Imóvel',
+    stageLabel: 'Simulação',
+  });
+  assert.equal(filtered.length, 1);
+  assert.equal(filtered[0].shortcut, '/fechar');
+  assert.ok(filtered[0].resolvedText.includes('450.000,00'));
+});
+
+test('formatQuotedReplyPreview, composeMessageWithQuote, formatConversationTranscript, and computeFollowUpPresetIso', () => {
+  const quote = formatQuotedReplyPreview(LEADS[0].messages[0], LEADS[0].name);
+  assert.equal(quote.authorLabel, 'Mariana Alencar');
+  assert.ok(quote.snippet.includes('450 mil'));
+
+  const composed = composeMessageWithQuote(quote, 'Já preparei a simulação!');
+  assert.ok(composed.startsWith('> Mariana Alencar:'));
+  assert.ok(composed.endsWith('Já preparei a simulação!'));
+
+  const transcript = formatConversationTranscript({
+    lead: LEADS[0],
+    categoryLabel: 'Imóvel',
+    stageLabel: 'Simulação',
+    includeInternalNotes: false,
+  });
+  assert.ok(transcript.includes('Mariana Alencar'));
+  assert.ok(!transcript.includes('Nota interna'));
+
+  const base = new Date(2026, 11, 16, 14, 25, 0);
+  assert.equal(computeFollowUpPresetIso('2h', base), '2026-12-16T16:00');
+  assert.equal(computeFollowUpPresetIso('amanha_9h', base), '2026-12-17T09:00');
+  assert.equal(computeFollowUpPresetIso('3d', base), '2026-12-19T10:00');
 });

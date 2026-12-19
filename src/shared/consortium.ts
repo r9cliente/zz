@@ -119,6 +119,24 @@ export interface ChatMessage {
   authorName?: string;
 }
 
+export interface LeadActivityEntry {
+  id: string;
+  action:
+    | 'created'
+    | 'stage_changed'
+    | 'assigned'
+    | 'ai_toggled'
+    | 'tags_updated'
+    | 'followup_scheduled'
+    | 'followup_sent'
+    | 'marked_lost'
+    | 'reopened'
+    | 'updated';
+  summary: string;
+  actor: string;
+  at: string;
+}
+
 export interface Lead {
   id: string;
   name: string;
@@ -132,6 +150,11 @@ export interface Lead {
   assignee?: string;
   tags?: string[];
   followUpAt?: string;
+  waitingSinceIso?: string;
+  lastClientMessageAt?: string;
+  lastOperatorReplyAt?: string;
+  firstResponseTimeMin?: number;
+  activityLog?: LeadActivityEntry[];
   lastInteraction: string;
   notes: string;
   messages: ChatMessage[];

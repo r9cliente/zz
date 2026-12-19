@@ -4,12 +4,14 @@ import type {
   Invoice,
   InvoiceStatus,
   Lead,
+  LeadActivityEntry,
   LeadStage,
   MessageMediaType,
   TtsVoiceName,
   TtsVoiceTone,
   WhatsAppSession,
 } from '../shared/consortium';
+import type { BulkLeadAction, TeamOpsMetricsResponse } from '../shared/teamOps';
 import type { NichePreset } from '../shared/niches';
 import type {
   TemplateCategory,
@@ -203,10 +205,38 @@ async function authFetch(input: string, init: RequestInit = {}): Promise<Respons
   return fetch(input, { ...init, headers });
 }
 
+export class ApiError extends Error {
+  status: number;
+  code?: string;
+  constructor(message: string, status: number, code?: string) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.code = code;
+  }
+}
+
 async function parseJson<T>(res: Response): Promise<T> {
-  const data = (await res.json()) as T & { error?: string };
+  const rawText = await res.text();
+  let data: (T & { error?: string; code?: string }) | null = null;
+  if (rawText) {
+    try {
+      data = JSON.parse(rawText) as T & { error?: string; code?: string };
+    } catch {
+      data = null;
+    }
+  }
   if (!res.ok) {
-    throw new Error(data.error || `Erro HTTP ${res.status}`);
+    const fallback =
+      res.status === 429
+        ? 'Muitas solicitações seguidas. Aguarde alguns segundos e tente novamente.'
+        : res.status >= 500
+          ? 'Erro temporário no servidor. Tente novamente em instantes.'
+          : `Erro HTTP ${res.status}`;
+    throw new ApiError(data?.error || fallback, res.status, data?.code);
+  }
+  if (data === null) {
+    throw new ApiError('Resposta inválida do servidor.', res.status);
   }
   return data;
 }
@@ -1244,16 +1274,80 @@ export async function decideTrainingQaApi(
   return parseJson(res);
 }
 
+export async function fetchTeamOpsMetricsApi(): Promise<TeamOpsMetricsResponse> {
+  const res = await authFetch('/api/crm/team-metrics');
+  return parseJson<TeamOpsMetricsResponse>(res);
+}
+
+export async function fetchLeadActivityApi(leadId: string): Promise<{
+  leadId: string;
+  activityLog: LeadActivityEntry[];
+}> {
+  const res = await authFetch(`/api/leads/${encodeURIComponent(leadId)}/activity`);
+  return parseJson(res);
+}
+
+export async function bulkUpdateLeadsApi(payload: {
+  leadIds: string[];
+  action: BulkLeadAction;
+  stage?: LeadStage;
+  assignee?: string;
+  tags?: string[];
+  followUpAt?: string;
+}): Promise<{
+  updatedCount: number;
+  deletedCount: number;
+  skippedCount: number;
+  errors: Array<{ leadId: string; error: string }>;
+  state: AppStateResponse;
+}> {
+  const res = await authFetch('/api/leads/bulk', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson(res);
+}
+
 export async function sendFollowUpDraftApi(payload: {
   leadId: string;
   sessionId: string;
   message: string;
+  triggerType?: 'manual' | 'stage_auto' | 'bulk';
+  force?: boolean;
 }): Promise<{
   historyItem: FollowUpHistoryItem;
   whatsappDelivered: boolean;
   state: AppStateResponse;
 }> {
   const res = await authFetch('/api/platform/followup/send', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson(res);
+}
+
+export async function sendBulkFollowUpApi(payload: {
+  leadIds: string[];
+  sessionId: string;
+  messageOverrides?: Record<string, string>;
+  useStageTemplate?: boolean;
+  force?: boolean;
+}): Promise<{
+  sentCount: number;
+  skippedCount: number;
+  errorCount: number;
+  results: Array<{
+    leadId: string;
+    leadName: string;
+    status: 'sent' | 'skipped' | 'error';
+    reason?: string;
+    whatsappDelivered?: boolean;
+  }>;
+  state: AppStateResponse;
+}> {
+  const res = await authFetch('/api/platform/followup/send-bulk', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),

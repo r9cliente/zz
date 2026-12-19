@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { GreenMascot } from './BrandMascots';
 import {
+  CheckSquare,
   ChevronLeft,
   ChevronRight,
+  Clock,
   Download,
   Kanban,
   List,
@@ -11,7 +13,10 @@ import {
   Play,
   Search,
   SlidersHorizontal,
+  Square,
   Trash2,
+  UserPlus,
+  X,
 } from 'lucide-react';
 import {
   computePipelineMetrics,
@@ -31,8 +36,15 @@ import {
   type CrmQuickStatusFilter,
 } from '../../shared/crm';
 import type { NichePreset } from '../../shared/niches';
+import {
+  computeLeadSlaStatus,
+  type BulkLeadAction,
+  type SlaThresholds,
+} from '../../shared/teamOps';
+import { computeFollowUpPresetIso } from '../../shared/inbox';
 import { CrmFunnelCharts } from './CrmFunnelCharts';
 import { LeadDetailDrawer } from './LeadDetailDrawer';
+import { TeamOpsMetricsPanel } from './TeamOpsMetricsPanel';
 
 interface LeadsViewProps {
   activeNiche: NichePreset;
@@ -64,6 +76,16 @@ interface LeadsViewProps {
     dueDate: string;
   }) => Promise<void>;
   onDeleteLead: (leadId: string) => Promise<void>;
+  slaThresholds?: SlaThresholds;
+  operatorName?: string;
+  onBulkAction?: (payload: {
+    leadIds: string[];
+    action: BulkLeadAction;
+    stage?: LeadStage;
+    assignee?: string;
+    tags?: string[];
+    followUpAt?: string;
+  }) => Promise<{ updatedCount: number; deletedCount: number; skippedCount: number }>;
 }
 
 type CrmDisplayMode = 'kanban' | 'lista';
@@ -79,12 +101,24 @@ export function LeadsView({
   onUpdateLead,
   onCreateQuickInvoice,
   onDeleteLead,
+  slaThresholds,
+  operatorName,
+  onBulkAction,
 }: LeadsViewProps) {
   const [displayMode, setDisplayMode] = useState<CrmDisplayMode>('kanban');
   const [search, setSearch] = useState('');
   const [stageFilter, setStageFilter] = useState<LeadStage | 'todos'>('todos');
   const [quickStatusFilter, setQuickStatusFilter] = useState<CrmQuickStatusFilter>('todos');
   const [categoryFilter, setCategoryFilter] = useState<string>('todas');
+  const [assigneeFilter, setAssigneeFilter] = useState<string>('todos');
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [bulkStage, setBulkStage] = useState<LeadStage>('qualificado');
+  const [bulkAssignee, setBulkAssignee] = useState<string>(operatorName || '');
+  const [bulkTag, setBulkTag] = useState<string>('');
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
+  const [actionFeedback, setActionFeedback] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [selectedLeadId, setSelectedLeadId] = useState<string | null>(null);
   const [draggingLeadId, setDraggingLeadId] = useState<string | null>(null);
@@ -108,10 +142,30 @@ export function LeadsView({
     return map;
   }, [activeNiche]);
 
+  const availableAssignees = useMemo(() => {
+    const set = new Set<string>();
+    for (const l of leads) {
+      if (l.assignee?.trim()) set.add(l.assignee.trim());
+    }
+    if (operatorName?.trim()) set.add(operatorName.trim());
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [leads, operatorName]);
+
+  const matchesAssignee = (lead: Lead) => {
+    if (assigneeFilter === 'todos') return true;
+    if (assigneeFilter === 'Sem responsável') return !lead.assignee?.trim();
+    return (lead.assignee?.trim() ?? '') === assigneeFilter;
+  };
+
   const metrics = useMemo(() => computePipelineMetrics(leads, invoices), [leads, invoices]);
+  const metricsRefreshKey = useMemo(
+    () =>
+      `${leads.length}:${leads.map((l) => `${l.id}-${l.stage}-${l.assignee ?? ''}-${l.aiPaused}-${(l.tags ?? []).join(',')}-${l.messages.length}`).join('|')}:${invoices.filter((i) => i.status === 'pago').length}`,
+    [leads, invoices],
+  );
   const baseSearchedLeads = useMemo(
-    () => filterLeads(leads, search, 'todos', categoryFilter),
-    [leads, search, categoryFilter],
+    () => filterLeads(leads, search, 'todos', categoryFilter).filter(matchesAssignee),
+    [leads, search, categoryFilter, assigneeFilter],
   );
   const quickStatusCounts = useMemo(
     () => countLeadsByQuickStatus(baseSearchedLeads),
@@ -119,10 +173,10 @@ export function LeadsView({
   );
   const filteredLeads = useMemo(
     () =>
-      filterLeads(leads, search, stageFilter, categoryFilter).filter((lead) =>
-        matchesQuickStatusFilter(lead, quickStatusFilter),
+      filterLeads(leads, search, stageFilter, categoryFilter).filter(
+        (lead) => matchesAssignee(lead) && matchesQuickStatusFilter(lead, quickStatusFilter),
       ),
-    [leads, search, stageFilter, categoryFilter, quickStatusFilter],
+    [leads, search, stageFilter, categoryFilter, assigneeFilter, quickStatusFilter],
   );
   const kanbanLeads = useMemo(
     () =>
@@ -133,6 +187,60 @@ export function LeadsView({
     () => buildKanbanColumns(kanbanLeads, activeNiche.stageLabels),
     [kanbanLeads, activeNiche.stageLabels],
   );
+  const visibleLeads = displayMode === 'kanban' ? kanbanLeads : filteredLeads;
+  const selectedIdSet = useMemo(() => new Set(selectedIds), [selectedIds]);
+  const allVisibleSelected =
+    visibleLeads.length > 0 && visibleLeads.every((l) => selectedIdSet.has(l.id));
+
+  const toggleSelectLead = (leadId: string) => {
+    setSelectedIds((prev) =>
+      prev.includes(leadId) ? prev.filter((id) => id !== leadId) : [...prev, leadId],
+    );
+  };
+
+  const toggleSelectAllVisible = () => {
+    if (allVisibleSelected) {
+      const visibleSet = new Set(visibleLeads.map((l) => l.id));
+      setSelectedIds((prev) => prev.filter((id) => !visibleSet.has(id)));
+    } else {
+      const merged = new Set([...selectedIds, ...visibleLeads.map((l) => l.id)]);
+      setSelectedIds(Array.from(merged));
+    }
+  };
+
+  const runBulkAction = async (payload: {
+    action: BulkLeadAction;
+    stage?: LeadStage;
+    assignee?: string;
+    tags?: string[];
+    followUpAt?: string;
+  }) => {
+    if (!onBulkAction || selectedIds.length === 0) return;
+    setBulkBusy(true);
+    setActionError(null);
+    setActionFeedback(null);
+    try {
+      const res = await onBulkAction({
+        leadIds: selectedIds,
+        ...payload,
+      });
+      setSelectedIds([]);
+      setConfirmBulkDelete(false);
+      if (payload.action === 'delete') {
+        setActionFeedback(
+          `${res.deletedCount} lead${res.deletedCount === 1 ? '' : 's'} excluído${res.deletedCount === 1 ? '' : 's'}.`,
+        );
+      } else {
+        setActionFeedback(
+          `Ação em lote concluída: ${res.updatedCount} atualizado${res.updatedCount === 1 ? '' : 's'}${res.skippedCount > 0 ? ` · ${res.skippedCount} sem alteração` : ''}.`,
+        );
+      }
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Falha ao executar ação em lote.');
+    } finally {
+      setBulkBusy(false);
+    }
+  };
 
   const selectedLead = useMemo(
     () => (selectedLeadId ? leads.find((l) => l.id === selectedLeadId) ?? null : null),
@@ -162,7 +270,7 @@ export function LeadsView({
       }, 650);
     } catch (err) {
       setRecentlyMovedLeadId((current) => (current === leadId ? null : current));
-      throw err;
+      setActionError(err instanceof Error ? err.message : 'Erro ao mover lead de etapa.');
     } finally {
       setBusyId(null);
     }
@@ -170,8 +278,11 @@ export function LeadsView({
 
   const handleAiToggle = async (lead: Lead) => {
     setBusyId(lead.id);
+    setActionError(null);
     try {
       await onToggleAi(lead.id, !lead.aiPaused);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Erro ao alterar status da IA.');
     } finally {
       setBusyId(null);
     }
@@ -179,9 +290,13 @@ export function LeadsView({
 
   const handleDelete = async (leadId: string) => {
     setBusyId(leadId);
+    setActionError(null);
     try {
       await onDeleteLead(leadId);
+      setSelectedIds((prev) => prev.filter((id) => id !== leadId));
       if (selectedLeadId === leadId) setSelectedLeadId(null);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Erro ao excluir lead.');
     } finally {
       setBusyId(null);
     }
@@ -252,6 +367,12 @@ export function LeadsView({
         </div>
       </section>
 
+      <TeamOpsMetricsPanel
+        refreshKey={metricsRefreshKey}
+        stageLabels={activeNiche.stageLabels}
+        onFilterByAssignee={(assignee) => setAssigneeFilter(assignee)}
+      />
+
       <CrmFunnelCharts
         activeNiche={activeNiche}
         leads={leads}
@@ -262,6 +383,34 @@ export function LeadsView({
         }}
         onOpenNewLeadModal={onOpenNewLeadModal}
       />
+
+      {actionError && (
+        <div
+          role="alert"
+          className="bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 rounded-lg px-4 py-3 flex items-center justify-between gap-3 text-xs text-red-800 dark:text-red-200"
+        >
+          <span>{actionError}</span>
+          <button
+            type="button"
+            onClick={() => setActionError(null)}
+            className="text-red-700 dark:text-red-300 hover:underline cursor-pointer"
+          >
+            Fechar
+          </button>
+        </div>
+      )}
+      {actionFeedback && (
+        <div className="bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900 rounded-lg px-4 py-3 flex items-center justify-between gap-3 text-xs text-emerald-900 dark:text-emerald-200">
+          <span>{actionFeedback}</span>
+          <button
+            type="button"
+            onClick={() => setActionFeedback(null)}
+            className="text-emerald-700 dark:text-emerald-300 hover:underline cursor-pointer"
+          >
+            Fechar
+          </button>
+        </div>
+      )}
 
       <section
         aria-label="Gestão de leads CRM"
@@ -299,6 +448,24 @@ export function LeadsView({
                 {activeNiche.categories.map((cat) => (
                   <option key={cat.id} value={cat.id}>
                     {cat.label}
+                  </option>
+                ))}
+              </select>
+
+              <label htmlFor="crm-assignee" className="sr-only">
+                Filtrar por responsável
+              </label>
+              <select
+                id="crm-assignee"
+                value={assigneeFilter}
+                onChange={(e) => setAssigneeFilter(e.target.value)}
+                className="px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:border-emerald-600"
+              >
+                <option value="todos">Todos responsáveis</option>
+                <option value="Sem responsável">Sem responsável</option>
+                {availableAssignees.map((person) => (
+                  <option key={person} value={person}>
+                    @{person}
                   </option>
                 ))}
               </select>
@@ -399,16 +566,186 @@ export function LeadsView({
               })}
             </div>
 
-            {quickStatusFilter !== 'todos' && (
+            <div className="flex items-center gap-3">
+              {onBulkAction && visibleLeads.length > 0 && (
+                <button
+                  type="button"
+                  onClick={toggleSelectAllVisible}
+                  className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                >
+                  {allVisibleSelected ? (
+                    <CheckSquare className="w-3.5 h-3.5 text-emerald-700" />
+                  ) : (
+                    <Square className="w-3.5 h-3.5" />
+                  )}
+                  {allVisibleSelected ? 'Desmarcar visíveis' : 'Selecionar visíveis'}
+                </button>
+              )}
+              {(quickStatusFilter !== 'todos' || assigneeFilter !== 'todos') && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQuickStatusFilter('todos');
+                    setAssigneeFilter('todos');
+                  }}
+                  className="text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white underline cursor-pointer"
+                >
+                  Limpar filtros
+                </button>
+              )}
+            </div>
+          </div>
+
+          {onBulkAction && selectedIds.length > 0 && (
+            <div
+              data-testid="crm-bulk-action-bar"
+              className="p-3 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900 flex flex-wrap items-center gap-2 text-xs"
+            >
+              <span className="font-semibold text-emerald-900 dark:text-emerald-200 mr-1">
+                {selectedIds.length} selecionado{selectedIds.length === 1 ? '' : 's'}
+              </span>
+
+              <div className="inline-flex items-center gap-1">
+                <select
+                  aria-label="Etapa para ação em lote"
+                  value={bulkStage}
+                  onChange={(e) => setBulkStage(e.target.value as LeadStage)}
+                  className="px-2 py-1 text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded text-slate-800 dark:text-slate-100"
+                >
+                  {(Object.entries(activeNiche.stageLabels) as Array<[LeadStage, string]>).map(
+                    ([k, v]) => (
+                      <option key={k} value={k}>
+                        {v}
+                      </option>
+                    ),
+                  )}
+                </select>
+                <button
+                  type="button"
+                  disabled={bulkBusy}
+                  onClick={() => void runBulkAction({ action: 'set_stage', stage: bulkStage })}
+                  className="px-2.5 py-1 font-medium rounded bg-slate-900 text-white hover:bg-slate-800 cursor-pointer disabled:opacity-50"
+                >
+                  Mover
+                </button>
+              </div>
+
+              <div className="inline-flex items-center gap-1">
+                <input
+                  type="text"
+                  aria-label="Responsável para atribuição em lote"
+                  value={bulkAssignee}
+                  onChange={(e) => setBulkAssignee(e.target.value)}
+                  placeholder="Responsável..."
+                  className="w-28 px-2 py-1 text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-100"
+                />
+                <button
+                  type="button"
+                  disabled={bulkBusy}
+                  onClick={() =>
+                    void runBulkAction({ action: 'assign', assignee: bulkAssignee.trim() })
+                  }
+                  className="inline-flex items-center gap-1 px-2.5 py-1 font-medium rounded bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer disabled:opacity-50"
+                >
+                  <UserPlus className="w-3 h-3" />
+                  Atribuir
+                </button>
+              </div>
+
+              <div className="inline-flex items-center gap-1">
+                <input
+                  type="text"
+                  aria-label="Tag para adicionar em lote"
+                  value={bulkTag}
+                  onChange={(e) => setBulkTag(e.target.value)}
+                  placeholder="Tag..."
+                  className="w-24 px-2 py-1 text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-100"
+                />
+                <button
+                  type="button"
+                  disabled={bulkBusy || !bulkTag.trim()}
+                  onClick={() => {
+                    const tag = bulkTag.trim();
+                    setBulkTag('');
+                    void runBulkAction({ action: 'add_tags', tags: [tag] });
+                  }}
+                  className="px-2.5 py-1 font-medium rounded bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer disabled:opacity-50"
+                >
+                  + Tag
+                </button>
+              </div>
+
               <button
                 type="button"
-                onClick={() => setQuickStatusFilter('todos')}
-                className="text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white underline cursor-pointer"
+                disabled={bulkBusy}
+                onClick={() => void runBulkAction({ action: 'pause_ai' })}
+                className="px-2.5 py-1 font-medium rounded bg-white dark:bg-slate-800 border border-amber-300 dark:border-amber-800 text-amber-800 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/40 cursor-pointer disabled:opacity-50"
               >
-                Mostrar todos os status
+                Pausar IA
               </button>
-            )}
-          </div>
+              <button
+                type="button"
+                disabled={bulkBusy}
+                onClick={() => void runBulkAction({ action: 'resume_ai' })}
+                className="px-2.5 py-1 font-medium rounded bg-white dark:bg-slate-800 border border-emerald-300 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 cursor-pointer disabled:opacity-50"
+              >
+                Ativar IA
+              </button>
+              <button
+                type="button"
+                disabled={bulkBusy}
+                onClick={() =>
+                  void runBulkAction({
+                    action: 'schedule_followup',
+                    followUpAt: computeFollowUpPresetIso('amanha_9h'),
+                  })
+                }
+                className="px-2.5 py-1 font-medium rounded bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer disabled:opacity-50"
+              >
+                Retorno amanhã 9h
+              </button>
+              <button
+                type="button"
+                disabled={bulkBusy}
+                onClick={() => void runBulkAction({ action: 'mark_lost' })}
+                className="px-2.5 py-1 font-medium rounded bg-white dark:bg-slate-800 border border-rose-300 dark:border-rose-800 text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer disabled:opacity-50"
+              >
+                Perdido
+              </button>
+
+              {confirmBulkDelete ? (
+                <button
+                  type="button"
+                  disabled={bulkBusy}
+                  onClick={() => void runBulkAction({ action: 'delete' })}
+                  className="px-2.5 py-1 font-semibold rounded bg-rose-700 text-white hover:bg-rose-800 cursor-pointer disabled:opacity-50"
+                >
+                  Confirmar exclusão ({selectedIds.length})
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={bulkBusy}
+                  onClick={() => setConfirmBulkDelete(true)}
+                  className="px-2.5 py-1 font-medium rounded bg-white dark:bg-slate-800 border border-rose-300 dark:border-rose-800 text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer disabled:opacity-50"
+                >
+                  Excluir
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedIds([]);
+                  setConfirmBulkDelete(false);
+                }}
+                aria-label="Limpar seleção em lote"
+                className="ml-auto p-1 text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
 
           {displayMode === 'lista' && (
             <div
@@ -530,6 +867,8 @@ export function LeadsView({
                             const cardDelayClass = isRecentlyMoved
                               ? 'crm-enter-delay-0'
                               : `crm-enter-delay-${Math.min(colIndex + cardIndex, 8)}`;
+                            const sla = computeLeadSlaStatus(lead, slaThresholds);
+                            const isChecked = selectedIdSet.has(lead.id);
                             return (
                               <article
                                 key={`${lead.id}-${lead.stage}`}
@@ -539,27 +878,40 @@ export function LeadsView({
                                   setDraggingLeadId(null);
                                   setDragOverStage(null);
                                 }}
-                                className={`bg-white border border-slate-200 rounded-md p-2.5 space-y-2 hover:border-slate-300 hover:-translate-y-0.5 hover:shadow-xs transition-all duration-200 ease-out cursor-grab active:cursor-grabbing overflow-hidden ${
-                                  isRecentlyMoved
-                                    ? 'crm-kanban-card-moved border-emerald-300'
-                                    : `crm-card-enter ${cardDelayClass}`
+                                className={`bg-white border rounded-md p-2.5 space-y-2 hover:border-slate-300 hover:-translate-y-0.5 hover:shadow-xs transition-all duration-200 ease-out cursor-grab active:cursor-grabbing overflow-hidden ${
+                                  isChecked
+                                    ? 'border-emerald-500 ring-1 ring-emerald-500/30'
+                                    : isRecentlyMoved
+                                      ? 'crm-kanban-card-moved border-emerald-300'
+                                      : `border-slate-200 crm-card-enter ${cardDelayClass}`
                                 } ${
                                   draggingLeadId === lead.id ? 'opacity-50 scale-[0.98]' : ''
                                 }`}
                               >
                                 <div className="flex items-start justify-between gap-2">
-                                  <button
-                                    type="button"
-                                    onClick={() => setSelectedLeadId(lead.id)}
-                                    className="text-left min-w-0 cursor-pointer group"
-                                  >
-                                    <p className="text-xs font-semibold text-slate-900 group-hover:text-emerald-700 truncate">
-                                      {lead.name}
-                                    </p>
-                                    <p className="text-[11px] font-mono tabular-nums text-slate-500 mt-0.5">
-                                      {lead.phone}
-                                    </p>
-                                  </button>
+                                  <div className="flex items-start gap-1.5 min-w-0">
+                                    {onBulkAction && (
+                                      <input
+                                        type="checkbox"
+                                        checked={isChecked}
+                                        onChange={() => toggleSelectLead(lead.id)}
+                                        aria-label={`Selecionar ${lead.name}`}
+                                        className="mt-0.5 w-3.5 h-3.5 rounded border-slate-300 text-emerald-700 cursor-pointer shrink-0"
+                                      />
+                                    )}
+                                    <button
+                                      type="button"
+                                      onClick={() => setSelectedLeadId(lead.id)}
+                                      className="text-left min-w-0 cursor-pointer group"
+                                    >
+                                      <p className="text-xs font-semibold text-slate-900 group-hover:text-emerald-700 truncate">
+                                        {lead.name}
+                                      </p>
+                                      <p className="text-[11px] font-mono tabular-nums text-slate-500 mt-0.5">
+                                        {lead.phone}
+                                      </p>
+                                    </button>
+                                  </div>
                                   <span
                                     className={`text-[11px] font-medium shrink-0 ${
                                       isLeadLost(lead)
@@ -572,6 +924,27 @@ export function LeadsView({
                                     {isLeadLost(lead) ? 'Perdido' : lead.aiPaused ? 'Humano' : 'IA'}
                                   </span>
                                 </div>
+                                {(sla.level === 'warning' || sla.level === 'critical' || lead.assignee) && (
+                                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px]">
+                                    {(sla.level === 'warning' || sla.level === 'critical') && (
+                                      <span
+                                        className={`inline-flex items-center gap-0.5 font-mono font-semibold ${
+                                          sla.level === 'critical'
+                                            ? 'text-rose-700 dark:text-rose-400'
+                                            : 'text-amber-700 dark:text-amber-400'
+                                        }`}
+                                      >
+                                        <Clock className="w-2.5 h-2.5" />
+                                        SLA {sla.waitingLabel}
+                                      </span>
+                                    )}
+                                    {lead.assignee && (
+                                      <span className="text-slate-500 truncate">
+                                        @{lead.assignee}
+                                      </span>
+                                    )}
+                                  </div>
+                                )}
 
                                 <div className="flex items-baseline justify-between gap-2">
                                   <span className="text-xs font-mono tabular-nums font-semibold text-slate-900">
@@ -679,20 +1052,47 @@ export function LeadsView({
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50 text-xs font-medium text-slate-500">
+                  {onBulkAction && (
+                    <th className="py-3 pl-4 w-8">
+                      <input
+                        type="checkbox"
+                        checked={allVisibleSelected}
+                        onChange={toggleSelectAllVisible}
+                        aria-label="Selecionar todos os leads visíveis"
+                        className="w-3.5 h-3.5 rounded border-slate-300 text-emerald-700 cursor-pointer"
+                      />
+                    </th>
+                  )}
                   <th className="py-3 px-4">Cliente</th>
                   <th className="py-3 px-4">Categoria</th>
                   <th className="py-3 px-4 text-right">{activeNiche.valueLabel}</th>
                   <th className="py-3 px-4">Etapa</th>
-                  <th className="py-3 px-4">Atendimento IA</th>
+                  <th className="py-3 px-4">Atendimento / SLA</th>
                   <th className="py-3 px-4 text-right">Ações</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200 text-sm">
-                {filteredLeads.map((lead, rowIndex) => (
+                {filteredLeads.map((lead, rowIndex) => {
+                  const sla = computeLeadSlaStatus(lead, slaThresholds);
+                  const isChecked = selectedIdSet.has(lead.id);
+                  return (
                   <tr
                     key={lead.id}
-                    className={`hover:bg-slate-50/80 transition-colors crm-card-enter crm-enter-delay-${Math.min(rowIndex, 8)}`}
+                    className={`hover:bg-slate-50/80 transition-colors crm-card-enter crm-enter-delay-${Math.min(rowIndex, 8)} ${
+                      isChecked ? 'bg-emerald-50/40' : ''
+                    }`}
                   >
+                    {onBulkAction && (
+                      <td className="py-3.5 pl-4 w-8">
+                        <input
+                          type="checkbox"
+                          checked={isChecked}
+                          onChange={() => toggleSelectLead(lead.id)}
+                          aria-label={`Selecionar ${lead.name}`}
+                          className="w-3.5 h-3.5 rounded border-slate-300 text-emerald-700 cursor-pointer"
+                        />
+                      </td>
+                    )}
                     <td className="py-3.5 px-4">
                       <button
                         type="button"
@@ -704,6 +1104,7 @@ export function LeadsView({
                         </div>
                         <div className="text-xs text-slate-500 font-mono tabular-nums">
                           {lead.phone} · {lead.lastInteraction}
+                          {lead.assignee ? ` · @${lead.assignee}` : ''}
                         </div>
                       </button>
                     </td>
@@ -738,13 +1139,25 @@ export function LeadsView({
                       </select>
                     </td>
                     <td className="py-3.5 px-4">
-                      <span
-                        className={`text-xs font-medium ${
-                          lead.aiPaused ? 'text-amber-700' : 'text-emerald-700'
-                        }`}
-                      >
-                        {lead.aiPaused ? 'Pausada (Humano)' : 'Ativa (Automático)'}
-                      </span>
+                      <div className="space-y-0.5">
+                        <span
+                          className={`text-xs font-medium block ${
+                            lead.aiPaused ? 'text-amber-700' : 'text-emerald-700'
+                          }`}
+                        >
+                          {lead.aiPaused ? 'Pausada (Humano)' : 'Ativa (Automático)'}
+                        </span>
+                        {(sla.level === 'warning' || sla.level === 'critical') && (
+                          <span
+                            className={`inline-flex items-center gap-1 text-[11px] font-mono font-semibold ${
+                              sla.level === 'critical' ? 'text-rose-700' : 'text-amber-700'
+                            }`}
+                          >
+                            <Clock className="w-3 h-3" />
+                            SLA {sla.waitingLabel}
+                          </span>
+                        )}
+                      </div>
                     </td>
                     <td className="py-3.5 px-4">
                       <div className="flex items-center justify-end gap-1.5">
@@ -794,7 +1207,8 @@ export function LeadsView({
                       </div>
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -806,6 +1220,7 @@ export function LeadsView({
           lead={selectedLead}
           activeNiche={activeNiche}
           leadInvoices={selectedLeadInvoices}
+          slaThresholds={slaThresholds}
           onClose={() => setSelectedLeadId(null)}
           onUpdateLead={onUpdateLead}
           onSelectConversation={onSelectConversation}
