@@ -116,6 +116,8 @@ export function AdminProductionControlPanel({
   const [saving, setSaving] = useState(false);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [banner, setBanner] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+  const [confirmResetDefaults, setConfirmResetDefaults] = useState(false);
+  const [confirmEmergencyPause, setConfirmEmergencyPause] = useState(false);
 
   // Form state synced with server snapshot
   const [stage, setStage] = useState<ProductionStage>('producao');
@@ -282,6 +284,7 @@ export function AdminProductionControlPanel({
   }
 
   async function handleKillSwitchPreset(preset: 'restore_all' | 'emergency_pause_outbound') {
+    setConfirmEmergencyPause(false);
     setBusyAction(`preset:${preset}`);
     setBanner(null);
     try {
@@ -340,6 +343,7 @@ export function AdminProductionControlPanel({
   }
 
   async function handleResetDefaults() {
+    setConfirmResetDefaults(false);
     setBusyAction('reset');
     setBanner(null);
     try {
@@ -376,7 +380,7 @@ export function AdminProductionControlPanel({
 
   if (loading && !snapshot) {
     return (
-      <div className="bg-white border border-slate-200 rounded-xl p-8 text-center text-xs text-slate-500">
+      <div className="bg-white border border-slate-200 rounded-xl p-8 text-center text-xs text-slate-500 dark:bg-slate-900 dark:border-slate-700/80 dark:text-slate-400">
         Carregando central de controle do ambiente de produção...
       </div>
     );
@@ -534,15 +538,15 @@ export function AdminProductionControlPanel({
           role="status"
           className={`rounded-xl border px-4 py-3 text-xs flex items-center justify-between gap-3 ${
             banner.type === 'success'
-              ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
-              : 'bg-red-50 border-red-200 text-red-900'
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-900 dark:bg-emerald-950/50 dark:border-emerald-800/80 dark:text-emerald-200'
+              : 'bg-red-50 border-red-200 text-red-900 dark:bg-red-950/45 dark:border-red-800/80 dark:text-red-200'
           }`}
         >
           <div className="flex items-center gap-2">
             {banner.type === 'success' ? (
-              <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
+              <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0 dark:text-emerald-400" />
             ) : (
-              <ShieldAlert className="w-4 h-4 text-red-700 shrink-0" />
+              <ShieldAlert className="w-4 h-4 text-red-700 shrink-0 dark:text-red-400" />
             )}
             <span>{banner.message}</span>
           </div>
@@ -558,23 +562,23 @@ export function AdminProductionControlPanel({
 
       {/* Real-Time Subsystem Kill-Switches */}
       {config && (
-        <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
+        <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-4 dark:bg-slate-900 dark:border-slate-700/80">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3 dark:border-slate-700/80">
             <div>
-              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                <SlidersHorizontal className="w-4 h-4 text-emerald-700" />
+              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2 dark:text-slate-100">
+                <SlidersHorizontal className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
                 1. Controle de Subsistemas em Tempo Real (Kill-Switches)
               </h3>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-slate-500 dark:text-slate-400">
                 Pause ou reative módulos críticos instantaneamente sem reiniciar o servidor. Aplicado direto no middleware da API.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={() => void handleKillSwitchPreset('emergency_pause_outbound')}
+                onClick={() => setConfirmEmergencyPause(true)}
                 disabled={busyAction !== null}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-50 text-amber-900 border border-amber-300 hover:bg-amber-100 disabled:opacity-50 cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-50 dark:bg-amber-950/60 text-amber-900 dark:text-amber-200 border border-amber-300 dark:border-amber-800 hover:bg-amber-100 dark:hover:bg-amber-900/60 disabled:opacity-50 cursor-pointer"
               >
                 <PauseCircle className="w-3.5 h-3.5" />
                 Pausar Envios (Contenção)
@@ -583,13 +587,41 @@ export function AdminProductionControlPanel({
                 type="button"
                 onClick={() => void handleKillSwitchPreset('restore_all')}
                 disabled={busyAction !== null}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100 disabled:opacity-50 cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-200 border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 disabled:opacity-50 cursor-pointer"
               >
                 <PlayCircle className="w-3.5 h-3.5" />
                 Ativar Todos
               </button>
             </div>
           </div>
+
+          {confirmEmergencyPause && (
+            <div
+              role="alertdialog"
+              aria-label="Confirmar contenção de envios"
+              className="rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/50 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
+            >
+              <span className="text-amber-950 dark:text-amber-100 font-medium">
+                Pausar imediatamente envios WhatsApp, campanhas em massa e webhooks de saída para todos os tenants?
+              </span>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setConfirmEmergencyPause(false)}
+                  className="px-3 py-1.5 rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 font-medium cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleKillSwitchPreset('emergency_pause_outbound')}
+                  className="px-3.5 py-1.5 rounded-md bg-amber-600 hover:bg-amber-700 text-white font-semibold cursor-pointer"
+                >
+                  Confirmar contenção
+                </button>
+              </div>
+            </div>
+          )}
 
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
             {SUBSYSTEM_ITEMS.map((item) => {
@@ -600,8 +632,8 @@ export function AdminProductionControlPanel({
                   key={item.key}
                   className={`rounded-xl border p-3.5 flex items-start justify-between gap-3 transition-colors ${
                     active
-                      ? 'bg-white border-slate-200'
-                      : 'bg-red-50/60 border-red-200'
+                      ? 'bg-white border-slate-200 dark:bg-slate-900 dark:border-slate-700/80'
+                      : 'bg-red-50/60 border-red-200 dark:bg-red-950/45 dark:border-red-800/80'
                   }`}
                 >
                   <div className="space-y-0.5 min-w-0">
@@ -611,9 +643,9 @@ export function AdminProductionControlPanel({
                           active ? 'bg-emerald-500' : 'bg-red-500'
                         }`}
                       />
-                      <p className="text-xs font-bold text-slate-900 truncate">{item.label}</p>
+                      <p className="text-xs font-bold text-slate-900 truncate dark:text-slate-100">{item.label}</p>
                     </div>
-                    <p className="text-[11px] text-slate-600 leading-relaxed">{item.description}</p>
+                    <p className="text-[11px] text-slate-600 leading-relaxed dark:text-slate-300">{item.description}</p>
                   </div>
 
                   <button
@@ -625,7 +657,7 @@ export function AdminProductionControlPanel({
                     onClick={() => void handleToggleSubsystem(item.key, !active)}
                     className={`shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer disabled:opacity-50 ${
                       active
-                        ? 'bg-emerald-50 text-emerald-800 border-emerald-300 hover:bg-emerald-100'
+                        ? 'bg-emerald-50 text-emerald-800 border-emerald-300 hover:bg-emerald-100 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-700 dark:hover:bg-emerald-900/60'
                         : 'bg-red-600 text-white border-red-600 hover:bg-red-700'
                     }`}
                   >
@@ -641,40 +673,68 @@ export function AdminProductionControlPanel({
       {/* Main Production Configuration Form */}
       <form
         onSubmit={(e) => void handleSaveAll(e)}
-        className="bg-white border border-slate-200 rounded-xl p-5 space-y-6"
+        className="bg-white border border-slate-200 rounded-xl p-5 space-y-6 dark:bg-slate-900 dark:border-slate-700/80"
       >
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3 dark:border-slate-700/80">
           <div>
-            <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-              <Globe className="w-4 h-4 text-emerald-700" />
+            <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2 dark:text-slate-100">
+              <Globe className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
               2. Domínios, Segurança, Tráfego & Avisos Globais
             </h3>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-slate-500 dark:text-slate-400">
               Todas as regras salvas abaixo passam a valer imediatamente nos cabeçalhos HTTP, rate limit e banner global.
             </p>
           </div>
           <button
             type="button"
-            onClick={() => void handleResetDefaults()}
+            onClick={() => setConfirmResetDefaults(true)}
             disabled={busyAction === 'reset'}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 disabled:opacity-50 cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-50 cursor-pointer"
           >
             <RotateCcw className="w-3.5 h-3.5" />
             Restaurar padrões seguros
           </button>
         </div>
 
+        {confirmResetDefaults && (
+          <div
+            role="alertdialog"
+            aria-label="Confirmar restauração dos padrões de produção"
+            className="rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/50 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
+          >
+            <span className="text-amber-950 dark:text-amber-100 font-medium">
+              Restaurar rate limit, HSTS, avisos e políticas de produção para os padrões seguros? Os domínios serão preservados.
+            </span>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setConfirmResetDefaults(false)}
+                className="px-3 py-1.5 rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 font-medium cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleResetDefaults()}
+                className="px-3.5 py-1.5 rounded-md bg-amber-600 hover:bg-amber-700 text-white font-semibold cursor-pointer"
+              >
+                Confirmar restauração
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Identity & Domains */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           <div className="space-y-1">
-            <label htmlFor="prod-stage" className="block text-xs font-semibold text-slate-700">
+            <label htmlFor="prod-stage" className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
               Estágio do Ambiente
             </label>
             <select
               id="prod-stage"
               value={stage}
               onChange={(e) => setStage(e.target.value as ProductionStage)}
-              className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100"
             >
               <option value="producao">Produção (Live)</option>
               <option value="staging">Staging (Pré-produção)</option>
@@ -683,7 +743,7 @@ export function AdminProductionControlPanel({
           </div>
 
           <div className="space-y-1">
-            <label htmlFor="prod-app-name" className="block text-xs font-semibold text-slate-700">
+            <label htmlFor="prod-app-name" className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
               Nome do Sistema
             </label>
             <input
@@ -691,12 +751,12 @@ export function AdminProductionControlPanel({
               type="text"
               value={appName}
               onChange={(e) => setAppName(e.target.value)}
-              className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600 dark:border-slate-600 dark:text-slate-100"
             />
           </div>
 
           <div className="space-y-1">
-            <label htmlFor="prod-release-tag" className="block text-xs font-semibold text-slate-700">
+            <label htmlFor="prod-release-tag" className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
               Tag da Release em Execução
             </label>
             <input
@@ -705,12 +765,12 @@ export function AdminProductionControlPanel({
               value={releaseTag}
               onChange={(e) => setReleaseTag(e.target.value)}
               placeholder="v3.2.0-prod"
-              className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600 dark:border-slate-600 dark:text-slate-100"
             />
           </div>
 
           <div className="space-y-1">
-            <label htmlFor="prod-primary-domain" className="block text-xs font-semibold text-slate-700">
+            <label htmlFor="prod-primary-domain" className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
               Domínio Principal HTTPS
             </label>
             <input
@@ -719,12 +779,12 @@ export function AdminProductionControlPanel({
               value={primaryDomain}
               onChange={(e) => setPrimaryDomain(e.target.value)}
               placeholder="https://app.suaempresa.com.br"
-              className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600 dark:border-slate-600 dark:text-slate-100"
             />
           </div>
 
           <div className="space-y-1">
-            <label htmlFor="prod-api-domain" className="block text-xs font-semibold text-slate-700">
+            <label htmlFor="prod-api-domain" className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
               Domínio da API (opcional)
             </label>
             <input
@@ -733,12 +793,12 @@ export function AdminProductionControlPanel({
               value={apiDomain}
               onChange={(e) => setApiDomain(e.target.value)}
               placeholder="https://api.suaempresa.com.br"
-              className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600 dark:border-slate-600 dark:text-slate-100"
             />
           </div>
 
           <div className="space-y-1">
-            <label htmlFor="prod-support-email" className="block text-xs font-semibold text-slate-700">
+            <label htmlFor="prod-support-email" className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
               E-mail de Suporte / Incidentes
             </label>
             <input
@@ -747,15 +807,15 @@ export function AdminProductionControlPanel({
               value={supportEmail}
               onChange={(e) => setSupportEmail(e.target.value)}
               placeholder="suporte@suaempresa.com.br"
-              className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600 dark:border-slate-600 dark:text-slate-100"
             />
           </div>
         </div>
 
         {/* Security, Traffic, Logging & Backup Policy */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4 pt-2 border-t border-slate-100">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4 pt-2 border-t border-slate-100 dark:border-slate-800">
           <div className="space-y-1">
-            <label htmlFor="prod-rate-limit" className="block text-xs font-semibold text-slate-700">
+            <label htmlFor="prod-rate-limit" className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
               Rate Limit API (req/min)
             </label>
             <input
@@ -765,12 +825,12 @@ export function AdminProductionControlPanel({
               max={2000}
               value={apiRateLimitPerMinute}
               onChange={(e) => setApiRateLimitPerMinute(Number(e.target.value) || 180)}
-              className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600 dark:border-slate-600 dark:text-slate-100"
             />
           </div>
 
           <div className="space-y-1">
-            <label htmlFor="prod-body-limit" className="block text-xs font-semibold text-slate-700">
+            <label htmlFor="prod-body-limit" className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
               Payload Máx. (MB)
             </label>
             <input
@@ -780,19 +840,19 @@ export function AdminProductionControlPanel({
               max={50}
               value={maxRequestBodyMb}
               onChange={(e) => setMaxRequestBodyMb(Number(e.target.value) || 25)}
-              className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600 dark:border-slate-600 dark:text-slate-100"
             />
           </div>
 
           <div className="space-y-1">
-            <label htmlFor="prod-log-level" className="block text-xs font-semibold text-slate-700">
+            <label htmlFor="prod-log-level" className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
               Nível de Log
             </label>
             <select
               id="prod-log-level"
               value={logLevel}
               onChange={(e) => setLogLevel(e.target.value as ProductionLogLevel)}
-              className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100"
             >
               <option value="error">error (mínimo)</option>
               <option value="warn">warn (alertas)</option>
@@ -802,14 +862,14 @@ export function AdminProductionControlPanel({
           </div>
 
           <div className="space-y-1">
-            <label htmlFor="prod-timezone" className="block text-xs font-semibold text-slate-700">
+            <label htmlFor="prod-timezone" className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
               Fuso Horário
             </label>
             <select
               id="prod-timezone"
               value={timezone}
               onChange={(e) => setTimezone(e.target.value)}
-              className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100"
             >
               {ALLOWED_TIMEZONES.map((tz) => (
                 <option key={tz} value={tz}>
@@ -820,7 +880,7 @@ export function AdminProductionControlPanel({
           </div>
 
           <div className="space-y-1">
-            <label htmlFor="prod-backup-retention" className="block text-xs font-semibold text-slate-700">
+            <label htmlFor="prod-backup-retention" className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
               Retenção Backup (dias)
             </label>
             <div className="grid grid-cols-2 gap-2">
@@ -832,7 +892,7 @@ export function AdminProductionControlPanel({
                 value={backupRetentionDays}
                 onChange={(e) => setBackupRetentionDays(Number(e.target.value) || 30)}
                 title="Dias de retenção"
-                className="w-full px-2.5 py-2 text-xs font-mono border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                className="w-full px-2.5 py-2 text-xs font-mono border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600 dark:border-slate-600 dark:text-slate-100"
               />
               <input
                 id="prod-backup-interval"
@@ -842,16 +902,16 @@ export function AdminProductionControlPanel({
                 value={autoBackupIntervalHours}
                 onChange={(e) => setAutoBackupIntervalHours(Number(e.target.value) || 24)}
                 title="Intervalo em horas"
-                className="w-full px-2.5 py-2 text-xs font-mono border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                className="w-full px-2.5 py-2 text-xs font-mono border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600 dark:border-slate-600 dark:text-slate-100"
               />
             </div>
           </div>
         </div>
 
         {/* Strict CORS Origins + HSTS */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 pt-2 border-t border-slate-100">
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 pt-2 border-t border-slate-100 dark:border-slate-800">
           <div className="lg:col-span-2 space-y-2">
-            <label htmlFor="prod-cors-input" className="block text-xs font-semibold text-slate-700">
+            <label htmlFor="prod-cors-input" className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
               Origens CORS Permitidas (Lista Estrita — nunca usa wildcard *)
             </label>
             <div className="flex gap-2">
@@ -870,7 +930,7 @@ export function AdminProductionControlPanel({
                   }
                 }}
                 placeholder="https://painel.parceiro.com.br"
-                className="flex-1 px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                className="flex-1 px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600 dark:border-slate-600 dark:text-slate-100"
               />
               <button
                 type="button"
@@ -881,13 +941,13 @@ export function AdminProductionControlPanel({
                 Adicionar
               </button>
             </div>
-            {originError && <p className="text-[11px] font-medium text-red-700">{originError}</p>}
+            {originError && <p className="text-[11px] font-medium text-red-700 dark:text-red-400">{originError}</p>}
             {allowedCorsOrigins.length > 0 ? (
               <div className="flex flex-wrap gap-1.5 pt-1">
                 {allowedCorsOrigins.map((origin) => (
                   <span
                     key={origin}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-mono bg-slate-100 text-slate-800 border border-slate-200"
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-mono bg-slate-100 text-slate-800 border border-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:border-slate-700/80"
                   >
                     {origin}
                     <button
@@ -904,22 +964,22 @@ export function AdminProductionControlPanel({
                 ))}
               </div>
             ) : (
-              <p className="text-[11px] text-slate-500">
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
                 Nenhuma origem externa extra cadastrada (apenas o mesmo domínio + domínios principais acima).
               </p>
             )}
           </div>
 
           <div className="flex flex-col justify-center">
-            <label className="flex items-start gap-2.5 p-3 rounded-xl bg-slate-50 border border-slate-200 cursor-pointer">
+            <label className="flex items-start gap-2.5 p-3 rounded-xl bg-slate-50 border border-slate-200 cursor-pointer dark:bg-slate-950/60 dark:border-slate-700/80">
               <input
                 type="checkbox"
                 checked={enforceHttpsHsts}
                 onChange={(e) => setEnforceHttpsHsts(e.target.checked)}
-                className="mt-0.5 rounded border-slate-300 text-emerald-600 focus:ring-emerald-600"
+                className="mt-0.5 rounded border-slate-300 text-emerald-600 focus:ring-emerald-600 dark:border-slate-600"
               />
-              <span className="text-xs text-slate-700">
-                <strong className="block text-slate-900">Forçar HTTPS estrito (HSTS)</strong>
+              <span className="text-xs text-slate-700 dark:text-slate-300">
+                <strong className="block text-slate-900 dark:text-slate-100">Forçar HTTPS estrito (HSTS)</strong>
                 Envia <code className="font-mono text-[11px]">Strict-Transport-Security</code> em todas as respostas HTTPS de produção.
               </span>
             </label>
@@ -927,10 +987,10 @@ export function AdminProductionControlPanel({
         </div>
 
         {/* Maintenance copy & Global Announcement Banner */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 pt-2 border-t border-slate-100">
-          <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 space-y-3">
-            <h4 className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
-              <Wrench className="w-3.5 h-3.5 text-slate-600" />
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 pt-2 border-t border-slate-100 dark:border-slate-800">
+          <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 space-y-3 dark:bg-slate-950/60 dark:border-slate-700/80">
+            <h4 className="text-xs font-bold text-slate-900 flex items-center gap-1.5 dark:text-slate-100">
+              <Wrench className="w-3.5 h-3.5 text-slate-600 dark:text-slate-300" />
               Mensagem da Tela de Manutenção
             </h4>
             <div className="space-y-2">
@@ -939,37 +999,37 @@ export function AdminProductionControlPanel({
                 value={maintenanceTitle}
                 onChange={(e) => setMaintenanceTitle(e.target.value)}
                 placeholder="Título da manutenção"
-                className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white text-slate-900"
+                className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white text-slate-900 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100"
               />
               <textarea
                 rows={2}
                 value={maintenanceMessage}
                 onChange={(e) => setMaintenanceMessage(e.target.value)}
                 placeholder="Explicação exibida aos usuários enquanto a manutenção estiver ativa..."
-                className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white text-slate-900"
+                className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white text-slate-900 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100"
               />
               <input
                 type="text"
                 value={maintenanceEta}
                 onChange={(e) => setMaintenanceEta(e.target.value)}
                 placeholder="Previsão de retorno (opcional, ex: Hoje às 23h30)"
-                className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white text-slate-900"
+                className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white text-slate-900 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100"
               />
             </div>
           </div>
 
-          <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 space-y-3">
+          <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 space-y-3 dark:bg-slate-950/60 dark:border-slate-700/80">
             <div className="flex items-center justify-between gap-2">
-              <h4 className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
-                <Megaphone className="w-3.5 h-3.5 text-emerald-700" />
+              <h4 className="text-xs font-bold text-slate-900 flex items-center gap-1.5 dark:text-slate-100">
+                <Megaphone className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
                 Faixa de Aviso Global no Sistema
               </h4>
-              <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-800 cursor-pointer">
+              <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-800 cursor-pointer dark:text-slate-200">
                 <input
                   type="checkbox"
                   checked={announcementEnabled}
                   onChange={(e) => setAnnouncementEnabled(e.target.checked)}
-                  className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-600"
+                  className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-600 dark:border-slate-600"
                 />
                 Exibir faixa
               </label>
@@ -978,7 +1038,7 @@ export function AdminProductionControlPanel({
               <select
                 value={announcementSeverity}
                 onChange={(e) => setAnnouncementSeverity(e.target.value as AnnouncementSeverity)}
-                className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white text-slate-900"
+                className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white text-slate-900 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100"
               >
                 <option value="info">Informativo (Azul / Neutro)</option>
                 <option value="warning">Alerta (Âmbar)</option>
@@ -989,16 +1049,16 @@ export function AdminProductionControlPanel({
                 value={announcementText}
                 onChange={(e) => setAnnouncementText(e.target.value)}
                 placeholder="Ex: Janela de atualização programada para domingo às 02h (sem indisponibilidade)."
-                className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white text-slate-900"
+                className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white text-slate-900 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100"
               />
             </div>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-200">
-          <p className="text-[11px] text-slate-500">
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-200 dark:border-slate-700/80">
+          <p className="text-[11px] text-slate-500 dark:text-slate-400">
             Última atualização:{' '}
-            <strong className="text-slate-700">
+            <strong className="text-slate-700 dark:text-slate-300">
               {config?.updatedAt ? new Date(config.updatedAt).toLocaleString('pt-BR') : '—'}
             </strong>{' '}
             por <span className="font-mono">{config?.updatedBy || 'sistema'}</span>
@@ -1018,24 +1078,24 @@ export function AdminProductionControlPanel({
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
         {/* Production Readiness Checklist */}
         {readiness && (
-          <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
-            <div className="flex items-center justify-between gap-2 border-b border-slate-200 pb-3">
+          <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-3 dark:bg-slate-900 dark:border-slate-700/80">
+            <div className="flex items-center justify-between gap-2 border-b border-slate-200 pb-3 dark:border-slate-700/80">
               <div>
-                <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                  <Activity className="w-4 h-4 text-emerald-700" />
+                <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2 dark:text-slate-100">
+                  <Activity className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
                   Checklist de Prontidão para Produção
                 </h3>
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-slate-500 dark:text-slate-400">
                   Verificação automática de domínio, segurança, integrações e backups.
                 </p>
               </div>
               <span
                 className={`px-2.5 py-1 rounded-full text-[11px] font-bold ${
                   readiness.grade === 'pronto'
-                    ? 'bg-emerald-100 text-emerald-800'
+                    ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300'
                     : readiness.grade === 'atencao'
-                      ? 'bg-amber-100 text-amber-800'
-                      : 'bg-red-100 text-red-800'
+                      ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/65 dark:text-amber-300'
+                      : 'bg-red-100 text-red-800 dark:bg-red-950/65 dark:text-red-300'
                 }`}
               >
                 {readiness.score}/100
@@ -1046,7 +1106,7 @@ export function AdminProductionControlPanel({
               {readiness.checks.map((item) => (
                 <div
                   key={item.id}
-                  className="rounded-lg border border-slate-200 p-3 flex items-start justify-between gap-3"
+                  className="rounded-lg border border-slate-200 p-3 flex items-start justify-between gap-3 dark:border-slate-700/80"
                 >
                   <div className="flex items-start gap-2.5 min-w-0">
                     {item.status === 'ok' ? (
@@ -1057,15 +1117,15 @@ export function AdminProductionControlPanel({
                       <ShieldAlert className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
                     )}
                     <div className="min-w-0">
-                      <p className="text-xs font-semibold text-slate-900">{item.title}</p>
-                      <p className="text-[11px] text-slate-600 leading-relaxed">{item.detail}</p>
+                      <p className="text-xs font-semibold text-slate-900 dark:text-slate-100">{item.title}</p>
+                      <p className="text-[11px] text-slate-600 leading-relaxed dark:text-slate-300">{item.detail}</p>
                     </div>
                   </div>
                   {item.actionTab && onOpenAdminTab && (
                     <button
                       type="button"
                       onClick={() => onOpenAdminTab(item.actionTab!)}
-                      className="shrink-0 px-2.5 py-1 rounded-md text-[11px] font-semibold bg-slate-100 hover:bg-slate-200 text-slate-800 cursor-pointer"
+                      className="shrink-0 px-2.5 py-1 rounded-md text-[11px] font-semibold bg-slate-100 hover:bg-slate-200 text-slate-800 cursor-pointer dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-200"
                     >
                       Configurar
                     </button>
@@ -1078,14 +1138,14 @@ export function AdminProductionControlPanel({
 
         {/* Sanitized Backups + Change Audit Log */}
         <div className="space-y-6">
-          <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
-            <div className="flex items-center justify-between gap-2 border-b border-slate-200 pb-3">
+          <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-3 dark:bg-slate-900 dark:border-slate-700/80">
+            <div className="flex items-center justify-between gap-2 border-b border-slate-200 pb-3 dark:border-slate-700/80">
               <div>
-                <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                  <Archive className="w-4 h-4 text-emerald-700" />
+                <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2 dark:text-slate-100">
+                  <Archive className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
                   Backups Operacionais Sanitizados
                 </h3>
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-slate-500 dark:text-slate-400">
                   Snapshots JSON sem segredos/tokens privados, prontos para auditoria e contingência.
                 </p>
               </div>
@@ -1105,11 +1165,11 @@ export function AdminProductionControlPanel({
                 {snapshot.backups.map((b) => (
                   <div
                     key={b.filename}
-                    className="rounded-lg border border-slate-200 px-3 py-2 flex items-center justify-between gap-2 text-xs"
+                    className="rounded-lg border border-slate-200 px-3 py-2 flex items-center justify-between gap-2 text-xs dark:border-slate-700/80"
                   >
                     <div className="min-w-0">
-                      <p className="font-mono font-semibold text-slate-900 truncate">{b.filename}</p>
-                      <p className="text-[11px] text-slate-500">
+                      <p className="font-mono font-semibold text-slate-900 truncate dark:text-slate-100">{b.filename}</p>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
                         {new Date(b.createdAt).toLocaleString('pt-BR')} · {formatBytes(b.sizeBytes)} ·{' '}
                         {b.createdBy}
                       </p>
@@ -1118,7 +1178,7 @@ export function AdminProductionControlPanel({
                       type="button"
                       disabled={busyAction === `dl:${b.filename}`}
                       onClick={() => void handleDownloadBackup(b.filename)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-[11px] font-semibold bg-slate-100 hover:bg-slate-200 text-slate-800 shrink-0 cursor-pointer"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-[11px] font-semibold bg-slate-100 hover:bg-slate-200 text-slate-800 shrink-0 cursor-pointer dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-200"
                     >
                       <Download className="w-3.5 h-3.5" />
                       Baixar
@@ -1127,19 +1187,19 @@ export function AdminProductionControlPanel({
                 ))}
               </div>
             ) : (
-              <p className="text-xs text-slate-500 py-3">
+              <p className="text-xs text-slate-500 py-3 dark:text-slate-400">
                 Nenhum snapshot gerado ainda. Clique em <strong>Novo backup</strong> para criar o primeiro.
               </p>
             )}
           </section>
 
-          <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
-            <div className="border-b border-slate-200 pb-3">
-              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                <History className="w-4 h-4 text-emerald-700" />
+          <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-3 dark:bg-slate-900 dark:border-slate-700/80">
+            <div className="border-b border-slate-200 pb-3 dark:border-slate-700/80">
+              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2 dark:text-slate-100">
+                <History className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
                 Histórico de Alterações em Produção
               </h3>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-slate-500 dark:text-slate-400">
                 Trilha imutável das últimas ações operacionais realizadas pelo Super Admin.
               </p>
             </div>
@@ -1149,23 +1209,23 @@ export function AdminProductionControlPanel({
                 {snapshot.auditLog.slice(0, 12).map((evt) => (
                   <div
                     key={evt.id}
-                    className="rounded-lg bg-slate-50 border border-slate-200/80 px-3 py-2 text-xs space-y-0.5"
+                    className="rounded-lg bg-slate-50 border border-slate-200/80 px-3 py-2 text-xs space-y-0.5 dark:bg-slate-950/60 dark:border-slate-700/80"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono text-[11px] font-bold text-slate-800">
+                      <span className="font-mono text-[11px] font-bold text-slate-800 dark:text-slate-200">
                         {evt.action}
                       </span>
-                      <span className="text-[10px] text-slate-500 font-mono">
+                      <span className="text-[10px] text-slate-500 font-mono dark:text-slate-400">
                         {new Date(evt.timestamp).toLocaleString('pt-BR')}
                       </span>
                     </div>
-                    <p className="text-[11px] text-slate-700">{evt.summary}</p>
-                    <p className="text-[10px] text-slate-500">Operador: {evt.actor}</p>
+                    <p className="text-[11px] text-slate-700 dark:text-slate-300">{evt.summary}</p>
+                    <p className="text-[10px] text-slate-500 dark:text-slate-400">Operador: {evt.actor}</p>
                   </div>
                 ))}
               </div>
             ) : (
-              <p className="text-xs text-slate-500 py-3">
+              <p className="text-xs text-slate-500 py-3 dark:text-slate-400">
                 Nenhuma alteração registrada ainda nesta sessão de produção.
               </p>
             )}

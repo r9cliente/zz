@@ -102,6 +102,7 @@ import {
   updateSupabaseConfigApi,
   updateTenantAiKeyApi,
   updateTenantKnowledgeApi,
+  bulkUpdateSelectedTenantsLicenseApi,
   updateTenantLicenseApi,
   addTrainingQaApi,
   autoGenerateAgentTeamApi,
@@ -2655,6 +2656,15 @@ export function App() {
                       onDeleteTenant={async (tenantId) => {
                         const res = await deleteTenantApi(tenantId);
                         setState(res.state);
+                      }}
+                      onBulkUpdateTenantLicenses={async (payload) => {
+                        const res = await bulkUpdateSelectedTenantsLicenseApi(payload);
+                        setState(res.state);
+                        return {
+                          appliedCount: res.appliedCount,
+                          skippedIds: res.skippedIds,
+                          skippedReasons: res.skippedReasons,
+                        };
                       }}
                       onValidateLicenseKey={async (licenseKey) => validateLicenseKeyApi(licenseKey)}
                       onSendHeartbeat={async (tenantId) => {

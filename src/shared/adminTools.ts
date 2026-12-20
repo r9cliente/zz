@@ -257,14 +257,23 @@ export function planBulkLicenseOperation(
   for (const tenant of matched) {
     if (input.action === 'extend_days') {
       const nextExpiresAt = addDaysToIso(tenant.expiresAt, input.daysToAdd, now);
+      const nextStatus: LicenseStatus =
+        tenant.licenseStatus === 'expirada' || tenant.licenseStatus === 'carencia'
+          ? tenant.planId === 'trial'
+            ? 'trial'
+            : 'ativa'
+          : tenant.licenseStatus;
       changes.push({
         tenantId: tenant.id,
         companyName: tenant.companyName,
         previousStatus: tenant.licenseStatus,
-        nextStatus: tenant.licenseStatus,
+        nextStatus,
         previousExpiresAt: tenant.expiresAt,
         nextExpiresAt,
-        reason: `Validade estendida em +${input.daysToAdd} dia(s).`,
+        reason:
+          nextStatus !== tenant.licenseStatus
+            ? `Validade estendida em +${input.daysToAdd} dia(s) e status restaurado para ${nextStatus}.`
+            : `Validade estendida em +${input.daysToAdd} dia(s).`,
       });
     } else if (input.action === 'reconcile_expired') {
       const evalRes = evaluateLicenseStatus(tenant, now);
@@ -433,4 +442,171 @@ export function evaluateAdminDiagnostics(input: {
     overallStatus: hasCritical ? 'critical' : hasWarning ? 'warning' : 'ok',
     checks,
   };
+}
+
+export type SelectedTenantBulkAction =
+  | 'renew_30'
+  | 'renew_90'
+  | 'reactivate'
+  | 'suspend'
+  | 'ensure_serial';
+
+export const VALID_SELECTED_TENANT_BULK_ACTIONS: SelectedTenantBulkAction[] = [
+  'renew_30',
+  'renew_90',
+  'reactivate',
+  'suspend',
+  'ensure_serial',
+];
+
+export interface ValidatedSelectedTenantBulkInput {
+  action: SelectedTenantBulkAction;
+  tenantIds: string[];
+  force: boolean;
+}
+
+export function validateSelectedTenantBulkInput(
+  raw: unknown,
+): { valid: true; input: ValidatedSelectedTenantBulkInput } | { valid: false; error: string } {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { valid: false, error: 'Dados da ação em lote inválidos.' };
+  }
+  const body = raw as Record<string, unknown>;
+  const action = String(body.action ?? '') as SelectedTenantBulkAction;
+  if (!VALID_SELECTED_TENANT_BULK_ACTIONS.includes(action)) {
+    return { valid: false, error: 'Ação em lote de licenças inválida.' };
+  }
+  if (!Array.isArray(body.tenantIds)) {
+    return { valid: false, error: 'Selecione ao menos um tenant.' };
+  }
+  const uniqueIds = Array.from(
+    new Set(
+      body.tenantIds
+        .filter((v): v is string => typeof v === 'string')
+        .map((v) => v.trim())
+        .filter(Boolean),
+    ),
+  );
+  if (uniqueIds.length === 0) {
+    return { valid: false, error: 'Selecione ao menos um tenant válido.' };
+  }
+  if (uniqueIds.length > 200) {
+    return { valid: false, error: 'Limite máximo de 200 tenants por ação em lote.' };
+  }
+  return {
+    valid: true,
+    input: {
+      action,
+      tenantIds: uniqueIds,
+      force: Boolean(body.force),
+    },
+  };
+}
+
+export type TenantQuickStatusFilter = 'todos' | LicenseStatus | 'vencendo';
+export type TenantSortKey =
+  | 'company_asc'
+  | 'expires_asc'
+  | 'usage_desc'
+  | 'mrr_desc'
+  | 'heartbeat_desc';
+
+export interface TenantFleetAlertsSummary {
+  expiringSoonCount: number;
+  highQuotaCount: number;
+  attentionCount: number;
+}
+
+export function computeTenantFleetAlerts(
+  tenants: TenantRecord[],
+  now: Date = new Date(),
+): TenantFleetAlertsSummary {
+  let expiringSoonCount = 0;
+  let highQuotaCount = 0;
+  let attentionCount = 0;
+
+  for (const tenant of tenants) {
+    const evalRes = evaluateLicenseStatus(tenant, now);
+    const plan = PLAN_SPECS[tenant.planId];
+    const limit = plan?.monthlyMessagesLimit ?? 0;
+    const usagePct = limit > 0 ? Math.min(100, Math.round((tenant.telemetry.messagesText / limit) * 100)) : 0;
+
+    if (evalRes.allowed && evalRes.daysRemaining > 0 && evalRes.daysRemaining <= 7) {
+      expiringSoonCount += 1;
+    }
+    if (usagePct >= 80) {
+      highQuotaCount += 1;
+    }
+    if (
+      evalRes.effectiveStatus === 'carencia' ||
+      evalRes.effectiveStatus === 'suspensa' ||
+      evalRes.effectiveStatus === 'expirada'
+    ) {
+      attentionCount += 1;
+    }
+  }
+
+  return { expiringSoonCount, highQuotaCount, attentionCount };
+}
+
+export function filterAndSortTenants<
+  T extends { tenant: TenantRecord; evalRes: ReturnType<typeof evaluateLicenseStatus> },
+>(
+  entries: T[],
+  options: {
+    search?: string;
+    statusFilter?: TenantQuickStatusFilter;
+    nicheFilter?: string;
+    sortBy?: TenantSortKey;
+  },
+): T[] {
+  const q = (options.search ?? '').trim().toLowerCase();
+  const statusFilter = options.statusFilter ?? 'todos';
+  const nicheFilter = options.nicheFilter ?? 'todos';
+  const sortBy = options.sortBy ?? 'company_asc';
+
+  const filtered = entries.filter(({ tenant, evalRes }) => {
+    if (statusFilter === 'vencendo') {
+      const isExpiringSoon =
+        evalRes.allowed && evalRes.daysRemaining > 0 && evalRes.daysRemaining <= 7;
+      if (!isExpiringSoon && evalRes.effectiveStatus !== 'carencia') return false;
+    } else if (statusFilter !== 'todos' && evalRes.effectiveStatus !== statusFilter) {
+      return false;
+    }
+    if (nicheFilter !== 'todos' && tenant.nicheId !== nicheFilter) return false;
+    if (!q) return true;
+    return (
+      tenant.companyName.toLowerCase().includes(q) ||
+      tenant.ownerName.toLowerCase().includes(q) ||
+      tenant.ownerEmail.toLowerCase().includes(q) ||
+      tenant.licenseKey.toLowerCase().includes(q) ||
+      (tenant.installSerial ?? '').toLowerCase().includes(q)
+    );
+  });
+
+  const sorted = [...filtered];
+  sorted.sort((a, b) => {
+    if (sortBy === 'expires_asc') {
+      return (Date.parse(a.tenant.expiresAt) || 0) - (Date.parse(b.tenant.expiresAt) || 0);
+    }
+    if (sortBy === 'usage_desc') {
+      const aLim = PLAN_SPECS[a.tenant.planId]?.monthlyMessagesLimit || 1;
+      const bLim = PLAN_SPECS[b.tenant.planId]?.monthlyMessagesLimit || 1;
+      return b.tenant.telemetry.messagesText / bLim - a.tenant.telemetry.messagesText / aLim;
+    }
+    if (sortBy === 'mrr_desc') {
+      const aVal = PLAN_SPECS[a.tenant.planId]?.monthlyPriceBRL ?? 0;
+      const bVal = PLAN_SPECS[b.tenant.planId]?.monthlyPriceBRL ?? 0;
+      return bVal - aVal;
+    }
+    if (sortBy === 'heartbeat_desc') {
+      return (
+        (Date.parse(b.tenant.telemetry.lastHeartbeatAt) || 0) -
+        (Date.parse(a.tenant.telemetry.lastHeartbeatAt) || 0)
+      );
+    }
+    return a.tenant.companyName.localeCompare(b.tenant.companyName, 'pt-BR');
+  });
+
+  return sorted;
 }

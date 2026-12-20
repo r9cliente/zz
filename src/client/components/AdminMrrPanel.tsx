@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Bar,
   BarChart,
@@ -19,6 +19,7 @@ import type {
   MrrAnalyticsSummary,
   PartnerAffiliateRecord,
 } from '../../shared/billing';
+import { useTheme } from './ThemeProvider';
 
 interface AdminMrrPanelProps {
   analytics: MrrAnalyticsSummary;
@@ -43,10 +44,10 @@ const GATEWAY_LABEL: Record<BillingGatewayId, string> = {
 };
 
 const TX_STATUS_STYLE: Record<BillingTransactionRecord['status'], string> = {
-  pago: 'text-emerald-700',
-  pendente: 'text-amber-700',
-  falhou: 'text-red-700',
-  estornado: 'text-slate-500',
+  pago: 'text-emerald-700 dark:text-emerald-400',
+  pendente: 'text-amber-700 dark:text-amber-400',
+  falhou: 'text-red-700 dark:text-red-400',
+  estornado: 'text-slate-500 dark:text-slate-400',
 };
 
 export function AdminMrrPanel({
@@ -56,6 +57,7 @@ export function AdminMrrPanel({
   partners,
   onRecordPayment,
 }: AdminMrrPanelProps) {
+  const { isDark } = useTheme();
   const [showRecordForm, setShowRecordForm] = useState(false);
   const [tenantId, setTenantId] = useState(tenants[0]?.id ?? '');
   const [planId, setPlanId] = useState<PlanId>('pro');
@@ -67,6 +69,16 @@ export function AdminMrrPanel({
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
 
+  useEffect(() => {
+    if (tenants.length === 0) {
+      setTenantId('');
+      return;
+    }
+    if (!tenants.some((t) => t.id === tenantId)) {
+      setTenantId(tenants[0].id);
+    }
+  }, [tenants, tenantId]);
+
   const handleSelectPlan = (nextPlan: PlanId) => {
     setPlanId(nextPlan);
     setAmountBRL(String(PLAN_SPECS[nextPlan].monthlyPriceBRL));
@@ -74,7 +86,19 @@ export function AdminMrrPanel({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!tenantId) return;
+    if (!tenantId) {
+      setFeedback({ kind: 'err', text: 'Selecione um tenant antes de registrar o pagamento.' });
+      return;
+    }
+    const parsedAmount = Number(amountBRL);
+    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
+      setFeedback({ kind: 'err', text: 'Informe um valor bruto maior que R$ 0,00.' });
+      return;
+    }
+    if (!Number.isInteger(cycleDays) || cycleDays < 1 || cycleDays > 365) {
+      setFeedback({ kind: 'err', text: 'O ciclo de renovação deve ser um inteiro entre 1 e 365 dias.' });
+      return;
+    }
     setSaving(true);
     setFeedback(null);
     try {
@@ -82,7 +106,7 @@ export function AdminMrrPanel({
         tenantId,
         planId,
         gateway,
-        grossAmountBRL: Number(amountBRL),
+        grossAmountBRL: parsedAmount,
         partnerId: partnerId || undefined,
         billingCycleDays: cycleDays,
         note: note.trim() || undefined,
@@ -103,47 +127,66 @@ export function AdminMrrPanel({
     }
   };
 
+  const gridStroke = isDark ? '#334155' : '#e2e8f0';
+  const axisTick = isDark ? '#94a3b8' : '#64748b';
+  const yCategoryTick = isDark ? '#cbd5e1' : '#334155';
+  const tooltipStyle = {
+    borderRadius: '8px',
+    borderColor: isDark ? '#475569' : '#cbd5e1',
+    backgroundColor: isDark ? '#0f172a' : '#ffffff',
+    color: isDark ? '#f1f5f9' : '#0f172a',
+    fontSize: '12px',
+  };
+
   return (
     <div className="space-y-6">
       {/* Top 4 Financial KPIs */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white border border-slate-200 rounded-lg p-5">
-          <p className="text-xs font-medium text-slate-500">MRR Recorrente Bruto</p>
-          <p className="mt-2 text-2xl font-semibold text-slate-900 font-mono tabular-nums">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 rounded-lg p-5">
+          <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+            MRR Recorrente Bruto
+          </p>
+          <p className="mt-2 text-2xl font-semibold text-slate-900 dark:text-slate-100 font-mono tabular-nums">
             {formatBRL(analytics.mrrBrutoBRL)}
           </p>
-          <p className="mt-1 text-xs text-slate-500 font-mono tabular-nums">
+          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">
             ARR projetado: {formatBRL(analytics.arrBRL)}
           </p>
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-lg p-5">
-          <p className="text-xs font-medium text-slate-500">Receita Líquida (30d)</p>
-          <p className="mt-2 text-2xl font-semibold text-emerald-700 font-mono tabular-nums">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 rounded-lg p-5">
+          <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+            Receita Líquida (30d)
+          </p>
+          <p className="mt-2 text-2xl font-semibold text-emerald-700 dark:text-emerald-400 font-mono tabular-nums">
             {formatBRL(analytics.netRevenue30dBRL)}
           </p>
-          <p className="mt-1 text-xs text-slate-500 font-mono tabular-nums">
+          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">
             Taxas {formatBRL(analytics.gatewayFees30dBRL)} · Comissões{' '}
             {formatBRL(analytics.commissionsAccrued30dBRL)}
           </p>
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-lg p-5">
-          <p className="text-xs font-medium text-slate-500">Ticket Médio (ARPA)</p>
-          <p className="mt-2 text-2xl font-semibold text-slate-900 font-mono tabular-nums">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 rounded-lg p-5">
+          <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+            Ticket Médio (ARPA)
+          </p>
+          <p className="mt-2 text-2xl font-semibold text-slate-900 dark:text-slate-100 font-mono tabular-nums">
             {formatBRL(analytics.arpaBRL)}
           </p>
-          <p className="mt-1 text-xs text-slate-500 font-mono tabular-nums">
+          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">
             {analytics.payingTenantsCount} pagantes · {analytics.trialTenantsCount} em trial
           </p>
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-lg p-5">
-          <p className="text-xs font-medium text-slate-500">Churn / Bloqueados</p>
-          <p className="mt-2 text-2xl font-semibold text-slate-900 font-mono tabular-nums">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 rounded-lg p-5">
+          <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+            Churn / Bloqueados
+          </p>
+          <p className="mt-2 text-2xl font-semibold text-slate-900 dark:text-slate-100 font-mono tabular-nums">
             {analytics.churnRatePercent.toFixed(1)}%
           </p>
-          <p className="mt-1 text-xs text-slate-500 font-mono tabular-nums">
+          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">
             {analytics.churnedOrBlockedCount} suspensos/expirados · {formatBRL(analytics.pendingCommissionsBRL)} comissões pendentes
           </p>
         </div>
@@ -151,10 +194,11 @@ export function AdminMrrPanel({
 
       {feedback && (
         <div
+          role={feedback.kind === 'err' ? 'alert' : 'status'}
           className={`px-4 py-3 rounded-lg border text-xs font-medium ${
             feedback.kind === 'ok'
-              ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
-              : 'bg-red-50 border-red-200 text-red-800'
+              ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200'
+              : 'bg-red-50 dark:bg-red-950/50 border-red-200 dark:border-red-800 text-red-800 dark:text-red-200'
           }`}
         >
           {feedback.text}
@@ -163,14 +207,14 @@ export function AdminMrrPanel({
 
       {/* Recharts Visualizations */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        <section className="lg:col-span-7 bg-white border border-slate-200 rounded-lg p-5 space-y-4 min-w-0">
+        <section className="lg:col-span-7 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 rounded-lg p-5 space-y-4 min-w-0">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h3 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
-                <TrendingUp className="w-4 h-4 text-emerald-700" />
+              <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                <TrendingUp className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
                 Evolução de Faturamento Bruto vs. Receita Líquida (6 meses)
               </h3>
-              <p className="text-xs text-slate-500 mt-0.5">
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                 Descontando taxas dos gateways (Stripe / Mercado Pago) e comissões de parceiros
               </p>
             </div>
@@ -182,15 +226,15 @@ export function AdminMrrPanel({
                 data={analytics.monthlySeries}
                 margin={{ top: 10, right: 24, left: 4, bottom: 4 }}
               >
-                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
+                <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} vertical={false} />
                 <XAxis
                   dataKey="label"
-                  tick={{ fontSize: 11, fill: '#64748b' }}
-                  axisLine={{ stroke: '#cbd5e1' }}
+                  tick={{ fontSize: 11, fill: axisTick }}
+                  axisLine={{ stroke: gridStroke }}
                   tickLine={false}
                 />
                 <YAxis
-                  tick={{ fontSize: 11, fill: '#64748b' }}
+                  tick={{ fontSize: 11, fill: axisTick }}
                   axisLine={false}
                   tickLine={false}
                   tickFormatter={(val: number) => `R$${val >= 1000 ? `${(val / 1000).toFixed(1)}k` : val}`}
@@ -204,16 +248,12 @@ export function AdminMrrPanel({
                         ? 'Receita Líquida'
                         : 'Comissões',
                   ]}
-                  contentStyle={{
-                    borderRadius: '8px',
-                    borderColor: '#cbd5e1',
-                    fontSize: '12px',
-                  }}
+                  contentStyle={tooltipStyle}
                 />
                 <Bar
                   dataKey="mrrBrutoBRL"
                   name="mrrBrutoBRL"
-                  fill="#0f172a"
+                  fill={isDark ? '#38bdf8' : '#0f172a'}
                   radius={[4, 4, 0, 0]}
                   maxBarSize={32}
                 />
@@ -228,19 +268,21 @@ export function AdminMrrPanel({
                   type="monotone"
                   dataKey="receitaLiquidaBRL"
                   name="receitaLiquidaBRL"
-                  stroke="#047857"
+                  stroke={isDark ? '#10b981' : '#047857'}
                   strokeWidth={2.5}
-                  dot={{ r: 3.5, fill: '#047857' }}
+                  dot={{ r: 3.5, fill: isDark ? '#10b981' : '#047857' }}
                 />
               </ComposedChart>
             </ResponsiveContainer>
           </div>
         </section>
 
-        <section className="lg:col-span-5 bg-white border border-slate-200 rounded-lg p-5 space-y-4 min-w-0">
+        <section className="lg:col-span-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 rounded-lg p-5 space-y-4 min-w-0">
           <div>
-            <h3 className="text-sm font-semibold text-slate-900">MRR por Plano &amp; Nicho</h3>
-            <p className="text-xs text-slate-500 mt-0.5">
+            <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+              MRR por Plano &amp; Nicho
+            </h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
               Distribuição da receita mensal recorrente ativa
             </p>
           </div>
@@ -252,10 +294,10 @@ export function AdminMrrPanel({
                 layout="vertical"
                 margin={{ top: 4, right: 32, left: 10, bottom: 4 }}
               >
-                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" horizontal={false} />
+                <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} horizontal={false} />
                 <XAxis
                   type="number"
-                  tick={{ fontSize: 11, fill: '#64748b' }}
+                  tick={{ fontSize: 11, fill: axisTick }}
                   axisLine={false}
                   tickLine={false}
                   tickFormatter={(v: number) => `R$${v}`}
@@ -264,34 +306,45 @@ export function AdminMrrPanel({
                   type="category"
                   dataKey="planName"
                   width={76}
-                  tick={{ fontSize: 11, fill: '#334155' }}
+                  tick={{ fontSize: 11, fill: yCategoryTick }}
                   axisLine={false}
                   tickLine={false}
                 />
                 <Tooltip
                   formatter={(v: unknown) => [formatBRL(Number(v ?? 0)), 'MRR Ativo']}
-                  contentStyle={{ borderRadius: '8px', borderColor: '#cbd5e1', fontSize: '12px' }}
+                  contentStyle={tooltipStyle}
                 />
-                <Bar dataKey="mrrBRL" fill="#047857" radius={[0, 4, 4, 0]} barSize={20} />
+                <Bar
+                  dataKey="mrrBRL"
+                  fill={isDark ? '#10b981' : '#047857'}
+                  radius={[0, 4, 4, 0]}
+                  barSize={20}
+                />
               </BarChart>
             </ResponsiveContainer>
           </div>
 
-          <div className="pt-3 border-t border-slate-100 space-y-1.5">
-            <p className="text-xs font-semibold text-slate-700">Top nichos por MRR</p>
+          <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-1.5">
+            <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+              Top nichos por MRR
+            </p>
             {analytics.byNiche.length === 0 ? (
-              <p className="text-xs text-slate-400">Nenhum tenant pagante ativo.</p>
+              <p className="text-xs text-slate-400 dark:text-slate-500">
+                Nenhum tenant pagante ativo.
+              </p>
             ) : (
               analytics.byNiche.slice(0, 4).map((item) => (
                 <div
                   key={item.nicheId}
                   className="flex items-center justify-between text-xs py-0.5"
                 >
-                  <span className="text-slate-700 truncate">
+                  <span className="text-slate-700 dark:text-slate-300 truncate">
                     {item.nicheName}{' '}
-                    <span className="text-slate-400">({item.tenantsCount})</span>
+                    <span className="text-slate-400 dark:text-slate-500">
+                      ({item.tenantsCount})
+                    </span>
                   </span>
-                  <span className="font-mono tabular-nums font-medium text-slate-900">
+                  <span className="font-mono tabular-nums font-medium text-slate-900 dark:text-slate-100">
                     {formatBRL(item.mrrBRL)}
                   </span>
                 </div>
@@ -302,14 +355,14 @@ export function AdminMrrPanel({
       </div>
 
       {/* Recurring Transactions Ledger */}
-      <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-        <div className="px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 rounded-lg overflow-hidden">
+        <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-700/80 flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h3 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
-              <Receipt className="w-4 h-4 text-slate-500" />
+            <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+              <Receipt className="w-4 h-4 text-slate-500 dark:text-slate-400" />
               Extrato de Assinaturas &amp; Cobranças Recorrentes
             </h3>
-            <p className="text-xs text-slate-500 mt-0.5">
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
               Pagamentos confirmados via webhook Stripe/Mercado Pago ou lançamento manual PIX
             </p>
           </div>
@@ -327,15 +380,17 @@ export function AdminMrrPanel({
         {showRecordForm && (
           <form
             onSubmit={handleSubmit}
-            className="p-5 bg-slate-50 border-b border-slate-200 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs"
+            className="p-5 bg-slate-50 dark:bg-slate-950/50 border-b border-slate-200 dark:border-slate-700/80 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs"
           >
             <div>
-              <label className="block font-medium text-slate-700 mb-1">Tenant</label>
+              <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
+                Tenant
+              </label>
               <select
                 value={tenantId}
                 onChange={(e) => setTenantId(e.target.value)}
                 required
-                className="w-full px-3 py-2 bg-white border border-slate-300 rounded-md text-xs"
+                className="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-md text-xs text-slate-900 dark:text-slate-100"
               >
                 {tenants.map((t) => (
                   <option key={t.id} value={t.id}>
@@ -346,11 +401,13 @@ export function AdminMrrPanel({
             </div>
 
             <div>
-              <label className="block font-medium text-slate-700 mb-1">Plano Contratado</label>
+              <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
+                Plano Contratado
+              </label>
               <select
                 value={planId}
                 onChange={(e) => handleSelectPlan(e.target.value as PlanId)}
-                className="w-full px-3 py-2 bg-white border border-slate-300 rounded-md text-xs"
+                className="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-md text-xs text-slate-900 dark:text-slate-100"
               >
                 <option value="starter">Starter — R$ 197/mês</option>
                 <option value="pro">Pro — R$ 497/mês</option>
@@ -359,11 +416,13 @@ export function AdminMrrPanel({
             </div>
 
             <div>
-              <label className="block font-medium text-slate-700 mb-1">Gateway</label>
+              <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
+                Gateway
+              </label>
               <select
                 value={gateway}
                 onChange={(e) => setGateway(e.target.value as BillingGatewayId)}
-                className="w-full px-3 py-2 bg-white border border-slate-300 rounded-md text-xs"
+                className="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-md text-xs text-slate-900 dark:text-slate-100"
               >
                 <option value="stripe">Stripe (Cartão/Recorrente)</option>
                 <option value="mercadopago">Mercado Pago (PIX/Cartão)</option>
@@ -372,24 +431,28 @@ export function AdminMrrPanel({
             </div>
 
             <div>
-              <label className="block font-medium text-slate-700 mb-1">Valor Bruto (R$)</label>
+              <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
+                Valor Bruto (R$)
+              </label>
               <input
                 type="number"
                 step="0.01"
-                min="0"
+                min="0.01"
                 required
                 value={amountBRL}
                 onChange={(e) => setAmountBRL(e.target.value)}
-                className="w-full px-3 py-2 bg-white border border-slate-300 rounded-md text-xs font-mono"
+                className="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-md text-xs font-mono text-slate-900 dark:text-slate-100"
               />
             </div>
 
             <div>
-              <label className="block font-medium text-slate-700 mb-1">Parceiro / Afiliado (Opcional)</label>
+              <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
+                Parceiro / Afiliado (Opcional)
+              </label>
               <select
                 value={partnerId}
                 onChange={(e) => setPartnerId(e.target.value)}
-                className="w-full px-3 py-2 bg-white border border-slate-300 rounded-md text-xs"
+                className="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-md text-xs text-slate-900 dark:text-slate-100"
               >
                 <option value="">Usar código do tenant (se houver)</option>
                 {partners.map((p) => (
@@ -401,14 +464,17 @@ export function AdminMrrPanel({
             </div>
 
             <div>
-              <label className="block font-medium text-slate-700 mb-1">Renovar Licença (dias)</label>
+              <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
+                Renovar Licença (dias)
+              </label>
               <input
                 type="number"
                 min={1}
                 max={365}
+                step={1}
                 value={cycleDays}
                 onChange={(e) => setCycleDays(Number(e.target.value))}
-                className="w-full px-3 py-2 bg-white border border-slate-300 rounded-md text-xs font-mono"
+                className="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-md text-xs font-mono text-slate-900 dark:text-slate-100"
               />
             </div>
 
@@ -418,19 +484,19 @@ export function AdminMrrPanel({
                 placeholder="Observação ou comprovante (opcional)"
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
-                className="flex-1 min-w-[220px] px-3 py-2 bg-white border border-slate-300 rounded-md text-xs"
+                className="flex-1 min-w-[220px] px-3 py-2 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-md text-xs text-slate-900 dark:text-slate-100"
               />
               <div className="flex items-center gap-2">
                 <button
                   type="button"
                   onClick={() => setShowRecordForm(false)}
-                  className="px-3 py-2 text-xs font-medium text-slate-600 hover:text-slate-900 cursor-pointer"
+                  className="px-3 py-2 text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white cursor-pointer"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
-                  disabled={saving}
+                  disabled={saving || !tenantId}
                   className="px-4 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-md disabled:opacity-50 cursor-pointer"
                 >
                   {saving ? 'Registrando...' : 'Confirmar Pagamento & Renovar'}
@@ -443,7 +509,7 @@ export function AdminMrrPanel({
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
-              <tr className="border-b border-slate-200 bg-slate-50 text-slate-500 font-medium">
+              <tr className="border-b border-slate-200 dark:border-slate-700/80 bg-slate-50 dark:bg-slate-950/60 text-slate-500 dark:text-slate-400 font-medium">
                 <th className="py-3 px-4">Data / Ref</th>
                 <th className="py-3 px-4">Tenant / Plano</th>
                 <th className="py-3 px-4">Gateway</th>
@@ -453,41 +519,51 @@ export function AdminMrrPanel({
                 <th className="py-3 px-4">Status</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
-              {transactions.slice(0, 20).map((tx) => (
-                <tr key={tx.id} className="hover:bg-slate-50/70">
-                  <td className="py-3 px-4 font-mono tabular-nums text-slate-600 whitespace-nowrap">
-                    <div>{new Date(tx.occurredAt).toLocaleDateString('pt-BR')}</div>
-                    <div className="text-[11px] text-slate-400 truncate max-w-[140px]">
-                      {tx.externalRef}
-                    </div>
-                  </td>
-                  <td className="py-3 px-4">
-                    <div className="font-semibold text-slate-900">{tx.companyName}</div>
-                    <div className="text-slate-500">
-                      {PLAN_SPECS[tx.planId].name}
-                      {tx.partnerName ? ` · Indicação: ${tx.partnerName}` : ''}
-                    </div>
-                  </td>
-                  <td className="py-3 px-4 text-slate-700 whitespace-nowrap">
-                    {GATEWAY_LABEL[tx.gateway]}
-                  </td>
-                  <td className="py-3 px-4 text-right font-mono tabular-nums font-medium text-slate-900 whitespace-nowrap">
-                    {formatBRL(tx.grossAmountBRL)}
-                  </td>
-                  <td className="py-3 px-4 text-right font-mono tabular-nums text-slate-500 whitespace-nowrap">
-                    -{formatBRL(tx.gatewayFeeBRL + tx.commissionAmountBRL)}
-                  </td>
-                  <td className="py-3 px-4 text-right font-mono tabular-nums font-semibold text-emerald-700 whitespace-nowrap">
-                    {formatBRL(tx.netAmountBRL)}
-                  </td>
-                  <td className="py-3 px-4 whitespace-nowrap">
-                    <span className={`font-semibold capitalize ${TX_STATUS_STYLE[tx.status]}`}>
-                      {tx.status}
-                    </span>
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+              {transactions.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="py-8 text-center text-slate-400 dark:text-slate-500">
+                    Nenhuma cobrança recorrente registrada ainda.
                   </td>
                 </tr>
-              ))}
+              ) : (
+                transactions.slice(0, 20).map((tx) => (
+                  <tr key={tx.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                    <td className="py-3 px-4 font-mono tabular-nums text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                      <div>{new Date(tx.occurredAt).toLocaleDateString('pt-BR')}</div>
+                      <div className="text-[11px] text-slate-400 dark:text-slate-500 truncate max-w-[140px]">
+                        {tx.externalRef}
+                      </div>
+                    </td>
+                    <td className="py-3 px-4">
+                      <div className="font-semibold text-slate-900 dark:text-slate-100">
+                        {tx.companyName}
+                      </div>
+                      <div className="text-slate-500 dark:text-slate-400">
+                        {PLAN_SPECS[tx.planId].name}
+                        {tx.partnerName ? ` · Indicação: ${tx.partnerName}` : ''}
+                      </div>
+                    </td>
+                    <td className="py-3 px-4 text-slate-700 dark:text-slate-300 whitespace-nowrap">
+                      {GATEWAY_LABEL[tx.gateway]}
+                    </td>
+                    <td className="py-3 px-4 text-right font-mono tabular-nums font-medium text-slate-900 dark:text-slate-100 whitespace-nowrap">
+                      {formatBRL(tx.grossAmountBRL)}
+                    </td>
+                    <td className="py-3 px-4 text-right font-mono tabular-nums text-slate-500 dark:text-slate-400 whitespace-nowrap">
+                      -{formatBRL(tx.gatewayFeeBRL + tx.commissionAmountBRL)}
+                    </td>
+                    <td className="py-3 px-4 text-right font-mono tabular-nums font-semibold text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
+                      {formatBRL(tx.netAmountBRL)}
+                    </td>
+                    <td className="py-3 px-4 whitespace-nowrap">
+                      <span className={`font-semibold capitalize ${TX_STATUS_STYLE[tx.status]}`}>
+                        {tx.status}
+                      </span>
+                    </td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         </div>

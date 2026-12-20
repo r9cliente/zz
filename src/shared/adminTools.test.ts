@@ -3,13 +3,16 @@ import assert from 'node:assert/strict';
 import {
   buildBillingTransactionsCsv,
   buildTenantsCsv,
+  computeTenantFleetAlerts,
   escapeCsvCell,
   evaluateAdminDiagnostics,
+  filterAndSortTenants,
   planBulkLicenseOperation,
   selectOldBackupsForPrune,
   validateBulkLicenseInput,
+  validateSelectedTenantBulkInput,
 } from './adminTools';
-import type { TenantRecord } from './tenants';
+import { evaluateLicenseStatus, type TenantRecord } from './tenants';
 
 function makeTenant(
   id: string,
@@ -159,4 +162,79 @@ test('evaluateAdminDiagnostics reports ok, warning, and critical overall status 
     dataDirBytes: 10_000,
   });
   assert.equal(critDiag.overallStatus, 'critical');
+});
+
+test('validateSelectedTenantBulkInput, extend_days recovery, fleet alerts, and filterAndSortTenants work accurately', () => {
+  const now = new Date('2026-12-15T12:00:00.000Z');
+  const bad = validateSelectedTenantBulkInput({ action: 'invalid', tenantIds: ['t1'] });
+  assert.equal(bad.valid, false);
+  const empty = validateSelectedTenantBulkInput({ action: 'renew_30', tenantIds: ['   '] });
+  assert.equal(empty.valid, false);
+  const good = validateSelectedTenantBulkInput({
+    action: 'renew_30',
+    tenantIds: ['t1', 't1', ' t2 '],
+    force: true,
+  });
+  assert.equal(good.valid, true);
+  if (good.valid) {
+    assert.deepEqual(good.input.tenantIds, ['t1', 't2']);
+    assert.equal(good.input.force, true);
+  }
+
+  const tExpired = makeTenant('exp', {
+    licenseStatus: 'expirada',
+    expiresAt: '2026-12-01T12:00:00.000Z',
+    planId: 'starter',
+  });
+  const extInput = validateBulkLicenseInput({ action: 'extend_days', daysToAdd: 30 });
+  assert.equal(extInput.valid, true);
+  if (extInput.valid) {
+    const plan = planBulkLicenseOperation([tExpired], extInput.input, now);
+    assert.equal(plan.changes[0].nextStatus, 'ativa');
+  }
+
+  const tSoon = makeTenant('soon', {
+    companyName: 'Alfa',
+    expiresAt: '2026-12-19T12:00:00.000Z',
+    planId: 'enterprise',
+    telemetry: {
+      messagesText: 75000,
+      audiosProcessed: 10,
+      imagesProcessed: 5,
+      leadsTotal: 20,
+      activeSessions: 2,
+      aiRepliesCount: 100,
+      avgLatencyMs: 250,
+      uptimePercent: 99.8,
+      lastHeartbeatAt: '2026-12-15T11:55:00.000Z',
+      agentVersion: '3.2.0',
+    },
+  });
+  const tOk = makeTenant('ok', {
+    companyName: 'Zeta',
+    expiresAt: '2027-02-01T12:00:00.000Z',
+    planId: 'starter',
+  });
+
+  const alerts = computeTenantFleetAlerts([tExpired, tSoon, tOk], now);
+  assert.equal(alerts.expiringSoonCount, 1);
+  assert.equal(alerts.highQuotaCount, 1);
+  assert.equal(alerts.attentionCount, 1);
+
+  const entries = [tExpired, tSoon, tOk].map((tenant) => ({
+    tenant,
+    evalRes: evaluateLicenseStatus(tenant, now),
+  }));
+  assert.deepEqual(
+    filterAndSortTenants(entries, { statusFilter: 'vencendo' }).map((e) => e.tenant.id),
+    ['soon'],
+  );
+  assert.deepEqual(
+    filterAndSortTenants(entries, { sortBy: 'mrr_desc' }).map((e) => e.tenant.id),
+    ['soon', 'exp', 'ok'],
+  );
+  assert.deepEqual(
+    filterAndSortTenants(entries, { sortBy: 'usage_desc' })[0].tenant.id,
+    'soon',
+  );
 });

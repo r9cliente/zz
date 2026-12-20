@@ -1,6 +1,9 @@
 import { formatBRL, type Lead, type LeadStage } from './consortium.js';
+import type { BotCommandLogEntry } from './whatsappBotMode.js';
+import type { TeamOpsMetricsResponse } from './teamOps.js';
+import { escapeIntegrationCsvCell } from './integrationsHardening.js';
 
-export type InboxQueueFilter = 'todas' | 'aguardando' | 'humano' | 'ia_ativa';
+export type InboxQueueFilter = 'todas' | 'aguardando' | 'humano' | 'ia_ativa' | 'sem_responsavel';
 
 export interface CollaboratorSnippet {
   id: string;
@@ -65,6 +68,7 @@ export function filterInboxLeads(
     if (queue === 'aguardando' && !isLeadWaitingReply(lead)) return false;
     if (queue === 'humano' && !lead.aiPaused) return false;
     if (queue === 'ia_ativa' && lead.aiPaused) return false;
+    if (queue === 'sem_responsavel' && Boolean(lead.assignee?.trim())) return false;
 
     if (!q) return true;
     const inName = lead.name.toLowerCase().includes(q);
@@ -82,16 +86,19 @@ export function computeInboxQueueCounts(leads: Lead[]): Record<InboxQueueFilter,
   let aguardando = 0;
   let humano = 0;
   let ia_ativa = 0;
+  let sem_responsavel = 0;
   for (const lead of leads) {
     if (isLeadWaitingReply(lead)) aguardando += 1;
     if (lead.aiPaused) humano += 1;
     else ia_ativa += 1;
+    if (!lead.assignee?.trim()) sem_responsavel += 1;
   }
   return {
     todas: leads.length,
     aguardando,
     humano,
     ia_ativa,
+    sem_responsavel,
   };
 }
 
@@ -431,4 +438,233 @@ export function computeFollowUpPresetIso(
   return `${yyyy}-${mm}-${dd}T${hh}:${min}`;
 }
 
+export function computeFutureDateInputValue(daysAhead = 3, baseDate: Date = new Date()): string {
+  const target = new Date(baseDate.getTime());
+  target.setDate(target.getDate() + Math.max(0, Math.round(daysAhead)));
+  const yyyy = target.getFullYear();
+  const mm = String(target.getMonth() + 1).padStart(2, '0');
+  const dd = String(target.getDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
+}
 
+export type CopilotRequestMode = 'suggest_reply' | 'summarize' | 'improve_draft';
+
+export interface ValidatedCopilotRequest {
+  mode: CopilotRequestMode;
+  draft: string;
+}
+
+export function validateCopilotRequestInput(
+  raw: Record<string, unknown>,
+): { ok: true; value: ValidatedCopilotRequest } | { ok: false; error: string } {
+  const rawMode = raw.mode === undefined ? 'suggest_reply' : raw.mode;
+  if (rawMode !== 'suggest_reply' && rawMode !== 'summarize' && rawMode !== 'improve_draft') {
+    return {
+      ok: false,
+      error: 'Modo de copiloto inválido. Use suggest_reply, summarize ou improve_draft.',
+    };
+  }
+  const draftRaw = raw.draft === undefined || raw.draft === null ? '' : raw.draft;
+  if (typeof draftRaw !== 'string') {
+    return { ok: false, error: 'O rascunho informado é inválido.' };
+  }
+  const cleanDraft = draftRaw
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '')
+    .trim();
+  if (cleanDraft.length > 1500) {
+    return { ok: false, error: 'O rascunho excede o limite de 1.500 caracteres.' };
+  }
+  return { ok: true, value: { mode: rawMode, draft: cleanDraft } };
+}
+
+/**
+ * Allows only safe URL schemes for chat media attachments (images/audio).
+ */
+export function sanitizeMediaUrl(raw?: string | null): string | null {
+  if (!raw || typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) return trimmed;
+  if (trimmed.startsWith('blob:')) return trimmed;
+  if (/^data:(image|audio)\/[a-zA-Z0-9.+-]+;base64,/i.test(trimmed)) return trimmed;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return parsed.toString();
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Builds a clean, safe filename slug for transcript and CSV downloads.
+ */
+export function sanitizeTranscriptFilename(name: string, ext: 'txt' | 'csv' = 'txt', dateStr?: string): string {
+  const slug =
+    name
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 48) || 'conversa';
+  const datePart = (dateStr ?? new Date().toISOString().slice(0, 10)).replace(/[^0-9-]/g, '').slice(0, 10);
+  return `chat-${slug}-${datePart}.${ext}`;
+}
+
+export function exportConversationMessagesToCsv(params: {
+  lead: Lead;
+  categoryLabel: string;
+  stageLabel: string;
+  includeInternalNotes?: boolean;
+}): string {
+  const { lead, categoryLabel, stageLabel, includeInternalNotes = true } = params;
+  const headers = [
+    'Lead',
+    'Telefone',
+    'Categoria',
+    'Etapa',
+    'Responsavel',
+    'Horario',
+    'Autor',
+    'Tipo',
+    'Nota_Interna',
+    'Entregue_WhatsApp',
+    'Conteudo',
+    'Transcricao',
+  ];
+  const rows = lead.messages
+    .filter((m) => includeInternalNotes || !m.isInternalNote)
+    .map((m) => {
+      const author = m.isInternalNote
+        ? `Nota Interna (${m.authorName ?? 'Equipe'})`
+        : m.sender === 'cliente'
+          ? lead.name
+          : m.sender === 'ia'
+            ? 'Assistente IA'
+            : 'Atendente';
+      return [
+        lead.name,
+        lead.phone,
+        categoryLabel,
+        stageLabel,
+        lead.assignee ?? '',
+        m.timestamp,
+        author,
+        m.mediaType ?? 'text',
+        m.isInternalNote ? 'Sim' : 'Nao',
+        m.whatsappDelivered ? 'Sim' : 'Nao',
+        m.text ?? '',
+        m.transcript ?? '',
+      ]
+        .map(escapeIntegrationCsvCell)
+        .join(',');
+    });
+  return `\uFEFF${[headers.map(escapeIntegrationCsvCell).join(','), ...rows].join('\n')}`;
+}
+
+export function exportTeamOpsMetricsToCsv(
+  metrics: TeamOpsMetricsResponse,
+  stageLabels: Record<LeadStage, string>,
+): string {
+  const headers = [
+    'Secao',
+    'Nome',
+    'Abertos',
+    'Aguardando',
+    'Alertas_SLA',
+    'Fechados',
+    'Perdidos',
+    'Pipeline_BRL',
+    'Ganho_BRL',
+    'Conversao_Pct',
+  ];
+  const assigneeRows = metrics.assignees.map((row) =>
+    [
+      'Responsavel',
+      row.assignee,
+      row.openLeads,
+      row.waitingReply,
+      row.slaBreaches,
+      row.closedLeads,
+      row.lostLeads,
+      row.pipelineBRL.toFixed(2),
+      row.wonBRL.toFixed(2),
+      `${row.conversionRate}%`,
+    ]
+      .map(escapeIntegrationCsvCell)
+      .join(','),
+  );
+  const stageRows = metrics.stageConversion.map((st) =>
+    [
+      'Etapa',
+      stageLabels[st.stage] ?? st.stage,
+      st.count,
+      '',
+      '',
+      '',
+      '',
+      st.volumeBRL.toFixed(2),
+      '',
+      `${st.sharePercent}%`,
+    ]
+      .map(escapeIntegrationCsvCell)
+      .join(','),
+  );
+  return `\uFEFF${[headers.map(escapeIntegrationCsvCell).join(','), ...assigneeRows, ...stageRows].join('\n')}`;
+}
+
+export function exportBotCommandHistoryToCsv(
+  entries: readonly BotCommandLogEntry[],
+  typeLabels: Record<BotCommandLogEntry['commandType'], string>,
+): string {
+  const headers = ['ID', 'Data_Hora', 'Comandante', 'Telefone', 'Tipo', 'Comando', 'Resumo_Aplicado'];
+  const rows = entries.map((entry) =>
+    [
+      entry.id,
+      entry.createdAt,
+      entry.commanderLabel,
+      entry.commanderPhone,
+      typeLabels[entry.commandType] ?? entry.commandType,
+      entry.rawText,
+      entry.appliedSummary,
+    ]
+      .map(escapeIntegrationCsvCell)
+      .join(','),
+  );
+  return `\uFEFF${[headers.map(escapeIntegrationCsvCell).join(','), ...rows].join('\n')}`;
+}
+
+export interface InboxSummaryMetrics {
+  total: number;
+  waiting: number;
+  unassigned: number;
+  human: number;
+  aiActive: number;
+  pipelineBRL: number;
+}
+
+export function computeInboxSummaryMetrics(leads: readonly Lead[]): InboxSummaryMetrics {
+  let waiting = 0;
+  let unassigned = 0;
+  let human = 0;
+  let aiActive = 0;
+  let pipelineBRL = 0;
+  for (const lead of leads) {
+    if (isLeadWaitingReply(lead)) waiting += 1;
+    if (!lead.assignee?.trim()) unassigned += 1;
+    if (lead.aiPaused) human += 1;
+    else aiActive += 1;
+    pipelineBRL += Number.isFinite(lead.creditAmount) ? lead.creditAmount : 0;
+  }
+  return {
+    total: leads.length,
+    waiting,
+    unassigned,
+    human,
+    aiActive,
+    pipelineBRL: Math.round(pipelineBRL * 100) / 100,
+  };
+}

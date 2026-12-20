@@ -5,6 +5,7 @@ import path from 'node:path';
 import {
   ENV_VAR_SPECS,
   ENV_VAR_SPEC_MAP,
+  buildEnvAuditCsv,
   buildSanitizedEnvTemplate,
   isBlockedEnvKey,
   isSensitiveEnvKey,
@@ -161,4 +162,51 @@ test('sanitized .env template export masks all secret entries', () => {
 
   assert.ok(template.includes('PORT=3000'));
   assert.ok(template.includes('STRIPE_SECRET_KEY=sk_l••••9999'));
+});
+
+test('validates CODESIGN file paths against traversal and exports safe masked env CSV', () => {
+  assert.equal(validateEnvVarValue('CODESIGN_CERT_FILE', '../secret.pem').valid, false);
+  assert.equal(validateEnvVarValue('CODESIGN_KEY_FILE', '/run/secrets/../../etc/passwd').valid, false);
+  assert.equal(validateEnvVarValue('CODESIGN_CERT_FILE', '/run/secrets/codesign-cert.pem').valid, true);
+  assert.equal(isSensitiveEnvKey('CODESIGN_KEY_PEM'), true);
+  assert.equal(isSensitiveEnvKey('CODESIGN_KEY_FILE'), true);
+
+  const csv = buildEnvAuditCsv([
+    {
+      key: 'GEMINI_PROMPT',
+      label: '=PROMPT()',
+      description: '',
+      category: 'ai',
+      isSecret: false,
+      isCustom: false,
+      inputType: 'textarea',
+      placeholder: '',
+      requiresRestart: false,
+      configured: true,
+      source: 'env_file',
+      value: '=SUM(1,2)',
+      maskedValue: '',
+    },
+    {
+      key: 'CODESIGN_KEY_PEM',
+      label: 'Chave Privada',
+      description: '',
+      category: 'security',
+      isSecret: true,
+      isCustom: false,
+      inputType: 'password',
+      placeholder: '',
+      requiresRestart: false,
+      configured: true,
+      source: 'env_file',
+      value: 'SHOULD_NEVER_LEAK',
+      maskedValue: '----••••----',
+    },
+  ]);
+
+  assert.ok(csv.startsWith('\uFEFFChave,Rotulo,'));
+  assert.ok(csv.includes("'=PROMPT()"));
+  assert.ok(csv.includes('"\'=SUM(1,2)"'));
+  assert.ok(csv.includes('----••••----'));
+  assert.ok(!csv.includes('SHOULD_NEVER_LEAK'));
 });

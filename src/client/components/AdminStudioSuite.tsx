@@ -1,5 +1,6 @@
 import { useMemo, useState, type FormEvent } from 'react';
 import { MascotDuo } from './BrandMascots';
+import { safeCopyToClipboard } from '../utils/clipboard';
 import {
   Activity,
   AlertTriangle,
@@ -204,20 +205,20 @@ const ACCENT_PREVIEW_MAP: Record<SiteAccentPreset, { label: string; swatch: stri
 const ALL_PLANS: PlanId[] = ['trial', 'starter', 'pro', 'enterprise'];
 
 const WAVE_STATUS_META: Record<FleetWaveStatus, { label: string; badge: string }> = {
-  ocioso: { label: 'Aguardando release', badge: 'bg-slate-100 text-slate-700' },
-  canary_em_andamento: { label: 'Onda 1 · Canary ativa', badge: 'bg-sky-100 text-sky-800' },
-  promovido_frota: { label: 'Onda 2 · Frota Estável', badge: 'bg-emerald-100 text-emerald-800' },
-  concluido: { label: '100% da frota sincronizada', badge: 'bg-emerald-100 text-emerald-900' },
-  pausado_erro: { label: 'Pausado · Alerta de Rollback', badge: 'bg-red-100 text-red-800' },
+  ocioso: { label: 'Aguardando release', badge: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300' },
+  canary_em_andamento: { label: 'Onda 1 · Canary ativa', badge: 'bg-sky-100 text-sky-800 dark:bg-sky-950/70 dark:text-sky-300' },
+  promovido_frota: { label: 'Onda 2 · Frota Estável', badge: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300' },
+  concluido: { label: '100% da frota sincronizada', badge: 'bg-emerald-100 text-emerald-900 dark:bg-emerald-950/70 dark:text-emerald-200' },
+  pausado_erro: { label: 'Pausado · Alerta de Rollback', badge: 'bg-red-100 text-red-800 dark:bg-red-950/65 dark:text-red-300' },
 };
 
 const OTA_STATUS_META: Record<VpsOtaStatus, { label: string; badge: string }> = {
-  atualizado: { label: 'OTA Atualizado', badge: 'bg-emerald-100 text-emerald-800' },
-  atualizacao_pendente: { label: 'Update Pendente', badge: 'bg-amber-100 text-amber-800' },
-  atualizando: { label: 'Atualizando...', badge: 'bg-sky-100 text-sky-800' },
-  rollback_automatico: { label: 'Rollback Automático', badge: 'bg-red-100 text-red-800' },
-  pausado: { label: 'OTA Pausado', badge: 'bg-slate-100 text-slate-600' },
-  erro: { label: 'Erro OTA', badge: 'bg-red-100 text-red-800' },
+  atualizado: { label: 'OTA Atualizado', badge: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300' },
+  atualizacao_pendente: { label: 'Update Pendente', badge: 'bg-amber-100 text-amber-800 dark:bg-amber-950/65 dark:text-amber-300' },
+  atualizando: { label: 'Atualizando...', badge: 'bg-sky-100 text-sky-800 dark:bg-sky-950/70 dark:text-sky-300' },
+  rollback_automatico: { label: 'Rollback Automático', badge: 'bg-red-100 text-red-800 dark:bg-red-950/65 dark:text-red-300' },
+  pausado: { label: 'OTA Pausado', badge: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300' },
+  erro: { label: 'Erro OTA', badge: 'bg-red-100 text-red-800 dark:bg-red-950/65 dark:text-red-300' },
 };
 
 function formatDateTimeBR(iso?: string): string {
@@ -345,6 +346,7 @@ export function AdminStudioSuite({
   const [subDomain, setSubDomain] = useState('');
   const [subVpsId, setSubVpsId] = useState('');
   const [subValidityDays, setSubValidityDays] = useState('30');
+  const [confirmActionKey, setConfirmActionKey] = useState<string | null>(null);
 
   const notify = (msg: string) => {
     setErrorMsg(null);
@@ -356,10 +358,14 @@ export function AdminStudioSuite({
     setErrorMsg(err instanceof Error ? err.message : fallback);
   };
 
-  const copyText = (id: string, value: string) => {
-    void navigator.clipboard.writeText(value);
+  const copyText = async (id: string, value: string) => {
+    const ok = await safeCopyToClipboard(value);
+    if (!ok) {
+      notifyError(new Error('Não foi possível copiar para a área de transferência.'), 'Falha ao copiar.');
+      return;
+    }
     setCopiedId(id);
-    setTimeout(() => setCopiedId((prev) => (prev === id ? null : prev)), 1800);
+    window.setTimeout(() => setCopiedId((prev) => (prev === id ? null : prev)), 1800);
   };
 
   const loadVersionIntoEditor = (ver: SiteVersionRecord) => {
@@ -631,17 +637,17 @@ export function AdminStudioSuite({
   return (
     <div className="space-y-6">
       {/* Studio Editorial Header with MascotDuo */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border border-slate-200/90 bg-white px-5 py-4 shadow-xs">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border border-slate-200/90 bg-white px-5 py-4 shadow-xs dark:border-slate-700/80 dark:bg-slate-900">
         <div className="space-y-0.5 min-w-0">
           <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#009966]">
             Studio White-Label · GitHub Deploy · Auto-Update OTA
           </p>
-          <h2 className="text-lg font-extrabold tracking-tight text-slate-950">
+          <h2 className="text-lg font-extrabold tracking-tight text-slate-950 dark:text-slate-50">
             Engenharia de Releases, Frota VPS &amp; Rede de Afiliados
           </h2>
         </div>
         <div className="flex items-center gap-3 shrink-0">
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 border border-emerald-200 px-3 py-1 text-[11px] font-semibold text-emerald-800">
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 border border-emerald-200 px-3 py-1 text-[11px] font-semibold text-emerald-800 dark:bg-emerald-950/50 dark:border-emerald-800/80 dark:text-emerald-300">
             <span className="h-2 w-2 rounded-full bg-[#00bc7d]" />
             {WAVE_STATUS_META[studio.fleetPolicy.waveStatus].label}
           </span>
@@ -654,57 +660,57 @@ export function AdminStudioSuite({
         aria-label="Telemetria consolidada do Studio Super Admin"
         className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4"
       >
-        <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-1">
-          <div className="flex items-center justify-between text-xs text-slate-500">
+        <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-1 dark:bg-slate-900 dark:border-slate-700/80">
+          <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
             <span>Site Publicado & Commit</span>
             <Globe className="w-4 h-4 text-emerald-600" />
           </div>
-          <p className="text-xl font-bold text-slate-900 font-mono tabular-nums">
+          <p className="text-xl font-bold text-slate-900 font-mono tabular-nums dark:text-slate-100">
             {overview.publishedVersionTag}{' '}
-            <span className="text-sm font-medium text-emerald-700">· {overview.activeCommitShort}</span>
+            <span className="text-sm font-medium text-emerald-700 dark:text-emerald-400">· {overview.activeCommitShort}</span>
           </p>
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-slate-500 dark:text-slate-400">
             {overview.totalVersions} versões salvas · {overview.totalDeployments} deploys
           </p>
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-1">
-          <div className="flex items-center justify-between text-xs text-slate-500">
+        <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-1 dark:bg-slate-900 dark:border-slate-700/80">
+          <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
             <span>Frota VPS & Auto-Update OTA</span>
             <Server className="w-4 h-4 text-emerald-600" />
           </div>
-          <p className="text-xl font-bold text-slate-900 font-mono tabular-nums">
+          <p className="text-xl font-bold text-slate-900 font-mono tabular-nums dark:text-slate-100">
             {overview.onlineVpsNodes} / {overview.totalVpsNodes}{' '}
-            <span className="text-xs font-semibold text-emerald-700">online</span>
+            <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">online</span>
           </p>
-          <p className="text-xs text-slate-500 font-mono tabular-nums">
+          <p className="text-xs text-slate-500 font-mono tabular-nums dark:text-slate-400">
             OTA: {overview.updatedVpsNodes}/{overview.totalVpsNodes} atualizadas · CPU{' '}
             {overview.avgVpsCpuPercent}%
           </p>
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-1">
-          <div className="flex items-center justify-between text-xs text-slate-500">
+        <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-1 dark:bg-slate-900 dark:border-slate-700/80">
+          <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
             <span>Licenças Master Afiliados</span>
             <KeyRound className="w-4 h-4 text-emerald-600" />
           </div>
-          <p className="text-xl font-bold text-slate-900 font-mono tabular-nums">
+          <p className="text-xl font-bold text-slate-900 font-mono tabular-nums dark:text-slate-100">
             {overview.totalMasterLicenses} parceiros
           </p>
-          <p className="text-xs text-slate-500 font-mono tabular-nums">
+          <p className="text-xs text-slate-500 font-mono tabular-nums dark:text-slate-400">
             Cota combinada: {overview.subLicenseQuotaCapacity} sub-licenças
           </p>
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-1">
-          <div className="flex items-center justify-between text-xs text-slate-500">
+        <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-1 dark:bg-slate-900 dark:border-slate-700/80">
+          <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
             <span>Sub-Licenças Ativas</span>
             <Users className="w-4 h-4 text-emerald-600" />
           </div>
-          <p className="text-xl font-bold text-emerald-700 font-mono tabular-nums">
+          <p className="text-xl font-bold text-emerald-700 font-mono tabular-nums dark:text-emerald-400">
             {overview.activeSubLicenses} / {overview.totalSubLicenses}
           </p>
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-slate-500 dark:text-slate-400">
             {Math.max(0, overview.subLicenseQuotaCapacity - overview.totalSubLicenses)} slots disponíveis
           </p>
         </div>
@@ -714,7 +720,7 @@ export function AdminStudioSuite({
       <div
         role="tablist"
         aria-label="Módulos do Studio Super Admin"
-        className="bg-white border border-slate-200 rounded-xl p-1.5 flex flex-wrap items-center gap-1"
+        className="bg-white border border-slate-200 rounded-xl p-1.5 flex flex-wrap items-center gap-1 dark:bg-slate-900 dark:border-slate-700/80"
       >
         {(
           [
@@ -740,7 +746,7 @@ export function AdminStudioSuite({
               className={`inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
                 active
                   ? 'bg-slate-900 text-white'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
               }`}
             >
               <Icon className="w-3.5 h-3.5" />
@@ -754,14 +760,14 @@ export function AdminStudioSuite({
       {feedback && (
         <div
           role="status"
-          className="bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-lg px-4 py-2.5 text-xs flex items-center justify-between gap-2"
+          className="bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-lg px-4 py-2.5 text-xs flex items-center justify-between gap-2 dark:bg-emerald-950/50 dark:border-emerald-800/80 dark:text-emerald-200"
         >
           <span>{feedback}</span>
           <button
             type="button"
             aria-label="Fechar aviso"
             onClick={() => setFeedback(null)}
-            className="text-emerald-700 hover:text-emerald-900 cursor-pointer"
+            className="text-emerald-700 hover:text-emerald-900 cursor-pointer dark:text-emerald-400"
           >
             <X className="w-3.5 h-3.5" />
           </button>
@@ -770,14 +776,14 @@ export function AdminStudioSuite({
       {errorMsg && (
         <div
           role="alert"
-          className="bg-red-50 border border-red-200 text-red-900 rounded-lg px-4 py-2.5 text-xs flex items-center justify-between gap-2"
+          className="bg-red-50 border border-red-200 text-red-900 rounded-lg px-4 py-2.5 text-xs flex items-center justify-between gap-2 dark:bg-red-950/45 dark:border-red-800/80 dark:text-red-200"
         >
           <span>{errorMsg}</span>
           <button
             type="button"
             aria-label="Fechar erro"
             onClick={() => setErrorMsg(null)}
-            className="text-red-700 hover:text-red-900 cursor-pointer"
+            className="text-red-700 hover:text-red-900 cursor-pointer dark:text-red-400"
           >
             <X className="w-3.5 h-3.5" />
           </button>
@@ -790,11 +796,11 @@ export function AdminStudioSuite({
       {subTab === 'site_editor' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* Versions Sidebar */}
-          <aside className="lg:col-span-4 bg-white border border-slate-200 rounded-xl p-4 space-y-4">
+          <aside className="lg:col-span-4 bg-white border border-slate-200 rounded-xl p-4 space-y-4 dark:bg-slate-900 dark:border-slate-700/80">
             <div className="flex items-center justify-between gap-2">
               <div>
-                <h2 className="text-sm font-bold text-slate-900">Versões do Site</h2>
-                <p className="text-xs text-slate-500">Alterne ou faça rollback em 1 clique</p>
+                <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">Versões do Site</h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400">Alterne ou faça rollback em 1 clique</p>
               </div>
               <button
                 type="button"
@@ -815,50 +821,50 @@ export function AdminStudioSuite({
                     key={ver.id}
                     className={`rounded-lg border p-3 space-y-2 transition-colors ${
                       isLive
-                        ? 'border-emerald-500 bg-emerald-50/40'
+                        ? 'border-emerald-500 bg-emerald-50/40 dark:bg-emerald-950/50'
                         : isEditing
-                          ? 'border-slate-900 bg-slate-50'
-                          : 'border-slate-200 bg-white'
+                          ? 'border-slate-900 bg-slate-50 dark:bg-slate-950/60'
+                          : 'border-slate-200 bg-white dark:border-slate-700/80 dark:bg-slate-900'
                     }`}
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className="font-mono text-xs font-bold text-slate-900">
+                          <span className="font-mono text-xs font-bold text-slate-900 dark:text-slate-100">
                             {ver.versionTag}
                           </span>
                           <span
                             className={`text-[10px] font-semibold px-1.5 py-0.5 rounded ${
                               isLive
-                                ? 'bg-emerald-100 text-emerald-800'
+                                ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300'
                                 : ver.status === 'draft'
-                                  ? 'bg-amber-100 text-amber-800'
-                                  : 'bg-slate-100 text-slate-600'
+                                  ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/65 dark:text-amber-300'
+                                  : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
                             }`}
                           >
                             {isLive ? 'No ar' : ver.status === 'draft' ? 'Rascunho' : 'Arquivada'}
                           </span>
                         </div>
-                        <p className="text-xs font-semibold text-slate-800 mt-0.5 truncate">
+                        <p className="text-xs font-semibold text-slate-800 mt-0.5 truncate dark:text-slate-200">
                           {ver.name}
                         </p>
                       </div>
                       {ver.commitSha && (
-                        <span className="font-mono text-[10px] text-slate-500 shrink-0">
+                        <span className="font-mono text-[10px] text-slate-500 shrink-0 dark:text-slate-400">
                           #{ver.commitSha.slice(0, 7)}
                         </span>
                       )}
                     </div>
 
                     {ver.notes && (
-                      <p className="text-[11px] text-slate-600 line-clamp-2">{ver.notes}</p>
+                      <p className="text-[11px] text-slate-600 line-clamp-2 dark:text-slate-300">{ver.notes}</p>
                     )}
 
                     <div className="flex flex-wrap items-center gap-1.5 pt-1">
                       <button
                         type="button"
                         onClick={() => loadVersionIntoEditor(ver)}
-                        className="px-2.5 py-1 text-[11px] font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded cursor-pointer"
+                        className="px-2.5 py-1 text-[11px] font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded cursor-pointer dark:text-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700"
                       >
                         Editar
                       </button>
@@ -894,29 +900,29 @@ export function AdminStudioSuite({
           {/* Main Site Studio Editor + Live Mini Preview */}
           <div className="lg:col-span-8 space-y-5">
             {/* Live Hero Preview Card */}
-            <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-              <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between text-xs">
-                <span className="font-semibold text-slate-700 flex items-center gap-1.5">
+            <div className="bg-white border border-slate-200 rounded-xl overflow-hidden dark:bg-slate-900 dark:border-slate-700/80">
+              <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between text-xs dark:bg-slate-950/60 dark:border-slate-700/80">
+                <span className="font-semibold text-slate-700 flex items-center gap-1.5 dark:text-slate-300">
                   <Layers className="w-3.5 h-3.5 text-emerald-600" />
                   Pré-visualização ao vivo da Home ({verTag})
                 </span>
-                <span className="text-[11px] text-slate-500">
+                <span className="text-[11px] text-slate-500 dark:text-slate-400">
                   Tema: {ACCENT_PREVIEW_MAP[contentDraft.accentPreset].label}
                 </span>
               </div>
               {contentDraft.announcementBannerEnabled && (
                 <div className="bg-slate-900 text-white px-4 py-1.5 text-[11px] flex items-center justify-center gap-2 text-center">
                   <span>{contentDraft.announcementText}</span>
-                  <span className="px-2 py-0.5 rounded bg-emerald-500 text-slate-950 font-bold text-[10px]">
+                  <span className="px-2 py-0.5 rounded bg-emerald-500 text-slate-950 font-bold text-[10px] dark:text-slate-50">
                     {contentDraft.announcementCtaLabel}
                   </span>
                 </div>
               )}
-              <div className="p-5 text-center space-y-3 bg-white">
-                <div className="flex items-center justify-between pb-3 border-b border-slate-100 text-xs">
+              <div className="p-5 text-center space-y-3 bg-white dark:bg-slate-900">
+                <div className="flex items-center justify-between pb-3 border-b border-slate-100 text-xs dark:border-slate-800">
                   <span className="font-extrabold">
                     <span className="text-emerald-600">{contentDraft.brandHighlight}</span>
-                    <span className="text-slate-900">{contentDraft.brandRest}</span>
+                    <span className="text-slate-900 dark:text-slate-100">{contentDraft.brandRest}</span>
                   </span>
                   <span
                     className={`px-2.5 py-1 rounded-md text-[11px] font-semibold ${ACCENT_PREVIEW_MAP[contentDraft.accentPreset].btn}`}
@@ -924,38 +930,38 @@ export function AdminStudioSuite({
                     {contentDraft.headerCtaLabel}
                   </span>
                 </div>
-                <p className="text-lg sm:text-xl font-extrabold text-slate-950 leading-snug">
+                <p className="text-lg sm:text-xl font-extrabold text-slate-950 leading-snug dark:text-slate-50">
                   {contentDraft.heroTitlePrefix}{' '}
-                  <span className="px-2 py-0.5 rounded-lg bg-emerald-100 text-slate-950">
+                  <span className="px-2 py-0.5 rounded-lg bg-emerald-100 text-slate-950 dark:bg-emerald-950/70 dark:text-slate-50">
                     {contentDraft.heroBadgeText}
                   </span>{' '}
                   {contentDraft.heroTitleSuffix}
                 </p>
-                <p className="text-xs text-slate-600 max-w-xl mx-auto">{contentDraft.heroSubtitle}</p>
+                <p className="text-xs text-slate-600 max-w-xl mx-auto dark:text-slate-300">{contentDraft.heroSubtitle}</p>
                 <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
                   <span
                     className={`px-3 py-1.5 rounded-lg text-xs font-semibold ${ACCENT_PREVIEW_MAP[contentDraft.accentPreset].btn}`}
                   >
                     {contentDraft.primaryCtaLabel}
                   </span>
-                  <span className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-white border border-slate-300 text-slate-800">
+                  <span className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-white border border-slate-300 text-slate-800 dark:bg-slate-900 dark:border-slate-600 dark:text-slate-200">
                     {contentDraft.secondaryCtaLabel}
                   </span>
                   {contentDraft.sectionVisibility.videos && (
-                    <span className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
+                    <span className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800/80">
                       {contentDraft.videoCtaLabel}
                     </span>
                   )}
                 </div>
-                <p className="text-[11px] text-slate-500">{contentDraft.trustStripText}</p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">{contentDraft.trustStripText}</p>
               </div>
             </div>
 
             {/* Editor Fields Card */}
-            <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-5">
+            <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-5 dark:bg-slate-900 dark:border-slate-700/80">
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div className="space-y-1">
-                  <label htmlFor="studio-ver-tag" className="block text-xs font-medium text-slate-700">
+                  <label htmlFor="studio-ver-tag" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
                     Tag da Versão
                   </label>
                   <input
@@ -964,11 +970,11 @@ export function AdminStudioSuite({
                     value={verTag}
                     onChange={(e) => setVerTag(e.target.value)}
                     placeholder="v1.2.0"
-                    className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg text-slate-900"
+                    className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg text-slate-900 dark:border-slate-600 dark:text-slate-100"
                   />
                 </div>
                 <div className="space-y-1 sm:col-span-2">
-                  <label htmlFor="studio-ver-name" className="block text-xs font-medium text-slate-700">
+                  <label htmlFor="studio-ver-name" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
                     Nome da Versão
                   </label>
                   <input
@@ -977,14 +983,14 @@ export function AdminStudioSuite({
                     value={verName}
                     onChange={(e) => setVerName(e.target.value)}
                     placeholder="Ex: Campanha Lançamento API Oficial"
-                    className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg text-slate-900"
+                    className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg text-slate-900 dark:border-slate-600 dark:text-slate-100"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div className="space-y-1 sm:col-span-2">
-                  <label htmlFor="studio-ver-notes" className="block text-xs font-medium text-slate-700">
+                  <label htmlFor="studio-ver-notes" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
                     Notas da Release
                   </label>
                   <input
@@ -993,11 +999,11 @@ export function AdminStudioSuite({
                     value={verNotes}
                     onChange={(e) => setVerNotes(e.target.value)}
                     placeholder="O que mudou nesta versão..."
-                    className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg text-slate-900"
+                    className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg text-slate-900 dark:border-slate-600 dark:text-slate-100"
                   />
                 </div>
                 <div className="space-y-1">
-                  <label htmlFor="studio-ver-sha" className="block text-xs font-medium text-slate-700">
+                  <label htmlFor="studio-ver-sha" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
                     Commit Git (opcional)
                   </label>
                   <input
@@ -1006,14 +1012,14 @@ export function AdminStudioSuite({
                     value={verCommitSha}
                     onChange={(e) => setVerCommitSha(e.target.value)}
                     placeholder="9c4f2a1"
-                    className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg text-slate-900"
+                    className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg text-slate-900 dark:border-slate-600 dark:text-slate-100"
                   />
                 </div>
               </div>
 
               {/* Announcement Banner */}
-              <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200 space-y-3">
-                <label className="flex items-center gap-2 text-xs font-semibold text-slate-800 cursor-pointer">
+              <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200 space-y-3 dark:bg-slate-950/60 dark:border-slate-700/80">
+                <label className="flex items-center gap-2 text-xs font-semibold text-slate-800 cursor-pointer dark:text-slate-200">
                   <input
                     type="checkbox"
                     checked={contentDraft.announcementBannerEnabled}
@@ -1023,7 +1029,7 @@ export function AdminStudioSuite({
                         announcementBannerEnabled: e.target.checked,
                       }))
                     }
-                    className="rounded border-slate-300 text-emerald-600"
+                    className="rounded border-slate-300 text-emerald-600 dark:border-slate-600"
                   />
                   Ativar barra de anúncio promocional no topo do site
                 </label>
@@ -1036,7 +1042,7 @@ export function AdminStudioSuite({
                       onChange={(e) =>
                         setContentDraft((prev) => ({ ...prev, announcementText: e.target.value }))
                       }
-                      className="sm:col-span-2 px-3 py-1.5 text-xs bg-white border border-slate-300 rounded-lg"
+                      className="sm:col-span-2 px-3 py-1.5 text-xs bg-white border border-slate-300 rounded-lg dark:bg-slate-900 dark:border-slate-600"
                     />
                     <input
                       type="text"
@@ -1048,7 +1054,7 @@ export function AdminStudioSuite({
                           announcementCtaLabel: e.target.value,
                         }))
                       }
-                      className="px-3 py-1.5 text-xs bg-white border border-slate-300 rounded-lg"
+                      className="px-3 py-1.5 text-xs bg-white border border-slate-300 rounded-lg dark:bg-slate-900 dark:border-slate-600"
                     />
                   </div>
                 )}
@@ -1057,7 +1063,7 @@ export function AdminStudioSuite({
               {/* Brand & Accent */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div className="space-y-1">
-                  <label htmlFor="studio-brand-hi" className="block text-xs font-medium text-slate-700">
+                  <label htmlFor="studio-brand-hi" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
                     Marca (destaque)
                   </label>
                   <input
@@ -1067,11 +1073,11 @@ export function AdminStudioSuite({
                     onChange={(e) =>
                       setContentDraft((prev) => ({ ...prev, brandHighlight: e.target.value }))
                     }
-                    className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg"
+                    className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg dark:border-slate-600"
                   />
                 </div>
                 <div className="space-y-1">
-                  <label htmlFor="studio-brand-rest" className="block text-xs font-medium text-slate-700">
+                  <label htmlFor="studio-brand-rest" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
                     Marca (complemento)
                   </label>
                   <input
@@ -1081,11 +1087,11 @@ export function AdminStudioSuite({
                     onChange={(e) =>
                       setContentDraft((prev) => ({ ...prev, brandRest: e.target.value }))
                     }
-                    className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg"
+                    className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg dark:border-slate-600"
                   />
                 </div>
                 <div className="space-y-1">
-                  <span className="block text-xs font-medium text-slate-700">Cor de Destaque</span>
+                  <span className="block text-xs font-medium text-slate-700 dark:text-slate-300">Cor de Destaque</span>
                   <div className="flex items-center gap-1.5 pt-1">
                     {(Object.keys(ACCENT_PREVIEW_MAP) as SiteAccentPreset[]).map((preset) => (
                       <button
@@ -1097,7 +1103,7 @@ export function AdminStudioSuite({
                         className={`px-2 py-1 text-[11px] font-medium rounded-md border flex items-center gap-1 cursor-pointer ${
                           contentDraft.accentPreset === preset
                             ? 'border-slate-900 bg-slate-900 text-white'
-                            : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                            : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700/80 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800/60'
                         }`}
                       >
                         <span
@@ -1113,7 +1119,7 @@ export function AdminStudioSuite({
               {/* Hero Copy */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div className="space-y-1">
-                  <label htmlFor="studio-hero-prefix" className="block text-xs font-medium text-slate-700">
+                  <label htmlFor="studio-hero-prefix" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
                     Título (início)
                   </label>
                   <input
@@ -1123,11 +1129,11 @@ export function AdminStudioSuite({
                     onChange={(e) =>
                       setContentDraft((prev) => ({ ...prev, heroTitlePrefix: e.target.value }))
                     }
-                    className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg"
+                    className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg dark:border-slate-600"
                   />
                 </div>
                 <div className="space-y-1">
-                  <label htmlFor="studio-hero-badge" className="block text-xs font-medium text-slate-700">
+                  <label htmlFor="studio-hero-badge" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
                     Palavra em destaque
                   </label>
                   <input
@@ -1137,11 +1143,11 @@ export function AdminStudioSuite({
                     onChange={(e) =>
                       setContentDraft((prev) => ({ ...prev, heroBadgeText: e.target.value }))
                     }
-                    className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg"
+                    className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg dark:border-slate-600"
                   />
                 </div>
                 <div className="space-y-1">
-                  <label htmlFor="studio-hero-suffix" className="block text-xs font-medium text-slate-700">
+                  <label htmlFor="studio-hero-suffix" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
                     Título (fechamento)
                   </label>
                   <input
@@ -1151,13 +1157,13 @@ export function AdminStudioSuite({
                     onChange={(e) =>
                       setContentDraft((prev) => ({ ...prev, heroTitleSuffix: e.target.value }))
                     }
-                    className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg"
+                    className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg dark:border-slate-600"
                   />
                 </div>
               </div>
 
               <div className="space-y-1">
-                <label htmlFor="studio-hero-sub" className="block text-xs font-medium text-slate-700">
+                <label htmlFor="studio-hero-sub" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
                   Subtítulo da Proposta
                 </label>
                 <textarea
@@ -1167,14 +1173,14 @@ export function AdminStudioSuite({
                   onChange={(e) =>
                     setContentDraft((prev) => ({ ...prev, heroSubtitle: e.target.value }))
                   }
-                  className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg"
+                  className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg dark:border-slate-600"
                 />
               </div>
 
               {/* CTA Labels */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div className="space-y-1">
-                  <label htmlFor="studio-cta-primary" className="block text-xs font-medium text-slate-700">
+                  <label htmlFor="studio-cta-primary" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
                     Botão Principal
                   </label>
                   <input
@@ -1184,11 +1190,11 @@ export function AdminStudioSuite({
                     onChange={(e) =>
                       setContentDraft((prev) => ({ ...prev, primaryCtaLabel: e.target.value }))
                     }
-                    className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg"
+                    className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg dark:border-slate-600"
                   />
                 </div>
                 <div className="space-y-1">
-                  <label htmlFor="studio-cta-secondary" className="block text-xs font-medium text-slate-700">
+                  <label htmlFor="studio-cta-secondary" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
                     Botão Painel
                   </label>
                   <input
@@ -1198,11 +1204,11 @@ export function AdminStudioSuite({
                     onChange={(e) =>
                       setContentDraft((prev) => ({ ...prev, secondaryCtaLabel: e.target.value }))
                     }
-                    className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg"
+                    className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg dark:border-slate-600"
                   />
                 </div>
                 <div className="space-y-1">
-                  <label htmlFor="studio-cta-video" className="block text-xs font-medium text-slate-700">
+                  <label htmlFor="studio-cta-video" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
                     Botão Vídeos
                   </label>
                   <input
@@ -1212,11 +1218,11 @@ export function AdminStudioSuite({
                     onChange={(e) =>
                       setContentDraft((prev) => ({ ...prev, videoCtaLabel: e.target.value }))
                     }
-                    className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg"
+                    className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg dark:border-slate-600"
                   />
                 </div>
                 <div className="space-y-1">
-                  <label htmlFor="studio-cta-header" className="block text-xs font-medium text-slate-700">
+                  <label htmlFor="studio-cta-header" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
                     Botão do Topo
                   </label>
                   <input
@@ -1226,14 +1232,14 @@ export function AdminStudioSuite({
                     onChange={(e) =>
                       setContentDraft((prev) => ({ ...prev, headerCtaLabel: e.target.value }))
                     }
-                    className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg"
+                    className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg dark:border-slate-600"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="space-y-1">
-                  <label htmlFor="studio-trust-strip" className="block text-xs font-medium text-slate-700">
+                  <label htmlFor="studio-trust-strip" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
                     Linha de Confiança (Hero)
                   </label>
                   <input
@@ -1243,11 +1249,11 @@ export function AdminStudioSuite({
                     onChange={(e) =>
                       setContentDraft((prev) => ({ ...prev, trustStripText: e.target.value }))
                     }
-                    className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg"
+                    className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg dark:border-slate-600"
                   />
                 </div>
                 <div className="space-y-1">
-                  <label htmlFor="studio-footer-note" className="block text-xs font-medium text-slate-700">
+                  <label htmlFor="studio-footer-note" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
                     Frase do Rodapé
                   </label>
                   <input
@@ -1257,19 +1263,19 @@ export function AdminStudioSuite({
                     onChange={(e) =>
                       setContentDraft((prev) => ({ ...prev, customFooterNote: e.target.value }))
                     }
-                    className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg"
+                    className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg dark:border-slate-600"
                   />
                 </div>
               </div>
 
               {/* Section Visibility Switches */}
-              <div className="space-y-2 pt-2 border-t border-slate-200">
-                <p className="text-xs font-semibold text-slate-800">Seções visíveis na Landing Page</p>
+              <div className="space-y-2 pt-2 border-t border-slate-200 dark:border-slate-700/80">
+                <p className="text-xs font-semibold text-slate-800 dark:text-slate-200">Seções visíveis na Landing Page</p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   {SECTION_LABELS.map((sec) => (
                     <label
                       key={sec.key}
-                      className="flex items-center gap-2 px-3 py-2 rounded-lg border border-slate-200 bg-slate-50/70 text-xs text-slate-700 cursor-pointer hover:bg-slate-100"
+                      className="flex items-center gap-2 px-3 py-2 rounded-lg border border-slate-200 bg-slate-50/70 text-xs text-slate-700 cursor-pointer hover:bg-slate-100 dark:border-slate-700/80 dark:bg-slate-950/60 dark:text-slate-300 dark:hover:bg-slate-800"
                     >
                       <input
                         type="checkbox"
@@ -1283,7 +1289,7 @@ export function AdminStudioSuite({
                             },
                           }))
                         }
-                        className="rounded border-slate-300 text-emerald-600"
+                        className="rounded border-slate-300 text-emerald-600 dark:border-slate-600"
                       />
                       <span>{sec.label}</span>
                     </label>
@@ -1292,12 +1298,12 @@ export function AdminStudioSuite({
               </div>
 
               {/* Save / Publish Actions */}
-              <div className="flex flex-wrap items-center justify-end gap-2.5 pt-3 border-t border-slate-200">
+              <div className="flex flex-wrap items-center justify-end gap-2.5 pt-3 border-t border-slate-200 dark:border-slate-700/80">
                 <button
                   type="button"
                   disabled={busyKey !== null}
                   onClick={() => void handleSaveVersion(false)}
-                  className="px-4 py-2 text-xs font-semibold text-slate-800 bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer disabled:opacity-50"
+                  className="px-4 py-2 text-xs font-semibold text-slate-800 bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer disabled:opacity-50 dark:text-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700"
                 >
                   {busyKey === 'save_version' ? 'Salvando...' : 'Salvar rascunho'}
                 </button>
@@ -1324,15 +1330,15 @@ export function AdminStudioSuite({
           {/* GitHub Repository Config */}
           <form
             onSubmit={(e) => void handleSaveGitHub(e)}
-            className="bg-white border border-slate-200 rounded-xl p-5 space-y-4"
+            className="bg-white border border-slate-200 rounded-xl p-5 space-y-4 dark:bg-slate-900 dark:border-slate-700/80"
           >
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
-                <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2 dark:text-slate-100">
                   <GitBranch className="w-4 h-4 text-emerald-600" />
                   Repositório GitHub & Webhook de Deploy
                 </h2>
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-slate-500 dark:text-slate-400">
                   Sincronize commits reais da API oficial do GitHub e dispare deploys por SHA.
                 </p>
               </div>
@@ -1341,7 +1347,7 @@ export function AdminStudioSuite({
                   type="button"
                   disabled={busyKey !== null}
                   onClick={() => void handleSyncCommits()}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-emerald-900 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg cursor-pointer disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-emerald-900 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg cursor-pointer disabled:opacity-50 dark:text-emerald-200 dark:bg-emerald-950/50 dark:hover:bg-emerald-900/60 dark:border-emerald-800/80"
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${busyKey === 'sync_gh' ? 'animate-spin' : ''}`} />
                   {busyKey === 'sync_gh' ? 'Sincronizando...' : 'Sincronizar commits GitHub'}
@@ -1358,7 +1364,7 @@ export function AdminStudioSuite({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
               <div className="space-y-1">
-                <label htmlFor="gh-owner" className="block text-xs font-medium text-slate-700">
+                <label htmlFor="gh-owner" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
                   Organização / Usuário
                 </label>
                 <input
@@ -1368,11 +1374,11 @@ export function AdminStudioSuite({
                   value={ghOwner}
                   onChange={(e) => setGhOwner(e.target.value)}
                   placeholder="sua-org"
-                  className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg"
+                  className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg dark:border-slate-600"
                 />
               </div>
               <div className="space-y-1">
-                <label htmlFor="gh-repo" className="block text-xs font-medium text-slate-700">
+                <label htmlFor="gh-repo" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
                   Repositório
                 </label>
                 <input
@@ -1382,11 +1388,11 @@ export function AdminStudioSuite({
                   value={ghRepo}
                   onChange={(e) => setGhRepo(e.target.value)}
                   placeholder="zapsaaspro-platform"
-                  className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg"
+                  className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg dark:border-slate-600"
                 />
               </div>
               <div className="space-y-1">
-                <label htmlFor="gh-branch" className="block text-xs font-medium text-slate-700">
+                <label htmlFor="gh-branch" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
                   Branch padrão
                 </label>
                 <input
@@ -1396,11 +1402,11 @@ export function AdminStudioSuite({
                   value={ghBranch}
                   onChange={(e) => setGhBranch(e.target.value)}
                   placeholder="main"
-                  className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg"
+                  className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg dark:border-slate-600"
                 />
               </div>
               <div className="space-y-1">
-                <label htmlFor="gh-target" className="block text-xs font-medium text-slate-700">
+                <label htmlFor="gh-target" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
                   URL de Produção
                 </label>
                 <input
@@ -1409,14 +1415,14 @@ export function AdminStudioSuite({
                   value={ghTargetUrl}
                   onChange={(e) => setGhTargetUrl(e.target.value)}
                   placeholder="https://app.seudominio.com.br"
-                  className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg"
+                  className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg dark:border-slate-600"
                 />
               </div>
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
               <div className="space-y-1">
-                <label htmlFor="gh-webhook" className="block text-xs font-medium text-slate-700">
+                <label htmlFor="gh-webhook" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
                   Webhook HTTPS de Deploy (opcional — Coolify, Dokploy, Easypanel, CI/CD)
                 </label>
                 <input
@@ -1425,17 +1431,17 @@ export function AdminStudioSuite({
                   value={ghWebhookUrl}
                   onChange={(e) => setGhWebhookUrl(e.target.value)}
                   placeholder="https://deploy.seudominio.com.br/hooks/zapsaaspro"
-                  className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg"
+                  className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg dark:border-slate-600"
                 />
               </div>
 
               <div className="space-y-1">
                 <div className="flex items-center justify-between">
-                  <label htmlFor="gh-token" className="block text-xs font-medium text-slate-700">
+                  <label htmlFor="gh-token" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
                     Token GitHub (opcional — para repositórios privados)
                   </label>
                   {studio.github.tokenConfigured && (
-                    <span className="text-[11px] font-medium text-emerald-700">
+                    <span className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
                       Cofre ativo ({studio.github.tokenMasked})
                     </span>
                   )}
@@ -1452,38 +1458,59 @@ export function AdminStudioSuite({
                         ? 'Digite um novo token para substituir...'
                         : 'ghp_... (armazenado criptografado no servidor)'
                     }
-                    className="flex-1 px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg"
+                    className="flex-1 px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg dark:border-slate-600"
                   />
-                  {studio.github.tokenConfigured && (
-                    <button
-                      type="button"
-                      onClick={() => void handleClearGitHubToken()}
-                      className="px-2.5 py-2 text-xs font-medium text-red-700 bg-red-50 hover:bg-red-100 rounded-lg cursor-pointer whitespace-nowrap"
-                    >
-                      Remover
-                    </button>
-                  )}
+                  {studio.github.tokenConfigured &&
+                    (confirmActionKey === 'clear-gh-token' ? (
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setConfirmActionKey(null)}
+                          className="px-2 py-1.5 text-[11px] font-medium bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-lg cursor-pointer"
+                        >
+                          Não
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setConfirmActionKey(null);
+                            void handleClearGitHubToken();
+                          }}
+                          className="px-2.5 py-1.5 text-[11px] font-semibold text-white bg-red-600 hover:bg-red-700 rounded-lg cursor-pointer whitespace-nowrap"
+                        >
+                          Confirmar
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmActionKey('clear-gh-token')}
+                        className="px-2.5 py-2 text-xs font-medium text-red-700 bg-red-50 hover:bg-red-100 rounded-lg cursor-pointer whitespace-nowrap dark:text-red-400 dark:bg-red-950/45 dark:hover:bg-red-900/60"
+                      >
+                        Remover
+                      </button>
+                    ))}
                 </div>
               </div>
             </div>
 
-            <label className="inline-flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+            <label className="inline-flex items-center gap-2 text-xs text-slate-700 cursor-pointer dark:text-slate-300">
               <input
                 type="checkbox"
                 checked={ghAutoTelemetry}
                 onChange={(e) => setGhAutoTelemetry(e.target.checked)}
-                className="rounded border-slate-300 text-emerald-600"
+                className="rounded border-slate-300 text-emerald-600 dark:border-slate-600"
               />
               Registrar telemetria automática dos deploys no Super Admin
             </label>
           </form>
 
           {/* Commit Selector + Manual Commit Deploy */}
-          <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
-            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3 border-b border-slate-200">
+          <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4 dark:bg-slate-900 dark:border-slate-700/80">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3 border-b border-slate-200 dark:border-slate-700/80">
               <div>
-                <h3 className="text-sm font-bold text-slate-900">Deploy por Commit</h3>
-                <p className="text-xs text-slate-500">
+                <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">Deploy por Commit</h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
                   Escolha o ambiente, vincule opcionalmente uma versão do site e clique em Deploy.
                 </p>
               </div>
@@ -1492,7 +1519,7 @@ export function AdminStudioSuite({
                   aria-label="Ambiente de deploy"
                   value={deployEnv}
                   onChange={(e) => setDeployEnv(e.target.value as DeployEnvironment)}
-                  className="px-3 py-1.5 text-xs font-medium border border-slate-300 rounded-lg bg-white"
+                  className="px-3 py-1.5 text-xs font-medium border border-slate-300 rounded-lg bg-white dark:border-slate-600 dark:bg-slate-900"
                 >
                   <option value="producao">Ambiente: Produção</option>
                   <option value="staging">Ambiente: Staging</option>
@@ -1502,7 +1529,7 @@ export function AdminStudioSuite({
                   aria-label="Versão do site vinculada ao deploy"
                   value={deploySiteVersionId}
                   onChange={(e) => setDeploySiteVersionId(e.target.value)}
-                  className="px-3 py-1.5 text-xs font-medium border border-slate-300 rounded-lg bg-white"
+                  className="px-3 py-1.5 text-xs font-medium border border-slate-300 rounded-lg bg-white dark:border-slate-600 dark:bg-slate-900"
                 >
                   <option value="">Sem alterar versão do site</option>
                   {studio.versions.map((v) => (
@@ -1515,9 +1542,9 @@ export function AdminStudioSuite({
             </div>
 
             {studio.fleetPolicy.autoRolloutEnabled && (
-              <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-900">
+              <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 dark:bg-emerald-950/50 dark:border-emerald-800/80 dark:text-emerald-200">
                 <div className="flex items-center gap-2">
-                  <Zap className="w-4 h-4 text-emerald-700 shrink-0" />
+                  <Zap className="w-4 h-4 text-emerald-700 shrink-0 dark:text-emerald-400" />
                   <span>
                     <strong>Auto-Update OTA ativo:</strong> todo deploy em Produção entra automaticamente
                     na fila das VPS (
@@ -1528,7 +1555,7 @@ export function AdminStudioSuite({
                 <button
                   type="button"
                   onClick={() => setSubTab('vps_setup')}
-                  className="text-[11px] font-semibold text-emerald-800 underline hover:text-emerald-950 cursor-pointer shrink-0"
+                  className="text-[11px] font-semibold text-emerald-800 underline hover:text-emerald-950 cursor-pointer shrink-0 dark:text-emerald-300"
                 >
                   Ver fila OTA ({overview.updatedVpsNodes}/{overview.totalVpsNodes})
                 </button>
@@ -1538,10 +1565,10 @@ export function AdminStudioSuite({
             {/* Manual SHA Form */}
             <form
               onSubmit={(e) => void handleManualDeploySubmit(e)}
-              className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end bg-slate-50 p-3 rounded-lg border border-slate-200"
+              className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end bg-slate-50 p-3 rounded-lg border border-slate-200 dark:bg-slate-950/60 dark:border-slate-700/80"
             >
               <div className="sm:col-span-3 space-y-1">
-                <label htmlFor="manual-sha" className="block text-[11px] font-medium text-slate-700">
+                <label htmlFor="manual-sha" className="block text-[11px] font-medium text-slate-700 dark:text-slate-300">
                   Commit SHA manual
                 </label>
                 <input
@@ -1551,11 +1578,11 @@ export function AdminStudioSuite({
                   value={manualCommitSha}
                   onChange={(e) => setManualCommitSha(e.target.value)}
                   placeholder="ex: 9c4f2a1"
-                  className="w-full px-2.5 py-1.5 text-xs font-mono bg-white border border-slate-300 rounded-md"
+                  className="w-full px-2.5 py-1.5 text-xs font-mono bg-white border border-slate-300 rounded-md dark:bg-slate-900 dark:border-slate-600"
                 />
               </div>
               <div className="sm:col-span-6 space-y-1">
-                <label htmlFor="manual-msg" className="block text-[11px] font-medium text-slate-700">
+                <label htmlFor="manual-msg" className="block text-[11px] font-medium text-slate-700 dark:text-slate-300">
                   Nota do deploy (opcional)
                 </label>
                 <input
@@ -1564,7 +1591,7 @@ export function AdminStudioSuite({
                   value={manualCommitMsg}
                   onChange={(e) => setManualCommitMsg(e.target.value)}
                   placeholder="Ex: Hotfix webhook PIX + nova landing"
-                  className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md"
+                  className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md dark:bg-slate-900 dark:border-slate-600"
                 />
               </div>
               <div className="sm:col-span-3">
@@ -1580,7 +1607,7 @@ export function AdminStudioSuite({
             </form>
 
             {/* Commits List */}
-            <div className="divide-y divide-slate-200 border border-slate-200 rounded-lg overflow-hidden">
+            <div className="divide-y divide-slate-200 border border-slate-200 rounded-lg overflow-hidden dark:divide-slate-800 dark:border-slate-700/80">
               {studio.recentCommits.map((commit) => {
                 const isActiveCommit = studio.github.activeCommitSha.startsWith(commit.shortSha);
                 const cmd = buildCommitDeployCommand({
@@ -1591,23 +1618,23 @@ export function AdminStudioSuite({
                 return (
                   <div
                     key={commit.sha}
-                    className="p-3.5 bg-white hover:bg-slate-50/70 flex flex-col md:flex-row md:items-center justify-between gap-3"
+                    className="p-3.5 bg-white hover:bg-slate-50/70 flex flex-col md:flex-row md:items-center justify-between gap-3 dark:bg-slate-900 dark:hover:bg-slate-800/60"
                   >
                     <div className="space-y-1 min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
-                        <span className="inline-flex items-center gap-1 font-mono text-xs font-bold text-slate-900 bg-slate-100 px-2 py-0.5 rounded">
-                          <GitCommit className="w-3 h-3 text-emerald-700" />
+                        <span className="inline-flex items-center gap-1 font-mono text-xs font-bold text-slate-900 bg-slate-100 px-2 py-0.5 rounded dark:text-slate-100 dark:bg-slate-800">
+                          <GitCommit className="w-3 h-3 text-emerald-700 dark:text-emerald-400" />
                           {commit.shortSha}
                         </span>
-                        <span className="text-[11px] font-mono text-slate-500">{commit.branch}</span>
+                        <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400">{commit.branch}</span>
                         {isActiveCommit && (
-                          <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-emerald-100 text-emerald-800">
+                          <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300">
                             Em produção
                           </span>
                         )}
                       </div>
-                      <p className="text-xs font-semibold text-slate-900 truncate">{commit.message}</p>
-                      <p className="text-[11px] text-slate-500">
+                      <p className="text-xs font-semibold text-slate-900 truncate dark:text-slate-100">{commit.message}</p>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
                         {commit.authorName} · {formatDateTimeBR(commit.committedAt)}
                       </p>
                     </div>
@@ -1615,10 +1642,10 @@ export function AdminStudioSuite({
                       <button
                         type="button"
                         onClick={() => copyText(`cmd-${commit.sha}`, cmd)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-md cursor-pointer"
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-md cursor-pointer dark:text-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700"
                       >
                         {copiedId === `cmd-${commit.sha}` ? (
-                          <Check className="w-3 h-3 text-emerald-700" />
+                          <Check className="w-3 h-3 text-emerald-700 dark:text-emerald-400" />
                         ) : (
                           <Terminal className="w-3 h-3" />
                         )}
@@ -1649,12 +1676,12 @@ export function AdminStudioSuite({
           </div>
 
           {/* Deployment History */}
-          <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
-            <h3 className="text-sm font-bold text-slate-900">Histórico de Deploys & Rollback</h3>
+          <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-3 dark:bg-slate-900 dark:border-slate-700/80">
+            <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">Histórico de Deploys & Rollback</h3>
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
-                  <tr className="border-b border-slate-200 text-slate-500">
+                  <tr className="border-b border-slate-200 text-slate-500 dark:border-slate-700/80 dark:text-slate-400">
                     <th className="py-2 pr-3 font-medium">Commit</th>
                     <th className="py-2 pr-3 font-medium">Ambiente</th>
                     <th className="py-2 pr-3 font-medium">Versão Site</th>
@@ -1663,36 +1690,36 @@ export function AdminStudioSuite({
                     <th className="py-2 text-right font-medium">Ação</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                   {studio.deployments.map((dep) => (
-                    <tr key={dep.id} className="hover:bg-slate-50/60">
+                    <tr key={dep.id} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/60">
                       <td className="py-2.5 pr-3">
-                        <p className="font-mono font-bold text-slate-900">{dep.shortSha}</p>
-                        <p className="text-[11px] text-slate-500 max-w-xs truncate">
+                        <p className="font-mono font-bold text-slate-900 dark:text-slate-100">{dep.shortSha}</p>
+                        <p className="text-[11px] text-slate-500 max-w-xs truncate dark:text-slate-400">
                           {dep.commitMessage}
                         </p>
                       </td>
-                      <td className="py-2.5 pr-3 font-mono text-slate-700">{dep.environment}</td>
-                      <td className="py-2.5 pr-3 font-mono text-slate-700">
+                      <td className="py-2.5 pr-3 font-mono text-slate-700 dark:text-slate-300">{dep.environment}</td>
+                      <td className="py-2.5 pr-3 font-mono text-slate-700 dark:text-slate-300">
                         {dep.siteVersionTag ?? '—'}
                       </td>
                       <td className="py-2.5 pr-3">
                         <span
                           className={`inline-block px-2 py-0.5 rounded text-[10px] font-semibold ${
                             dep.status === 'sucesso'
-                              ? 'bg-emerald-100 text-emerald-800'
+                              ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300'
                               : dep.status === 'falha'
-                                ? 'bg-red-100 text-red-800'
-                                : 'bg-amber-100 text-amber-800'
+                                ? 'bg-red-100 text-red-800 dark:bg-red-950/65 dark:text-red-300'
+                                : 'bg-amber-100 text-amber-800 dark:bg-amber-950/65 dark:text-amber-300'
                           }`}
                         >
                           {dep.status}
                         </span>
-                        <p className="text-[11px] text-slate-500 mt-0.5 max-w-xs truncate">
+                        <p className="text-[11px] text-slate-500 mt-0.5 max-w-xs truncate dark:text-slate-400">
                           {dep.webhookMessage}
                         </p>
                       </td>
-                      <td className="py-2.5 pr-3 text-slate-600 whitespace-nowrap">
+                      <td className="py-2.5 pr-3 text-slate-600 whitespace-nowrap dark:text-slate-300">
                         {formatDateTimeBR(dep.createdAt)}
                       </td>
                       <td className="py-2.5 text-right">
@@ -1708,7 +1735,7 @@ export function AdminStudioSuite({
                               dep.siteVersionId,
                             )
                           }
-                          className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded cursor-pointer"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded cursor-pointer dark:text-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700"
                         >
                           <RotateCcw className="w-3 h-3" />
                           Rollback
@@ -1731,12 +1758,12 @@ export function AdminStudioSuite({
           {/* Fleet OTA Zero-Touch Auto-Update Control Card */}
           <section
             aria-label="Central de Auto-Update OTA da Frota VPS"
-            className="bg-white border border-slate-200 rounded-xl p-5 space-y-4"
+            className="bg-white border border-slate-200 rounded-xl p-5 space-y-4 dark:bg-slate-900 dark:border-slate-700/80"
           >
             <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
               <div className="space-y-1">
                 <div className="flex flex-wrap items-center gap-2">
-                  <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                  <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2 dark:text-slate-100">
                     <Zap className="w-4 h-4 text-emerald-600" />
                     Auto-Update OTA da Frota VPS (Zero-Touch · Canary → Produção)
                   </h2>
@@ -1754,7 +1781,7 @@ export function AdminStudioSuite({
                     </span>
                   )}
                 </div>
-                <p className="text-xs text-slate-600 max-w-3xl">
+                <p className="text-xs text-slate-600 max-w-3xl dark:text-slate-300">
                   Cada VPS consulta o manifesto assinado a cada 5 min, baixa o commit validado, roda
                   healthcheck local e faz <strong>rollback automático</strong> em caso de falha — você
                   nunca precisa atualizar servidores de tenants ou afiliados um a um.
@@ -1778,9 +1805,9 @@ export function AdminStudioSuite({
                       setBusyKey(null);
                     }
                   }}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-900 bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-900 bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer disabled:opacity-50 dark:text-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700"
                 >
-                  <Play className="w-3.5 h-3.5 text-sky-700" />
+                  <Play className="w-3.5 h-3.5 text-sky-700 dark:text-sky-400" />
                   Iniciar Onda Canary
                 </button>
                 <button
@@ -1818,7 +1845,7 @@ export function AdminStudioSuite({
                       setBusyKey(null);
                     }
                   }}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 rounded-lg cursor-pointer disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 rounded-lg cursor-pointer disabled:opacity-50 dark:text-red-400 dark:bg-red-950/45 dark:hover:bg-red-900/60 dark:border-red-800/80"
                 >
                   <Pause className="w-3.5 h-3.5" />
                   Pausar Rollout
@@ -1827,14 +1854,14 @@ export function AdminStudioSuite({
             </div>
 
             {overview.rollbackAlertNodes > 0 && (
-              <div className="flex items-start gap-2.5 p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-900">
+              <div className="flex items-start gap-2.5 p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-900 dark:bg-red-950/45 dark:border-red-800/80 dark:text-red-200">
                 <AlertTriangle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
                 <div>
                   <p className="font-semibold">
                     Freio de segurança ativado: {overview.rollbackAlertNodes} VPS reportou rollback
                     automático ou erro de healthcheck.
                   </p>
-                  <p className="text-red-700 mt-0.5">
+                  <p className="text-red-700 mt-0.5 dark:text-red-400">
                     A onda foi pausada automaticamente para proteger o restante da frota. Verifique o
                     log da VPS abaixo ou promova um commit corrigido.
                   </p>
@@ -1843,22 +1870,22 @@ export function AdminStudioSuite({
             )}
 
             {/* Target Release & Progress Bar */}
-            <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-center bg-slate-50 border border-slate-200 rounded-lg p-3.5">
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-center bg-slate-50 border border-slate-200 rounded-lg p-3.5 dark:bg-slate-950/60 dark:border-slate-700/80">
               <div className="md:col-span-5 space-y-0.5">
-                <p className="text-[11px] font-medium text-slate-500">Release alvo da frota</p>
-                <p className="text-xs font-bold font-mono text-slate-900">
+                <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Release alvo da frota</p>
+                <p className="text-xs font-bold font-mono text-slate-900 dark:text-slate-100">
                   {studio.fleetPolicy.targetVersionTag} ·{' '}
                   {studio.fleetPolicy.targetCommitSha.slice(0, 7)} ({studio.fleetPolicy.targetBranch})
                 </p>
-                <p className="text-[11px] text-slate-600 truncate">
+                <p className="text-[11px] text-slate-600 truncate dark:text-slate-300">
                   {studio.fleetPolicy.releaseNotes}
                 </p>
               </div>
 
               <div className="md:col-span-4 space-y-1.5">
                 <div className="flex items-center justify-between text-[11px]">
-                  <span className="text-slate-600 font-medium">Progresso de convergência OTA</span>
-                  <span className="font-mono font-bold text-slate-900">
+                  <span className="text-slate-600 font-medium dark:text-slate-300">Progresso de convergência OTA</span>
+                  <span className="font-mono font-bold text-slate-900 dark:text-slate-100">
                     {overview.updatedVpsNodes}/{overview.totalVpsNodes} VPS (
                     {overview.totalVpsNodes > 0
                       ? Math.round((overview.updatedVpsNodes / overview.totalVpsNodes) * 100)
@@ -1866,7 +1893,7 @@ export function AdminStudioSuite({
                     %)
                   </span>
                 </div>
-                <div className="h-2 w-full rounded-full bg-slate-200 overflow-hidden">
+                <div className="h-2 w-full rounded-full bg-slate-200 overflow-hidden dark:bg-slate-700">
                   <div
                     className={`h-full rounded-full transition-all ${
                       studio.fleetPolicy.waveStatus === 'pausado_erro'
@@ -1885,7 +1912,7 @@ export function AdminStudioSuite({
                     }}
                   />
                 </div>
-                <p className="text-[11px] text-slate-500">
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
                   {overview.canaryVpsNodes} Canary · {overview.outdatedVpsNodes} pendente(s) ·{' '}
                   {overview.rollbackAlertNodes} alerta(s)
                 </p>
@@ -1894,7 +1921,7 @@ export function AdminStudioSuite({
               <div className="md:col-span-3 space-y-1">
                 <label
                   htmlFor="fleet-default-window"
-                  className="block text-[11px] font-medium text-slate-600"
+                  className="block text-[11px] font-medium text-slate-600 dark:text-slate-300"
                 >
                   Janela padrão da frota
                 </label>
@@ -1912,7 +1939,7 @@ export function AdminStudioSuite({
                       notifyError(err, 'Erro ao salvar janela padrão.');
                     }
                   }}
-                  className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-md bg-white text-slate-900"
+                  className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-md bg-white text-slate-900 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100"
                 >
                   {(Object.keys(MAINTENANCE_WINDOW_LABELS) as VpsMaintenanceWindow[]).map((w) => (
                     <option key={w} value={w}>
@@ -1924,7 +1951,7 @@ export function AdminStudioSuite({
             </div>
 
             {/* Policy Toggles */}
-            <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-slate-700 pt-1">
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-slate-700 pt-1 dark:text-slate-300">
               {(
                 [
                   {
@@ -1969,7 +1996,7 @@ export function AdminStudioSuite({
                         notifyError(err, 'Erro ao atualizar política de frota.');
                       }
                     }}
-                    className="rounded border-slate-300 text-emerald-600"
+                    className="rounded border-slate-300 text-emerald-600 dark:border-slate-600"
                   />
                   <span>{toggle.label}</span>
                 </label>
@@ -1977,14 +2004,14 @@ export function AdminStudioSuite({
             </div>
           </section>
 
-          <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+          <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4 dark:bg-slate-900 dark:border-slate-700/80">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
-                <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2 dark:text-slate-100">
                   <Cloud className="w-4 h-4 text-emerald-600" />
                   Setup Fácil de VPS (Tenant, Afiliado ou Suporte) com Telemetria & OTA
                 </h2>
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-slate-500 dark:text-slate-400">
                   Gere um instalador bash 1-clique com Node 20, PM2, Nginx, SSL, licença vinculada,
                   telemetria ao vivo e agente OTA pull-based de auto-atualização com rollback.
                 </p>
@@ -2002,7 +2029,7 @@ export function AdminStudioSuite({
             {showVpsForm && (
               <form
                 onSubmit={(e) => void handleCreateVps(e)}
-                className="pt-4 border-t border-slate-200 space-y-4"
+                className="pt-4 border-t border-slate-200 space-y-4 dark:border-slate-700/80"
               >
                 {/* Role Picker */}
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -2018,14 +2045,14 @@ export function AdminStudioSuite({
                         }}
                         className={`text-left p-3 rounded-lg border transition-colors cursor-pointer ${
                           selected
-                            ? 'border-emerald-600 bg-emerald-50/50'
-                            : 'border-slate-200 bg-white hover:border-slate-300'
+                            ? 'border-emerald-600 bg-emerald-50/50 dark:bg-emerald-950/50'
+                            : 'border-slate-200 bg-white hover:border-slate-300 dark:border-slate-700/80 dark:bg-slate-900'
                         }`}
                       >
-                        <p className="text-xs font-bold text-slate-900">
+                        <p className="text-xs font-bold text-slate-900 dark:text-slate-100">
                           {VPS_ROLE_LABELS[role].label}
                         </p>
-                        <p className="text-[11px] text-slate-600 mt-0.5">
+                        <p className="text-[11px] text-slate-600 mt-0.5 dark:text-slate-300">
                           {VPS_ROLE_LABELS[role].description}
                         </p>
                       </button>
@@ -2036,7 +2063,7 @@ export function AdminStudioSuite({
                 {/* Optional Link to existing Tenant or Partner */}
                 {vpsRole === 'tenant' && tenants.length > 0 && (
                   <div className="space-y-1">
-                    <label htmlFor="vps-tenant-select" className="block text-xs font-medium text-slate-700">
+                    <label htmlFor="vps-tenant-select" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
                       Vincular a um Tenant existente (opcional — preenche licença automaticamente)
                     </label>
                     <select
@@ -2051,7 +2078,7 @@ export function AdminStudioSuite({
                           setVpsLicenseKey(found.licenseKey);
                         }
                       }}
-                      className="w-full sm:w-96 px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white"
+                      className="w-full sm:w-96 px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white dark:border-slate-600 dark:bg-slate-900"
                     >
                       <option value="">Novo servidor independente</option>
                       {tenants.map((t) => (
@@ -2065,7 +2092,7 @@ export function AdminStudioSuite({
 
                 {vpsRole === 'afiliado' && partners.length > 0 && (
                   <div className="space-y-1">
-                    <label htmlFor="vps-partner-select" className="block text-xs font-medium text-slate-700">
+                    <label htmlFor="vps-partner-select" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
                       Vincular a um Afiliado (opcional)
                     </label>
                     <select
@@ -2079,7 +2106,7 @@ export function AdminStudioSuite({
                           setVpsName(`VPS Afiliado · ${found.name}`);
                         }
                       }}
-                      className="w-full sm:w-96 px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white"
+                      className="w-full sm:w-96 px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white dark:border-slate-600 dark:bg-slate-900"
                     >
                       <option value="">Selecionar parceiro...</option>
                       {partners.map((p) => (
@@ -2093,7 +2120,7 @@ export function AdminStudioSuite({
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                   <div className="space-y-1">
-                    <label htmlFor="vps-name" className="block text-xs font-medium text-slate-700">
+                    <label htmlFor="vps-name" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
                       Nome do Servidor
                     </label>
                     <input
@@ -2103,18 +2130,18 @@ export function AdminStudioSuite({
                       value={vpsName}
                       onChange={(e) => setVpsName(e.target.value)}
                       placeholder="Ex: VPS Tenant Clínica Alpha"
-                      className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg"
+                      className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg dark:border-slate-600"
                     />
                   </div>
                   <div className="space-y-1">
-                    <label htmlFor="vps-provider" className="block text-xs font-medium text-slate-700">
+                    <label htmlFor="vps-provider" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
                       Provedor Cloud
                     </label>
                     <select
                       id="vps-provider"
                       value={vpsProvider}
                       onChange={(e) => setVpsProvider(e.target.value as VpsProviderId)}
-                      className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white"
+                      className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white dark:border-slate-600 dark:bg-slate-900"
                     >
                       {(Object.keys(VPS_PROVIDER_SPECS) as VpsProviderId[]).map((pid) => (
                         <option key={pid} value={pid}>
@@ -2124,7 +2151,7 @@ export function AdminStudioSuite({
                     </select>
                   </div>
                   <div className="space-y-1">
-                    <label htmlFor="vps-domain" className="block text-xs font-medium text-slate-700">
+                    <label htmlFor="vps-domain" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
                       Domínio (para Nginx + SSL)
                     </label>
                     <input
@@ -2133,18 +2160,18 @@ export function AdminStudioSuite({
                       value={vpsDomain}
                       onChange={(e) => setVpsDomain(e.target.value)}
                       placeholder="bot.cliente.com.br"
-                      className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg"
+                      className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg dark:border-slate-600"
                     />
                   </div>
                   <div className="space-y-1">
-                    <label htmlFor="vps-os" className="block text-xs font-medium text-slate-700">
+                    <label htmlFor="vps-os" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
                       Sistema Operacional
                     </label>
                     <select
                       id="vps-os"
                       value={vpsOs}
                       onChange={(e) => setVpsOs(e.target.value as 'ubuntu-24.04' | 'debian-12')}
-                      className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white"
+                      className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white dark:border-slate-600 dark:bg-slate-900"
                     >
                       <option value="ubuntu-24.04">Ubuntu 24.04 LTS</option>
                       <option value="debian-12">Debian 12 Bookworm</option>
@@ -2154,7 +2181,7 @@ export function AdminStudioSuite({
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                   <div className="space-y-1">
-                    <label htmlFor="vps-license" className="block text-xs font-medium text-slate-700">
+                    <label htmlFor="vps-license" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
                       Chave de Licença (vazio = auto)
                     </label>
                     <input
@@ -2163,11 +2190,11 @@ export function AdminStudioSuite({
                       value={vpsLicenseKey}
                       onChange={(e) => setVpsLicenseKey(e.target.value)}
                       placeholder="ZSP-VPS-..."
-                      className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg"
+                      className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg dark:border-slate-600"
                     />
                   </div>
                   <div className="space-y-1">
-                    <label htmlFor="vps-branch" className="block text-xs font-medium text-slate-700">
+                    <label htmlFor="vps-branch" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
                       Branch Git
                     </label>
                     <input
@@ -2176,11 +2203,11 @@ export function AdminStudioSuite({
                       value={vpsPinnedBranch}
                       onChange={(e) => setVpsPinnedBranch(e.target.value)}
                       placeholder="main"
-                      className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg"
+                      className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg dark:border-slate-600"
                     />
                   </div>
                   <div className="space-y-1">
-                    <label htmlFor="vps-commit" className="block text-xs font-medium text-slate-700">
+                    <label htmlFor="vps-commit" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
                       Pin Commit SHA (opcional)
                     </label>
                     <input
@@ -2189,12 +2216,12 @@ export function AdminStudioSuite({
                       value={vpsPinnedCommit}
                       onChange={(e) => setVpsPinnedCommit(e.target.value)}
                       placeholder="9c4f2a1"
-                      className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg"
+                      className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg dark:border-slate-600"
                     />
                   </div>
                   <div className="grid grid-cols-2 gap-2">
                     <div className="space-y-1">
-                      <label htmlFor="vps-port" className="block text-xs font-medium text-slate-700">
+                      <label htmlFor="vps-port" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
                         Porta
                       </label>
                       <input
@@ -2204,11 +2231,11 @@ export function AdminStudioSuite({
                         max={65535}
                         value={vpsPort}
                         onChange={(e) => setVpsPort(e.target.value)}
-                        className="w-full px-2.5 py-2 text-xs font-mono border border-slate-300 rounded-lg"
+                        className="w-full px-2.5 py-2 text-xs font-mono border border-slate-300 rounded-lg dark:border-slate-600"
                       />
                     </div>
                     <div className="space-y-1">
-                      <label htmlFor="vps-interval" className="block text-xs font-medium text-slate-700">
+                      <label htmlFor="vps-interval" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
                         Ping (s)
                       </label>
                       <input
@@ -2218,7 +2245,7 @@ export function AdminStudioSuite({
                         max={3600}
                         value={vpsIntervalSec}
                         onChange={(e) => setVpsIntervalSec(e.target.value)}
-                        className="w-full px-2.5 py-2 text-xs font-mono border border-slate-300 rounded-lg"
+                        className="w-full px-2.5 py-2 text-xs font-mono border border-slate-300 rounded-lg dark:border-slate-600"
                       />
                     </div>
                   </div>
@@ -2226,14 +2253,14 @@ export function AdminStudioSuite({
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="space-y-1">
-                    <label htmlFor="vps-ota-channel" className="block text-xs font-medium text-slate-700">
+                    <label htmlFor="vps-ota-channel" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
                       Canal de Auto-Update OTA
                     </label>
                     <select
                       id="vps-ota-channel"
                       value={vpsChannel}
                       onChange={(e) => setVpsChannel(e.target.value as VpsUpdateChannel)}
-                      className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white"
+                      className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white dark:border-slate-600 dark:bg-slate-900"
                     >
                       {(Object.keys(VPS_CHANNEL_LABELS) as VpsUpdateChannel[]).map((ch) => (
                         <option key={ch} value={ch}>
@@ -2243,14 +2270,14 @@ export function AdminStudioSuite({
                     </select>
                   </div>
                   <div className="space-y-1">
-                    <label htmlFor="vps-ota-window" className="block text-xs font-medium text-slate-700">
+                    <label htmlFor="vps-ota-window" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
                       Janela de Manutenção OTA
                     </label>
                     <select
                       id="vps-ota-window"
                       value={vpsMaintenanceWindow}
                       onChange={(e) => setVpsMaintenanceWindow(e.target.value as VpsMaintenanceWindow)}
-                      className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white"
+                      className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white dark:border-slate-600 dark:bg-slate-900"
                     >
                       {(Object.keys(MAINTENANCE_WINDOW_LABELS) as VpsMaintenanceWindow[]).map((w) => (
                         <option key={w} value={w}>
@@ -2262,13 +2289,13 @@ export function AdminStudioSuite({
                 </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
-                  <div className="flex flex-wrap items-center gap-4 text-xs text-slate-700">
+                  <div className="flex flex-wrap items-center gap-4 text-xs text-slate-700 dark:text-slate-300">
                     <label className="inline-flex items-center gap-2 cursor-pointer">
                       <input
                         type="checkbox"
                         checked={vpsEnableSsl}
                         onChange={(e) => setVpsEnableSsl(e.target.checked)}
-                        className="rounded border-slate-300 text-emerald-600"
+                        className="rounded border-slate-300 text-emerald-600 dark:border-slate-600"
                       />
                       SSL Automático (Certbot / Let&apos;s Encrypt)
                     </label>
@@ -2277,7 +2304,7 @@ export function AdminStudioSuite({
                         type="checkbox"
                         checked={vpsEnableFirewall}
                         onChange={(e) => setVpsEnableFirewall(e.target.checked)}
-                        className="rounded border-slate-300 text-emerald-600"
+                        className="rounded border-slate-300 text-emerald-600 dark:border-slate-600"
                       />
                       Firewall UFW (22, 80, 443)
                     </label>
@@ -2303,22 +2330,22 @@ export function AdminStudioSuite({
               return (
                 <article
                   key={vps.id}
-                  className="bg-white border border-slate-200 rounded-xl p-5 space-y-4"
+                  className="bg-white border border-slate-200 rounded-xl p-5 space-y-4 dark:bg-slate-900 dark:border-slate-700/80"
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div className="space-y-1 min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
-                        <h3 className="text-sm font-bold text-slate-900 truncate">{vps.name}</h3>
-                        <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-slate-100 text-slate-700">
+                        <h3 className="text-sm font-bold text-slate-900 truncate dark:text-slate-100">{vps.name}</h3>
+                        <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300">
                           {VPS_ROLE_LABELS[vps.role].label}
                         </span>
                         <span
                           className={`text-[10px] font-semibold px-2 py-0.5 rounded ${
                             isOnline
-                              ? 'bg-emerald-100 text-emerald-800'
+                              ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300'
                               : t.status === 'degradado'
-                                ? 'bg-amber-100 text-amber-800'
-                                : 'bg-slate-100 text-slate-600'
+                                ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/65 dark:text-amber-300'
+                                : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
                           }`}
                         >
                           {isOnline
@@ -2335,23 +2362,47 @@ export function AdminStudioSuite({
                           {OTA_STATUS_META[t.otaStatus].label}
                         </span>
                       </div>
-                      <p className="text-xs text-slate-500 font-mono truncate">
+                      <p className="text-xs text-slate-500 font-mono truncate dark:text-slate-400">
                         {vps.domain || `${vps.slug}.local`} · {VPS_PROVIDER_SPECS[vps.provider].name} ·{' '}
                         {vps.osImage}
                       </p>
-                      <p className="text-[11px] text-slate-500 font-mono">
+                      <p className="text-[11px] text-slate-500 font-mono dark:text-slate-400">
                         Licença: {vps.licenseKey} · Commit: {t.runningCommitSha || vps.pinnedBranch} ·{' '}
                         Canal: {VPS_CHANNEL_LABELS[vps.updateChannel].label}
                       </p>
                     </div>
-                    <button
-                      type="button"
-                      aria-label={`Excluir VPS ${vps.name}`}
-                      onClick={() => void onDeleteVpsBlueprint(vps.id)}
-                      className="p-1.5 text-slate-400 hover:text-red-600 rounded cursor-pointer"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
+                    {confirmActionKey === `del-vps-${vps.id}` ? (
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setConfirmActionKey(null)}
+                          className="px-2 py-1 text-[11px] font-medium bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 rounded cursor-pointer"
+                        >
+                          Não
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setConfirmActionKey(null);
+                            void onDeleteVpsBlueprint(vps.id)
+                              .then(() => notify(`VPS ${vps.name} removida.`))
+                              .catch((err) => notifyError(err, 'Falha ao remover VPS.'));
+                          }}
+                          className="px-2 py-1 text-[11px] font-semibold text-white bg-red-600 hover:bg-red-700 rounded cursor-pointer"
+                        >
+                          Excluir
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        aria-label={`Excluir VPS ${vps.name}`}
+                        onClick={() => setConfirmActionKey(`del-vps-${vps.id}`)}
+                        className="p-1.5 text-slate-400 hover:text-red-600 rounded cursor-pointer"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    )}
                   </div>
 
                   {/* Telemetry Bars */}
@@ -2363,10 +2414,10 @@ export function AdminStudioSuite({
                     ].map((m) => (
                       <div key={m.label} className="space-y-1">
                         <div className="flex items-center justify-between text-[11px]">
-                          <span className="text-slate-500">{m.label}</span>
-                          <span className="font-mono font-semibold text-slate-800">{m.val}%</span>
+                          <span className="text-slate-500 dark:text-slate-400">{m.label}</span>
+                          <span className="font-mono font-semibold text-slate-800 dark:text-slate-200">{m.val}%</span>
                         </div>
-                        <div className="h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
+                        <div className="h-1.5 w-full rounded-full bg-slate-100 overflow-hidden dark:bg-slate-800">
                           <div
                             className={`h-full rounded-full ${
                               m.val > 80
@@ -2382,7 +2433,7 @@ export function AdminStudioSuite({
                     ))}
                   </div>
 
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 pt-1 border-t border-slate-100">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 pt-1 border-t border-slate-100 dark:text-slate-400 dark:border-slate-800">
                     <span className="font-mono">
                       Latência {t.latencyMs}ms · Uptime {t.uptimeHours}h · {t.activeWhatsappSessions}{' '}
                       sessões WA
@@ -2409,7 +2460,7 @@ export function AdminStudioSuite({
                           notifyError(err, 'Erro ao atualizar canal OTA.');
                         }
                       }}
-                      className="px-2.5 py-1.5 text-[11px] border border-slate-200 rounded-md bg-slate-50 text-slate-800"
+                      className="px-2.5 py-1.5 text-[11px] border border-slate-200 rounded-md bg-slate-50 text-slate-800 dark:border-slate-700/80 dark:bg-slate-950/60 dark:text-slate-200"
                     >
                       {(Object.keys(VPS_CHANNEL_LABELS) as VpsUpdateChannel[]).map((ch) => (
                         <option key={ch} value={ch}>
@@ -2431,7 +2482,7 @@ export function AdminStudioSuite({
                           notifyError(err, 'Erro ao atualizar janela de manutenção.');
                         }
                       }}
-                      className="px-2.5 py-1.5 text-[11px] border border-slate-200 rounded-md bg-slate-50 text-slate-800"
+                      className="px-2.5 py-1.5 text-[11px] border border-slate-200 rounded-md bg-slate-50 text-slate-800 dark:border-slate-700/80 dark:bg-slate-950/60 dark:text-slate-200"
                     >
                       {(Object.keys(MAINTENANCE_WINDOW_LABELS) as VpsMaintenanceWindow[]).map((w) => (
                         <option key={w} value={w}>
@@ -2442,7 +2493,7 @@ export function AdminStudioSuite({
                   </div>
 
                   {t.lastOtaError && (
-                    <div className="p-2.5 rounded-lg bg-red-50 border border-red-200 text-[11px] text-red-800 flex items-start gap-2">
+                    <div className="p-2.5 rounded-lg bg-red-50 border border-red-200 text-[11px] text-red-800 flex items-start gap-2 dark:bg-red-950/45 dark:border-red-800/80 dark:text-red-300">
                       <AlertTriangle className="w-3.5 h-3.5 text-red-600 shrink-0 mt-0.5" />
                       <span>{t.lastOtaError}</span>
                     </div>
@@ -2464,7 +2515,7 @@ export function AdminStudioSuite({
                     <button
                       type="button"
                       onClick={() => void onDownloadVpsScript(vps.id, vps.slug)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer dark:text-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700"
                     >
                       <Download className="w-3.5 h-3.5" />
                       Baixar .sh
@@ -2485,7 +2536,7 @@ export function AdminStudioSuite({
                           setBusyKey(null);
                         }
                       }}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg cursor-pointer disabled:opacity-50"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg cursor-pointer disabled:opacity-50 dark:text-emerald-300 dark:bg-emerald-950/50 dark:hover:bg-emerald-900/60 dark:border-emerald-800/80"
                     >
                       <RefreshCw className="w-3.5 h-3.5" />
                       Simular Pull OTA
@@ -2506,7 +2557,7 @@ export function AdminStudioSuite({
                           setBusyKey(null);
                         }
                       }}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-amber-800 bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded-lg cursor-pointer disabled:opacity-50"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-amber-800 bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded-lg cursor-pointer disabled:opacity-50 dark:text-amber-300 dark:bg-amber-950/45 dark:hover:bg-amber-900/60 dark:border-amber-800/80"
                     >
                       <RotateCcw className="w-3.5 h-3.5" />
                       Testar Rollback
@@ -2525,7 +2576,7 @@ export function AdminStudioSuite({
                           setBusyKey(null);
                         }
                       }}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg cursor-pointer"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg cursor-pointer dark:text-slate-300 dark:bg-slate-900 dark:hover:bg-slate-800/60 dark:border-slate-700/80"
                     >
                       <Activity className="w-3.5 h-3.5" />
                       Ping
@@ -2538,11 +2589,11 @@ export function AdminStudioSuite({
 
           {/* Script Inspector Drawer */}
           {inspectedVps && (
-            <div className="bg-white border border-slate-300 rounded-xl overflow-hidden shadow-sm">
-              <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+            <div className="bg-white border border-slate-300 rounded-xl overflow-hidden shadow-sm dark:bg-slate-900 dark:border-slate-600">
+              <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 dark:bg-slate-950/60 dark:border-slate-700/80">
                 <div className="flex items-center gap-2">
-                  <HardDrive className="w-4 h-4 text-emerald-700" />
-                  <span className="text-xs font-bold text-slate-900">
+                  <HardDrive className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
+                  <span className="text-xs font-bold text-slate-900 dark:text-slate-100">
                     Setup 1-Clique · {inspectedVps.name}
                   </span>
                 </div>
@@ -2553,7 +2604,7 @@ export function AdminStudioSuite({
                     className={`px-2.5 py-1 text-xs font-semibold rounded cursor-pointer ${
                       inspectMode === 'bash'
                         ? 'bg-slate-900 text-white'
-                        : 'bg-white border border-slate-200 text-slate-700'
+                        : 'bg-white border border-slate-200 text-slate-700 dark:bg-slate-900 dark:border-slate-700/80 dark:text-slate-300'
                     }`}
                   >
                     setup-vps-{inspectedVps.slug}.sh
@@ -2564,7 +2615,7 @@ export function AdminStudioSuite({
                     className={`px-2.5 py-1 text-xs font-semibold rounded cursor-pointer ${
                       inspectMode === 'docker'
                         ? 'bg-slate-900 text-white'
-                        : 'bg-white border border-slate-200 text-slate-700'
+                        : 'bg-white border border-slate-200 text-slate-700 dark:bg-slate-900 dark:border-slate-700/80 dark:text-slate-300'
                     }`}
                   >
                     docker-compose.yml
@@ -2585,7 +2636,7 @@ export function AdminStudioSuite({
                     type="button"
                     aria-label="Fechar inspetor de script"
                     onClick={() => setInspectVpsId(null)}
-                    className="p-1 text-slate-500 hover:text-slate-900 cursor-pointer"
+                    className="p-1 text-slate-500 hover:text-slate-900 cursor-pointer dark:text-slate-400"
                   >
                     <X className="w-4 h-4" />
                   </button>
@@ -2604,14 +2655,14 @@ export function AdminStudioSuite({
       {/* ===================================================================== */}
       {subTab === 'affiliate_licenses' && (
         <div className="space-y-6">
-          <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+          <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4 dark:bg-slate-900 dark:border-slate-700/80">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
-                <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2 dark:text-slate-100">
                   <ShieldCheck className="w-4 h-4 text-emerald-600" />
                   Licenças Master & Sub-Licenças de Afiliados
                 </h2>
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-slate-500 dark:text-slate-400">
                   Controle cotas de sub-licenças, marca white-label, permissão de VPS própria e
                   revogação individual ou em cascata por afiliado.
                 </p>
@@ -2629,11 +2680,11 @@ export function AdminStudioSuite({
             {showMasterForm && (
               <form
                 onSubmit={(e) => void handleCreateMaster(e)}
-                className="pt-4 border-t border-slate-200 space-y-3"
+                className="pt-4 border-t border-slate-200 space-y-3 dark:border-slate-700/80"
               >
                 {partners.length > 0 && (
                   <div className="space-y-1">
-                    <label htmlFor="master-partner-pick" className="block text-xs font-medium text-slate-700">
+                    <label htmlFor="master-partner-pick" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
                       Preencher a partir de um parceiro cadastrado (opcional)
                     </label>
                     <select
@@ -2649,7 +2700,7 @@ export function AdminStudioSuite({
                           setMasterBrand(found.name);
                         }
                       }}
-                      className="w-full sm:w-80 px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white"
+                      className="w-full sm:w-80 px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white dark:border-slate-600 dark:bg-slate-900"
                     >
                       <option value="">Novo afiliado manual</option>
                       {partners.map((p) => (
@@ -2663,7 +2714,7 @@ export function AdminStudioSuite({
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
                   <div className="space-y-1">
-                    <label htmlFor="master-name" className="block text-xs font-medium text-slate-700">
+                    <label htmlFor="master-name" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
                       Nome do Afiliado
                     </label>
                     <input
@@ -2673,11 +2724,11 @@ export function AdminStudioSuite({
                       value={masterPartnerName}
                       onChange={(e) => setMasterPartnerName(e.target.value)}
                       placeholder="Ex: Agência Escala"
-                      className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg"
+                      className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg dark:border-slate-600"
                     />
                   </div>
                   <div className="space-y-1">
-                    <label htmlFor="master-code" className="block text-xs font-medium text-slate-700">
+                    <label htmlFor="master-code" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
                       Código do Afiliado
                     </label>
                     <input
@@ -2687,11 +2738,11 @@ export function AdminStudioSuite({
                       value={masterPartnerCode}
                       onChange={(e) => setMasterPartnerCode(e.target.value.toUpperCase())}
                       placeholder="ESCALA20"
-                      className="w-full px-3 py-2 text-xs font-mono uppercase border border-slate-300 rounded-lg"
+                      className="w-full px-3 py-2 text-xs font-mono uppercase border border-slate-300 rounded-lg dark:border-slate-600"
                     />
                   </div>
                   <div className="space-y-1">
-                    <label htmlFor="master-brand" className="block text-xs font-medium text-slate-700">
+                    <label htmlFor="master-brand" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
                       Marca White-Label
                     </label>
                     <input
@@ -2700,11 +2751,11 @@ export function AdminStudioSuite({
                       value={masterBrand}
                       onChange={(e) => setMasterBrand(e.target.value)}
                       placeholder="EscalaBot IA"
-                      className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg"
+                      className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg dark:border-slate-600"
                     />
                   </div>
                   <div className="space-y-1">
-                    <label htmlFor="master-quota" className="block text-xs font-medium text-slate-700">
+                    <label htmlFor="master-quota" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
                       Cota Sub-Licenças
                     </label>
                     <input
@@ -2714,11 +2765,11 @@ export function AdminStudioSuite({
                       max={500}
                       value={masterMaxSubs}
                       onChange={(e) => setMasterMaxSubs(e.target.value)}
-                      className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg"
+                      className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg dark:border-slate-600"
                     />
                   </div>
                   <div className="space-y-1">
-                    <label htmlFor="master-days" className="block text-xs font-medium text-slate-700">
+                    <label htmlFor="master-days" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
                       Validade (dias)
                     </label>
                     <input
@@ -2728,13 +2779,13 @@ export function AdminStudioSuite({
                       max={1095}
                       value={masterValidityDays}
                       onChange={(e) => setMasterValidityDays(e.target.value)}
-                      className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg"
+                      className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg dark:border-slate-600"
                     />
                   </div>
                 </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-                  <div className="flex flex-wrap items-center gap-3 text-xs text-slate-700">
+                  <div className="flex flex-wrap items-center gap-3 text-xs text-slate-700 dark:text-slate-300">
                     <span className="font-medium">Planos liberados:</span>
                     {ALL_PLANS.map((pid) => (
                       <label key={pid} className="inline-flex items-center gap-1.5 cursor-pointer">
@@ -2746,17 +2797,17 @@ export function AdminStudioSuite({
                               e.target.checked ? [...prev, pid] : prev.filter((x) => x !== pid),
                             )
                           }
-                          className="rounded border-slate-300 text-emerald-600"
+                          className="rounded border-slate-300 text-emerald-600 dark:border-slate-600"
                         />
                         {PLAN_SPECS[pid].name}
                       </label>
                     ))}
-                    <label className="inline-flex items-center gap-1.5 pl-2 border-l border-slate-200 cursor-pointer">
+                    <label className="inline-flex items-center gap-1.5 pl-2 border-l border-slate-200 cursor-pointer dark:border-slate-700/80">
                       <input
                         type="checkbox"
                         checked={masterVpsAllowed}
                         onChange={(e) => setMasterVpsAllowed(e.target.checked)}
-                        className="rounded border-slate-300 text-emerald-600"
+                        className="rounded border-slate-300 text-emerald-600 dark:border-slate-600"
                       />
                       Permitir VPS dedicada
                     </label>
@@ -2782,40 +2833,40 @@ export function AdminStudioSuite({
               return (
                 <section
                   key={master.id}
-                  className="bg-white border border-slate-200 rounded-xl p-5 space-y-4"
+                  className="bg-white border border-slate-200 rounded-xl p-5 space-y-4 dark:bg-slate-900 dark:border-slate-700/80"
                 >
                   <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                     <div className="space-y-1">
                       <div className="flex items-center gap-2 flex-wrap">
-                        <h3 className="text-sm font-bold text-slate-900">{master.partnerName}</h3>
-                        <span className="font-mono text-[11px] px-2 py-0.5 rounded bg-slate-100 text-slate-700">
+                        <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">{master.partnerName}</h3>
+                        <span className="font-mono text-[11px] px-2 py-0.5 rounded bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300">
                           {master.partnerCode}
                         </span>
                         <span
                           className={`text-[10px] font-semibold px-2 py-0.5 rounded ${
                             master.status === 'ativa'
-                              ? 'bg-emerald-100 text-emerald-800'
+                              ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300'
                               : master.status === 'pausada'
-                                ? 'bg-amber-100 text-amber-800'
-                                : 'bg-red-100 text-red-800'
+                                ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/65 dark:text-amber-300'
+                                : 'bg-red-100 text-red-800 dark:bg-red-950/65 dark:text-red-300'
                           }`}
                         >
                           {master.status}
                         </span>
                         {master.vpsAllowed && (
-                          <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-sky-50 text-sky-800 border border-sky-200">
+                          <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-sky-50 text-sky-800 border border-sky-200 dark:bg-sky-950/50 dark:text-sky-300 dark:border-sky-800/80">
                             VPS liberada
                           </span>
                         )}
                       </div>
-                      <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
-                        <span className="font-mono font-semibold text-slate-800">
+                      <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
+                        <span className="font-mono font-semibold text-slate-800 dark:text-slate-200">
                           {master.masterLicenseKey}
                         </span>
                         <button
                           type="button"
                           onClick={() => copyText(`mst-${master.id}`, master.masterLicenseKey)}
-                          className="inline-flex items-center gap-1 text-[11px] text-emerald-700 hover:underline cursor-pointer"
+                          className="inline-flex items-center gap-1 text-[11px] text-emerald-700 hover:underline cursor-pointer dark:text-emerald-400"
                         >
                           {copiedId === `mst-${master.id}` ? (
                             <Check className="w-3 h-3" />
@@ -2845,7 +2896,7 @@ export function AdminStudioSuite({
                         onClick={() =>
                           void onUpdateMasterLicense(master.id, { renewDays: 30, status: 'ativa' })
                         }
-                        className="px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer"
+                        className="px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer dark:text-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700"
                       >
                         +30d
                       </button>
@@ -2856,7 +2907,7 @@ export function AdminStudioSuite({
                             maxSubLicenses: master.maxSubLicenses + 5,
                           })
                         }
-                        className="px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer"
+                        className="px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer dark:text-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700"
                       >
                         +5 cota
                       </button>
@@ -2867,42 +2918,88 @@ export function AdminStudioSuite({
                             status: master.status === 'ativa' ? 'pausada' : 'ativa',
                           })
                         }
-                        className="px-2.5 py-1.5 text-xs font-medium text-amber-800 bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded-lg cursor-pointer"
+                        className="px-2.5 py-1.5 text-xs font-medium text-amber-800 bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded-lg cursor-pointer dark:text-amber-300 dark:bg-amber-950/45 dark:hover:bg-amber-900/60 dark:border-amber-800/80"
                       >
                         {master.status === 'ativa' ? 'Pausar' : 'Reativar'}
                       </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          void onUpdateMasterLicense(master.id, {
-                            status: 'revogada',
-                            cascadeStatusToSubLicenses: true,
-                          })
-                        }
-                        className="px-2.5 py-1.5 text-xs font-medium text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 rounded-lg cursor-pointer"
-                      >
-                        Revogar cascata
-                      </button>
-                      <button
-                        type="button"
-                        aria-label={`Excluir licença master ${master.partnerName}`}
-                        onClick={() => void onDeleteMasterLicense(master.id)}
-                        className="p-1.5 text-slate-400 hover:text-red-600 rounded cursor-pointer"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
+                      {confirmActionKey === `revoke-master-${master.id}` ? (
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => setConfirmActionKey(null)}
+                            className="px-2 py-1 text-[11px] font-medium bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 rounded cursor-pointer"
+                          >
+                            Não
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setConfirmActionKey(null);
+                              void onUpdateMasterLicense(master.id, {
+                                status: 'revogada',
+                                cascadeStatusToSubLicenses: true,
+                              })
+                                .then(() => notify(`Licença master ${master.partnerName} e sub-licenças revogadas.`))
+                                .catch((err) => notifyError(err, 'Falha ao revogar licença master.'));
+                            }}
+                            className="px-2.5 py-1 text-[11px] font-semibold text-white bg-red-600 hover:bg-red-700 rounded cursor-pointer"
+                          >
+                            Confirmar
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmActionKey(`revoke-master-${master.id}`)}
+                          className="px-2.5 py-1.5 text-xs font-medium text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 rounded-lg cursor-pointer dark:text-red-400 dark:bg-red-950/45 dark:hover:bg-red-900/60 dark:border-red-800/80"
+                        >
+                          Revogar cascata
+                        </button>
+                      )}
+                      {confirmActionKey === `del-master-${master.id}` ? (
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => setConfirmActionKey(null)}
+                            className="px-2 py-1 text-[11px] font-medium bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 rounded cursor-pointer"
+                          >
+                            Não
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setConfirmActionKey(null);
+                              void onDeleteMasterLicense(master.id)
+                                .then(() => notify(`Licença master ${master.partnerName} excluída.`))
+                                .catch((err) => notifyError(err, 'Falha ao excluir licença master.'));
+                            }}
+                            className="px-2 py-1 text-[11px] font-semibold text-white bg-red-600 hover:bg-red-700 rounded cursor-pointer"
+                          >
+                            Excluir
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          aria-label={`Excluir licença master ${master.partnerName}`}
+                          onClick={() => setConfirmActionKey(`del-master-${master.id}`)}
+                          className="p-1.5 text-slate-400 hover:text-red-600 rounded cursor-pointer"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      )}
                     </div>
                   </div>
 
                   {/* Quota Progress */}
                   <div className="space-y-1">
-                    <div className="flex items-center justify-between text-[11px] text-slate-600">
+                    <div className="flex items-center justify-between text-[11px] text-slate-600 dark:text-slate-300">
                       <span>Uso da cota de sub-licenças</span>
-                      <span className="font-mono font-semibold text-slate-900">
+                      <span className="font-mono font-semibold text-slate-900 dark:text-slate-100">
                         {used} / {master.maxSubLicenses} ({pct}%)
                       </span>
                     </div>
-                    <div className="h-2 w-full rounded-full bg-slate-100 overflow-hidden">
+                    <div className="h-2 w-full rounded-full bg-slate-100 overflow-hidden dark:bg-slate-800">
                       <div
                         className="h-full rounded-full bg-emerald-600"
                         style={{ width: `${pct}%` }}
@@ -2914,10 +3011,10 @@ export function AdminStudioSuite({
                   {isIssuingHere && (
                     <form
                       onSubmit={(e) => void handleIssueSub(e, master.id)}
-                      className="p-3.5 rounded-lg bg-slate-50 border border-slate-200 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5 items-end"
+                      className="p-3.5 rounded-lg bg-slate-50 border border-slate-200 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5 items-end dark:bg-slate-950/60 dark:border-slate-700/80"
                     >
                       <div className="space-y-1">
-                        <label htmlFor={`sub-co-${master.id}`} className="block text-[11px] font-medium text-slate-700">
+                        <label htmlFor={`sub-co-${master.id}`} className="block text-[11px] font-medium text-slate-700 dark:text-slate-300">
                           Empresa Cliente
                         </label>
                         <input
@@ -2927,11 +3024,11 @@ export function AdminStudioSuite({
                           value={subCompany}
                           onChange={(e) => setSubCompany(e.target.value)}
                           placeholder="Ex: Loja Express"
-                          className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md"
+                          className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md dark:bg-slate-900 dark:border-slate-600"
                         />
                       </div>
                       <div className="space-y-1">
-                        <label htmlFor={`sub-em-${master.id}`} className="block text-[11px] font-medium text-slate-700">
+                        <label htmlFor={`sub-em-${master.id}`} className="block text-[11px] font-medium text-slate-700 dark:text-slate-300">
                           E-mail Cliente
                         </label>
                         <input
@@ -2941,18 +3038,18 @@ export function AdminStudioSuite({
                           value={subEmail}
                           onChange={(e) => setSubEmail(e.target.value)}
                           placeholder="contato@cliente.com"
-                          className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md"
+                          className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md dark:bg-slate-900 dark:border-slate-600"
                         />
                       </div>
                       <div className="space-y-1">
-                        <label htmlFor={`sub-plan-${master.id}`} className="block text-[11px] font-medium text-slate-700">
+                        <label htmlFor={`sub-plan-${master.id}`} className="block text-[11px] font-medium text-slate-700 dark:text-slate-300">
                           Plano
                         </label>
                         <select
                           id={`sub-plan-${master.id}`}
                           value={subPlan}
                           onChange={(e) => setSubPlan(e.target.value as PlanId)}
-                          className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md"
+                          className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md dark:bg-slate-900 dark:border-slate-600"
                         >
                           {master.allowedPlans.map((pid) => (
                             <option key={pid} value={pid}>
@@ -2962,7 +3059,7 @@ export function AdminStudioSuite({
                         </select>
                       </div>
                       <div className="space-y-1">
-                        <label htmlFor={`sub-dom-${master.id}`} className="block text-[11px] font-medium text-slate-700">
+                        <label htmlFor={`sub-dom-${master.id}`} className="block text-[11px] font-medium text-slate-700 dark:text-slate-300">
                           Domínio (opcional)
                         </label>
                         <input
@@ -2971,11 +3068,11 @@ export function AdminStudioSuite({
                           value={subDomain}
                           onChange={(e) => setSubDomain(e.target.value)}
                           placeholder="app.cliente.com.br"
-                          className="w-full px-2.5 py-1.5 text-xs font-mono bg-white border border-slate-300 rounded-md"
+                          className="w-full px-2.5 py-1.5 text-xs font-mono bg-white border border-slate-300 rounded-md dark:bg-slate-900 dark:border-slate-600"
                         />
                       </div>
                       <div className="space-y-1">
-                        <label htmlFor={`sub-days-${master.id}`} className="block text-[11px] font-medium text-slate-700">
+                        <label htmlFor={`sub-days-${master.id}`} className="block text-[11px] font-medium text-slate-700 dark:text-slate-300">
                           Validade (dias)
                         </label>
                         <input
@@ -2985,7 +3082,7 @@ export function AdminStudioSuite({
                           max={730}
                           value={subValidityDays}
                           onChange={(e) => setSubValidityDays(e.target.value)}
-                          className="w-full px-2.5 py-1.5 text-xs font-mono bg-white border border-slate-300 rounded-md"
+                          className="w-full px-2.5 py-1.5 text-xs font-mono bg-white border border-slate-300 rounded-md dark:bg-slate-900 dark:border-slate-600"
                         />
                       </div>
                       <button
@@ -3000,14 +3097,14 @@ export function AdminStudioSuite({
 
                   {/* Sub-Licenses Table */}
                   {master.subLicenses.length === 0 ? (
-                    <p className="text-xs text-slate-500 py-2">
+                    <p className="text-xs text-slate-500 py-2 dark:text-slate-400">
                       Nenhuma sub-licença emitida ainda para este afiliado.
                     </p>
                   ) : (
-                    <div className="overflow-x-auto border border-slate-200 rounded-lg">
+                    <div className="overflow-x-auto border border-slate-200 rounded-lg dark:border-slate-700/80">
                       <table className="w-full text-left border-collapse text-xs">
                         <thead>
-                          <tr className="bg-slate-50 border-b border-slate-200 text-slate-500">
+                          <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 dark:bg-slate-950/60 dark:border-slate-700/80 dark:text-slate-400">
                             <th className="py-2 px-3 font-medium">Cliente</th>
                             <th className="py-2 px-3 font-medium">Sub-Licença</th>
                             <th className="py-2 px-3 font-medium">Plano</th>
@@ -3017,20 +3114,20 @@ export function AdminStudioSuite({
                             <th className="py-2 px-3 text-right font-medium">Ações</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-slate-100">
+                        <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                           {master.subLicenses.map((sub) => (
-                            <tr key={sub.id} className="hover:bg-slate-50/50">
+                            <tr key={sub.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/60">
                               <td className="py-2.5 px-3">
-                                <p className="font-semibold text-slate-900">
+                                <p className="font-semibold text-slate-900 dark:text-slate-100">
                                   {sub.clientCompanyName}
                                 </p>
-                                <p className="text-[11px] text-slate-500">
+                                <p className="text-[11px] text-slate-500 dark:text-slate-400">
                                   {sub.clientEmail}
                                   {sub.assignedDomain ? ` · ${sub.assignedDomain}` : ''}
                                 </p>
                               </td>
                               <td className="py-2.5 px-3">
-                                <div className="flex items-center gap-1.5 font-mono text-[11px] text-slate-800">
+                                <div className="flex items-center gap-1.5 font-mono text-[11px] text-slate-800 dark:text-slate-200">
                                   <span>{sub.licenseKey}</span>
                                   <button
                                     type="button"
@@ -3039,33 +3136,33 @@ export function AdminStudioSuite({
                                     className="text-slate-400 hover:text-emerald-700 cursor-pointer"
                                   >
                                     {copiedId === `sub-${sub.id}` ? (
-                                      <Check className="w-3 h-3 text-emerald-700" />
+                                      <Check className="w-3 h-3 text-emerald-700 dark:text-emerald-400" />
                                     ) : (
                                       <Copy className="w-3 h-3" />
                                     )}
                                   </button>
                                 </div>
                               </td>
-                              <td className="py-2.5 px-3 font-medium text-slate-700">
+                              <td className="py-2.5 px-3 font-medium text-slate-700 dark:text-slate-300">
                                 {PLAN_SPECS[sub.planId].name}
                               </td>
                               <td className="py-2.5 px-3">
                                 <span
                                   className={`px-2 py-0.5 rounded text-[10px] font-semibold ${
                                     sub.status === 'ativa'
-                                      ? 'bg-emerald-100 text-emerald-800'
+                                      ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300'
                                       : sub.status === 'pausada'
-                                        ? 'bg-amber-100 text-amber-800'
-                                        : 'bg-red-100 text-red-800'
+                                        ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/65 dark:text-amber-300'
+                                        : 'bg-red-100 text-red-800 dark:bg-red-950/65 dark:text-red-300'
                                   }`}
                                 >
                                   {sub.status}
                                 </span>
                               </td>
-                              <td className="py-2.5 px-3 text-[11px] font-mono text-slate-600">
+                              <td className="py-2.5 px-3 text-[11px] font-mono text-slate-600 dark:text-slate-300">
                                 {sub.activeSessions} WA · {sub.messagesUsedMonth.toLocaleString('pt-BR')} msgs
                               </td>
-                              <td className="py-2.5 px-3 text-slate-600 whitespace-nowrap">
+                              <td className="py-2.5 px-3 text-slate-600 whitespace-nowrap dark:text-slate-300">
                                 {formatDateBR(sub.expiresAt)}
                               </td>
                               <td className="py-2.5 px-3 text-right whitespace-nowrap">
@@ -3077,7 +3174,7 @@ export function AdminStudioSuite({
                                         status: sub.status === 'ativa' ? 'pausada' : 'ativa',
                                       })
                                     }
-                                    className="px-2 py-1 text-[11px] font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded cursor-pointer"
+                                    className="px-2 py-1 text-[11px] font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded cursor-pointer dark:text-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700"
                                   >
                                     {sub.status === 'ativa' ? 'Pausar' : 'Ativar'}
                                   </button>
@@ -3089,18 +3186,42 @@ export function AdminStudioSuite({
                                         status: 'ativa',
                                       })
                                     }
-                                    className="px-2 py-1 text-[11px] font-medium text-emerald-800 bg-emerald-50 hover:bg-emerald-100 rounded cursor-pointer"
+                                    className="px-2 py-1 text-[11px] font-medium text-emerald-800 bg-emerald-50 hover:bg-emerald-100 rounded cursor-pointer dark:text-emerald-300 dark:bg-emerald-950/50 dark:hover:bg-emerald-900/60"
                                   >
                                     +30d
                                   </button>
-                                  <button
-                                    type="button"
-                                    aria-label={`Remover sub-licença ${sub.clientCompanyName}`}
-                                    onClick={() => void onDeleteSubLicense(sub.id)}
-                                    className="p-1 text-slate-400 hover:text-red-600 rounded cursor-pointer"
-                                  >
-                                    <Trash2 className="w-3.5 h-3.5" />
-                                  </button>
+                                  {confirmActionKey === `del-sub-${sub.id}` ? (
+                                    <div className="inline-flex items-center gap-1">
+                                      <button
+                                        type="button"
+                                        onClick={() => setConfirmActionKey(null)}
+                                        className="px-1.5 py-0.5 text-[10px] font-medium bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 rounded cursor-pointer"
+                                      >
+                                        Não
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setConfirmActionKey(null);
+                                          void onDeleteSubLicense(sub.id)
+                                            .then(() => notify(`Sub-licença de ${sub.clientCompanyName} removida.`))
+                                            .catch((err) => notifyError(err, 'Falha ao remover sub-licença.'));
+                                        }}
+                                        className="px-1.5 py-0.5 text-[10px] font-semibold text-white bg-red-600 hover:bg-red-700 rounded cursor-pointer"
+                                      >
+                                        Remover
+                                      </button>
+                                    </div>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      aria-label={`Remover sub-licença ${sub.clientCompanyName}`}
+                                      onClick={() => setConfirmActionKey(`del-sub-${sub.id}`)}
+                                      className="p-1 text-slate-400 hover:text-red-600 rounded cursor-pointer"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  )}
                                 </div>
                               </td>
                             </tr>

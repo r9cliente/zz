@@ -361,11 +361,34 @@ export async function updateTenantLicenseApi(
 
 export async function deleteTenantApi(
   tenantId: string,
-): Promise<{ deleted: boolean; state: AppStateResponse }> {
+): Promise<{ deleted: boolean; companyName?: string; state: AppStateResponse }> {
   const res = await authFetch(`/api/tenants/${encodeURIComponent(tenantId)}`, {
     method: 'DELETE',
   });
-  return parseJson<{ deleted: boolean; state: AppStateResponse }>(res);
+  return parseJson<{ deleted: boolean; companyName?: string; state: AppStateResponse }>(res);
+}
+
+export async function bulkUpdateSelectedTenantsLicenseApi(payload: {
+  action: 'renew_30' | 'renew_90' | 'reactivate' | 'suspend' | 'ensure_serial';
+  tenantIds: string[];
+  force?: boolean;
+}): Promise<{
+  appliedCount: number;
+  skippedIds: string[];
+  skippedReasons: string[];
+  state: AppStateResponse;
+}> {
+  const res = await authFetch('/api/admin/tenants/bulk-license', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson<{
+    appliedCount: number;
+    skippedIds: string[];
+    skippedReasons: string[];
+    state: AppStateResponse;
+  }>(res);
 }
 
 export async function validateLicenseKeyApi(

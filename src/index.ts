@@ -56,6 +56,13 @@ import {
   executeBulkLicenseTool,
   generateCryptographicSecret,
 } from './server/adminToolsService.js';
+import { validateSelectedTenantBulkInput } from './shared/adminTools.js';
+import {
+  sanitizeAttachmentFilename,
+  validateBillingAmountBRL,
+  validateBillingCycleDays,
+  validatePartnerPatchInput,
+} from './shared/adminSubpanelHardening.js';
 import {
   collectGlobalTelemetrySnapshot,
   globalHttpTelemetryTracker,
@@ -391,6 +398,7 @@ import {
 import {
   buildFallbackCopilotResult,
   sanitizeLeadTags,
+  validateCopilotRequestInput,
 } from './shared/inbox.js';
 import {
   isLeadLost,
@@ -1034,6 +1042,10 @@ export async function createApp() {
   }
 
   app.get('/api/crm/team-metrics', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'team_metrics', 60, 60_000)) {
+      res.status(429).json({ error: 'Muitas consultas de métricas seguidas. Aguarde alguns segundos.' });
+      return;
+    }
     const cfg = getTenantPlatformConfig(store.activeTenantId);
     const thresholds = getSlaThresholds(cfg.followUp);
     const metrics = computeTeamOpsMetrics(
@@ -1467,6 +1479,10 @@ export async function createApp() {
   });
 
   app.post('/api/leads/:id/messages', async (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'lead_message', 60, 60_000)) {
+      res.status(429).json({ error: 'Muitas mensagens enviadas em sequência. Aguarde alguns segundos.' });
+      return;
+    }
     const lead = store.leads.find((l) => l.id === req.params.id);
     if (!lead) {
       res.status(404).json({ error: 'Lead não encontrado.' });
@@ -1792,18 +1808,22 @@ export async function createApp() {
   });
 
   app.post('/api/leads/:id/copilot', async (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'lead_copilot', 30, 60_000)) {
+      res.status(429).json({ error: 'Muitas consultas ao Copiloto IA em sequência. Aguarde alguns segundos.' });
+      return;
+    }
     const lead = store.leads.find((l) => l.id === req.params.id);
     if (!lead) {
       res.status(404).json({ error: 'Lead não encontrado.' });
       return;
     }
 
-    const body = (req.body ?? {}) as Record<string, unknown>;
-    const mode =
-      body.mode === 'summarize' || body.mode === 'improve_draft'
-        ? body.mode
-        : 'suggest_reply';
-    const draft = typeof body.draft === 'string' ? body.draft.trim().slice(0, 1200) : '';
+    const copilotValidation = validateCopilotRequestInput((req.body ?? {}) as Record<string, unknown>);
+    if (!copilotValidation.ok) {
+      res.status(400).json({ error: copilotValidation.error });
+      return;
+    }
+    const { mode, draft } = copilotValidation.value;
 
     const niche = getActiveNiche();
     const categoryLabel =
@@ -3119,6 +3139,10 @@ export async function createApp() {
   });
 
   app.put('/api/whatsapp/bot-mode', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'bot_mode_update', 20, 60_000)) {
+      res.status(429).json({ error: 'Muitas alterações de modo do bot em sequência. Aguarde alguns segundos.' });
+      return;
+    }
     const body = (req.body ?? {}) as Record<string, unknown>;
     if (!isValidWhatsAppConnectionMode(body.mode)) {
       res.status(400).json({ error: 'Selecione um modo válido: próprio número ou número exclusivo do bot.' });
@@ -3172,6 +3196,10 @@ export async function createApp() {
   });
 
   app.delete('/api/whatsapp/bot-mode/instructions/:index', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'bot_cmd_delete', 30, 60_000)) {
+      res.status(429).json({ error: 'Muitas remoções de instrução em sequência. Aguarde alguns segundos.' });
+      return;
+    }
     const rawIdx = Array.isArray(req.params.index) ? req.params.index[0] : req.params.index;
     const index = Number(rawIdx);
     if (!Number.isInteger(index) || index < 0) {
@@ -3966,6 +3994,10 @@ export async function createApp() {
   });
 
   app.post('/api/tenants/:id/activate', requireSuperAdmin, (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'admin_tenants_write', 30, 60_000)) {
+      res.status(429).json({ error: 'Muitas alternâncias de tenant em sequência. Aguarde um instante.' });
+      return;
+    }
     const tenantId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
     const tenant = activateTenantWorkspace(tenantId ?? '');
     if (!tenant) {
@@ -3979,7 +4011,75 @@ export async function createApp() {
     });
   });
 
+  app.post('/api/admin/tenants/bulk-license', requireSuperAdmin, (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'admin_tenants_bulk', 15, 60_000)) {
+      res.status(429).json({ error: 'Muitas ações em lote de licenças. Aguarde um minuto.' });
+      return;
+    }
+    const check = validateSelectedTenantBulkInput(req.body);
+    if (!check.valid) {
+      res.status(400).json({ error: check.error });
+      return;
+    }
+    const { action, tenantIds, force } = check.input;
+    let appliedCount = 0;
+    const skippedIds: string[] = [];
+    const skippedReasons: string[] = [];
+
+    for (const id of tenantIds) {
+      const tenant = store.tenants.find((t) => t.id === id);
+      if (!tenant) {
+        skippedIds.push(id);
+        skippedReasons.push(`Tenant ${id} não encontrado.`);
+        continue;
+      }
+      if (action === 'suspend' && id === store.activeTenantId && !force) {
+        skippedIds.push(id);
+        skippedReasons.push(`${tenant.companyName} está em uso no painel atual.`);
+        continue;
+      }
+      if (action === 'renew_30' || action === 'renew_90') {
+        const renewDays = action === 'renew_90' ? 90 : 30;
+        const nextStatus: LicenseStatus = tenant.planId === 'trial' ? 'trial' : 'ativa';
+        if (updateTenantLicense(id, { renewDays, status: nextStatus })) {
+          appliedCount += 1;
+        }
+      } else if (action === 'reactivate') {
+        const nextStatus: LicenseStatus = tenant.planId === 'trial' ? 'trial' : 'ativa';
+        if (updateTenantLicense(id, { status: nextStatus })) {
+          appliedCount += 1;
+        }
+      } else if (action === 'suspend') {
+        if (updateTenantLicense(id, { status: 'suspensa' })) {
+          appliedCount += 1;
+        }
+      } else if (action === 'ensure_serial') {
+        const serial = resolveTenantInstallSerial(tenant);
+        if (tenant.installSerial !== serial) {
+          tenant.installSerial = serial;
+          appliedCount += 1;
+        }
+      }
+    }
+
+    if (action === 'ensure_serial' && appliedCount > 0) {
+      persistTenantsState();
+      notifyStoreChanged();
+    }
+
+    res.json({
+      appliedCount,
+      skippedIds,
+      skippedReasons,
+      state: buildStatePayload({ isSuperAdmin: true }),
+    });
+  });
+
   app.patch('/api/tenants/:id/license', requireSuperAdmin, (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'admin_tenants_write', 40, 60_000)) {
+      res.status(429).json({ error: 'Muitas alterações de licença seguidas. Aguarde alguns segundos.' });
+      return;
+    }
     const tenantId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
     const body = req.body as Record<string, unknown>;
     const validPlans: PlanId[] = ['trial', 'starter', 'pro', 'enterprise'];
@@ -4024,6 +4124,10 @@ export async function createApp() {
   });
 
   app.delete('/api/tenants/:id', requireSuperAdmin, (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'admin_tenants_delete', 15, 60_000)) {
+      res.status(429).json({ error: 'Muitas exclusões de tenant seguidas. Aguarde um minuto.' });
+      return;
+    }
     const tenantId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
     if (store.tenants.length <= 1) {
       res.status(400).json({ error: 'É necessário manter ao menos um tenant ativo na plataforma.' });
@@ -4051,7 +4155,11 @@ export async function createApp() {
       persistTenantsState();
       notifyStoreChanged();
     }
-    res.json({ deleted: true, state: buildStatePayload({ isSuperAdmin: true }) });
+    res.json({
+      deleted: true,
+      companyName: removed.companyName,
+      state: buildStatePayload({ isSuperAdmin: true }),
+    });
   });
 
   function buildTenantStandaloneSnapshot(
@@ -4427,6 +4535,10 @@ export async function createApp() {
   });
 
   app.put('/api/admin/env', requireSuperAdmin, (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'admin_env_write', 25, 60_000)) {
+      res.status(429).json({ error: 'Muitas alterações no .env em sequência. Aguarde um minuto.' });
+      return;
+    }
     const body = req.body as Record<string, unknown>;
     const result = updateSuperAdminEnvVars({
       updates:
@@ -4451,6 +4563,10 @@ export async function createApp() {
   });
 
   app.delete('/api/admin/env/:key', requireSuperAdmin, (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'admin_env_write', 25, 60_000)) {
+      res.status(429).json({ error: 'Muitas remoções no .env em sequência. Aguarde um minuto.' });
+      return;
+    }
     const rawKey = Array.isArray(req.params.key) ? req.params.key[0] : req.params.key;
     const result = deleteSuperAdminEnvVar(rawKey ?? '');
     if (!result.ok) {
@@ -4487,6 +4603,10 @@ export async function createApp() {
   });
 
   app.post('/api/admin/billing/checkout', requireSuperAdmin, async (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'admin_billing_checkout', 20, 60_000)) {
+      res.status(429).json({ error: 'Muitas sessões de checkout solicitadas. Aguarde um minuto.' });
+      return;
+    }
     const body = req.body as Record<string, unknown>;
     const gateway = body.gateway === 'mercadopago' ? 'mercadopago' : 'stripe';
     const tenantId = typeof body.tenantId === 'string' ? body.tenantId.trim() : '';
@@ -4519,6 +4639,10 @@ export async function createApp() {
   });
 
   app.post('/api/admin/billing/transactions', requireSuperAdmin, (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'admin_billing_tx', 30, 60_000)) {
+      res.status(429).json({ error: 'Muitos registros de cobrança em sequência. Aguarde um minuto.' });
+      return;
+    }
     const body = req.body as Record<string, unknown>;
     const tenantId = typeof body.tenantId === 'string' ? body.tenantId.trim() : '';
     const validPlans: PlanId[] = ['trial', 'starter', 'pro', 'enterprise'];
@@ -4531,9 +4655,17 @@ export async function createApp() {
     const status = validStatuses.includes(body.status as TransactionStatus)
       ? (body.status as TransactionStatus)
       : 'pago';
-    const grossAmountBRL = Number(body.grossAmountBRL ?? PLAN_SPECS[planId].monthlyPriceBRL);
-    if (!Number.isFinite(grossAmountBRL) || grossAmountBRL < 0 || grossAmountBRL > 1_000_000) {
-      res.status(400).json({ error: 'Informe um valor bruto válido em R$.' });
+    const amountCheck = validateBillingAmountBRL(
+      body.grossAmountBRL ?? PLAN_SPECS[planId].monthlyPriceBRL,
+      status,
+    );
+    if (!amountCheck.valid) {
+      res.status(400).json({ error: amountCheck.error });
+      return;
+    }
+    const cycleCheck = validateBillingCycleDays(body.billingCycleDays);
+    if (!cycleCheck.valid) {
+      res.status(400).json({ error: cycleCheck.error });
       return;
     }
 
@@ -4541,12 +4673,11 @@ export async function createApp() {
       tenantId,
       planId,
       gateway,
-      grossAmountBRL,
+      grossAmountBRL: amountCheck.amount,
       status,
       partnerId: typeof body.partnerId === 'string' ? body.partnerId.trim() : undefined,
       partnerCode: typeof body.partnerCode === 'string' ? body.partnerCode.trim() : undefined,
-      billingCycleDays:
-        typeof body.billingCycleDays === 'number' ? body.billingCycleDays : 30,
+      billingCycleDays: cycleCheck.days,
       externalRef: typeof body.externalRef === 'string' ? body.externalRef.trim() : undefined,
       note: typeof body.note === 'string' ? body.note.trim() : undefined,
       renewLicense: body.renewLicense !== false,
@@ -4564,6 +4695,10 @@ export async function createApp() {
   });
 
   app.post('/api/admin/partners', requireSuperAdmin, (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'admin_partners_mut', 30, 60_000)) {
+      res.status(429).json({ error: 'Muitas alterações de parceiros em sequência. Aguarde um minuto.' });
+      return;
+    }
     const body = req.body as Record<string, unknown>;
     const check = validateNewPartnerInput({
       name: body.name,
@@ -4585,20 +4720,17 @@ export async function createApp() {
   });
 
   app.patch('/api/admin/partners/:id', requireSuperAdmin, (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'admin_partners_mut', 30, 60_000)) {
+      res.status(429).json({ error: 'Muitas alterações de parceiros em sequência. Aguarde um minuto.' });
+      return;
+    }
     const partnerId = (Array.isArray(req.params.id) ? req.params.id[0] : req.params.id) ?? '';
-    const body = req.body as Record<string, unknown>;
-    const status =
-      body.status === 'ativo' || body.status === 'pausado'
-        ? (body.status as PartnerStatus)
-        : undefined;
-    const updated = updatePartnerAffiliate(partnerId, {
-      name: typeof body.name === 'string' ? body.name : undefined,
-      email: typeof body.email === 'string' ? body.email : undefined,
-      commissionRatePercent:
-        typeof body.commissionRatePercent === 'number' ? body.commissionRatePercent : undefined,
-      pixKey: typeof body.pixKey === 'string' ? body.pixKey : undefined,
-      status,
-    });
+    const check = validatePartnerPatchInput((req.body ?? {}) as Record<string, unknown>);
+    if (!check.valid) {
+      res.status(400).json({ error: check.error });
+      return;
+    }
+    const updated = updatePartnerAffiliate(partnerId, check.data);
     if (!updated) {
       res.status(404).json({ error: 'Parceiro não encontrado.' });
       return;
@@ -4607,6 +4739,10 @@ export async function createApp() {
   });
 
   app.delete('/api/admin/partners/:id', requireSuperAdmin, (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'admin_partners_mut', 20, 60_000)) {
+      res.status(429).json({ error: 'Muitas remoções em sequência. Aguarde um minuto.' });
+      return;
+    }
     const partnerId = (Array.isArray(req.params.id) ? req.params.id[0] : req.params.id) ?? '';
     const deleted = deletePartnerAffiliate(partnerId);
     if (!deleted) {
@@ -6723,6 +6859,10 @@ export async function createApp() {
   });
 
   app.post('/api/admin/production/backup', requireSuperAdmin, (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'admin_production_backup', 10, 60_000)) {
+      res.status(429).json({ error: 'Muitos backups gerados em sequência. Aguarde um minuto.' });
+      return;
+    }
     const actor = req.authUser?.email || 'superadmin';
     try {
       const result = createSanitizedProductionBackup(actor);
@@ -6744,13 +6884,18 @@ export async function createApp() {
         res.status(404).json({ error: 'Arquivo de backup não encontrado.' });
         return;
       }
+      const safeName = sanitizeAttachmentFilename(path.basename(resolved), 'backup.json');
       res.setHeader('Content-Type', 'application/json; charset=utf-8');
-      res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+      res.setHeader('Content-Disposition', `attachment; filename="${safeName}"`);
       res.sendFile(resolved);
     },
   );
 
   app.post('/api/admin/production/reset-defaults', requireSuperAdmin, (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'admin_production_reset', 6, 60_000)) {
+      res.status(429).json({ error: 'Muitas restaurações em sequência. Aguarde um minuto.' });
+      return;
+    }
     const actor = req.authUser?.email || 'superadmin';
     const snapshot = resetProductionControlDefaults(actor);
     res.json(snapshot);
@@ -6771,6 +6916,10 @@ export async function createApp() {
   });
 
   app.post('/api/admin/tools/bulk-licenses', requireSuperAdmin, (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'admin_tools_bulk', 15, 60_000)) {
+      res.status(429).json({ error: 'Muitas execuções em lote. Aguarde um minuto.' });
+      return;
+    }
     const result = executeBulkLicenseTool(req.body);
     if (!result.ok) {
       res.status(400).json({ error: result.error });
@@ -6792,6 +6941,10 @@ export async function createApp() {
   });
 
   app.post('/api/admin/tools/cleanup', requireSuperAdmin, async (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'admin_tools_cleanup', 10, 60_000)) {
+      res.status(429).json({ error: 'Muitas operações de limpeza em sequência. Aguarde um minuto.' });
+      return;
+    }
     const result = executeAdminCleanupTool(req.body);
     if (!result.ok) {
       res.status(400).json({ error: result.error });
@@ -6821,7 +6974,11 @@ export async function createApp() {
     }
   });
 
-  app.post('/api/admin/telemetry/reset-http', requireSuperAdmin, async (_req: Request, res: Response) => {
+  app.post('/api/admin/telemetry/reset-http', requireSuperAdmin, async (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'admin_telemetry_reset', 10, 60_000)) {
+      res.status(429).json({ error: 'Muitas reinicializações de contadores. Aguarde um minuto.' });
+      return;
+    }
     globalHttpTelemetryTracker.reset();
     const snapshot = await collectGlobalTelemetrySnapshot({ liveInstabox: false });
     res.json(snapshot);
@@ -6888,6 +7045,10 @@ export async function createApp() {
   });
 
   app.post('/api/admin/automations-alerts/channels/:id/test', requireSuperAdmin, async (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'admin_alerts_test', 15, 60_000)) {
+      res.status(429).json({ error: 'Muitos testes de canal em sequência. Aguarde um minuto.' });
+      return;
+    }
     try {
       const result = await testAlertChannel(String(req.params.id || ''));
       res.json({ ...result, state: getAutomationAlertsHubState() });
@@ -6912,6 +7073,10 @@ export async function createApp() {
   });
 
   app.post('/api/admin/automations-alerts/evaluate', requireSuperAdmin, async (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'admin_alerts_evaluate', 12, 60_000)) {
+      res.status(429).json({ error: 'Muitas avaliações manuais em sequência. Aguarde um minuto.' });
+      return;
+    }
     try {
       const body = (req.body ?? {}) as Record<string, unknown>;
       const result = await evaluateAndDispatchActiveAlerts({ dryRun: body.dryRun === true });

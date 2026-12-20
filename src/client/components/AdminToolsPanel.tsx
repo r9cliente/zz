@@ -44,11 +44,18 @@ import {
   type PlanId,
   type TenantRecord,
 } from '../../shared/tenants';
+import { safeCopyToClipboard } from '../utils/clipboard';
 
 interface AdminToolsPanelProps {
   tenants: TenantRecord[];
   onDataChanged?: () => Promise<void> | void;
 }
+
+const CLEANUP_CONFIRM_LABELS: Record<Exclude<AdminCleanupAction, 'flush_stores'>, string> = {
+  prune_backups: 'Podar backups antigos (mantendo apenas os 5 mais recentes)',
+  trim_tenant_logs: 'Limpar logs antigos de webhooks e PIX (mantendo os 25 mais recentes por tenant)',
+  clear_read_notifications: 'Remover permanentemente todas as notificações já lidas',
+};
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -61,6 +68,12 @@ export function AdminToolsPanel({ tenants, onDataChanged }: AdminToolsPanelProps
   const [loadingDiag, setLoadingDiag] = useState(true);
   const [banner, setBanner] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const [busyKey, setBusyKey] = useState<string | null>(null);
+
+  // Explicit inline confirmation states for destructive actions
+  const [confirmCleanupAction, setConfirmCleanupAction] = useState<
+    Exclude<AdminCleanupAction, 'flush_stores'> | null
+  >(null);
+  const [confirmBulkApply, setConfirmBulkApply] = useState(false);
 
   // Bulk license operation state
   const [bulkAction, setBulkAction] = useState<BulkLicenseAction>('reconcile_expired');
@@ -113,12 +126,13 @@ export function AdminToolsPanel({ tenants, onDataChanged }: AdminToolsPanelProps
   async function handleRunBulkLicenses(dryRun: boolean) {
     setBusyKey(dryRun ? 'bulk-preview' : 'bulk-apply');
     setBanner(null);
+    if (!dryRun) setConfirmBulkApply(false);
     try {
       const res = await runBulkLicenseToolApi({
         action: bulkAction,
         filterStatus,
         filterPlan,
-        daysToAdd: Number(daysToAdd) || 30,
+        daysToAdd: Math.min(365, Math.max(1, Math.round(Number(daysToAdd) || 30))),
         dryRun,
       });
       setBulkPreview(res.plan);
@@ -169,6 +183,7 @@ export function AdminToolsPanel({ tenants, onDataChanged }: AdminToolsPanelProps
 
   async function handleCleanup(action: AdminCleanupAction) {
     setBusyKey(`cleanup:${action}`);
+    setConfirmCleanupAction(null);
     setBanner(null);
     try {
       const res = await runAdminCleanupToolApi({
@@ -240,21 +255,21 @@ export function AdminToolsPanel({ tenants, onDataChanged }: AdminToolsPanelProps
 
   async function handleCopySecret() {
     if (!generatedSecret) return;
-    try {
-      await navigator.clipboard.writeText(generatedSecret.secret);
-      setCopiedSecret(true);
-      setTimeout(() => setCopiedSecret(false), 2000);
-    } catch {
+    const ok = await safeCopyToClipboard(generatedSecret.secret);
+    if (!ok) {
       setBanner({ type: 'error', message: 'Não foi possível copiar para a área de transferência.' });
+      return;
     }
+    setCopiedSecret(true);
+    window.setTimeout(() => setCopiedSecret(false), 2000);
   }
 
   return (
     <div className="space-y-6">
       {/* Header Banner */}
-      <section className="rounded-2xl bg-slate-900 text-white p-6 border border-slate-800 flex flex-wrap items-start justify-between gap-4">
+      <section className="rounded-2xl bg-slate-900 dark:bg-slate-950 text-white p-6 border border-slate-800 flex flex-wrap items-start justify-between gap-4">
         <div className="space-y-1.5 max-w-2xl">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
               <Wrench className="w-3.5 h-3.5" />
               Caixa de Ferramentas do Super Admin
@@ -278,7 +293,7 @@ export function AdminToolsPanel({ tenants, onDataChanged }: AdminToolsPanelProps
             )}
           </div>
           <h2 className="text-xl font-bold tracking-tight">
-            Ferramentas Administrativas & Manutenção Operacional
+            Ferramentas Administrativas &amp; Manutenção Operacional
           </h2>
           <p className="text-xs text-slate-300 leading-relaxed">
             Execute diagnósticos completos do servidor, operações em lote nas licenças de tenants com
@@ -300,18 +315,18 @@ export function AdminToolsPanel({ tenants, onDataChanged }: AdminToolsPanelProps
 
       {banner && (
         <div
-          role="status"
+          role={banner.type === 'error' ? 'alert' : 'status'}
           className={`rounded-xl border px-4 py-3 text-xs flex items-center justify-between gap-3 ${
             banner.type === 'success'
-              ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
-              : 'bg-red-50 border-red-200 text-red-900'
+              ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200'
+              : 'bg-red-50 dark:bg-red-950/50 border-red-200 dark:border-red-800 text-red-900 dark:text-red-200'
           }`}
         >
           <div className="flex items-center gap-2">
             {banner.type === 'success' ? (
-              <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
+              <CheckCircle2 className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0" />
             ) : (
-              <ShieldAlert className="w-4 h-4 text-red-700 shrink-0" />
+              <ShieldAlert className="w-4 h-4 text-red-700 dark:text-red-400 shrink-0" />
             )}
             <span>{banner.message}</span>
           </div>
@@ -326,26 +341,28 @@ export function AdminToolsPanel({ tenants, onDataChanged }: AdminToolsPanelProps
       )}
 
       {/* 1. System Health & Storage Doctor */}
-      <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
+      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 rounded-xl p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-700/80 pb-3">
           <div>
-            <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-              <Activity className="w-4 h-4 text-emerald-700" />
+            <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+              <Activity className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
               1. Diagnóstico de Saúde dos Subsistemas
             </h3>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-slate-500 dark:text-slate-400">
               Verificação instantânea de servidor, IA, WhatsApp, nó de licenças, VPS, consistência de licenças e disco.
             </p>
           </div>
           {diagnostics && (
-            <span className="text-[11px] font-mono text-slate-500">
+            <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
               Checado em {new Date(diagnostics.checkedAt).toLocaleTimeString('pt-BR')}
             </span>
           )}
         </div>
 
         {loadingDiag && !diagnostics ? (
-          <p className="text-xs text-slate-500 py-4 text-center">Coletando diagnóstico do servidor...</p>
+          <p className="text-xs text-slate-500 dark:text-slate-400 py-4 text-center">
+            Coletando diagnóstico do servidor...
+          </p>
         ) : diagnostics ? (
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
             {diagnostics.checks.map((item) => (
@@ -353,24 +370,28 @@ export function AdminToolsPanel({ tenants, onDataChanged }: AdminToolsPanelProps
                 key={item.id}
                 className={`rounded-xl border p-3.5 space-y-1 ${
                   item.status === 'ok'
-                    ? 'bg-slate-50/60 border-slate-200'
+                    ? 'bg-slate-50/60 dark:bg-slate-950/50 border-slate-200 dark:border-slate-700/80'
                     : item.status === 'warning'
-                      ? 'bg-amber-50/50 border-amber-200'
-                      : 'bg-red-50/60 border-red-200'
+                      ? 'bg-amber-50/50 dark:bg-amber-950/35 border-amber-200 dark:border-amber-800/80'
+                      : 'bg-red-50/60 dark:bg-red-950/40 border-red-200 dark:border-red-800/80'
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] font-bold text-slate-700">{item.subsystem}</span>
+                  <span className="text-[11px] font-bold text-slate-700 dark:text-slate-300">
+                    {item.subsystem}
+                  </span>
                   {item.status === 'ok' ? (
-                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
                   ) : item.status === 'warning' ? (
-                    <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                    <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
                   ) : (
-                    <ShieldAlert className="w-4 h-4 text-red-600 shrink-0" />
+                    <ShieldAlert className="w-4 h-4 text-red-600 dark:text-red-400 shrink-0" />
                   )}
                 </div>
-                <p className="text-xs font-bold text-slate-900">{item.summary}</p>
-                <p className="text-[11px] text-slate-600 leading-relaxed">{item.detail}</p>
+                <p className="text-xs font-bold text-slate-900 dark:text-slate-100">{item.summary}</p>
+                <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
+                  {item.detail}
+                </p>
               </div>
             ))}
           </div>
@@ -379,20 +400,23 @@ export function AdminToolsPanel({ tenants, onDataChanged }: AdminToolsPanelProps
 
       {/* 2. Bulk License Operations + 3. Data Export Center */}
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
-        <section className="xl:col-span-2 bg-white border border-slate-200 rounded-xl p-5 space-y-4">
-          <div className="border-b border-slate-200 pb-3">
-            <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-              <Layers className="w-4 h-4 text-emerald-700" />
+        <section className="xl:col-span-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 rounded-xl p-5 space-y-4">
+          <div className="border-b border-slate-200 dark:border-slate-700/80 pb-3">
+            <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+              <Layers className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
               2. Operações em Lote nas Licenças de Tenants
             </h3>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-slate-500 dark:text-slate-400">
               Simule primeiro em modo prévia (dry-run) para conferir os tenants afetados antes de gravar.
             </p>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             <div className="space-y-1 sm:col-span-2">
-              <label htmlFor="tool-bulk-action" className="block text-xs font-semibold text-slate-700">
+              <label
+                htmlFor="tool-bulk-action"
+                className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
+              >
                 Ação em lote
               </label>
               <select
@@ -401,8 +425,9 @@ export function AdminToolsPanel({ tenants, onDataChanged }: AdminToolsPanelProps
                 onChange={(e) => {
                   setBulkAction(e.target.value as BulkLicenseAction);
                   setBulkPreview(null);
+                  setConfirmBulkApply(false);
                 }}
-                className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white text-slate-900"
+                className="w-full px-3 py-2 text-xs border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
               >
                 <option value="reconcile_expired">Conciliar licenças vencidas automaticamente</option>
                 <option value="extend_days">Estender prazo de validade (+dias)</option>
@@ -412,7 +437,10 @@ export function AdminToolsPanel({ tenants, onDataChanged }: AdminToolsPanelProps
             </div>
 
             <div className="space-y-1">
-              <label htmlFor="tool-bulk-status" className="block text-xs font-semibold text-slate-700">
+              <label
+                htmlFor="tool-bulk-status"
+                className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
+              >
                 Filtrar por status
               </label>
               <select
@@ -421,8 +449,9 @@ export function AdminToolsPanel({ tenants, onDataChanged }: AdminToolsPanelProps
                 onChange={(e) => {
                   setFilterStatus(e.target.value as LicenseStatus | 'all');
                   setBulkPreview(null);
+                  setConfirmBulkApply(false);
                 }}
-                className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white text-slate-900"
+                className="w-full px-3 py-2 text-xs border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
               >
                 <option value="all">Todos os status</option>
                 <option value="ativa">Ativa</option>
@@ -434,7 +463,10 @@ export function AdminToolsPanel({ tenants, onDataChanged }: AdminToolsPanelProps
             </div>
 
             <div className="space-y-1">
-              <label htmlFor="tool-bulk-plan" className="block text-xs font-semibold text-slate-700">
+              <label
+                htmlFor="tool-bulk-plan"
+                className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
+              >
                 Filtrar por plano
               </label>
               <select
@@ -443,8 +475,9 @@ export function AdminToolsPanel({ tenants, onDataChanged }: AdminToolsPanelProps
                 onChange={(e) => {
                   setFilterPlan(e.target.value as PlanId | 'all');
                   setBulkPreview(null);
+                  setConfirmBulkApply(false);
                 }}
-                className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white text-slate-900"
+                className="w-full px-3 py-2 text-xs border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
               >
                 <option value="all">Todos os planos</option>
                 <option value="trial">Trial</option>
@@ -457,7 +490,10 @@ export function AdminToolsPanel({ tenants, onDataChanged }: AdminToolsPanelProps
 
           {(bulkAction === 'extend_days' || bulkAction === 'reactivate_grace') && (
             <div className="flex flex-wrap items-center gap-3">
-              <label htmlFor="tool-bulk-days" className="text-xs font-semibold text-slate-700">
+              <label
+                htmlFor="tool-bulk-days"
+                className="text-xs font-semibold text-slate-700 dark:text-slate-300"
+              >
                 Dias a adicionar:
               </label>
               <input
@@ -467,7 +503,7 @@ export function AdminToolsPanel({ tenants, onDataChanged }: AdminToolsPanelProps
                 max={365}
                 value={daysToAdd}
                 onChange={(e) => setDaysToAdd(Number(e.target.value) || 30)}
-                className="w-24 px-3 py-1.5 text-xs font-mono border border-slate-300 rounded-lg text-slate-900"
+                className="w-24 px-3 py-1.5 text-xs font-mono border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 rounded-lg text-slate-900 dark:text-slate-100"
               />
               <div className="flex items-center gap-1.5">
                 {[7, 15, 30, 90].map((preset) => (
@@ -477,8 +513,8 @@ export function AdminToolsPanel({ tenants, onDataChanged }: AdminToolsPanelProps
                     onClick={() => setDaysToAdd(preset)}
                     className={`px-2.5 py-1 rounded-md text-[11px] font-semibold border cursor-pointer ${
                       daysToAdd === preset
-                        ? 'bg-emerald-50 border-emerald-400 text-emerald-800'
-                        : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
+                        ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-400 dark:border-emerald-700 text-emerald-800 dark:text-emerald-300'
+                        : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700'
                     }`}
                   >
                     +{preset}d
@@ -493,7 +529,7 @@ export function AdminToolsPanel({ tenants, onDataChanged }: AdminToolsPanelProps
               type="button"
               disabled={busyKey !== null}
               onClick={() => void handleRunBulkLicenses(true)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-900 border border-slate-300 disabled:opacity-50 cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-600 disabled:opacity-50 cursor-pointer"
             >
               <SearchCheck className="w-3.5 h-3.5" />
               {busyKey === 'bulk-preview' ? 'Simulando...' : 'Simular (Prévia)'}
@@ -501,7 +537,7 @@ export function AdminToolsPanel({ tenants, onDataChanged }: AdminToolsPanelProps
             <button
               type="button"
               disabled={busyKey !== null}
-              onClick={() => void handleRunBulkLicenses(false)}
+              onClick={() => setConfirmBulkApply(true)}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold bg-emerald-700 hover:bg-emerald-800 text-white disabled:opacity-50 cursor-pointer"
             >
               <Play className="w-3.5 h-3.5" />
@@ -509,9 +545,37 @@ export function AdminToolsPanel({ tenants, onDataChanged }: AdminToolsPanelProps
             </button>
           </div>
 
+          {confirmBulkApply && (
+            <div
+              role="alertdialog"
+              aria-label="Confirmar aplicação em lote nas licenças"
+              className="rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/50 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
+            >
+              <p className="text-amber-950 dark:text-amber-100 font-medium">
+                Confirmar gravação da operação em lote para todos os tenants que atendem aos filtros atuais?
+              </p>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setConfirmBulkApply(false)}
+                  className="px-3 py-1.5 rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 font-medium cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleRunBulkLicenses(false)}
+                  className="px-3.5 py-1.5 rounded-md bg-emerald-700 hover:bg-emerald-800 text-white font-semibold cursor-pointer"
+                >
+                  Confirmar e aplicar
+                </button>
+              </div>
+            </div>
+          )}
+
           {bulkPreview && (
-            <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-2">
-              <p className="text-xs font-bold text-slate-800">
+            <div className="rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50 dark:bg-slate-950/50 p-3 space-y-2">
+              <p className="text-xs font-bold text-slate-800 dark:text-slate-200">
                 Resultado da análise: {bulkPreview.changes.length} alteração(ões) em{' '}
                 {bulkPreview.matchedTenants} tenant(s) filtrados
               </p>
@@ -520,15 +584,17 @@ export function AdminToolsPanel({ tenants, onDataChanged }: AdminToolsPanelProps
                   {bulkPreview.changes.map((ch) => (
                     <div
                       key={ch.tenantId}
-                      className="rounded-lg bg-white border border-slate-200 px-3 py-2 text-[11px] flex flex-wrap items-center justify-between gap-2"
+                      className="rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 px-3 py-2 text-[11px] flex flex-wrap items-center justify-between gap-2"
                     >
-                      <span className="font-semibold text-slate-900">{ch.companyName}</span>
-                      <span className="text-slate-600">{ch.reason}</span>
+                      <span className="font-semibold text-slate-900 dark:text-slate-100">
+                        {ch.companyName}
+                      </span>
+                      <span className="text-slate-600 dark:text-slate-300">{ch.reason}</span>
                     </div>
                   ))}
                 </div>
               ) : (
-                <p className="text-[11px] text-slate-600">
+                <p className="text-[11px] text-slate-600 dark:text-slate-400">
                   Nenhuma divergência encontrada para os filtros escolhidos.
                 </p>
               )}
@@ -537,13 +603,13 @@ export function AdminToolsPanel({ tenants, onDataChanged }: AdminToolsPanelProps
         </section>
 
         {/* 3. Exports Center */}
-        <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
-          <div className="border-b border-slate-200 pb-3">
-            <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-              <Download className="w-4 h-4 text-emerald-700" />
+        <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 rounded-xl p-5 space-y-4">
+          <div className="border-b border-slate-200 dark:border-slate-700/80 pb-3">
+            <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+              <Download className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
               3. Exportação Administrativa
             </h3>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-slate-500 dark:text-slate-400">
               Relatórios sanitizados (sem chaves privadas) com proteção contra injeção em planilhas.
             </p>
           </div>
@@ -553,13 +619,15 @@ export function AdminToolsPanel({ tenants, onDataChanged }: AdminToolsPanelProps
               type="button"
               disabled={busyKey !== null}
               onClick={() => void handleExport('tenants_csv')}
-              className="w-full text-left rounded-xl border border-slate-200 hover:border-emerald-300 hover:bg-emerald-50/40 p-3 flex items-center justify-between gap-3 transition-colors cursor-pointer disabled:opacity-50"
+              className="w-full text-left rounded-xl border border-slate-200 dark:border-slate-700/80 hover:border-emerald-300 dark:hover:border-emerald-700 hover:bg-emerald-50/40 dark:hover:bg-emerald-950/30 p-3 flex items-center justify-between gap-3 transition-colors cursor-pointer disabled:opacity-50"
             >
               <div className="flex items-center gap-2.5">
-                <FileSpreadsheet className="w-4 h-4 text-emerald-700 shrink-0" />
+                <FileSpreadsheet className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0" />
                 <div>
-                  <p className="text-xs font-bold text-slate-900">Tenants & Licenças (.csv)</p>
-                  <p className="text-[11px] text-slate-500">
+                  <p className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                    Tenants &amp; Licenças (.csv)
+                  </p>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
                     Empresas, planos, validade, serial e telemetria para Excel/Sheets.
                   </p>
                 </div>
@@ -571,13 +639,15 @@ export function AdminToolsPanel({ tenants, onDataChanged }: AdminToolsPanelProps
               type="button"
               disabled={busyKey !== null}
               onClick={() => void handleExport('billing_csv')}
-              className="w-full text-left rounded-xl border border-slate-200 hover:border-emerald-300 hover:bg-emerald-50/40 p-3 flex items-center justify-between gap-3 transition-colors cursor-pointer disabled:opacity-50"
+              className="w-full text-left rounded-xl border border-slate-200 dark:border-slate-700/80 hover:border-emerald-300 dark:hover:border-emerald-700 hover:bg-emerald-50/40 dark:hover:bg-emerald-950/30 p-3 flex items-center justify-between gap-3 transition-colors cursor-pointer disabled:opacity-50"
             >
               <div className="flex items-center gap-2.5">
-                <FileSpreadsheet className="w-4 h-4 text-sky-700 shrink-0" />
+                <FileSpreadsheet className="w-4 h-4 text-sky-700 dark:text-sky-400 shrink-0" />
                 <div>
-                  <p className="text-xs font-bold text-slate-900">Faturamento & Transações (.csv)</p>
-                  <p className="text-[11px] text-slate-500">
+                  <p className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                    Faturamento &amp; Transações (.csv)
+                  </p>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
                     Histórico financeiro por tenant, gateway e status de pagamento.
                   </p>
                 </div>
@@ -589,13 +659,15 @@ export function AdminToolsPanel({ tenants, onDataChanged }: AdminToolsPanelProps
               type="button"
               disabled={busyKey !== null}
               onClick={() => void handleExport('executive_json')}
-              className="w-full text-left rounded-xl border border-slate-200 hover:border-emerald-300 hover:bg-emerald-50/40 p-3 flex items-center justify-between gap-3 transition-colors cursor-pointer disabled:opacity-50"
+              className="w-full text-left rounded-xl border border-slate-200 dark:border-slate-700/80 hover:border-emerald-300 dark:hover:border-emerald-700 hover:bg-emerald-50/40 dark:hover:bg-emerald-950/30 p-3 flex items-center justify-between gap-3 transition-colors cursor-pointer disabled:opacity-50"
             >
               <div className="flex items-center gap-2.5">
-                <FileJson className="w-4 h-4 text-violet-700 shrink-0" />
+                <FileJson className="w-4 h-4 text-violet-700 dark:text-violet-400 shrink-0" />
                 <div>
-                  <p className="text-xs font-bold text-slate-900">Relatório Executivo (.json)</p>
-                  <p className="text-[11px] text-slate-500">
+                  <p className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                    Relatório Executivo (.json)
+                  </p>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
                     Consolidado de produção, túnel de licenças, VPS e tenants.
                   </p>
                 </div>
@@ -609,36 +681,66 @@ export function AdminToolsPanel({ tenants, onDataChanged }: AdminToolsPanelProps
       {/* 4. Storage Maintenance & Cleanup + 5. License Inspector + 6. Secret Generator */}
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
         {/* 4. Storage Hygiene */}
-        <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
-          <div className="flex items-center justify-between gap-2 border-b border-slate-200 pb-3">
+        <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 rounded-xl p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-700/80 pb-3">
             <div>
-              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                <HardDrive className="w-4 h-4 text-emerald-700" />
-                4. Limpeza & Manutenção de Armazenamento
+              <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                <HardDrive className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
+                4. Limpeza &amp; Manutenção de Armazenamento
               </h3>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-slate-500 dark:text-slate-400">
                 Mantenha a pasta <code className="font-mono">/data</code> enxuta e sincronizada.
               </p>
             </div>
             {diagnostics && (
-              <span className="text-[11px] font-mono font-semibold text-slate-600">
+              <span className="text-[11px] font-mono font-semibold text-slate-600 dark:text-slate-300">
                 Total /data: {formatBytes(diagnostics.storage.dataDirBytes)}
               </span>
             )}
           </div>
 
+          {confirmCleanupAction && (
+            <div
+              role="alertdialog"
+              aria-label="Confirmar limpeza de armazenamento"
+              className="rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/50 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
+            >
+              <p className="text-amber-950 dark:text-amber-100 font-medium">
+                {CLEANUP_CONFIRM_LABELS[confirmCleanupAction]}?
+              </p>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setConfirmCleanupAction(null)}
+                  className="px-3 py-1.5 rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 font-medium cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleCleanup(confirmCleanupAction)}
+                  className="px-3.5 py-1.5 rounded-md bg-amber-600 hover:bg-amber-700 text-white font-semibold cursor-pointer"
+                >
+                  Confirmar limpeza
+                </button>
+              </div>
+            </div>
+          )}
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <button
               type="button"
               disabled={busyKey !== null}
-              onClick={() => void handleCleanup('prune_backups')}
-              className="rounded-xl border border-slate-200 hover:bg-slate-50 p-3 text-left space-y-1 cursor-pointer disabled:opacity-50"
+              onClick={() => setConfirmCleanupAction('prune_backups')}
+              className="rounded-xl border border-slate-200 dark:border-slate-700/80 hover:bg-slate-50 dark:hover:bg-slate-800/60 p-3 text-left space-y-1 cursor-pointer disabled:opacity-50"
             >
               <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-slate-900">Podar backups antigos</span>
-                <Trash2 className="w-3.5 h-3.5 text-amber-600" />
+                <span className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                  Podar backups antigos
+                </span>
+                <Trash2 className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
               </div>
-              <p className="text-[11px] text-slate-500">
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
                 Mantém os 5 snapshots mais recentes ({diagnostics?.storage.backupsCount ?? 0} atuais).
               </p>
             </button>
@@ -646,14 +748,16 @@ export function AdminToolsPanel({ tenants, onDataChanged }: AdminToolsPanelProps
             <button
               type="button"
               disabled={busyKey !== null}
-              onClick={() => void handleCleanup('trim_tenant_logs')}
-              className="rounded-xl border border-slate-200 hover:bg-slate-50 p-3 text-left space-y-1 cursor-pointer disabled:opacity-50"
+              onClick={() => setConfirmCleanupAction('trim_tenant_logs')}
+              className="rounded-xl border border-slate-200 dark:border-slate-700/80 hover:bg-slate-50 dark:hover:bg-slate-800/60 p-3 text-left space-y-1 cursor-pointer disabled:opacity-50"
             >
               <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-slate-900">Limpar logs de webhooks/PIX</span>
-                <Trash2 className="w-3.5 h-3.5 text-amber-600" />
+                <span className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                  Limpar logs de webhooks/PIX
+                </span>
+                <Trash2 className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
               </div>
-              <p className="text-[11px] text-slate-500">
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
                 Mantém últimos 25/tenant ({(diagnostics?.counters.webhookDeliveriesTotal ?? 0) + (diagnostics?.counters.pixLogsTotal ?? 0)} atuais).
               </p>
             </button>
@@ -661,14 +765,16 @@ export function AdminToolsPanel({ tenants, onDataChanged }: AdminToolsPanelProps
             <button
               type="button"
               disabled={busyKey !== null}
-              onClick={() => void handleCleanup('clear_read_notifications')}
-              className="rounded-xl border border-slate-200 hover:bg-slate-50 p-3 text-left space-y-1 cursor-pointer disabled:opacity-50"
+              onClick={() => setConfirmCleanupAction('clear_read_notifications')}
+              className="rounded-xl border border-slate-200 dark:border-slate-700/80 hover:bg-slate-50 dark:hover:bg-slate-800/60 p-3 text-left space-y-1 cursor-pointer disabled:opacity-50"
             >
               <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-slate-900">Limpar notificações lidas</span>
-                <Trash2 className="w-3.5 h-3.5 text-slate-500" />
+                <span className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                  Limpar notificações lidas
+                </span>
+                <Trash2 className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
               </div>
-              <p className="text-[11px] text-slate-500">
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
                 {diagnostics?.counters.readNotifications ?? 0} lida(s) · {diagnostics?.counters.unreadNotifications ?? 0} não lida(s).
               </p>
             </button>
@@ -677,38 +783,40 @@ export function AdminToolsPanel({ tenants, onDataChanged }: AdminToolsPanelProps
               type="button"
               disabled={busyKey !== null}
               onClick={() => void handleCleanup('flush_stores')}
-              className="rounded-xl border border-slate-200 hover:bg-emerald-50/40 p-3 text-left space-y-1 cursor-pointer disabled:opacity-50"
+              className="rounded-xl border border-slate-200 dark:border-slate-700/80 hover:bg-emerald-50/40 dark:hover:bg-emerald-950/30 p-3 text-left space-y-1 cursor-pointer disabled:opacity-50"
             >
               <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-slate-900">Sincronizar bancos em disco</span>
-                <Database className="w-3.5 h-3.5 text-emerald-700" />
+                <span className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                  Sincronizar bancos em disco
+                </span>
+                <Database className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
               </div>
-              <p className="text-[11px] text-slate-500">
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
                 Grava imediatamente o estado de todos os {tenants.length} tenants.
               </p>
             </button>
           </div>
 
           {diagnostics && diagnostics.storage.files.length > 0 && (
-            <div className="rounded-lg border border-slate-200 overflow-hidden">
+            <div className="rounded-lg border border-slate-200 dark:border-slate-700/80 overflow-x-auto">
               <table className="w-full text-left text-[11px]">
-                <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
+                <thead className="bg-slate-50 dark:bg-slate-950/60 text-slate-600 dark:text-slate-400 border-b border-slate-200 dark:border-slate-700/80">
                   <tr>
                     <th className="px-3 py-2 font-semibold">Arquivo</th>
                     <th className="px-3 py-2 font-semibold">Tamanho</th>
                     <th className="px-3 py-2 font-semibold">Atualizado</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                   {diagnostics.storage.files.slice(0, 6).map((file) => (
                     <tr key={file.name}>
-                      <td className="px-3 py-1.5 font-mono text-slate-800 truncate max-w-[200px]">
+                      <td className="px-3 py-1.5 font-mono text-slate-800 dark:text-slate-200 truncate max-w-[200px]">
                         {file.name}
                       </td>
-                      <td className="px-3 py-1.5 font-mono text-slate-600">
+                      <td className="px-3 py-1.5 font-mono text-slate-600 dark:text-slate-300 whitespace-nowrap">
                         {formatBytes(file.sizeBytes)}
                       </td>
-                      <td className="px-3 py-1.5 text-slate-500">
+                      <td className="px-3 py-1.5 text-slate-500 dark:text-slate-400 whitespace-nowrap">
                         {new Date(file.updatedAt).toLocaleString('pt-BR')}
                       </td>
                     </tr>
@@ -721,13 +829,13 @@ export function AdminToolsPanel({ tenants, onDataChanged }: AdminToolsPanelProps
 
         {/* 5. Quick License/Serial Inspector + 6. Cryptographic Secret Generator */}
         <div className="space-y-6">
-          <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
-            <div className="border-b border-slate-200 pb-3">
-              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                <ShieldCheck className="w-4 h-4 text-emerald-700" />
-                5. Verificador Rápido de Licença & Serial
+          <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 rounded-xl p-5 space-y-3">
+            <div className="border-b border-slate-200 dark:border-slate-700/80 pb-3">
+              <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                <ShieldCheck className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
+                5. Verificador Rápido de Licença &amp; Serial
               </h3>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-slate-500 dark:text-slate-400">
                 Inspecione qualquer chave de licença e valide a correspondência do serial de instalação.
               </p>
             </div>
@@ -738,14 +846,14 @@ export function AdminToolsPanel({ tenants, onDataChanged }: AdminToolsPanelProps
                 value={inspectKey}
                 onChange={(e) => setInspectKey(e.target.value)}
                 placeholder="Chave (ex: ZAP-PRO-...)"
-                className="px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg text-slate-900"
+                className="px-3 py-2 text-xs font-mono border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 rounded-lg text-slate-900 dark:text-slate-100"
               />
               <input
                 type="text"
                 value={inspectSerial}
                 onChange={(e) => setInspectSerial(e.target.value)}
                 placeholder="Serial de instalação (opcional)"
-                className="px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg text-slate-900"
+                className="px-3 py-2 text-xs font-mono border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 rounded-lg text-slate-900 dark:text-slate-100"
               />
             </div>
 
@@ -760,7 +868,7 @@ export function AdminToolsPanel({ tenants, onDataChanged }: AdminToolsPanelProps
                   }
                 }}
                 defaultValue=""
-                className="px-2.5 py-1.5 text-[11px] border border-slate-300 rounded-lg bg-white text-slate-700"
+                className="px-2.5 py-1.5 text-[11px] border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-950 text-slate-700 dark:text-slate-200"
               >
                 <option value="" disabled>
                   Preencher com tenant cadastrado...
@@ -776,7 +884,7 @@ export function AdminToolsPanel({ tenants, onDataChanged }: AdminToolsPanelProps
                 type="button"
                 disabled={busyKey === 'inspect' || !inspectKey.trim()}
                 onClick={() => void handleInspectLicense()}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-900 text-white hover:bg-slate-800 disabled:opacity-50 cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-900 dark:bg-emerald-700 text-white hover:bg-slate-800 dark:hover:bg-emerald-600 disabled:opacity-50 cursor-pointer"
               >
                 <SearchCheck className="w-3.5 h-3.5" />
                 {busyKey === 'inspect' ? 'Validando...' : 'Validar Chave'}
@@ -787,8 +895,8 @@ export function AdminToolsPanel({ tenants, onDataChanged }: AdminToolsPanelProps
               <div
                 className={`rounded-lg border p-3 text-xs space-y-1 ${
                   inspectResult.found && inspectResult.validation.allowed
-                    ? 'bg-emerald-50 border-emerald-200 text-emerald-950'
-                    : 'bg-red-50 border-red-200 text-red-950'
+                    ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-800 text-emerald-950 dark:text-emerald-100'
+                    : 'bg-red-50 dark:bg-red-950/50 border-red-200 dark:border-red-800 text-red-950 dark:text-red-100'
                 }`}
               >
                 <p className="font-bold">
@@ -807,13 +915,13 @@ export function AdminToolsPanel({ tenants, onDataChanged }: AdminToolsPanelProps
             )}
           </section>
 
-          <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
-            <div className="border-b border-slate-200 pb-3">
-              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                <KeyRound className="w-4 h-4 text-emerald-700" />
+          <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 rounded-xl p-5 space-y-3">
+            <div className="border-b border-slate-200 dark:border-slate-700/80 pb-3">
+              <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                <KeyRound className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
                 6. Gerador de Segredos Criptográficos (256 bits)
               </h3>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-slate-500 dark:text-slate-400">
                 Gere tokens fortes no servidor para webhooks, nós de licença, PIX ou integrações.
               </p>
             </div>
@@ -822,7 +930,7 @@ export function AdminToolsPanel({ tenants, onDataChanged }: AdminToolsPanelProps
               <select
                 value={secretPreset}
                 onChange={(e) => setSecretPreset(e.target.value as AdminSecretPreset)}
-                className="flex-1 min-w-[180px] px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white text-slate-900"
+                className="flex-1 min-w-[180px] px-3 py-2 text-xs border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
               >
                 <option value="api_token">Token de API / Integração (zap_live_...)</option>
                 <option value="license_node">Token Nó de Licenças (zln_...)</option>
@@ -842,7 +950,7 @@ export function AdminToolsPanel({ tenants, onDataChanged }: AdminToolsPanelProps
             </div>
 
             {generatedSecret && (
-              <div className="rounded-lg bg-slate-900 text-emerald-300 p-3 flex items-center justify-between gap-2">
+              <div className="rounded-lg bg-slate-900 dark:bg-slate-950 border border-slate-800 text-emerald-300 p-3 flex items-center justify-between gap-2">
                 <code className="text-[11px] font-mono break-all">{generatedSecret.secret}</code>
                 <button
                   type="button"

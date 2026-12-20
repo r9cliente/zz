@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { safeCopyToClipboard } from '../utils/clipboard';
 import {
   Activity,
   AlertTriangle,
@@ -135,6 +136,7 @@ export function AdminLicenseTunnelPanel({
   const [machinePort, setMachinePort] = useState(3090);
   const [machineNotes, setMachineNotes] = useState('');
   const [addingMachine, setAddingMachine] = useState(false);
+  const [confirmDeleteMachineId, setConfirmDeleteMachineId] = useState<string | null>(null);
 
   // Script viewer state
   const [scriptTab, setScriptTab] = useState<ExtendedLicenseScriptTarget>('windows_ps1');
@@ -271,13 +273,13 @@ export function AdminLicenseTunnelPanel({
   );
 
   async function copyText(id: string, text: string) {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopiedId(id);
-      setTimeout(() => setCopiedId((curr) => (curr === id ? null : curr)), 2000);
-    } catch {
+    const ok = await safeCopyToClipboard(text);
+    if (!ok) {
       setBanner({ type: 'error', message: 'Não foi possível copiar para a área de transferência.' });
+      return;
     }
+    setCopiedId(id);
+    window.setTimeout(() => setCopiedId((curr) => (curr === id ? null : curr)), 2000);
   }
 
   function downloadScriptLocally() {
@@ -539,21 +541,21 @@ export function AdminLicenseTunnelPanel({
   return (
     <div className="space-y-6">
       {/* Header Banner */}
-      <section className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+      <section className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 dark:bg-slate-900 dark:border-slate-700/80">
         <div className="space-y-1">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-50 border border-emerald-200 px-2.5 py-1 text-[11px] font-semibold text-emerald-800">
+            <span className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-50 border border-emerald-200 px-2.5 py-1 text-[11px] font-semibold text-emerald-800 dark:bg-emerald-950/50 dark:border-emerald-800/80 dark:text-emerald-300">
               <Cloud className="w-3.5 h-3.5" />
               Cloudflare Tunnel · Apuração Exclusiva de Licenças
             </span>
-            <span className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2 py-1 text-[11px] font-mono text-slate-600">
+            <span className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2 py-1 text-[11px] font-mono text-slate-600 dark:bg-slate-800 dark:text-slate-300">
               {licenseOnlyMode ? 'LICENSE_ONLY_MODE=true' : 'Modo Completo'}
             </span>
           </div>
-          <h2 className="text-lg font-bold text-slate-900">
+          <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">
             Servidor, Máquinas da Empresa & Túnel Cloudflare de Licenças
           </h2>
-          <p className="text-xs text-slate-600 max-w-3xl">
+          <p className="text-xs text-slate-600 max-w-3xl dark:text-slate-300">
             Inicie este projeto em qualquer computador disponível na empresa, em um servidor dedicado
             ou sob demanda no Instabox, publicando somente o endpoint de apuração de licenças no
             subdomínio Cloudflare configurado — sem expor o CRM, WhatsApp ou painel administrativo.
@@ -583,7 +585,7 @@ export function AdminLicenseTunnelPanel({
             <button
               type="button"
               onClick={onOpenEnvTab}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 transition-colors cursor-pointer dark:text-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700"
             >
               <KeyRound className="w-3.5 h-3.5" />
               Segredos (.env)
@@ -603,15 +605,15 @@ export function AdminLicenseTunnelPanel({
           role="status"
           className={`rounded-xl border px-4 py-3 text-xs flex items-center justify-between gap-3 ${
             banner.type === 'success'
-              ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
-              : 'bg-red-50 border-red-200 text-red-900'
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-900 dark:bg-emerald-950/50 dark:border-emerald-800/80 dark:text-emerald-200'
+              : 'bg-red-50 border-red-200 text-red-900 dark:bg-red-950/45 dark:border-red-800/80 dark:text-red-200'
           }`}
         >
           <div className="flex items-center gap-2">
             {banner.type === 'success' ? (
-              <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
+              <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0 dark:text-emerald-400" />
             ) : (
-              <ShieldAlert className="w-4 h-4 text-red-700 shrink-0" />
+              <ShieldAlert className="w-4 h-4 text-red-700 shrink-0 dark:text-red-400" />
             )}
             <span>{banner.message}</span>
           </div>
@@ -626,7 +628,7 @@ export function AdminLicenseTunnelPanel({
       )}
 
       {loading && !snapshot ? (
-        <div className="bg-white border border-slate-200 rounded-xl p-8 text-center text-xs text-slate-500">
+        <div className="bg-white border border-slate-200 rounded-xl p-8 text-center text-xs text-slate-500 dark:bg-slate-900 dark:border-slate-700/80 dark:text-slate-400">
           Carregando configurações do servidor de licenças e Cloudflare Tunnel...
         </div>
       ) : (
@@ -634,23 +636,23 @@ export function AdminLicenseTunnelPanel({
           {/* Main Configuration Form */}
           <form
             onSubmit={(e) => void handleSaveConfig(e)}
-            className="bg-white border border-slate-200 rounded-xl p-5 space-y-5"
+            className="bg-white border border-slate-200 rounded-xl p-5 space-y-5 dark:bg-slate-900 dark:border-slate-700/80"
           >
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3 dark:border-slate-700/80">
               <div>
-                <h3 className="text-sm font-bold text-slate-900">
+                <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
                   1. Onde rodar & Subdomínio Cloudflare Tunnel
                 </h3>
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-slate-500 dark:text-slate-400">
                   Defina o subdomínio dedicado (ex: licencas.suaempresa.com.br) e o modo de operação.
                 </p>
               </div>
-              <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-800 cursor-pointer">
+              <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-800 cursor-pointer dark:text-slate-200">
                 <input
                   type="checkbox"
                   checked={enabled}
                   onChange={(e) => setEnabled(e.target.checked)}
-                  className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-600"
+                  className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-600 dark:border-slate-600"
                 />
                 Túnel de licenças habilitado
               </label>
@@ -668,17 +670,17 @@ export function AdminLicenseTunnelPanel({
                     onClick={() => setHostMode(option.id)}
                     className={`text-left p-3.5 rounded-xl border transition-all cursor-pointer ${
                       selected
-                        ? 'border-emerald-600 bg-emerald-50/70 ring-1 ring-emerald-600/30'
-                        : 'border-slate-200 hover:border-slate-300 bg-white'
+                        ? 'border-emerald-600 bg-emerald-50/70 ring-1 ring-emerald-600/30 dark:bg-emerald-950/50'
+                        : 'border-slate-200 hover:border-slate-300 bg-white dark:border-slate-700/80 dark:bg-slate-900'
                     }`}
                   >
                     <div className="flex items-center gap-2 mb-1">
                       <Icon
-                        className={`w-4 h-4 ${selected ? 'text-emerald-700' : 'text-slate-500'}`}
+                        className={`w-4 h-4 ${selected ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-500 dark:text-slate-400'}`}
                       />
-                      <span className="text-xs font-bold text-slate-900">{option.title}</span>
+                      <span className="text-xs font-bold text-slate-900 dark:text-slate-100">{option.title}</span>
                     </div>
-                    <p className="text-[11px] text-slate-600 leading-relaxed">{option.subtitle}</p>
+                    <p className="text-[11px] text-slate-600 leading-relaxed dark:text-slate-300">{option.subtitle}</p>
                   </button>
                 );
               })}
@@ -927,7 +929,7 @@ export function AdminLicenseTunnelPanel({
               <div className="space-y-1">
                 <label
                   htmlFor="license-tunnel-auth-mode"
-                  className="block text-xs font-semibold text-slate-700"
+                  className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
                 >
                   Tipo de Túnel Cloudflare
                 </label>
@@ -935,7 +937,7 @@ export function AdminLicenseTunnelPanel({
                   id="license-tunnel-auth-mode"
                   value={tunnelAuthMode}
                   onChange={(e) => setTunnelAuthMode(e.target.value as CloudflareTunnelAuthMode)}
-                  className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600 dark:border-slate-600 dark:text-slate-100 dark:bg-slate-900"
                 >
                   <option value="token">Token Zero Trust (Recomendado)</option>
                   <option value="named_credentials">Named Tunnel (config.yml + DNS)</option>
@@ -946,7 +948,7 @@ export function AdminLicenseTunnelPanel({
               <div className="space-y-1">
                 <label
                   htmlFor="license-tunnel-port"
-                  className="block text-xs font-semibold text-slate-700"
+                  className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
                 >
                   Porta Local do Servidor
                 </label>
@@ -957,7 +959,7 @@ export function AdminLicenseTunnelPanel({
                   max={65535}
                   value={localPort}
                   onChange={(e) => setLocalPort(Number(e.target.value) || 3090)}
-                  className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600 dark:border-slate-600 dark:text-slate-100"
                 />
               </div>
             </div>
@@ -966,7 +968,7 @@ export function AdminLicenseTunnelPanel({
               <div className="space-y-1">
                 <label
                   htmlFor="license-tunnel-name"
-                  className="block text-xs font-semibold text-slate-700"
+                  className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
                 >
                   Nome do Túnel / Serviço
                 </label>
@@ -976,18 +978,18 @@ export function AdminLicenseTunnelPanel({
                   value={tunnelName}
                   onChange={(e) => setTunnelName(e.target.value)}
                   placeholder="zap-licencas"
-                  className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600 dark:border-slate-600 dark:text-slate-100"
                 />
               </div>
 
               <div className="space-y-1">
                 <label
                   htmlFor="license-tunnel-cf-token"
-                  className="block text-xs font-semibold text-slate-700"
+                  className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
                 >
                   Cloudflare Tunnel Token{' '}
                   {snapshot?.config.cloudflareTokenConfigured && (
-                    <span className="font-mono font-normal text-emerald-700">
+                    <span className="font-mono font-normal text-emerald-700 dark:text-emerald-400">
                       (Salvo: {snapshot.config.cloudflareTokenMasked})
                     </span>
                   )}
@@ -1002,14 +1004,14 @@ export function AdminLicenseTunnelPanel({
                       ? 'Deixe vazio para manter o token atual'
                       : 'Cole o token do Cloudflare Zero Trust'
                   }
-                  className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600 dark:border-slate-600 dark:text-slate-100"
                 />
               </div>
 
               <div className="space-y-1">
                 <label
                   htmlFor="license-tunnel-upstream"
-                  className="block text-xs font-semibold text-slate-700"
+                  className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
                 >
                   URL do Super Admin (para Serverless)
                 </label>
@@ -1019,14 +1021,14 @@ export function AdminLicenseTunnelPanel({
                   value={syncSuperAdminUrl}
                   onChange={(e) => setSyncSuperAdminUrl(e.target.value)}
                   placeholder="https://painel.suaempresa.com.br"
-                  className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600 dark:border-slate-600 dark:text-slate-100"
                 />
               </div>
 
               <div className="space-y-1">
                 <label
                   htmlFor="license-tunnel-repo"
-                  className="block text-xs font-semibold text-slate-700"
+                  className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
                 >
                   URL do Repositório (opcional)
                 </label>
@@ -1036,22 +1038,22 @@ export function AdminLicenseTunnelPanel({
                   value={repoUrl}
                   onChange={(e) => setRepoUrl(e.target.value)}
                   placeholder="https://github.com/suaempresa/projeto"
-                  className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600 dark:border-slate-600 dark:text-slate-100"
                 />
               </div>
             </div>
 
             {/* Security toggles */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
-              <label className="flex items-start gap-2.5 p-3 rounded-lg bg-slate-50 border border-slate-200 cursor-pointer">
+              <label className="flex items-start gap-2.5 p-3 rounded-lg bg-slate-50 border border-slate-200 cursor-pointer dark:bg-slate-950/60 dark:border-slate-700/80">
                 <input
                   type="checkbox"
                   checked={licenseOnlyMode}
                   onChange={(e) => setLicenseOnlyMode(e.target.checked)}
-                  className="mt-0.5 rounded border-slate-300 text-emerald-600 focus:ring-emerald-600"
+                  className="mt-0.5 rounded border-slate-300 text-emerald-600 focus:ring-emerald-600 dark:border-slate-600"
                 />
-                <span className="text-xs text-slate-700">
-                  <strong className="block text-slate-900">
+                <span className="text-xs text-slate-700 dark:text-slate-300">
+                  <strong className="block text-slate-900 dark:text-slate-100">
                     Modo Exclusivo de Licenças (LICENSE_ONLY_MODE)
                   </strong>
                   Bloqueia CRM, WhatsApp, IA e painel na máquina iniciada; o subdomínio responde
@@ -1059,16 +1061,16 @@ export function AdminLicenseTunnelPanel({
                 </span>
               </label>
 
-              <div className="flex flex-col justify-between gap-2 p-3 rounded-lg bg-slate-50 border border-slate-200">
+              <div className="flex flex-col justify-between gap-2 p-3 rounded-lg bg-slate-50 border border-slate-200 dark:bg-slate-950/60 dark:border-slate-700/80">
                 <label className="flex items-start gap-2.5 cursor-pointer">
                   <input
                     type="checkbox"
                     checked={requireNodeToken}
                     onChange={(e) => setRequireNodeToken(e.target.checked)}
-                    className="mt-0.5 rounded border-slate-300 text-emerald-600 focus:ring-emerald-600"
+                    className="mt-0.5 rounded border-slate-300 text-emerald-600 focus:ring-emerald-600 dark:border-slate-600"
                   />
-                  <span className="text-xs text-slate-700">
-                    <strong className="block text-slate-900">
+                  <span className="text-xs text-slate-700 dark:text-slate-300">
+                    <strong className="block text-slate-900 dark:text-slate-100">
                       Exigir cabeçalho X-License-Node-Token
                     </strong>
                     {snapshot?.config.nodeTokenConfigured
@@ -1081,7 +1083,7 @@ export function AdminLicenseTunnelPanel({
                     type="button"
                     onClick={() => void handleRotateNodeToken()}
                     disabled={rotatingToken}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[11px] font-semibold text-slate-800 bg-white border border-slate-300 hover:bg-slate-100 disabled:opacity-50 cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[11px] font-semibold text-slate-800 bg-white border border-slate-300 hover:bg-slate-100 disabled:opacity-50 cursor-pointer dark:text-slate-200 dark:bg-slate-900 dark:border-slate-600 dark:hover:bg-slate-800"
                   >
                     <RotateCw className="w-3 h-3" />
                     {rotatingToken ? 'Gerando...' : 'Gerar / rotacionar token do nó'}
@@ -1091,7 +1093,7 @@ export function AdminLicenseTunnelPanel({
             </div>
 
             {newNodeTokenOnce && (
-              <div className="rounded-lg bg-amber-50 border border-amber-300 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-amber-950">
+              <div className="rounded-lg bg-amber-50 border border-amber-300 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-amber-950 dark:bg-amber-950/45 dark:border-amber-700 dark:text-amber-100">
                 <div className="space-y-0.5 min-w-0">
                   <p className="font-bold">
                     Copie agora seu LICENSE_NODE_TOKEN (exibido apenas uma vez):
@@ -1101,7 +1103,7 @@ export function AdminLicenseTunnelPanel({
                 <button
                   type="button"
                   onClick={() => void copyText('node-token', newNodeTokenOnce)}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-semibold bg-amber-200/80 hover:bg-amber-200 text-amber-950 shrink-0 cursor-pointer"
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-semibold bg-amber-200/80 hover:bg-amber-200 text-amber-950 shrink-0 cursor-pointer dark:text-amber-100"
                 >
                   {copiedId === 'node-token' ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
                   {copiedId === 'node-token' ? 'Copiado' : 'Copiar token'}
@@ -1109,13 +1111,13 @@ export function AdminLicenseTunnelPanel({
               </div>
             )}
 
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-200">
-              <div className="text-[11px] text-slate-500">
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-200 dark:border-slate-700/80">
+              <div className="text-[11px] text-slate-500 dark:text-slate-400">
                 {snapshot?.lastProbe ? (
                   <span>
                     Último teste em{' '}
-                    <strong className="font-mono text-slate-700">{snapshot.lastProbe.url || '—'}</strong>:{' '}
-                    <span className={snapshot.lastProbe.ok ? 'text-emerald-700 font-semibold' : 'text-red-700 font-semibold'}>
+                    <strong className="font-mono text-slate-700 dark:text-slate-300">{snapshot.lastProbe.url || '—'}</strong>:{' '}
+                    <span className={snapshot.lastProbe.ok ? 'text-emerald-700 font-semibold dark:text-emerald-400' : 'text-red-700 font-semibold dark:text-red-400'}>
                       {snapshot.lastProbe.ok ? 'Online' : 'Offline/Erro'}
                     </span>{' '}
                     ({snapshot.lastProbe.latencyMs}ms)
@@ -1145,17 +1147,17 @@ export function AdminLicenseTunnelPanel({
           {/* Grid: Instabox On-Demand Control + Company Machines */}
           <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
             {/* Instabox On-Demand Card */}
-            <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+            <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-4 dark:bg-slate-900 dark:border-slate-700/80">
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <div className="flex items-center gap-2">
-                    <Zap className="w-4 h-4 text-emerald-700" />
-                    <h3 className="text-sm font-bold text-slate-900">
+                    <Zap className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
+                    <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
                       2. Instabox Sob Demanda (Liga → Valida → Desliga)
                     </h3>
                   </div>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    Máquina <span className="font-mono font-semibold text-slate-700">{instaboxStatus?.config.machineName ?? 'cheff'}</span>{' '}
+                  <p className="text-xs text-slate-500 mt-0.5 dark:text-slate-400">
+                    Máquina <span className="font-mono font-semibold text-slate-700 dark:text-slate-300">{instaboxStatus?.config.machineName ?? 'cheff'}</span>{' '}
                     — desligamento automático ({instaboxStatus?.config.shutdownMode ?? 'stop'}) após concluir cada validação para poupar uso.
                   </p>
                 </div>
@@ -1163,10 +1165,10 @@ export function AdminLicenseTunnelPanel({
                 <span
                   className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-semibold shrink-0 ${
                     !instaboxConfigured
-                      ? 'bg-amber-50 text-amber-800 border border-amber-200'
+                      ? 'bg-amber-50 text-amber-800 border border-amber-200 dark:bg-amber-950/45 dark:text-amber-300 dark:border-amber-800/80'
                       : instaboxState === 'running'
-                        ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-                        : 'bg-slate-100 text-slate-700 border border-slate-200'
+                        ? 'bg-emerald-50 text-emerald-800 border border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800/80'
+                        : 'bg-slate-100 text-slate-700 border border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700/80'
                   }`}
                 >
                   {!instaboxConfigured
@@ -1182,7 +1184,7 @@ export function AdminLicenseTunnelPanel({
               </div>
 
               {!instaboxConfigured && (
-                <div className="rounded-lg bg-amber-50 border border-amber-200 p-3 text-xs text-amber-900 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div className="rounded-lg bg-amber-50 border border-amber-200 p-3 text-xs text-amber-900 flex flex-col sm:flex-row sm:items-center justify-between gap-2 dark:bg-amber-950/45 dark:border-amber-800/80 dark:text-amber-200">
                   <span>
                     Configure <code className="font-mono font-semibold">INSTABOX_API_KEY</code> na aba{' '}
                     <strong>Variáveis (.env)</strong> ou em Settings → Secrets para ativar os endpoints de ligar/desligar.
@@ -1222,7 +1224,7 @@ export function AdminLicenseTunnelPanel({
                   type="button"
                   onClick={() => void handleRefreshInstabox(true)}
                   disabled={instaboxBusy !== null}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 disabled:opacity-50 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 disabled:opacity-50 cursor-pointer dark:text-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700"
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${instaboxBusy === 'status' ? 'animate-spin' : ''}`} />
                   Atualizar status
@@ -1231,11 +1233,11 @@ export function AdminLicenseTunnelPanel({
 
               <form
                 onSubmit={(e) => void handleInstaboxValidate(e)}
-                className="pt-3 border-t border-slate-200 space-y-2"
+                className="pt-3 border-t border-slate-200 space-y-2 dark:border-slate-700/80"
               >
                 <label
                   htmlFor="instabox-validate-key"
-                  className="block text-xs font-semibold text-slate-700"
+                  className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
                 >
                   Apurar licença com ciclo automático (liga → valida → desliga):
                 </label>
@@ -1246,7 +1248,7 @@ export function AdminLicenseTunnelPanel({
                     value={instaboxLicenseKey}
                     onChange={(e) => setInstaboxLicenseKey(e.target.value)}
                     placeholder="ZAP-XXXX-XXXX-XXXX"
-                    className="flex-1 min-w-44 px-3 py-2 text-xs font-mono uppercase border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                    className="flex-1 min-w-44 px-3 py-2 text-xs font-mono uppercase border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600 dark:border-slate-600 dark:text-slate-100"
                   />
                   <button
                     type="submit"
@@ -1263,8 +1265,8 @@ export function AdminLicenseTunnelPanel({
                 <div
                   className={`rounded-lg border p-3 text-xs space-y-1 ${
                     instaboxValidationResult.validation.allowed
-                      ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
-                      : 'bg-red-50 border-red-200 text-red-900'
+                      ? 'bg-emerald-50 border-emerald-200 text-emerald-900 dark:bg-emerald-950/50 dark:border-emerald-800/80 dark:text-emerald-200'
+                      : 'bg-red-50 border-red-200 text-red-900 dark:bg-red-950/45 dark:border-red-800/80 dark:text-red-200'
                   }`}
                 >
                   <p className="font-bold">
@@ -1282,15 +1284,15 @@ export function AdminLicenseTunnelPanel({
               )}
 
               {instaboxStatus && instaboxStatus.recentEvents.length > 0 && (
-                <div className="pt-2 border-t border-slate-200 space-y-1.5">
-                  <p className="text-[11px] font-semibold text-slate-600">
+                <div className="pt-2 border-t border-slate-200 space-y-1.5 dark:border-slate-700/80">
+                  <p className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
                     Histórico recente de ligar / desligar
                   </p>
                   <ul className="space-y-1 max-h-28 overflow-y-auto">
                     {instaboxStatus.recentEvents.slice(0, 5).map((ev) => (
                       <li
                         key={ev.id}
-                        className="text-[11px] flex items-center justify-between gap-2 text-slate-600 bg-slate-50 px-2.5 py-1.5 rounded-md"
+                        className="text-[11px] flex items-center justify-between gap-2 text-slate-600 bg-slate-50 px-2.5 py-1.5 rounded-md dark:text-slate-300 dark:bg-slate-950/60"
                       >
                         <span className="truncate">{ev.detail}</span>
                         <span className="font-mono text-[10px] text-slate-400 shrink-0">
@@ -1304,15 +1306,15 @@ export function AdminLicenseTunnelPanel({
             </section>
 
             {/* Company Machines Registry */}
-            <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+            <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-4 dark:bg-slate-900 dark:border-slate-700/80">
               <div>
                 <div className="flex items-center gap-2">
-                  <Laptop className="w-4 h-4 text-emerald-700" />
-                  <h3 className="text-sm font-bold text-slate-900">
+                  <Laptop className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
                     3. Máquinas Disponíveis na Empresa
                   </h3>
                 </div>
-                <p className="text-xs text-slate-500 mt-0.5">
+                <p className="text-xs text-slate-500 mt-0.5 dark:text-slate-400">
                   Cadastre qualquer PC ou servidor da empresa autorizado a assumir o túnel Cloudflare
                   de licenças.
                 </p>
@@ -1322,23 +1324,23 @@ export function AdminLicenseTunnelPanel({
                 {(snapshot?.machines ?? []).map((machine) => (
                   <div
                     key={machine.id}
-                    className="flex items-center justify-between gap-3 p-3 rounded-lg border border-slate-200 bg-slate-50/70"
+                    className="flex items-center justify-between gap-3 p-3 rounded-lg border border-slate-200 bg-slate-50/70 dark:border-slate-700/80 dark:bg-slate-950/60"
                   >
                     <div className="min-w-0 space-y-0.5">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="text-xs font-bold text-slate-900 truncate">
+                        <span className="text-xs font-bold text-slate-900 truncate dark:text-slate-100">
                           {machine.label}
                         </span>
-                        <span className="rounded bg-white border border-slate-200 px-1.5 py-0.5 text-[10px] font-mono uppercase text-slate-600">
+                        <span className="rounded bg-white border border-slate-200 px-1.5 py-0.5 text-[10px] font-mono uppercase text-slate-600 dark:bg-slate-900 dark:border-slate-700/80 dark:text-slate-300">
                           {machine.os}
                         </span>
                         <span
                           className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
                             machine.status === 'online'
-                              ? 'bg-emerald-100 text-emerald-800'
+                              ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300'
                               : machine.status === 'standby'
-                                ? 'bg-sky-100 text-sky-800'
-                                : 'bg-slate-200 text-slate-600'
+                                ? 'bg-sky-100 text-sky-800 dark:bg-sky-950/70 dark:text-sky-300'
+                                : 'bg-slate-200 text-slate-600 dark:bg-slate-700 dark:text-slate-300'
                           }`}
                         >
                           {machine.status === 'online'
@@ -1348,32 +1350,54 @@ export function AdminLicenseTunnelPanel({
                               : 'Offline'}
                         </span>
                       </div>
-                      <p className="text-[11px] text-slate-500 font-mono truncate">
+                      <p className="text-[11px] text-slate-500 font-mono truncate dark:text-slate-400">
                         {machine.hostname} · porta {machine.localPort}
                         {machine.lastSubdomainReported ? ` · ${machine.lastSubdomainReported}` : ''}
                       </p>
                       {machine.notes && (
-                        <p className="text-[11px] text-slate-600 truncate">{machine.notes}</p>
+                        <p className="text-[11px] text-slate-600 truncate dark:text-slate-300">{machine.notes}</p>
                       )}
                     </div>
-                    <button
-                      type="button"
-                      aria-label={`Remover máquina ${machine.label}`}
-                      onClick={() => void handleDeleteMachine(machine.id)}
-                      className="p-1.5 rounded-lg text-slate-400 hover:text-red-700 hover:bg-red-50 transition-colors cursor-pointer shrink-0"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                    {confirmDeleteMachineId === machine.id ? (
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteMachineId(null)}
+                          className="px-2 py-1 rounded text-[10px] font-medium bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 cursor-pointer"
+                        >
+                          Não
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setConfirmDeleteMachineId(null);
+                            void handleDeleteMachine(machine.id);
+                          }}
+                          className="px-2 py-1 rounded text-[10px] font-semibold bg-red-600 hover:bg-red-700 text-white cursor-pointer"
+                        >
+                          Remover
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        aria-label={`Remover máquina ${machine.label}`}
+                        onClick={() => setConfirmDeleteMachineId(machine.id)}
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-red-700 hover:bg-red-50 dark:hover:bg-red-950/50 transition-colors cursor-pointer shrink-0"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                   </div>
                 ))}
               </div>
 
               <form
                 onSubmit={(e) => void handleAddMachine(e)}
-                className="pt-3 border-t border-slate-200 grid grid-cols-1 sm:grid-cols-2 gap-2.5"
+                className="pt-3 border-t border-slate-200 grid grid-cols-1 sm:grid-cols-2 gap-2.5 dark:border-slate-700/80"
               >
                 <div className="space-y-1">
-                  <label htmlFor="company-machine-label" className="block text-[11px] font-semibold text-slate-700">
+                  <label htmlFor="company-machine-label" className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300">
                     Nome da máquina
                   </label>
                   <input
@@ -1383,19 +1407,19 @@ export function AdminLicenseTunnelPanel({
                     value={machineLabel}
                     onChange={(e) => setMachineLabel(e.target.value)}
                     placeholder="Ex: PC-Financeiro-01"
-                    className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg text-slate-900"
+                    className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg text-slate-900 dark:border-slate-600 dark:text-slate-100"
                   />
                 </div>
                 <div className="grid grid-cols-2 gap-2">
                   <div className="space-y-1">
-                    <label htmlFor="company-machine-os" className="block text-[11px] font-semibold text-slate-700">
+                    <label htmlFor="company-machine-os" className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300">
                       Sistema
                     </label>
                     <select
                       id="company-machine-os"
                       value={machineOs}
                       onChange={(e) => setMachineOs(e.target.value as CompanyMachineOs)}
-                      className="w-full px-2 py-1.5 text-xs border border-slate-300 rounded-lg bg-white text-slate-900"
+                      className="w-full px-2 py-1.5 text-xs border border-slate-300 rounded-lg bg-white text-slate-900 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100"
                     >
                       <option value="windows">Windows</option>
                       <option value="linux">Linux</option>
@@ -1404,7 +1428,7 @@ export function AdminLicenseTunnelPanel({
                     </select>
                   </div>
                   <div className="space-y-1">
-                    <label htmlFor="company-machine-role" className="block text-[11px] font-semibold text-slate-700">
+                    <label htmlFor="company-machine-role" className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300">
                       Papel
                     </label>
                     <select
@@ -1413,7 +1437,7 @@ export function AdminLicenseTunnelPanel({
                       onChange={(e) =>
                         setMachineRole(e.target.value as 'primary' | 'backup' | 'ondemand')
                       }
-                      className="w-full px-2 py-1.5 text-xs border border-slate-300 rounded-lg bg-white text-slate-900"
+                      className="w-full px-2 py-1.5 text-xs border border-slate-300 rounded-lg bg-white text-slate-900 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100"
                     >
                       <option value="primary">Principal</option>
                       <option value="backup">Backup</option>
@@ -1428,7 +1452,7 @@ export function AdminLicenseTunnelPanel({
                     value={machineNotes}
                     onChange={(e) => setMachineNotes(e.target.value)}
                     placeholder="Observação (ex: Recepção · fica ligada das 08h às 18h)"
-                    className="flex-1 min-w-44 px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg text-slate-900"
+                    className="flex-1 min-w-44 px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg text-slate-900 dark:border-slate-600 dark:text-slate-100"
                   />
                   <button
                     type="submit"
@@ -1444,18 +1468,18 @@ export function AdminLicenseTunnelPanel({
           </div>
 
           {/* Multi-Provider Deploy Kit Generator Card */}
-          <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+          <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-4 dark:bg-slate-900 dark:border-slate-700/80">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <div className="flex items-center gap-2">
-                  <Terminal className="w-4 h-4 text-emerald-700" />
-                  <h3 className="text-sm font-bold text-slate-900">
+                  <Terminal className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
                     4. Provedores de Nuvem & Kits Prontos de Deploy (Apuração de Licenças)
                   </h3>
                 </div>
-                <p className="text-xs text-slate-500 mt-0.5">
+                <p className="text-xs text-slate-500 mt-0.5 dark:text-slate-400">
                   Escolha onde publicar o nó exclusivo de licenças (subdomínio{' '}
-                  <span className="font-mono font-semibold text-slate-700">
+                  <span className="font-mono font-semibold text-slate-700 dark:text-slate-300">
                     {subdomain.trim() || 'licencas.seudominio.com.br'}
                   </span>
                   ). Os arquivos abaixo são gerados em tempo real sem embutir segredos.
@@ -1466,9 +1490,9 @@ export function AdminLicenseTunnelPanel({
                 <button
                   type="button"
                   onClick={() => void copyText('script', generatedScript.content)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-800 bg-slate-100 hover:bg-slate-200 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-800 bg-slate-100 hover:bg-slate-200 cursor-pointer dark:text-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700"
                 >
-                  {copiedId === 'script' ? <Check className="w-3.5 h-3.5 text-emerald-700" /> : <Copy className="w-3.5 h-3.5" />}
+                  {copiedId === 'script' ? <Check className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
                   {copiedId === 'script' ? 'Copiado!' : 'Copiar arquivo'}
                 </button>
                 <button
@@ -1499,27 +1523,27 @@ export function AdminLicenseTunnelPanel({
                     onClick={() => selectDeployProvider(provider.id)}
                     className={`text-left p-3 rounded-xl border transition-all cursor-pointer ${
                       selected
-                        ? 'border-emerald-600 bg-emerald-50/75 ring-1 ring-emerald-600/30'
-                        : 'border-slate-200 hover:border-slate-300 bg-white'
+                        ? 'border-emerald-600 bg-emerald-50/75 ring-1 ring-emerald-600/30 dark:bg-emerald-950/50'
+                        : 'border-slate-200 hover:border-slate-300 bg-white dark:border-slate-700/80 dark:bg-slate-900'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-bold text-slate-900">{provider.name}</span>
+                      <span className="text-xs font-bold text-slate-900 dark:text-slate-100">{provider.name}</span>
                       <span
                         className={`rounded-md px-1.5 py-0.5 text-[10px] font-semibold shrink-0 ${
                           selected
                             ? 'bg-emerald-700 text-white'
                             : provider.category === 'serverless'
-                              ? 'bg-sky-50 text-sky-800 border border-sky-200'
+                              ? 'bg-sky-50 text-sky-800 border border-sky-200 dark:bg-sky-950/50 dark:text-sky-300 dark:border-sky-800/80'
                               : provider.category === 'auto_stop'
-                                ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-                                : 'bg-slate-100 text-slate-700'
+                                ? 'bg-emerald-50 text-emerald-800 border border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800/80'
+                                : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
                         }`}
                       >
                         {provider.shortBadge}
                       </span>
                     </div>
-                    <p className="text-[11px] text-slate-600 mt-1">{provider.costSummary}</p>
+                    <p className="text-[11px] text-slate-600 mt-1 dark:text-slate-300">{provider.costSummary}</p>
                     <p className="text-[10px] text-slate-400 mt-0.5">
                       {provider.needsCloudflareTunnel
                         ? 'Usa Cloudflare Tunnel no subdomínio'
@@ -1531,16 +1555,16 @@ export function AdminLicenseTunnelPanel({
             </div>
 
             {/* Selected Provider Summary + 3 Quick Steps */}
-            <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 space-y-2">
+            <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 space-y-2 dark:bg-slate-950/60 dark:border-slate-700/80">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-xs font-bold text-slate-900">
+                <p className="text-xs font-bold text-slate-900 dark:text-slate-100">
                   {activeProviderSpec.name} — {activeProviderSpec.description}
                 </p>
-                <span className="text-[11px] font-mono text-emerald-700 font-semibold">
+                <span className="text-[11px] font-mono text-emerald-700 font-semibold dark:text-emerald-400">
                   {activeProviderSpec.needsCloudflareTunnel ? 'Com Cloudflare Tunnel' : 'HTTPS Direto'}
                 </span>
               </div>
-              <ol className="list-decimal list-inside space-y-1 text-[11px] text-slate-600">
+              <ol className="list-decimal list-inside space-y-1 text-[11px] text-slate-600 dark:text-slate-300">
                 {activeProviderSpec.quickSteps.map((step, idx) => (
                   <li key={idx}>{step}</li>
                 ))}
@@ -1548,7 +1572,7 @@ export function AdminLicenseTunnelPanel({
             </div>
 
             {/* Provider File Tabs */}
-            <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-200 pb-2">
+            <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-200 pb-2 dark:border-slate-700/80">
               {activeProviderSpec.files.map((fileSpec) => (
                 <button
                   key={fileSpec.target}
@@ -1557,14 +1581,14 @@ export function AdminLicenseTunnelPanel({
                   className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
                     scriptTab === fileSpec.target
                       ? 'bg-slate-900 text-white'
-                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
                   }`}
                 >
                   {fileSpec.label}
                 </button>
               ))}
               {previewUrls.healthUrl && (
-                <span className="ml-auto inline-flex items-center gap-1 text-[11px] font-mono text-slate-500">
+                <span className="ml-auto inline-flex items-center gap-1 text-[11px] font-mono text-slate-500 dark:text-slate-400">
                   <Globe className="w-3.5 h-3.5 text-emerald-600" />
                   Health: {previewUrls.healthUrl}
                 </span>

@@ -19,6 +19,7 @@ import {
   Clock,
   Copy,
   Download,
+  FileSpreadsheet,
   ImagePlus,
   Lock,
   Mic,
@@ -51,6 +52,7 @@ import { isLeadLost } from '../../shared/crm';
 import {
   computeLeadSlaStatus,
   computeSlaQueueSummary,
+  MAX_MEDIA_BYTES,
   sortLeadsBySlaUrgency,
   type BulkLeadAction,
   type SlaThresholds,
@@ -59,7 +61,9 @@ import {
   COLLABORATOR_SNIPPETS,
   composeMessageWithQuote,
   computeInboxQueueCounts,
+  computeInboxSummaryMetrics,
   computeNewMessageEntrances,
+  exportConversationMessagesToCsv,
   filterInboxLeads,
   filterThreadMessages,
   formatConversationTranscript,
@@ -68,10 +72,13 @@ import {
   isLeadWaitingReply,
   isThreadNearBottom,
   matchSlashCommands,
+  sanitizeMediaUrl,
+  sanitizeTranscriptFilename,
   type InboxQueueFilter,
   type MessageEntranceSpec,
   type ThreadMessageFilter,
 } from '../../shared/inbox';
+import { safeCopyToClipboard } from '../utils/clipboard';
 import { CollaboratorSidePanel } from './CollaboratorSidePanel';
 import type { AgentTeamMember } from '../../shared/agentPlatform';
 import type { CustomLeadField } from '../../shared/customLeadFields';
@@ -193,7 +200,12 @@ export function ConversationsView({
   const [batchMode, setBatchMode] = useState(false);
   const [batchSelectedIds, setBatchSelectedIds] = useState<string[]>([]);
   const [batchBusy, setBatchBusy] = useState(false);
-  const [batchNotice, setBatchNotice] = useState<string | null>(null);
+  const [batchNotice, setBatchNotice] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
+  const [pendingBatchConfirm, setPendingBatchConfirm] = useState<{
+    action: BulkLeadAction;
+    label: string;
+    assignee?: string;
+  } | null>(null);
   const [sidePanelOpen, setSidePanelOpen] = useState(true);
 
   const [threadSearchOpen, setThreadSearchOpen] = useState(false);
@@ -211,6 +223,7 @@ export function ConversationsView({
     () => computeSlaQueueSummary(leads, effectiveSlaThresholds),
     [leads, effectiveSlaThresholds],
   );
+  const inboxSummary = useMemo(() => computeInboxSummaryMetrics(leads), [leads]);
   const queueCounts = useMemo(() => computeInboxQueueCounts(leads), [leads]);
   const filteredInbox = useMemo(() => {
     const base = filterInboxLeads(leads, inboxSearch, queueFilter);
@@ -218,6 +231,7 @@ export function ConversationsView({
   }, [leads, inboxSearch, queueFilter, sortByUrgency, effectiveSlaThresholds]);
 
   const toggleBatchId = (id: string) => {
+    setPendingBatchConfirm(null);
     setBatchSelectedIds((prev) =>
       prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
     );
@@ -235,11 +249,16 @@ export function ConversationsView({
     try {
       const res = await onBulkAction({ leadIds: batchSelectedIds, ...payload });
       setBatchSelectedIds([]);
-      setBatchNotice(
-        `${res.updatedCount} conversa${res.updatedCount === 1 ? '' : 's'} atualizada${res.updatedCount === 1 ? '' : 's'}.`,
-      );
+      setPendingBatchConfirm(null);
+      setBatchNotice({
+        kind: 'success',
+        text: `${res.updatedCount} conversa${res.updatedCount === 1 ? '' : 's'} atualizada${res.updatedCount === 1 ? '' : 's'}.`,
+      });
     } catch (err) {
-      setBatchNotice(err instanceof Error ? err.message : 'Erro ao executar ação em lote.');
+      setBatchNotice({
+        kind: 'error',
+        text: err instanceof Error ? err.message : 'Erro ao executar ação em lote.',
+      });
     } finally {
       setBatchBusy(false);
     }
@@ -349,6 +368,9 @@ export function ConversationsView({
     }
   };
 
+  const attachmentPreviewUrlRef = useRef<string | null>(null);
+  attachmentPreviewUrlRef.current = attachment?.previewUrl ?? null;
+
   useEffect(() => {
     return () => {
       if (entranceCleanupTimerRef.current !== null) {
@@ -356,6 +378,18 @@ export function ConversationsView({
       }
       if (copyTimerRef.current !== null) {
         window.clearTimeout(copyTimerRef.current);
+      }
+      if (attachmentPreviewUrlRef.current?.startsWith('blob:')) {
+        URL.revokeObjectURL(attachmentPreviewUrlRef.current);
+      }
+      const recorder = mediaRecorderRef.current;
+      if (recorder && recorder.state !== 'inactive') {
+        try {
+          recorder.stop();
+        } catch {
+          // ignore unmount stop errors
+        }
+        recorder.stream?.getTracks().forEach((t) => t.stop());
       }
     };
   }, []);
@@ -444,8 +478,8 @@ export function ConversationsView({
   };
 
   const attachFile = (file: File, mediaType: 'image' | 'audio') => {
-    if (file.size > 15 * 1024 * 1024) {
-      setFeedbackError('Arquivo muito grande (limite de 15 MB).');
+    if (file.size > MAX_MEDIA_BYTES) {
+      setFeedbackError('Arquivo muito grande (limite máximo permitido de 5 MB).');
       return;
     }
 
@@ -590,16 +624,16 @@ export function ConversationsView({
 
   const handleCopyMessage = async (msgId: string, content: string) => {
     if (!content.trim()) return;
-    try {
-      await navigator.clipboard?.writeText(content);
-      setCopiedMsgId(msgId);
-      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
-      copyTimerRef.current = window.setTimeout(() => {
-        setCopiedMsgId((curr) => (curr === msgId ? null : curr));
-      }, 1600);
-    } catch {
+    const ok = await safeCopyToClipboard(content);
+    if (!ok) {
       setFeedbackError('Não foi possível copiar o texto automaticamente.');
+      return;
     }
+    setCopiedMsgId(msgId);
+    if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = window.setTimeout(() => {
+      setCopiedMsgId((curr) => (curr === msgId ? null : curr));
+    }, 1600);
   };
 
   const handleExportTranscript = () => {
@@ -614,8 +648,26 @@ export function ConversationsView({
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    const safeSlug = activeLead.name.toLowerCase().replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '') || 'conversa';
-    link.download = `chat-${safeSlug}-${new Date().toISOString().slice(0, 10)}.txt`;
+    link.download = sanitizeTranscriptFilename(activeLead.name, 'txt');
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleExportCsv = () => {
+    if (!activeLead) return;
+    const csv = exportConversationMessagesToCsv({
+      lead: activeLead,
+      categoryLabel: activeCategoryLabel,
+      stageLabel: activeStageLabel,
+      includeInternalNotes: true,
+    });
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = sanitizeTranscriptFilename(activeLead.name, 'csv');
     document.body.appendChild(link);
     link.click();
     link.remove();
@@ -715,9 +767,11 @@ export function ConversationsView({
 
   if (!activeLead) {
     return (
-      <div className="bg-white border border-slate-200 rounded-lg p-12 text-center">
-        <p className="text-sm font-medium text-slate-900">Nenhuma conversa ativa neste ambiente.</p>
-        <p className="mt-1 text-xs text-slate-500">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-12 text-center">
+        <p className="text-sm font-medium text-slate-900 dark:text-slate-100">
+          Nenhuma conversa ativa neste ambiente.
+        </p>
+        <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
           Conecte o WhatsApp via Baileys ou cadastre um novo lead para iniciar atendimentos por texto, áudio e imagem.
         </p>
       </div>
@@ -733,21 +787,51 @@ export function ConversationsView({
       {/* LEFT PANE: SMART COLLABORATOR INBOX */}
       <aside
         aria-label="Fila de conversas WhatsApp"
-        className="lg:col-span-4 xl:col-span-3 bg-white border border-slate-200 rounded-lg overflow-hidden"
+        className="lg:col-span-4 xl:col-span-3 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden"
       >
-        <div className="p-3.5 border-b border-slate-200 space-y-2.5">
+        <div className="p-3.5 border-b border-slate-200 dark:border-slate-800 space-y-2.5">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
               <MascotDuo size={24} status={whatsappConnected ? 'respondendo' : 'pausado'} />
-              <h2 className="text-sm font-semibold text-slate-900 truncate">Fila de Atendimento</h2>
+              <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+                Fila de Atendimento
+              </h2>
             </div>
-            <span className="text-xs text-slate-500 font-mono tabular-nums shrink-0">
+            <span className="text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums shrink-0">
               {filteredInbox.length}/{leads.length}
             </span>
           </div>
 
+          {/* Compact Queue Summary Metrics */}
+          <div className="grid grid-cols-3 gap-2 py-2 px-2.5 rounded-md bg-slate-50 dark:bg-slate-950 border border-slate-200/80 dark:border-slate-800 text-[10px]">
+            <div>
+              <p className="text-slate-500 dark:text-slate-400">Aguardando</p>
+              <p className="font-mono tabular-nums font-semibold text-xs text-slate-900 dark:text-slate-100">
+                {inboxSummary.waiting}
+              </p>
+            </div>
+            <div>
+              <p className="text-slate-500 dark:text-slate-400">Sem resp.</p>
+              <p
+                className={`font-mono tabular-nums font-semibold text-xs ${
+                  inboxSummary.unassigned > 0
+                    ? 'text-amber-700 dark:text-amber-400'
+                    : 'text-slate-900 dark:text-slate-100'
+                }`}
+              >
+                {inboxSummary.unassigned}
+              </p>
+            </div>
+            <div>
+              <p className="text-slate-500 dark:text-slate-400">Pipeline</p>
+              <p className="font-mono tabular-nums font-semibold text-[11px] text-emerald-700 dark:text-emerald-400 truncate">
+                {formatBRL(inboxSummary.pipelineBRL).replace(',00', '')}
+              </p>
+            </div>
+          </div>
+
           <div className="relative">
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Search className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <label htmlFor="inbox-search" className="sr-only">
               Buscar conversas por cliente, telefone, tag ou mensagem
             </label>
@@ -757,14 +841,14 @@ export function ConversationsView({
               value={inboxSearch}
               onChange={(e) => setInboxSearch(e.target.value)}
               placeholder="Buscar cliente, tag ou msg..."
-              className="w-full pl-8 pr-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-md text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:bg-white"
+              className="w-full pl-8 pr-2.5 py-1.5 text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:bg-white dark:focus:bg-slate-900"
             />
           </div>
 
           <div
             role="tablist"
             aria-label="Filtrar fila de atendimento"
-            className="grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-md"
+            className="grid grid-cols-2 gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-md"
           >
             {(
               [
@@ -772,6 +856,7 @@ export function ConversationsView({
                 { id: 'aguardando', label: 'Aguardando' },
                 { id: 'humano', label: 'Humano' },
                 { id: 'ia_ativa', label: 'IA ativa' },
+                { id: 'sem_responsavel', label: 'Sem resp.' },
               ] as const
             ).map((tab) => (
               <button
@@ -780,14 +865,16 @@ export function ConversationsView({
                 role="tab"
                 aria-selected={queueFilter === tab.id}
                 onClick={() => setQueueFilter(tab.id)}
-                className={`px-2 py-1 text-[11px] font-medium rounded flex items-center justify-between gap-1 cursor-pointer transition-colors ${
+                className={`${
+                  tab.id === 'sem_responsavel' ? 'col-span-2' : ''
+                } px-2 py-1 text-[11px] font-medium rounded flex items-center justify-between gap-1 cursor-pointer transition-colors ${
                   queueFilter === tab.id
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 shadow-xs'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
                 <span className="truncate">{tab.label}</span>
-                <span className="font-mono tabular-nums text-[10px] text-slate-500">
+                <span className="font-mono tabular-nums text-[10px] text-slate-500 dark:text-slate-400">
                   {queueCounts[tab.id]}
                 </span>
               </button>
@@ -802,7 +889,7 @@ export function ConversationsView({
               className={`inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded border cursor-pointer transition-colors ${
                 sortByUrgency
                   ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-800 text-amber-800 dark:text-amber-300'
-                  : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50'
+                  : 'bg-white dark:bg-slate-950 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
               }`}
             >
               <Clock className="w-3 h-3" />
@@ -816,12 +903,13 @@ export function ConversationsView({
                 onClick={() => {
                   setBatchMode((prev) => !prev);
                   setBatchSelectedIds([]);
+                  setPendingBatchConfirm(null);
                   setBatchNotice(null);
                 }}
                 className={`inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded border cursor-pointer transition-colors ${
                   batchMode
                     ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-400 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300'
-                    : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50'
+                    : 'bg-white dark:bg-slate-950 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
                 }`}
               >
                 <CheckSquare className="w-3 h-3" />
@@ -859,15 +947,18 @@ export function ConversationsView({
           )}
 
           {batchMode && batchSelectedIds.length > 0 && onBulkAction && (
-            <div className="p-2 rounded-md bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900 space-y-1.5 text-[11px]">
+            <div className="p-2.5 rounded-md bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900 space-y-2 text-[11px]">
               <div className="flex items-center justify-between">
                 <span className="font-semibold text-emerald-900 dark:text-emerald-200">
                   {batchSelectedIds.length} selecionada{batchSelectedIds.length === 1 ? '' : 's'}
                 </span>
                 <button
                   type="button"
-                  onClick={() => setBatchSelectedIds([])}
-                  className="text-slate-500 hover:text-slate-800 cursor-pointer"
+                  onClick={() => {
+                    setBatchSelectedIds([]);
+                    setPendingBatchConfirm(null);
+                  }}
+                  className="text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white cursor-pointer"
                 >
                   Limpar
                 </button>
@@ -876,54 +967,114 @@ export function ConversationsView({
                 <button
                   type="button"
                   disabled={batchBusy}
-                  onClick={() => void runInboxBulk({ action: 'assign', assignee: operatorName })}
-                  className="px-2 py-0.5 rounded bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 font-medium cursor-pointer disabled:opacity-50"
+                  onClick={() =>
+                    setPendingBatchConfirm({
+                      action: 'assign',
+                      label: `assumir ${batchSelectedIds.length} conversa(s) para ${operatorName}`,
+                      assignee: operatorName,
+                    })
+                  }
+                  className="px-2 py-0.5 rounded bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-100 font-medium cursor-pointer disabled:opacity-50"
                 >
                   Assumir
                 </button>
                 <button
                   type="button"
                   disabled={batchBusy}
-                  onClick={() => void runInboxBulk({ action: 'pause_ai' })}
-                  className="px-2 py-0.5 rounded bg-white dark:bg-slate-900 border border-amber-300 text-amber-800 dark:text-amber-300 font-medium cursor-pointer disabled:opacity-50"
+                  onClick={() =>
+                    setPendingBatchConfirm({
+                      action: 'pause_ai',
+                      label: `pausar a IA em ${batchSelectedIds.length} conversa(s)`,
+                    })
+                  }
+                  className="px-2 py-0.5 rounded bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-800 text-amber-800 dark:text-amber-300 font-medium cursor-pointer disabled:opacity-50"
                 >
                   Pausar IA
                 </button>
                 <button
                   type="button"
                   disabled={batchBusy}
-                  onClick={() => void runInboxBulk({ action: 'resume_ai' })}
-                  className="px-2 py-0.5 rounded bg-white dark:bg-slate-900 border border-emerald-300 text-emerald-800 dark:text-emerald-300 font-medium cursor-pointer disabled:opacity-50"
+                  onClick={() =>
+                    setPendingBatchConfirm({
+                      action: 'resume_ai',
+                      label: `ativar a IA em ${batchSelectedIds.length} conversa(s)`,
+                    })
+                  }
+                  className="px-2 py-0.5 rounded bg-white dark:bg-slate-900 border border-emerald-300 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300 font-medium cursor-pointer disabled:opacity-50"
                 >
                   Ativar IA
                 </button>
               </div>
+
+              {pendingBatchConfirm && (
+                <div
+                  role="alertdialog"
+                  aria-label="Confirmar ação em lote nas conversas"
+                  className="pt-2 border-t border-emerald-200 dark:border-emerald-800 space-y-1.5"
+                >
+                  <p className="text-slate-800 dark:text-slate-100 leading-snug">
+                    Confirmar: <strong>{pendingBatchConfirm.label}</strong>?
+                  </p>
+                  <div className="flex items-center justify-end gap-1.5">
+                    <button
+                      type="button"
+                      disabled={batchBusy}
+                      onClick={() => setPendingBatchConfirm(null)}
+                      className="px-2 py-0.5 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 cursor-pointer"
+                    >
+                      Cancelar
+                    </button>
+                    <button
+                      type="button"
+                      disabled={batchBusy}
+                      onClick={() =>
+                        void runInboxBulk({
+                          action: pendingBatchConfirm.action,
+                          assignee: pendingBatchConfirm.assignee,
+                        })
+                      }
+                      className="px-2 py-0.5 rounded bg-emerald-700 hover:bg-emerald-800 text-white font-medium cursor-pointer disabled:opacity-50"
+                    >
+                      {batchBusy ? 'Aplicando...' : 'Confirmar'}
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
           {batchNotice && (
-            <p className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
-              {batchNotice}
+            <p
+              role={batchNotice.kind === 'error' ? 'alert' : 'status'}
+              className={`text-[11px] font-medium ${
+                batchNotice.kind === 'error'
+                  ? 'text-red-700 dark:text-red-400'
+                  : 'text-emerald-700 dark:text-emerald-400'
+              }`}
+            >
+              {batchNotice.text}
             </p>
           )}
         </div>
 
         {filteredInbox.length === 0 ? (
           <div className="p-6 text-center space-y-2">
-            <p className="text-xs font-medium text-slate-700">Nenhuma conversa nesta fila.</p>
+            <p className="text-xs font-medium text-slate-700 dark:text-slate-200">
+              Nenhuma conversa nesta fila.
+            </p>
             <button
               type="button"
               onClick={() => {
                 setInboxSearch('');
                 setQueueFilter('todas');
               }}
-              className="text-xs text-emerald-700 hover:underline cursor-pointer"
+              className="text-xs text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer"
             >
               Ver todas as conversas
             </button>
           </div>
         ) : (
-          <ul className="divide-y divide-slate-200 max-h-[580px] overflow-y-auto">
+          <ul className="divide-y divide-slate-200 dark:divide-slate-800 max-h-[340px] lg:max-h-[580px] overflow-y-auto">
             {filteredInbox.map((lead) => {
               const isSelected = lead.id === activeLead.id;
               const waiting = isLeadWaitingReply(lead);
@@ -944,7 +1095,7 @@ export function ConversationsView({
                         checked={isBatchChecked}
                         onChange={() => toggleBatchId(lead.id)}
                         aria-label={`Selecionar conversa de ${lead.name}`}
-                        className="w-3.5 h-3.5 rounded border-slate-300 text-emerald-700 cursor-pointer"
+                        className="w-3.5 h-3.5 rounded border-slate-300 dark:border-slate-600 text-emerald-700 cursor-pointer"
                       />
                     </label>
                   )}
@@ -959,19 +1110,21 @@ export function ConversationsView({
                       setFeedbackError(null);
                     }}
                     className={`w-full min-w-0 text-left px-3.5 py-3 transition-colors cursor-pointer ${
-                      isSelected ? 'bg-emerald-50/70' : 'hover:bg-slate-50'
+                      isSelected
+                        ? 'bg-emerald-50/70 dark:bg-emerald-950/40'
+                        : 'hover:bg-slate-50 dark:hover:bg-slate-800/60'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-semibold text-slate-900 truncate">
+                      <span className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
                         {lead.name}
                       </span>
-                      <span className="text-[11px] text-slate-400 font-mono tabular-nums shrink-0">
+                      <span className="text-[11px] text-slate-400 dark:text-slate-500 font-mono tabular-nums shrink-0">
                         {lead.lastInteraction}
                       </span>
                     </div>
 
-                    <p className="mt-1 text-xs text-slate-600 truncate">
+                    <p className="mt-1 text-xs text-slate-600 dark:text-slate-300 truncate">
                       {lastMsg
                         ? lastMsg.mediaType === 'audio'
                           ? `[Áudio] ${lastMsg.text}`
@@ -981,18 +1134,18 @@ export function ConversationsView({
                         : 'Sem mensagens ainda'}
                     </p>
 
-                    <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-500">
-                      <span className="font-mono tabular-nums text-slate-700">
+                    <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                      <span className="font-mono tabular-nums text-slate-700 dark:text-slate-200">
                         {formatBRL(lead.creditAmount)}
                       </span>
                       <span aria-hidden="true">·</span>
                       <span
                         className={
                           lost
-                            ? 'text-rose-700 font-medium'
+                            ? 'text-rose-700 dark:text-rose-400 font-medium'
                             : lead.aiPaused
-                              ? 'text-amber-700 font-medium'
-                              : 'text-emerald-700 font-medium'
+                              ? 'text-amber-700 dark:text-amber-400 font-medium'
+                              : 'text-emerald-700 dark:text-emerald-400 font-medium'
                         }
                       >
                         {lost ? 'Perdido' : lead.aiPaused ? 'Humano' : 'IA ativa'}
@@ -1021,14 +1174,14 @@ export function ConversationsView({
                     </div>
 
                     {(lead.assignee || displayTags.length > 0) && (
-                      <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[10px] text-slate-500">
+                      <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[10px] text-slate-500 dark:text-slate-400">
                         {lead.assignee && (
-                          <span className="text-slate-600 font-medium truncate max-w-[110px]">
+                          <span className="text-slate-600 dark:text-slate-300 font-medium truncate max-w-[110px]">
                             @{lead.assignee}
                           </span>
                         )}
                         {displayTags.slice(0, 2).map((tag) => (
-                          <span key={tag} className="text-slate-500">
+                          <span key={tag} className="text-slate-500 dark:text-slate-400">
                             · {tag}
                           </span>
                         ))}
@@ -1049,8 +1202,10 @@ export function ConversationsView({
         onDrop={handleDrop}
         className={`${
           sidePanelOpen ? 'lg:col-span-8 xl:col-span-6' : 'lg:col-span-8 xl:col-span-9'
-        } relative bg-white border rounded-lg flex flex-col min-h-[660px] transition-colors ${
-          dropActive ? 'border-emerald-500 ring-2 ring-emerald-500/20' : 'border-slate-200'
+        } relative bg-white dark:bg-slate-900 border rounded-lg flex flex-col min-h-[600px] lg:min-h-[660px] transition-colors ${
+          dropActive
+            ? 'border-emerald-500 ring-2 ring-emerald-500/20'
+            : 'border-slate-200 dark:border-slate-800'
         }`}
       >
         <header className="px-4 sm:px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shrink-0 space-y-2.5">
@@ -1094,9 +1249,15 @@ export function ConversationsView({
               <select
                 id="chat-lead-stage"
                 value={activeLead.stage}
-                onChange={(e) =>
-                  void onUpdateLead(activeLead.id, { stage: e.target.value as LeadStage })
-                }
+                onChange={(e) => {
+                  const nextStage = e.target.value as LeadStage;
+                  setFeedbackError(null);
+                  void onUpdateLead(activeLead.id, { stage: nextStage }).catch((err) => {
+                    setFeedbackError(
+                      err instanceof Error ? err.message : 'Erro ao atualizar etapa do lead.',
+                    );
+                  });
+                }}
                 className="px-2.5 py-1.5 text-xs font-medium bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-600"
               >
                 {(Object.entries(activeNiche.stageLabels) as Array<[LeadStage, string]>).map(
@@ -1111,7 +1272,14 @@ export function ConversationsView({
               <button
                 type="button"
                 title={activeLead.aiPaused ? 'Retomar atendimento automático da IA' : 'Assumir atendimento humano e pausar IA'}
-                onClick={() => void onToggleAi(activeLead.id, !activeLead.aiPaused)}
+                onClick={() => {
+                  setFeedbackError(null);
+                  void onToggleAi(activeLead.id, !activeLead.aiPaused).catch((err) => {
+                    setFeedbackError(
+                      err instanceof Error ? err.message : 'Erro ao alternar status da IA.',
+                    );
+                  });
+                }}
                 className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-md border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   activeLead.aiPaused
                     ? 'bg-emerald-700 text-white border-emerald-700 hover:bg-emerald-800'
@@ -1149,6 +1317,16 @@ export function ConversationsView({
                 className="inline-flex items-center justify-center p-1.5 text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
               >
                 <Download className="w-4 h-4" />
+              </button>
+
+              <button
+                type="button"
+                onClick={handleExportCsv}
+                aria-label="Exportar histórico da conversa em CSV"
+                title="Exportar conversa em CSV protegido"
+                className="inline-flex items-center justify-center p-1.5 text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                <FileSpreadsheet className="w-4 h-4" />
               </button>
 
               <button
@@ -1271,10 +1449,10 @@ export function ConversationsView({
         {(threadSearchOpen || threadFilterActive) && (
           <div
             data-testid="chat-thread-filter-bar"
-            className="px-4 sm:px-5 py-2.5 bg-slate-50/90 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+            className="px-4 sm:px-5 py-2.5 bg-slate-50/90 dark:bg-slate-950/70 border-b border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
           >
             <div className="relative flex-1 min-w-[180px]">
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Search className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <label htmlFor="thread-search-input" className="sr-only">
                 Buscar mensagens na conversa atual
               </label>
@@ -1284,7 +1462,7 @@ export function ConversationsView({
                 value={threadSearch}
                 onChange={(e) => setThreadSearch(e.target.value)}
                 placeholder="Buscar palavra-chave ou transcrição nesta conversa..."
-                className="w-full pl-8 pr-3 py-1.5 text-xs bg-white border border-slate-300 rounded-md text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                className="w-full pl-8 pr-3 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-600"
               />
             </div>
 
@@ -1292,7 +1470,7 @@ export function ConversationsView({
               <div
                 role="group"
                 aria-label="Filtrar tipo de mensagem"
-                className="inline-flex items-center gap-1 p-0.5 bg-slate-200/70 rounded-md"
+                className="inline-flex items-center gap-1 p-0.5 bg-slate-200/70 dark:bg-slate-800 rounded-md"
               >
                 {(
                   [
@@ -1309,8 +1487,8 @@ export function ConversationsView({
                     onClick={() => setThreadFilter(tab.id)}
                     className={`px-2 py-1 text-[11px] font-medium rounded transition-colors whitespace-nowrap cursor-pointer ${
                       threadFilter === tab.id
-                        ? 'bg-white text-slate-900 shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900'
+                        ? 'bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 shadow-xs'
+                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                     }`}
                   >
                     {tab.label}
@@ -1318,7 +1496,7 @@ export function ConversationsView({
                 ))}
               </div>
 
-              <span className="text-[11px] font-mono tabular-nums text-slate-500">
+              <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
                 {visibleMessages.length}/{activeLead.messages.length}
               </span>
 
@@ -1329,7 +1507,7 @@ export function ConversationsView({
                     setThreadSearch('');
                     setThreadFilter('todas');
                   }}
-                  className="text-[11px] font-medium text-emerald-700 hover:underline whitespace-nowrap cursor-pointer"
+                  className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400 hover:underline whitespace-nowrap cursor-pointer"
                 >
                   Limpar
                 </button>
@@ -1341,8 +1519,8 @@ export function ConversationsView({
         {/* Thread messages */}
         <div className="relative flex-1 flex flex-col min-h-0">
           {dropActive && (
-            <div className="pointer-events-none absolute inset-3 z-20 rounded-lg border-2 border-dashed border-emerald-500 bg-emerald-50/85 flex items-center justify-center">
-              <p className="text-xs font-semibold text-emerald-900">
+            <div className="pointer-events-none absolute inset-3 z-20 rounded-lg border-2 border-dashed border-emerald-500 bg-emerald-50/85 dark:bg-emerald-950/85 flex items-center justify-center">
+              <p className="text-xs font-semibold text-emerald-900 dark:text-emerald-100">
                 Solte a imagem ou áudio para anexar nesta conversa
               </p>
             </div>
@@ -1355,12 +1533,12 @@ export function ConversationsView({
             aria-live="polite"
             aria-relevant="additions"
             aria-label={`Mensagens da conversa com ${activeLead.name}`}
-            className="flex-1 p-4 sm:p-5 overflow-y-auto max-h-[380px] bg-slate-50/50 scroll-smooth"
+            className="flex-1 p-4 sm:p-5 overflow-y-auto max-h-[380px] bg-slate-50/50 dark:bg-slate-950/50 scroll-smooth"
           >
             <div key={activeLead.id} className="crm-thread-switch space-y-3.5">
               {visibleMessages.length === 0 ? (
                 <div className="py-12 text-center space-y-2">
-                  <p className="text-xs font-medium text-slate-700">
+                  <p className="text-xs font-medium text-slate-700 dark:text-slate-200">
                     {threadFilterActive
                       ? 'Nenhuma mensagem encontrada para este filtro na conversa.'
                       : 'Nenhuma mensagem trocada com este contato ainda.'}
@@ -1372,7 +1550,7 @@ export function ConversationsView({
                         setThreadSearch('');
                         setThreadFilter('todas');
                       }}
-                      className="text-xs font-medium text-emerald-700 hover:underline cursor-pointer"
+                      className="text-xs font-medium text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer"
                     >
                       Mostrar todas as mensagens
                     </button>
@@ -1398,6 +1576,7 @@ export function ConversationsView({
                         : `crm-msg-enter-outgoing ${staggerClass}`
                     : '';
                   const copyContent = msg.text || msg.transcript || '';
+                  const safeMediaUrl = sanitizeMediaUrl(msg.mediaUrl);
 
                   if (msg.isInternalNote) {
                     return (
@@ -1407,19 +1586,19 @@ export function ConversationsView({
                         data-chat-entrance={entrance?.variant ?? 'settled'}
                         className={`group flex justify-center ${entranceClass}`}
                       >
-                        <div className="w-full max-w-[92%] rounded-md px-3.5 py-2.5 bg-amber-50/90 border border-amber-200 text-xs text-amber-950 space-y-1">
-                          <div className="flex items-center justify-between gap-2 text-[11px] text-amber-800">
+                        <div className="w-full max-w-[92%] rounded-md px-3.5 py-2.5 bg-amber-50/90 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-xs text-amber-950 dark:text-amber-100 space-y-1">
+                          <div className="flex items-center justify-between gap-2 text-[11px] text-amber-800 dark:text-amber-300">
                             <span className="inline-flex items-center gap-1.5 font-semibold">
-                              <Lock className="w-3 h-3" />
+                              <Lock className="w-3 h-3 shrink-0" />
                               Nota interna · {msg.authorName ?? 'Equipe'} (não enviada ao cliente)
                             </span>
-                            <div className="flex items-center gap-2">
+                            <div className="flex items-center gap-2 shrink-0">
                               <button
                                 type="button"
                                 onClick={() => void handleCopyMessage(msg.id, copyContent)}
                                 aria-label="Copiar nota interna"
                                 title="Copiar nota"
-                                className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity p-0.5 text-amber-800 hover:text-amber-950 cursor-pointer"
+                                className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity p-0.5 text-amber-800 dark:text-amber-300 hover:text-amber-950 dark:hover:text-white cursor-pointer"
                               >
                                 {copiedMsgId === msg.id ? (
                                   <Check className="w-3 h-3" />
@@ -1447,20 +1626,22 @@ export function ConversationsView({
                       <div
                         className={`max-w-[85%] rounded-lg px-4 py-3 text-sm leading-relaxed border space-y-2 transition-colors duration-150 ${
                           isIncoming
-                            ? 'bg-white border-slate-200 text-slate-800'
+                            ? 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100'
                             : msg.sender === 'ia'
-                              ? 'bg-emerald-50 border-emerald-200 text-slate-900'
-                              : 'bg-slate-900 border-slate-900 text-white'
+                              ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-800 text-slate-900 dark:text-slate-100'
+                              : 'bg-slate-900 dark:bg-slate-800 border-slate-900 dark:border-slate-700 text-white'
                         }`}
                       >
                         <div
                           className={`flex items-center justify-between gap-3 text-xs ${
-                            msg.sender === 'corretor' ? 'text-slate-300' : 'text-slate-500'
+                            msg.sender === 'corretor'
+                              ? 'text-slate-300'
+                              : 'text-slate-500 dark:text-slate-400'
                           }`}
                         >
                           <div className="flex items-center gap-1.5 min-w-0">
                             {msg.sender === 'ia' ? (
-                              <Bot className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                              <Bot className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400 shrink-0" />
                             ) : (
                               <User className="w-3.5 h-3.5 shrink-0" />
                             )}
@@ -1478,7 +1659,9 @@ export function ConversationsView({
                                 <span aria-hidden="true">·</span>
                                 <span
                                   className={`shrink-0 ${
-                                    msg.sender === 'corretor' ? 'text-emerald-300' : 'text-emerald-700'
+                                    msg.sender === 'corretor'
+                                      ? 'text-emerald-300'
+                                      : 'text-emerald-700 dark:text-emerald-400'
                                   }`}
                                 >
                                   Entregue WhatsApp
@@ -1503,8 +1686,8 @@ export function ConversationsView({
                               title="Citar na resposta"
                               className={`p-1 rounded cursor-pointer ${
                                 msg.sender === 'corretor'
-                                  ? 'hover:bg-slate-800 text-slate-300 hover:text-white'
-                                  : 'hover:bg-slate-100 text-slate-500 hover:text-slate-900'
+                                  ? 'hover:bg-slate-800 dark:hover:bg-slate-700 text-slate-300 hover:text-white'
+                                  : 'hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                               }`}
                             >
                               <Reply className="w-3.5 h-3.5" />
@@ -1518,12 +1701,12 @@ export function ConversationsView({
                                 title="Copiar mensagem"
                                 className={`p-1 rounded cursor-pointer ${
                                   msg.sender === 'corretor'
-                                    ? 'hover:bg-slate-800 text-slate-300 hover:text-white'
-                                    : 'hover:bg-slate-100 text-slate-500 hover:text-slate-900'
+                                    ? 'hover:bg-slate-800 dark:hover:bg-slate-700 text-slate-300 hover:text-white'
+                                    : 'hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                                 }`}
                               >
                                 {copiedMsgId === msg.id ? (
-                                  <Check className="w-3.5 h-3.5 text-emerald-600" />
+                                  <Check className="w-3.5 h-3.5 text-emerald-500" />
                                 ) : (
                                   <Copy className="w-3.5 h-3.5" />
                                 )}
@@ -1543,7 +1726,7 @@ export function ConversationsView({
                                 }}
                                 aria-label="Sugerir resposta IA para esta mensagem"
                                 title="Gerar resposta com Copiloto IA"
-                                className="p-1 rounded hover:bg-emerald-50 text-emerald-700 cursor-pointer disabled:opacity-50"
+                                className="p-1 rounded hover:bg-emerald-50 dark:hover:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400 cursor-pointer disabled:opacity-50"
                               >
                                 <Sparkles className="w-3.5 h-3.5" />
                               </button>
@@ -1551,29 +1734,31 @@ export function ConversationsView({
                           </div>
                         </div>
 
-                        {msg.mediaType === 'image' && msg.mediaUrl && (
+                        {msg.mediaType === 'image' && safeMediaUrl && (
                           <a
-                            href={msg.mediaUrl}
+                            href={safeMediaUrl}
                             target="_blank"
-                            rel="noreferrer"
-                            className="block overflow-hidden rounded-md border border-slate-200/80"
+                            rel="noopener noreferrer"
+                            className="block overflow-hidden rounded-md border border-slate-200/80 dark:border-slate-700"
                           >
                             <img
-                              src={msg.mediaUrl}
+                              src={safeMediaUrl}
                               alt={msg.text || 'Imagem da conversa'}
                               referrerPolicy="no-referrer"
-                              className="max-h-60 w-auto object-contain bg-white"
+                              className="max-h-60 w-auto object-contain bg-white dark:bg-slate-950"
                             />
                           </a>
                         )}
 
-                        {msg.mediaType === 'audio' && msg.mediaUrl && (
+                        {msg.mediaType === 'audio' && safeMediaUrl && (
                           <div className="space-y-1.5">
-                            <audio controls src={msg.mediaUrl} className="max-w-full h-9" />
+                            <audio controls src={safeMediaUrl} className="max-w-full h-9" />
                             {msg.transcript && (
                               <p
                                 className={`text-xs ${
-                                  msg.sender === 'corretor' ? 'text-slate-300' : 'text-slate-600'
+                                  msg.sender === 'corretor'
+                                    ? 'text-slate-300'
+                                    : 'text-slate-600 dark:text-slate-300'
                                 }`}
                               >
                                 Transcrição: {msg.transcript}
@@ -1601,16 +1786,16 @@ export function ConversationsView({
                   <div
                     className={`inline-flex items-center gap-2.5 rounded-lg px-3.5 py-2.5 text-xs border ${
                       composerMode === 'cliente' && !activeLead.aiPaused
-                        ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                        ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200'
                         : composerMode === 'nota_interna'
-                          ? 'bg-amber-50 border-amber-200 text-amber-900'
-                          : 'bg-slate-900 border-slate-900 text-slate-200'
+                          ? 'bg-amber-50 dark:bg-amber-950/60 border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-200'
+                          : 'bg-slate-900 dark:bg-slate-800 border-slate-900 dark:border-slate-700 text-slate-200'
                     }`}
                   >
                     {composerMode === 'cliente' && !activeLead.aiPaused ? (
-                      <Bot className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                      <Bot className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400 shrink-0" />
                     ) : composerMode === 'nota_interna' ? (
-                      <Lock className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                      <Lock className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400 shrink-0" />
                     ) : (
                       <User className="w-3.5 h-3.5 text-slate-300 shrink-0" />
                     )}
@@ -1637,7 +1822,7 @@ export function ConversationsView({
               <button
                 type="button"
                 onClick={() => scrollThreadToBottom(true)}
-                className="pointer-events-auto crm-jump-enter inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 border border-slate-700 rounded-md shadow-sm transition-colors duration-150 cursor-pointer whitespace-nowrap"
+                className="pointer-events-auto crm-jump-enter inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-slate-900 dark:bg-emerald-700 hover:bg-slate-800 dark:hover:bg-emerald-800 border border-slate-700 dark:border-emerald-600 rounded-md shadow-sm transition-colors duration-150 cursor-pointer whitespace-nowrap"
               >
                 <ChevronDown className="w-3.5 h-3.5" />
                 <span className="font-mono tabular-nums">{unreadBelowCount}</span>
@@ -1650,15 +1835,17 @@ export function ConversationsView({
         {/* Collaborator Composer */}
         <form
           onSubmit={(e) => void handleSubmit(e)}
-          className={`relative p-4 border-t border-slate-200 space-y-2.5 ${
-            composerMode === 'nota_interna' ? 'bg-amber-50/40' : 'bg-white'
+          className={`relative p-4 border-t border-slate-200 dark:border-slate-800 space-y-2.5 ${
+            composerMode === 'nota_interna'
+              ? 'bg-amber-50/40 dark:bg-amber-950/20'
+              : 'bg-white dark:bg-slate-900'
           }`}
         >
           {/* Business Catalog Top-3 Ranked Quick Offers */}
           {isWhatsAppBusinessActive && catalogPrioritized && topCatalogOffers.length > 0 && (
             <div className="flex items-center gap-2 overflow-x-auto pb-0.5">
-              <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-800 whitespace-nowrap shrink-0">
-                <ShoppingBag className="w-3.5 h-3.5 text-emerald-700" />
+              <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-800 dark:text-emerald-300 whitespace-nowrap shrink-0">
+                <ShoppingBag className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
                 Catálogo Business:
               </span>
               {topCatalogOffers.map((item) => (
@@ -1673,7 +1860,7 @@ export function ConversationsView({
                       void onRecordCatalogOffer(item.id);
                     }
                   }}
-                  className="px-2.5 py-1 text-xs text-emerald-900 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 rounded-md whitespace-nowrap shrink-0 cursor-pointer"
+                  className="px-2.5 py-1 text-xs text-emerald-900 dark:text-emerald-200 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 rounded-md whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <span className="font-mono font-semibold mr-1">#{item.rank}</span>
                   {item.name.slice(0, 28)}
@@ -1686,7 +1873,7 @@ export function ConversationsView({
 
           {/* Smart Snippets with {{nome}} / {{valor}} interpolation + Niche Quick Replies */}
           <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
-            <span className="text-[11px] font-medium text-slate-500 whitespace-nowrap shrink-0">
+            <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 whitespace-nowrap shrink-0">
               Atalhos:
             </span>
             {COLLABORATOR_SNIPPETS.map((snippet) => (
@@ -1703,9 +1890,11 @@ export function ConversationsView({
                     ),
                   )
                 }
-                className="px-2 py-1 text-[11px] text-slate-700 bg-slate-100 hover:bg-slate-200 rounded border border-slate-200 whitespace-nowrap shrink-0 cursor-pointer"
+                className="px-2 py-1 text-[11px] text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded border border-slate-200 dark:border-slate-700 whitespace-nowrap shrink-0 cursor-pointer"
               >
-                <span className="font-mono text-emerald-700 mr-1">{snippet.shortcut}</span>
+                <span className="font-mono text-emerald-700 dark:text-emerald-400 mr-1">
+                  {snippet.shortcut}
+                </span>
                 {snippet.title}
               </button>
             ))}
@@ -1714,7 +1903,7 @@ export function ConversationsView({
                 key={idx}
                 type="button"
                 onClick={() => applySlashCommand(qr)}
-                className="px-2 py-1 text-[11px] text-slate-600 bg-white border border-slate-200 hover:bg-slate-50 rounded whitespace-nowrap shrink-0 cursor-pointer"
+                className="px-2 py-1 text-[11px] text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 rounded whitespace-nowrap shrink-0 cursor-pointer"
               >
                 {qr.slice(0, 34)}…
               </button>
@@ -1723,14 +1912,14 @@ export function ConversationsView({
 
           {/* Mode Selector + AI Copilot Controls */}
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
+            <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-lg">
               <button
                 type="button"
                 onClick={() => setComposerMode('corretor')}
                 className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
                   composerMode === 'corretor'
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 shadow-xs'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
                 Responder {whatsappConnected ? '(WhatsApp)' : ''}
@@ -1740,8 +1929,8 @@ export function ConversationsView({
                 onClick={() => setComposerMode('nota_interna')}
                 className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
                   composerMode === 'nota_interna'
-                    ? 'bg-amber-100 text-amber-950 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-amber-100 dark:bg-amber-950 text-amber-950 dark:text-amber-200 shadow-xs'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
                 <Lock className="w-3 h-3" />
@@ -1752,8 +1941,8 @@ export function ConversationsView({
                 onClick={() => setComposerMode('cliente')}
                 className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
                   composerMode === 'cliente'
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 shadow-xs'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
                 Simular Cliente
@@ -1765,7 +1954,7 @@ export function ConversationsView({
                 type="button"
                 disabled={copilotBusy !== null}
                 onClick={() => void handleCopilotDraft('suggest_reply')}
-                className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-md hover:bg-emerald-100 whitespace-nowrap cursor-pointer disabled:opacity-60"
+                className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-emerald-800 dark:text-emerald-200 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 rounded-md hover:bg-emerald-100 dark:hover:bg-emerald-900/60 whitespace-nowrap cursor-pointer disabled:opacity-60"
               >
                 <Sparkles className="w-3.5 h-3.5" />
                 {copilotBusy === 'suggest' ? 'Sugerindo...' : 'Sugerir resposta IA'}
@@ -1774,7 +1963,7 @@ export function ConversationsView({
                 type="button"
                 disabled={copilotBusy !== null || !draft.trim()}
                 onClick={() => void handleCopilotDraft('improve_draft')}
-                className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 whitespace-nowrap cursor-pointer disabled:opacity-50"
+                className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap cursor-pointer disabled:opacity-50"
               >
                 <Wand2 className="w-3.5 h-3.5" />
                 {copilotBusy === 'improve' ? 'Melhorando...' : 'Melhorar texto'}
@@ -1786,19 +1975,21 @@ export function ConversationsView({
           {quotedReply && composerMode !== 'nota_interna' && (
             <div
               data-testid="chat-quoted-reply"
-              className="flex items-start justify-between gap-2 px-3 py-2 bg-slate-50 border border-slate-200 rounded-md text-xs"
+              className="flex items-start justify-between gap-2 px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-md text-xs"
             >
               <div className="min-w-0">
-                <p className="font-semibold text-emerald-800 truncate">
+                <p className="font-semibold text-emerald-800 dark:text-emerald-400 truncate">
                   Respondendo a {quotedReply.authorLabel}
                 </p>
-                <p className="text-slate-600 truncate mt-0.5">{quotedReply.snippet}</p>
+                <p className="text-slate-600 dark:text-slate-300 truncate mt-0.5">
+                  {quotedReply.snippet}
+                </p>
               </div>
               <button
                 type="button"
                 onClick={() => updateQuoteForActiveLead(null)}
                 aria-label="Cancelar citação"
-                className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer shrink-0"
+                className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer shrink-0"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -1806,20 +1997,22 @@ export function ConversationsView({
           )}
 
           {attachment && composerMode !== 'nota_interna' && (
-            <div className="flex items-center justify-between gap-3 p-2.5 bg-slate-50 border border-slate-200 rounded-lg">
+            <div className="flex items-center justify-between gap-3 p-2.5 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg">
               <div className="flex items-center gap-3 min-w-0">
                 {attachment.mediaType === 'image' ? (
                   <img
                     src={attachment.previewUrl}
                     alt="Prévia do anexo"
-                    className="w-12 h-12 rounded object-cover border border-slate-200 shrink-0"
+                    className="w-12 h-12 rounded object-cover border border-slate-200 dark:border-slate-700 shrink-0"
                   />
                 ) : (
                   <audio controls src={attachment.previewUrl} className="h-8 max-w-[220px]" />
                 )}
                 <div className="min-w-0">
-                  <p className="text-xs font-medium text-slate-900 truncate">{attachment.fileName}</p>
-                  <p className="text-xs text-slate-500">
+                  <p className="text-xs font-medium text-slate-900 dark:text-slate-100 truncate">
+                    {attachment.fileName}
+                  </p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
                     {attachment.mediaType === 'image'
                       ? 'Imagem pronta para análise IA / envio WhatsApp'
                       : 'Áudio pronto para transcrição IA / envio PTT'}
@@ -1830,7 +2023,7 @@ export function ConversationsView({
                 type="button"
                 onClick={clearAttachment}
                 aria-label="Remover anexo"
-                className="p-1.5 text-slate-400 hover:text-slate-700 cursor-pointer"
+                className="p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -1838,12 +2031,20 @@ export function ConversationsView({
           )}
 
           {feedbackError && (
-            <p
+            <div
               role="alert"
-              className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-md px-3 py-2"
+              className="flex items-start justify-between gap-2 text-xs text-red-700 dark:text-red-200 bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-900 rounded-md px-3 py-2"
             >
-              {feedbackError}
-            </p>
+              <span>{feedbackError}</span>
+              <button
+                type="button"
+                onClick={() => setFeedbackError(null)}
+                aria-label="Dispensar erro"
+                className="text-red-600 dark:text-red-300 hover:text-red-900 dark:hover:text-white cursor-pointer shrink-0"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
           )}
 
           {/* Slash Command Autocomplete Menu */}
@@ -1852,7 +2053,7 @@ export function ConversationsView({
               role="listbox"
               aria-label="Comandos rápidos de mensagem"
               data-testid="chat-slash-menu"
-              className="border border-slate-200 bg-white rounded-lg shadow-md divide-y divide-slate-100 max-h-52 overflow-y-auto"
+              className="border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 rounded-lg shadow-md divide-y divide-slate-100 dark:divide-slate-800 max-h-52 overflow-y-auto"
             >
               {slashCommands.map((cmd, idx) => {
                 const selected = idx === slashIndex;
@@ -1864,19 +2065,27 @@ export function ConversationsView({
                     aria-selected={selected}
                     onClick={() => applySlashCommand(cmd.resolvedText)}
                     className={`w-full text-left px-3 py-2 flex items-start justify-between gap-3 text-xs transition-colors cursor-pointer ${
-                      selected ? 'bg-emerald-50 text-slate-900' : 'hover:bg-slate-50 text-slate-700'
+                      selected
+                        ? 'bg-emerald-50 dark:bg-emerald-950/60 text-slate-900 dark:text-white'
+                        : 'hover:bg-slate-50 dark:hover:bg-slate-900 text-slate-700 dark:text-slate-200'
                     }`}
                   >
                     <div className="min-w-0">
                       <div className="flex items-center gap-2">
-                        <span className="font-mono font-semibold text-emerald-700 shrink-0">
+                        <span className="font-mono font-semibold text-emerald-700 dark:text-emerald-400 shrink-0">
                           {cmd.shortcut}
                         </span>
-                        <span className="font-medium text-slate-900 truncate">{cmd.title}</span>
+                        <span className="font-medium text-slate-900 dark:text-slate-100 truncate">
+                          {cmd.title}
+                        </span>
                       </div>
-                      <p className="text-[11px] text-slate-500 truncate mt-0.5">{cmd.preview}</p>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                        {cmd.preview}
+                      </p>
                     </div>
-                    <span className="text-[10px] font-mono text-slate-400 shrink-0">Tab / Enter</span>
+                    <span className="text-[10px] font-mono text-slate-400 dark:text-slate-500 shrink-0">
+                      Tab / Enter
+                    </span>
                   </button>
                 );
               })}
@@ -1906,7 +2115,7 @@ export function ConversationsView({
                   onClick={() => imageInputRef.current?.click()}
                   aria-label="Anexar imagem"
                   title="Anexar imagem (PNG, JPG, WebP) ou cole com Ctrl+V"
-                  className="p-2.5 text-slate-600 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 hover:text-slate-900 cursor-pointer shrink-0"
+                  className="p-2.5 text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white cursor-pointer shrink-0"
                 >
                   <ImagePlus className="w-4 h-4" />
                 </button>
@@ -1916,7 +2125,7 @@ export function ConversationsView({
                   onClick={() => audioInputRef.current?.click()}
                   aria-label="Anexar arquivo de áudio"
                   title="Anexar arquivo de áudio (.ogg, .mp3, .wav)"
-                  className="p-2.5 text-slate-600 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 hover:text-slate-900 cursor-pointer shrink-0"
+                  className="p-2.5 text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white cursor-pointer shrink-0"
                 >
                   <Upload className="w-4 h-4" />
                 </button>
@@ -1929,7 +2138,7 @@ export function ConversationsView({
                   className={`p-2.5 border rounded-lg cursor-pointer shrink-0 ${
                     recording
                       ? 'bg-red-600 border-red-600 text-white hover:bg-red-700'
-                      : 'bg-white border-slate-300 text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                      : 'bg-white dark:bg-slate-950 border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'
                   }`}
                 >
                   {recording ? <Square className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
@@ -1955,10 +2164,10 @@ export function ConversationsView({
                     ? 'Escreva a resposta, digite / para atalhos ou cole uma imagem (Ctrl+V)...'
                     : 'Simule pergunta do cliente para testar a resposta da IA...'
               }
-              className={`flex-1 min-w-[180px] px-3.5 py-2 text-sm border rounded-lg text-slate-900 placeholder:text-slate-400 resize-none leading-snug focus:outline-none focus:ring-2 ${
+              className={`flex-1 min-w-[180px] px-3.5 py-2 text-sm border rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 resize-none leading-snug focus:outline-none focus:ring-2 ${
                 composerMode === 'nota_interna'
-                  ? 'bg-white border-amber-300 focus:ring-amber-500 focus:border-amber-500'
-                  : 'bg-white border-slate-300 focus:ring-emerald-600 focus:border-emerald-600'
+                  ? 'bg-white dark:bg-slate-950 border-amber-300 dark:border-amber-700 focus:ring-amber-500 focus:border-amber-500'
+                  : 'bg-white dark:bg-slate-950 border-slate-300 dark:border-slate-700 focus:ring-emerald-600 focus:border-emerald-600'
               }`}
             />
             <button
@@ -1983,27 +2192,27 @@ export function ConversationsView({
             </button>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
             {composerMode !== 'nota_interna' ? (
-              <label className="inline-flex items-center gap-1.5 text-xs text-slate-700 cursor-pointer">
+              <label className="inline-flex items-center gap-1.5 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={sendAsVoiceTts}
                   onChange={(e) => setSendAsVoiceTts(e.target.checked)}
-                  className="w-3.5 h-3.5 rounded border-slate-300 text-emerald-700 focus:ring-emerald-600"
+                  className="w-3.5 h-3.5 rounded border-slate-300 dark:border-slate-600 text-emerald-700 focus:ring-emerald-600"
                 />
-                <Volume2 className="w-3.5 h-3.5 text-slate-500" />
+                <Volume2 className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
                 Enviar resposta em áudio (voz IA)
               </label>
             ) : (
-              <span className="text-amber-800">
+              <span className="text-amber-800 dark:text-amber-300">
                 Modo nota interna ativo: visível apenas no painel da sua equipe.
               </span>
             )}
 
-            <div className="flex items-center gap-3 text-[11px] text-slate-500">
+            <div className="flex items-center gap-3 text-[11px] text-slate-500 dark:text-slate-400">
               {draft.length > 0 && (
-                <span className="font-mono tabular-nums text-slate-500">
+                <span className="font-mono tabular-nums text-slate-500 dark:text-slate-400">
                   {draft.length} caracteres
                 </span>
               )}

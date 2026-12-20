@@ -492,13 +492,13 @@ export function AdminAiCommandCenter({
       {feedback && (
         <div
           role="status"
-          className="bg-emerald-50 border border-emerald-200 rounded-lg px-4 py-3 text-xs text-emerald-900 flex items-center justify-between gap-3"
+          className="bg-emerald-50 border border-emerald-200 rounded-lg px-4 py-3 text-xs text-emerald-900 flex items-center justify-between gap-3 dark:bg-emerald-950/50 dark:border-emerald-800/80 dark:text-emerald-200"
         >
           <span className="font-medium">{feedback}</span>
           <button
             type="button"
             onClick={() => setFeedback(null)}
-            className="text-emerald-700 hover:text-emerald-900 cursor-pointer"
+            className="text-emerald-700 hover:text-emerald-900 cursor-pointer dark:text-emerald-400"
             aria-label="Fechar aviso"
           >
             <X className="w-4 h-4" />
@@ -508,13 +508,13 @@ export function AdminAiCommandCenter({
       {errorMsg && (
         <div
           role="alert"
-          className="bg-red-50 border border-red-200 rounded-lg px-4 py-3 text-xs text-red-800 flex items-center justify-between gap-3"
+          className="bg-red-50 border border-red-200 rounded-lg px-4 py-3 text-xs text-red-800 flex items-center justify-between gap-3 dark:bg-red-950/45 dark:border-red-800/80 dark:text-red-300"
         >
           <span className="font-medium">{errorMsg}</span>
           <button
             type="button"
             onClick={() => setErrorMsg(null)}
-            className="text-red-700 hover:text-red-900 cursor-pointer"
+            className="text-red-700 hover:text-red-900 cursor-pointer dark:text-red-400"
             aria-label="Fechar erro"
           >
             <X className="w-4 h-4" />
@@ -524,7 +524,7 @@ export function AdminAiCommandCenter({
 
       {/* 4 Executive KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white border border-slate-200/90 rounded-2xl p-5 shadow-xs space-y-2.5">
+        <div className="bg-white border border-slate-200/90 rounded-2xl p-5 shadow-xs space-y-2.5 dark:bg-slate-900 dark:border-slate-700/80">
           <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-slate-400">
             <span>Saúde da Frota</span>
             <Activity className="w-4 h-4 text-[#009966]" />
@@ -539,31 +539,31 @@ export function AdminAiCommandCenter({
             </span>
             <span className="text-xs font-semibold text-slate-400">/ 100</span>
           </div>
-          <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
+          <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden dark:bg-slate-800">
             <div
               className={`h-full rounded-full ${healthBarColorClass(diagnostics.fleetHealthScore)}`}
               style={{ width: `${Math.max(4, Math.min(100, diagnostics.fleetHealthScore))}%` }}
             />
           </div>
-          <p className="text-[11px] text-slate-500">
+          <p className="text-[11px] text-slate-500 dark:text-slate-400">
             {diagnostics.tenantInsights.length} tenant(s) monitorados continuamente
           </p>
         </div>
 
-        <div className="bg-white border border-slate-200/90 rounded-2xl p-5 shadow-xs space-y-2.5">
+        <div className="bg-white border border-slate-200/90 rounded-2xl p-5 shadow-xs space-y-2.5 dark:bg-slate-900 dark:border-slate-700/80">
           <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-slate-400">
             <span>MRR sob Risco</span>
             <AlertTriangle className="w-4 h-4 text-amber-500" />
           </div>
-          <p className="text-3xl font-extrabold tracking-tight tabular-nums text-slate-950">
+          <p className="text-3xl font-extrabold tracking-tight tabular-nums text-slate-950 dark:text-slate-50">
             {formatBRL(diagnostics.mrrAtRiskBRL)}
           </p>
-          <p className="text-[11px] text-slate-500">
+          <p className="text-[11px] text-slate-500 dark:text-slate-400">
             {diagnostics.criticalCount} crítico(s) · {diagnostics.warningCount} em atenção
           </p>
         </div>
 
-        <div className="bg-white border border-slate-200/90 rounded-2xl p-5 shadow-xs space-y-2.5">
+        <div className="bg-white border border-slate-200/90 rounded-2xl p-5 shadow-xs space-y-2.5 dark:bg-slate-900 dark:border-slate-700/80">
           <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-slate-400">
             <span>Potencial de Upsell</span>
             <TrendingUp className="w-4 h-4 text-[#009966]" />
@@ -572,20 +572,20 @@ export function AdminAiCommandCenter({
             +{formatBRL(diagnostics.upsellPotentialBRL)}
             <span className="text-xs font-semibold text-slate-400">/mês</span>
           </p>
-          <p className="text-[11px] text-slate-500">
+          <p className="text-[11px] text-slate-500 dark:text-slate-400">
             {diagnostics.opportunityCount} oportunidade(s) de expansão mapeadas
           </p>
         </div>
 
-        <div className="bg-white border border-slate-200/90 rounded-2xl p-5 shadow-xs space-y-2.5">
+        <div className="bg-white border border-slate-200/90 rounded-2xl p-5 shadow-xs space-y-2.5 dark:bg-slate-900 dark:border-slate-700/80">
           <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-slate-400">
             <span>Comissões Pendentes</span>
-            <ShieldCheck className="w-4 h-4 text-slate-500" />
+            <ShieldCheck className="w-4 h-4 text-slate-500 dark:text-slate-400" />
           </div>
-          <p className="text-3xl font-extrabold tracking-tight tabular-nums text-slate-950">
+          <p className="text-3xl font-extrabold tracking-tight tabular-nums text-slate-950 dark:text-slate-50">
             {formatBRL(diagnostics.pendingCommissionsBRL)}
           </p>
-          <p className="text-[11px] text-slate-500">
+          <p className="text-[11px] text-slate-500 dark:text-slate-400">
             Teto auto-aprovação: {formatBRL(config.maxAutoApproveCommissionBRL)}
             {mrrAnalytics ? ` · MRR ${formatBRL(mrrAnalytics.mrrBrutoBRL)}` : ''}
           </p>
@@ -594,11 +594,11 @@ export function AdminAiCommandCenter({
 
       {/* Executive AI Briefing */}
       {briefing && (
-        <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
+        <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-3 dark:bg-slate-900 dark:border-slate-700/80">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <Sparkles className="w-4 h-4 text-emerald-600" />
-              <h3 className="text-sm font-semibold text-slate-900">
+              <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
                 Briefing Executivo de {config.employeeName}
               </h3>
             </div>
@@ -606,8 +606,8 @@ export function AdminAiCommandCenter({
               <span
                 className={`px-2 py-0.5 rounded font-medium ${
                   briefing.source === 'gemini'
-                    ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-                    : 'bg-slate-100 text-slate-700 border border-slate-200'
+                    ? 'bg-emerald-50 text-emerald-800 border border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800/80'
+                    : 'bg-slate-100 text-slate-700 border border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700/80'
                 }`}
               >
                 {briefing.source === 'gemini'
@@ -618,17 +618,17 @@ export function AdminAiCommandCenter({
             </div>
           </div>
 
-          <p className="text-sm font-semibold text-slate-900">{briefing.headline}</p>
-          <p className="text-xs text-slate-600 leading-relaxed">{briefing.executiveSummary}</p>
+          <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">{briefing.headline}</p>
+          <p className="text-xs text-slate-600 leading-relaxed dark:text-slate-300">{briefing.executiveSummary}</p>
 
           {briefing.topPriorities.length > 0 && (
-            <div className="pt-2 border-t border-slate-100 space-y-1.5">
-              <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+            <div className="pt-2 border-t border-slate-100 space-y-1.5 dark:border-slate-800">
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
                 Top Prioridades Recomendadas
               </p>
               <ol className="space-y-1.5">
                 {briefing.topPriorities.map((item, idx) => (
-                  <li key={idx} className="flex items-start gap-2 text-xs text-slate-700">
+                  <li key={idx} className="flex items-start gap-2 text-xs text-slate-700 dark:text-slate-300">
                     <span className="w-5 h-5 rounded bg-slate-900 text-white text-[10px] font-semibold flex items-center justify-center shrink-0 mt-0.5">
                       {idx + 1}
                     </span>
@@ -640,7 +640,7 @@ export function AdminAiCommandCenter({
           )}
 
           {geminiNote && (
-            <p className="text-[11px] text-slate-500 bg-slate-50 border border-slate-200 rounded-md px-3 py-2">
+            <p className="text-[11px] text-slate-500 bg-slate-50 border border-slate-200 rounded-md px-3 py-2 dark:text-slate-400 dark:bg-slate-950/60 dark:border-slate-700/80">
               {geminiNote}
             </p>
           )}
@@ -652,17 +652,17 @@ export function AdminAiCommandCenter({
         {/* Left Column: Decisions Queue, Tenant Health Radar, Delegated Mandates */}
         <div className="lg:col-span-7 space-y-6">
           {/* Action Queue */}
-          <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-            <div className="px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+          <section className="bg-white border border-slate-200 rounded-xl overflow-hidden dark:bg-slate-900 dark:border-slate-700/80">
+            <div className="px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3 dark:border-slate-700/80">
               <div>
-                <h3 className="text-sm font-semibold text-slate-900">
+                <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
                   Fila de Decisões & Ações Priorizadas
                 </h3>
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-slate-500 dark:text-slate-400">
                   Tudo o que precisa da sua atenção ou já está pronto para o piloto automático.
                 </p>
               </div>
-              <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-lg text-[11px] font-medium">
+              <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-lg text-[11px] font-medium dark:bg-slate-800">
                 {(
                   [
                     { id: 'pendentes', label: `Pendentes (${pendingActions.length})` },
@@ -677,8 +677,8 @@ export function AdminAiCommandCenter({
                     onClick={() => setActionFilter(tab.id)}
                     className={`px-2.5 py-1 rounded-md transition-colors cursor-pointer ${
                       actionFilter === tab.id
-                        ? 'bg-white text-slate-900 shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900'
+                        ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-900 dark:text-slate-100'
+                        : 'text-slate-600 hover:text-slate-900 dark:text-slate-300'
                     }`}
                   >
                     {tab.label}
@@ -687,14 +687,14 @@ export function AdminAiCommandCenter({
               </div>
             </div>
 
-            <div className="divide-y divide-slate-100">
+            <div className="divide-y divide-slate-100 dark:divide-slate-800">
               {visibleActions.length === 0 ? (
                 <div className="p-8 text-center space-y-2">
                   <CheckCircle2 className="w-8 h-8 text-emerald-500 mx-auto" />
-                  <p className="text-xs font-semibold text-slate-900">
+                  <p className="text-xs font-semibold text-slate-900 dark:text-slate-100">
                     Nenhuma ação neste filtro
                   </p>
-                  <p className="text-xs text-slate-500 max-w-sm mx-auto">
+                  <p className="text-xs text-slate-500 max-w-sm mx-auto dark:text-slate-400">
                     {actionFilter === 'pendentes'
                       ? 'Sua operação SaaS está saudável e sem pendências abertas.'
                       : 'Altere o filtro acima ou clique em "Auditar Frota com IA" para nova varredura.'}
@@ -711,10 +711,10 @@ export function AdminAiCommandCenter({
                         : 'border-l-emerald-500';
                   const severityBadge =
                     action.severity === 'critico'
-                      ? 'bg-red-50 text-red-700 border-red-200'
+                      ? 'bg-red-50 text-red-700 border-red-200 dark:bg-red-950/45 dark:text-red-400 dark:border-red-800/80'
                       : action.severity === 'atencao'
-                        ? 'bg-amber-50 text-amber-800 border-amber-200'
-                        : 'bg-emerald-50 text-emerald-800 border-emerald-200';
+                        ? 'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/45 dark:text-amber-300 dark:border-amber-800/80'
+                        : 'bg-emerald-50 text-emerald-800 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800/80';
 
                   return (
                     <div
@@ -732,7 +732,7 @@ export function AdminAiCommandCenter({
                             {action.status === 'pendente' ? (
                               <span
                                 className={`font-medium ${
-                                  action.requiresApproval ? 'text-slate-600' : 'text-emerald-700'
+                                  action.requiresApproval ? 'text-slate-600 dark:text-slate-300' : 'text-emerald-700 dark:text-emerald-400'
                                 }`}
                               >
                                 {action.requiresApproval
@@ -740,7 +740,7 @@ export function AdminAiCommandCenter({
                                   : 'Elegível para Autopilot'}
                               </span>
                             ) : (
-                              <span className="font-medium text-slate-500">
+                              <span className="font-medium text-slate-500 dark:text-slate-400">
                                 {action.status === 'executada'
                                   ? `Executada por ${
                                       action.executedBy === 'ia_autonoma'
@@ -751,29 +751,29 @@ export function AdminAiCommandCenter({
                               </span>
                             )}
                           </div>
-                          <h4 className="text-sm font-semibold text-slate-900">{action.title}</h4>
+                          <h4 className="text-sm font-semibold text-slate-900 dark:text-slate-100">{action.title}</h4>
                         </div>
 
                         <div className="text-right shrink-0">
                           {action.impactBRL > 0 && (
-                            <p className="text-xs font-bold tabular-nums text-slate-900">
+                            <p className="text-xs font-bold tabular-nums text-slate-900 dark:text-slate-100">
                               {formatBRL(action.impactBRL)}
                             </p>
                           )}
-                          <p className="text-[11px] text-slate-500">
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400">
                             Confiança {action.confidencePercent}%
                           </p>
                         </div>
                       </div>
 
-                      <p className="text-xs text-slate-600 leading-relaxed">{action.rationale}</p>
-                      <p className="text-xs text-slate-800 bg-slate-50 border border-slate-200/80 rounded-md px-3 py-2">
+                      <p className="text-xs text-slate-600 leading-relaxed dark:text-slate-300">{action.rationale}</p>
+                      <p className="text-xs text-slate-800 bg-slate-50 border border-slate-200/80 rounded-md px-3 py-2 dark:text-slate-200 dark:bg-slate-950/60 dark:border-slate-700/80">
                         <span className="font-semibold">Ação recomendada:</span>{' '}
                         {action.suggestedNextStep}
                       </p>
 
                       {action.executionResultNote && (
-                        <p className="text-[11px] text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-md px-3 py-1.5">
+                        <p className="text-[11px] text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-md px-3 py-1.5 dark:text-emerald-300 dark:bg-emerald-950/50 dark:border-emerald-800/80">
                           {action.executionResultNote}
                         </p>
                       )}
@@ -793,7 +793,7 @@ export function AdminAiCommandCenter({
                             type="button"
                             disabled={isBusy}
                             onClick={() => void handleDismissAction(action)}
-                            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer disabled:opacity-60"
+                            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer disabled:opacity-60 dark:text-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700"
                           >
                             Dispensar
                           </button>
@@ -807,17 +807,17 @@ export function AdminAiCommandCenter({
           </section>
 
           {/* Tenant Health Radar */}
-          <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-2">
+          <section className="bg-white border border-slate-200 rounded-xl overflow-hidden dark:bg-slate-900 dark:border-slate-700/80">
+            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-2 dark:border-slate-700/80">
               <div>
-                <h3 className="text-sm font-semibold text-slate-900">
+                <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
                   Radar de Saúde dos Tenants
                 </h3>
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-slate-500 dark:text-slate-400">
                   Ordenado por prioridade de risco — você só olha quem realmente precisa.
                 </p>
               </div>
-              <span className="text-xs font-semibold text-slate-600 tabular-nums">
+              <span className="text-xs font-semibold text-slate-600 tabular-nums dark:text-slate-300">
                 {sortedTenants.length} empresa(s)
               </span>
             </div>
@@ -825,7 +825,7 @@ export function AdminAiCommandCenter({
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
-                  <tr className="bg-slate-50 border-b border-slate-200 text-[11px] text-slate-500">
+                  <tr className="bg-slate-50 border-b border-slate-200 text-[11px] text-slate-500 dark:bg-slate-950/60 dark:border-slate-700/80 dark:text-slate-400">
                     <th className="py-2.5 px-4 font-semibold">Tenant</th>
                     <th className="py-2.5 px-3 font-semibold">Status</th>
                     <th className="py-2.5 px-3 font-semibold">Cota</th>
@@ -833,17 +833,17 @@ export function AdminAiCommandCenter({
                     <th className="py-2.5 px-4 font-semibold">Sinais Detectados</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                   {sortedTenants.map((item) => (
-                    <tr key={item.tenantId} className="hover:bg-slate-50/70">
+                    <tr key={item.tenantId} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/60">
                       <td className="py-3 px-4">
-                        <p className="font-semibold text-slate-900">{item.companyName}</p>
-                        <p className="text-[11px] text-slate-500 uppercase">
+                        <p className="font-semibold text-slate-900 dark:text-slate-100">{item.companyName}</p>
+                        <p className="text-[11px] text-slate-500 uppercase dark:text-slate-400">
                           {item.planId} · {item.daysRemaining}d restantes
                         </p>
                       </td>
                       <td className="py-3 px-3">
-                        <span className="capitalize font-medium text-slate-700">
+                        <span className="capitalize font-medium text-slate-700 dark:text-slate-300">
                           {item.effectiveStatus}
                         </span>
                       </td>
@@ -851,8 +851,8 @@ export function AdminAiCommandCenter({
                         <span
                           className={
                             item.quotaPercent >= 80
-                              ? 'font-semibold text-amber-700'
-                              : 'text-slate-700'
+                              ? 'font-semibold text-amber-700 dark:text-amber-400'
+                              : 'text-slate-700 dark:text-slate-300'
                           }
                         >
                           {item.quotaPercent}%
@@ -865,7 +865,7 @@ export function AdminAiCommandCenter({
                           {item.healthScore}/100
                         </span>
                       </td>
-                      <td className="py-3 px-4 text-[11px] text-slate-600">
+                      <td className="py-3 px-4 text-[11px] text-slate-600 dark:text-slate-300">
                         {item.flags.length > 0 ? item.flags.join(' · ') : 'Operação normal'}
                       </td>
                     </tr>
@@ -878,16 +878,16 @@ export function AdminAiCommandCenter({
           {/* Delegated Mandates & Governance Form */}
           <form
             onSubmit={handleSaveGovernance}
-            className="bg-white border border-slate-200 rounded-xl overflow-hidden"
+            className="bg-white border border-slate-200 rounded-xl overflow-hidden dark:bg-slate-900 dark:border-slate-700/80"
           >
-            <div className="px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+            <div className="px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3 dark:border-slate-700/80">
               <div className="flex items-center gap-2">
-                <Sliders className="w-4 h-4 text-emerald-700" />
+                <Sliders className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
                 <div>
-                  <h3 className="text-sm font-semibold text-slate-900">
+                  <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
                     Missões Delegadas & Regras de Confiança
                   </h3>
-                  <p className="text-xs text-slate-500">
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
                     Defina exatamente o que seu Funcionário de IA pode fazer sozinho e seus tetos.
                   </p>
                 </div>
@@ -906,7 +906,7 @@ export function AdminAiCommandCenter({
               {/* Identity & Financial Cap */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <label className="space-y-1 block">
-                  <span className="text-[11px] font-semibold text-slate-600">
+                  <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
                     Nome do Funcionário IA
                   </span>
                   <input
@@ -914,21 +914,21 @@ export function AdminAiCommandCenter({
                     value={employeeName}
                     onChange={(e) => setEmployeeName(e.target.value)}
                     maxLength={40}
-                    className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
+                    className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600 dark:border-slate-600"
                   />
                 </label>
                 <label className="space-y-1 block">
-                  <span className="text-[11px] font-semibold text-slate-600">Cargo Executivo</span>
+                  <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">Cargo Executivo</span>
                   <input
                     type="text"
                     value={employeeTitle}
                     onChange={(e) => setEmployeeTitle(e.target.value)}
                     maxLength={80}
-                    className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
+                    className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600 dark:border-slate-600"
                   />
                 </label>
                 <label className="space-y-1 block">
-                  <span className="text-[11px] font-semibold text-slate-600">
+                  <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
                     Teto Auto-Comissão (R$)
                   </span>
                   <input
@@ -938,13 +938,13 @@ export function AdminAiCommandCenter({
                     step={50}
                     value={maxCommissionCap}
                     onChange={(e) => setMaxCommissionCap(e.target.value)}
-                    className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg tabular-nums focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
+                    className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg tabular-nums focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600 dark:border-slate-600"
                   />
                 </label>
               </div>
 
               <label className="space-y-1 block">
-                <span className="text-[11px] font-semibold text-slate-600">
+                <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
                   Diretrizes Executivas do Fundador (usadas pelo Gemini nos briefings e no copiloto)
                 </span>
                 <textarea
@@ -952,13 +952,13 @@ export function AdminAiCommandCenter({
                   value={executiveInstructions}
                   onChange={(e) => setExecutiveInstructions(e.target.value)}
                   maxLength={1000}
-                  className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
+                  className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600 dark:border-slate-600"
                 />
               </label>
 
               {/* 6 Mandates List */}
               <div className="space-y-3">
-                <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
                   Playbooks Autônomos ({mandateDrafts.length})
                 </p>
                 {mandateDrafts.map((mandate) => (
@@ -966,21 +966,21 @@ export function AdminAiCommandCenter({
                     key={mandate.id}
                     className={`rounded-lg border p-3.5 space-y-2.5 ${
                       mandate.enabled
-                        ? 'border-slate-200 bg-white'
-                        : 'border-slate-200/70 bg-slate-50/70 opacity-75'
+                        ? 'border-slate-200 bg-white dark:border-slate-700/80 dark:bg-slate-900'
+                        : 'border-slate-200/70 bg-slate-50/70 opacity-75 dark:border-slate-700/80 dark:bg-slate-950/60'
                     }`}
                   >
                     <div className="flex flex-wrap items-start justify-between gap-2">
                       <div className="space-y-0.5 max-w-md">
                         <div className="flex items-center gap-2">
-                          <span className="text-xs font-semibold text-slate-900">
+                          <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
                             {mandate.title}
                           </span>
-                          <span className="text-[10px] font-medium text-slate-500">
+                          <span className="text-[10px] font-medium text-slate-500 dark:text-slate-400">
                             {mandate.executionsCount} exec.
                           </span>
                         </div>
-                        <p className="text-[11px] text-slate-500 leading-relaxed">
+                        <p className="text-[11px] text-slate-500 leading-relaxed dark:text-slate-400">
                           {mandate.description}
                         </p>
                       </div>
@@ -997,9 +997,9 @@ export function AdminAiCommandCenter({
                                 ),
                               )
                             }
-                            className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-600"
+                            className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-600 dark:border-slate-600"
                           />
-                          <span className="font-medium text-slate-700">Ativa</span>
+                          <span className="font-medium text-slate-700 dark:text-slate-300">Ativa</span>
                         </label>
                         <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
                           <input
@@ -1015,15 +1015,15 @@ export function AdminAiCommandCenter({
                                 ),
                               )
                             }
-                            className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-600 disabled:opacity-50"
+                            className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-600 disabled:opacity-50 dark:border-slate-600"
                           />
-                          <span className="font-medium text-slate-700">Auto no Híbrido</span>
+                          <span className="font-medium text-slate-700 dark:text-slate-300">Auto no Híbrido</span>
                         </label>
                       </div>
                     </div>
 
-                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 text-[11px]">
-                      <span className="text-slate-500">{mandate.thresholdLabel}</span>
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 text-[11px] dark:border-slate-800">
+                      <span className="text-slate-500 dark:text-slate-400">{mandate.thresholdLabel}</span>
                       <input
                         type="number"
                         min={1}
@@ -1040,7 +1040,7 @@ export function AdminAiCommandCenter({
                             ),
                           );
                         }}
-                        className="w-24 px-2 py-1 text-right text-xs tabular-nums border border-slate-300 rounded-md focus:outline-none focus:border-emerald-600 disabled:opacity-50"
+                        className="w-24 px-2 py-1 text-right text-xs tabular-nums border border-slate-300 rounded-md focus:outline-none focus:border-emerald-600 disabled:opacity-50 dark:border-slate-600"
                       />
                     </div>
                   </div>
@@ -1053,23 +1053,23 @@ export function AdminAiCommandCenter({
         {/* Right Column: Executive AI Copilot + Immutable Trust Audit Log */}
         <div className="lg:col-span-5 space-y-6">
           {/* Executive Copilot Chat */}
-          <section className="bg-white border border-slate-200 rounded-xl overflow-hidden flex flex-col">
-            <div className="px-5 py-4 border-b border-slate-200 flex items-center gap-3">
+          <section className="bg-white border border-slate-200 rounded-xl overflow-hidden flex flex-col dark:bg-slate-900 dark:border-slate-700/80">
+            <div className="px-5 py-4 border-b border-slate-200 flex items-center gap-3 dark:border-slate-700/80">
               <OrangeMascot size={36} status={askingAi ? 'digitando' : 'respondendo'} className="shrink-0" />
               <div>
-                <h3 className="text-sm font-bold text-slate-900">
+                <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
                   Converse com {config.employeeName}
                 </h3>
-                <p className="text-[11px] text-slate-500">
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
                   Copiloto Executivo conectado aos dados reais de MRR, licenças e telemetria.
                 </p>
               </div>
             </div>
 
-            <div className="p-4 space-y-3 bg-slate-50/60 min-h-[260px] max-h-[380px] overflow-y-auto">
+            <div className="p-4 space-y-3 bg-slate-50/60 min-h-[260px] max-h-[380px] overflow-y-auto dark:bg-slate-950/60">
               {chatMessages.length === 0 ? (
                 <div className="space-y-3">
-                  <p className="text-xs text-slate-600 leading-relaxed">
+                  <p className="text-xs text-slate-600 leading-relaxed dark:text-slate-300">
                     Pergunte qualquer coisa sobre sua operação SaaS sem precisar abrir planilhas ou
                     conferir tenant por tenant:
                   </p>
@@ -1080,7 +1080,7 @@ export function AdminAiCommandCenter({
                         type="button"
                         disabled={askingAi}
                         onClick={() => void handleAskQuestion(prompt)}
-                        className="w-full text-left px-3 py-2 text-xs text-slate-700 bg-white hover:bg-emerald-50 hover:border-emerald-300 border border-slate-200 rounded-lg transition-colors cursor-pointer"
+                        className="w-full text-left px-3 py-2 text-xs text-slate-700 bg-white hover:bg-emerald-50 hover:border-emerald-300 border border-slate-200 rounded-lg transition-colors cursor-pointer dark:text-slate-300 dark:bg-slate-900 dark:hover:bg-emerald-950/60 dark:border-slate-700/80"
                       >
                         {prompt}
                       </button>
@@ -1094,7 +1094,7 @@ export function AdminAiCommandCenter({
                     className={`rounded-lg px-3.5 py-2.5 text-xs leading-relaxed whitespace-pre-wrap ${
                       msg.role === 'user'
                         ? 'bg-slate-900 text-white ml-8'
-                        : 'bg-white border border-slate-200 text-slate-800 mr-4'
+                        : 'bg-white border border-slate-200 text-slate-800 mr-4 dark:bg-slate-900 dark:border-slate-700/80 dark:text-slate-200'
                     }`}
                   >
                     <p>{msg.text}</p>
@@ -1103,7 +1103,7 @@ export function AdminAiCommandCenter({
               )}
 
               {askingAi && (
-                <div className="bg-white border border-slate-200 rounded-lg px-3.5 py-2.5 text-xs text-slate-500 mr-8 animate-pulse">
+                <div className="bg-white border border-slate-200 rounded-lg px-3.5 py-2.5 text-xs text-slate-500 mr-8 animate-pulse dark:bg-slate-900 dark:border-slate-700/80 dark:text-slate-400">
                   {config.employeeName} está analisando MRR, licenças e telemetria da frota...
                 </div>
               )}
@@ -1111,7 +1111,7 @@ export function AdminAiCommandCenter({
               {chatError && (
                 <div
                   role="alert"
-                  className="bg-red-50 border border-red-200 rounded-lg px-3 py-2 text-[11px] text-red-800"
+                  className="bg-red-50 border border-red-200 rounded-lg px-3 py-2 text-[11px] text-red-800 dark:bg-red-950/45 dark:border-red-800/80 dark:text-red-300"
                 >
                   {chatError}
                 </div>
@@ -1120,7 +1120,7 @@ export function AdminAiCommandCenter({
 
             <form
               onSubmit={handleChatSubmit}
-              className="p-3 border-t border-slate-200 bg-white flex items-center gap-2"
+              className="p-3 border-t border-slate-200 bg-white flex items-center gap-2 dark:border-slate-700/80 dark:bg-slate-900"
             >
               <input
                 type="text"
@@ -1128,7 +1128,7 @@ export function AdminAiCommandCenter({
                 onChange={(e) => setChatInput(e.target.value)}
                 maxLength={600}
                 placeholder={`Pergunte à ${config.employeeName} sobre MRR, churn ou tenants...`}
-                className="flex-1 px-3 py-2 text-xs border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
+                className="flex-1 px-3 py-2 text-xs border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600 dark:border-slate-600"
               />
               <button
                 type="submit"
@@ -1142,27 +1142,27 @@ export function AdminAiCommandCenter({
           </section>
 
           {/* Immutable Audit Log */}
-          <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-2">
+          <section className="bg-white border border-slate-200 rounded-xl overflow-hidden dark:bg-slate-900 dark:border-slate-700/80">
+            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-2 dark:border-slate-700/80">
               <div className="flex items-center gap-2">
-                <History className="w-4 h-4 text-slate-600" />
+                <History className="w-4 h-4 text-slate-600 dark:text-slate-300" />
                 <div>
-                  <h3 className="text-sm font-semibold text-slate-900">
+                  <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
                     Registro de Auditoria & Confiança
                   </h3>
-                  <p className="text-[11px] text-slate-500">
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
                     Histórico imutável de tudo que a IA executou ou que você aprovou.
                   </p>
                 </div>
               </div>
-              <span className="text-[11px] font-semibold text-slate-500 tabular-nums">
+              <span className="text-[11px] font-semibold text-slate-500 tabular-nums dark:text-slate-400">
                 {config.auditLog.length} registro(s)
               </span>
             </div>
 
-            <div className="divide-y divide-slate-100 max-h-[420px] overflow-y-auto">
+            <div className="divide-y divide-slate-100 max-h-[420px] overflow-y-auto dark:divide-slate-800">
               {config.auditLog.length === 0 ? (
-                <div className="p-6 text-center text-xs text-slate-500">
+                <div className="p-6 text-center text-xs text-slate-500 dark:text-slate-400">
                   As ações executadas pelo piloto automático ou aprovadas por você aparecerão aqui
                   com trilha completa de auditoria.
                 </div>
@@ -1173,8 +1173,8 @@ export function AdminAiCommandCenter({
                       <span
                         className={`font-semibold px-2 py-0.5 rounded ${
                           entry.actor === 'ia_autonoma'
-                            ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-                            : 'bg-slate-100 text-slate-700 border border-slate-200'
+                            ? 'bg-emerald-50 text-emerald-800 border border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800/80'
+                            : 'bg-slate-100 text-slate-700 border border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700/80'
                         }`}
                       >
                         {entry.actor === 'ia_autonoma'
@@ -1183,12 +1183,12 @@ export function AdminAiCommandCenter({
                       </span>
                       <span className="text-slate-400">{formatRelativeTime(entry.timestamp)}</span>
                     </div>
-                    <p className="text-xs font-semibold text-slate-900">{entry.actionTitle}</p>
-                    <p className="text-[11px] text-slate-600 leading-relaxed">{entry.details}</p>
-                    <div className="flex items-center justify-between text-[11px] text-slate-500 pt-0.5">
+                    <p className="text-xs font-semibold text-slate-900 dark:text-slate-100">{entry.actionTitle}</p>
+                    <p className="text-[11px] text-slate-600 leading-relaxed dark:text-slate-300">{entry.details}</p>
+                    <div className="flex items-center justify-between text-[11px] text-slate-500 pt-0.5 dark:text-slate-400">
                       <span>Alvo: {entry.targetName}</span>
                       {typeof entry.impactBRL === 'number' && entry.impactBRL > 0 && (
-                        <span className="font-semibold text-slate-700 tabular-nums">
+                        <span className="font-semibold text-slate-700 tabular-nums dark:text-slate-300">
                           {formatBRL(entry.impactBRL)}
                         </span>
                       )}

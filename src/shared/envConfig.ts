@@ -526,6 +526,56 @@ export const ENV_VAR_SPECS: EnvVarSpec[] = [
     inputType: 'password',
     placeholder: 'ghp_... ou github_pat_...',
   },
+
+  // Windows Code Signing (Authenticode)
+  {
+    key: 'CODESIGN_CERT_PEM',
+    label: 'Certificado Authenticode (PEM)',
+    description: 'Certificado público em formato PEM usado para assinar o instalador Windows (.exe).',
+    category: 'security',
+    isSecret: false,
+    inputType: 'textarea',
+    defaultValue: '',
+    placeholder: '-----BEGIN CERTIFICATE-----',
+  },
+  {
+    key: 'CODESIGN_KEY_PEM',
+    label: 'Chave Privada Authenticode (PEM)',
+    description: 'Chave privada em formato PEM usada exclusivamente no servidor para assinatura Authenticode.',
+    category: 'security',
+    isSecret: true,
+    inputType: 'password',
+    placeholder: '-----BEGIN PRIVATE KEY-----',
+  },
+  {
+    key: 'CODESIGN_CHAIN_PEM',
+    label: 'Cadeia Intermediária Authenticode (PEM)',
+    description: 'Certificados intermediários opcionais em PEM para validação da cadeia de confiança.',
+    category: 'security',
+    isSecret: false,
+    inputType: 'textarea',
+    defaultValue: '',
+    placeholder: '-----BEGIN CERTIFICATE-----',
+  },
+  {
+    key: 'CODESIGN_CERT_FILE',
+    label: 'Caminho do Certificado Authenticode',
+    description: 'Caminho local alternativo para o arquivo PEM do certificado público (sem "..").',
+    category: 'security',
+    isSecret: false,
+    inputType: 'text',
+    defaultValue: '',
+    placeholder: '/run/secrets/codesign-cert.pem',
+  },
+  {
+    key: 'CODESIGN_KEY_FILE',
+    label: 'Caminho da Chave Privada Authenticode',
+    description: 'Caminho local alternativo para o arquivo PEM da chave privada (sem "..").',
+    category: 'security',
+    isSecret: true,
+    inputType: 'password',
+    placeholder: '/run/secrets/codesign-key.pem',
+  },
 ];
 
 export const ENV_VAR_SPEC_MAP: Record<string, EnvVarSpec> = ENV_VAR_SPECS.reduce(
@@ -699,6 +749,15 @@ export function validateEnvVarValue(
     };
   }
 
+  if (key === 'CODESIGN_CERT_FILE' || key === 'CODESIGN_KEY_FILE') {
+    if (/(^|[\\/])\.\.([\\/]|$)/.test(value) || /[\r\n]/.test(value)) {
+      return {
+        valid: false,
+        error: `${key} não pode conter sequências de navegação ".." ou quebras de linha.`,
+      };
+    }
+  }
+
   return { valid: true, value };
 }
 
@@ -806,6 +865,54 @@ export function serializeDotEnvUpdate(
   }
 
   return `${outputLines.join('\n')}\n`;
+}
+
+export type EnvQuickFilter = 'all' | 'configured' | 'unset' | 'secrets' | 'restart' | 'dirty';
+
+function escapeEnvCsvCell(raw: unknown): string {
+  let str = String(raw ?? '');
+  if (/^[=+\-@\t\r]/.test(str)) {
+    str = `'${str}`;
+  }
+  if (/[",\n\r]/.test(str)) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}
+
+export function buildEnvAuditCsv(items: EnvVarPublicItem[]): string {
+  const headers = [
+    'Chave',
+    'Rotulo',
+    'Categoria',
+    'Origem',
+    'Configurada',
+    'Segredo',
+    'ExigeReinicio',
+    'ValorMascarado',
+  ];
+
+  const rows = items.map((item) => {
+    const safeVal = item.isSecret
+      ? item.configured
+        ? item.maskedValue || '••••••••'
+        : ''
+      : item.value;
+    return [
+      item.key,
+      item.label,
+      item.category,
+      item.source,
+      item.configured ? 'sim' : 'nao',
+      item.isSecret ? 'sim' : 'nao',
+      item.requiresRestart ? 'sim' : 'nao',
+      safeVal,
+    ]
+      .map(escapeEnvCsvCell)
+      .join(',');
+  });
+
+  return `\uFEFF${headers.join(',')}\r\n${rows.join('\r\n')}\r\n`;
 }
 
 export function buildSanitizedEnvTemplate(items: EnvVarPublicItem[]): string {

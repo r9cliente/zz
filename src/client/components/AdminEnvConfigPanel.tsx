@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   Check,
   Copy,
+  Download,
   Eye,
   EyeOff,
   FileCode2,
@@ -18,10 +19,12 @@ import {
   X,
 } from 'lucide-react';
 import {
+  buildEnvAuditCsv,
   buildSanitizedEnvTemplate,
   isBlockedEnvKey,
   isSensitiveEnvKey,
   isValidEnvVarKey,
+  type EnvQuickFilter,
   type EnvVarCategoryId,
   type EnvVarPublicItem,
 } from '../../shared/envConfig';
@@ -38,10 +41,26 @@ interface AdminEnvConfigPanelProps {
 }
 
 const SOURCE_LABELS: Record<EnvVarPublicItem['source'], { label: string; style: string }> = {
-  env_file: { label: 'Arquivo .env', style: 'text-emerald-800 bg-emerald-50 border-emerald-200' },
-  process_env: { label: 'Ambiente', style: 'text-sky-800 bg-sky-50 border-sky-200' },
-  default: { label: 'Padrão', style: 'text-slate-600 bg-slate-100 border-slate-200' },
-  unset: { label: 'Não definida', style: 'text-amber-800 bg-amber-50 border-amber-200' },
+  env_file: {
+    label: 'Arquivo .env',
+    style:
+      'text-emerald-800 bg-emerald-50 border-emerald-200 dark:text-emerald-300 dark:bg-emerald-950/60 dark:border-emerald-800',
+  },
+  process_env: {
+    label: 'Ambiente',
+    style:
+      'text-sky-800 bg-sky-50 border-sky-200 dark:text-sky-300 dark:bg-sky-950/60 dark:border-sky-800',
+  },
+  default: {
+    label: 'Padrão',
+    style:
+      'text-slate-600 bg-slate-100 border-slate-200 dark:text-slate-300 dark:bg-slate-800 dark:border-slate-700',
+  },
+  unset: {
+    label: 'Não definida',
+    style:
+      'text-amber-800 bg-amber-50 border-amber-200 dark:text-amber-300 dark:bg-amber-950/60 dark:border-amber-800',
+  },
 };
 
 function formatDateTimeBR(iso: string | null): string {
@@ -57,15 +76,41 @@ function formatDateTimeBR(iso: string | null): string {
   });
 }
 
+async function safeCopyToClipboard(text: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // Fallback below
+  }
+  try {
+    const textarea = document.createElement('textarea');
+    textarea.value = text;
+    textarea.setAttribute('readonly', 'true');
+    textarea.style.position = 'fixed';
+    textarea.style.opacity = '0';
+    document.body.appendChild(textarea);
+    textarea.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(textarea);
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
 export function AdminEnvConfigPanel({ onEnvChanged }: AdminEnvConfigPanelProps) {
   const [snapshot, setSnapshot] = useState<AdminEnvSnapshotResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [deletingKey, setDeletingKey] = useState<string | null>(null);
+  const [pendingDeleteItem, setPendingDeleteItem] = useState<EnvVarPublicItem | null>(null);
 
   const [selectedCategory, setSelectedCategory] = useState<'all' | EnvVarCategoryId>('all');
+  const [quickFilter, setQuickFilter] = useState<EnvQuickFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
-  const [onlyConfigured, setOnlyConfigured] = useState(false);
 
   // Draft values for edited fields (only keys present here are considered dirty)
   const [draftValues, setDraftValues] = useState<Record<string, string>>({});
@@ -123,7 +168,11 @@ export function AdminEnvConfigPanel({ onEnvChanged }: AdminEnvConfigPanelProps) 
     const q = searchQuery.trim().toLowerCase();
     return items.filter((item) => {
       if (selectedCategory !== 'all' && item.category !== selectedCategory) return false;
-      if (onlyConfigured && !item.configured) return false;
+      if (quickFilter === 'configured' && !item.configured) return false;
+      if (quickFilter === 'unset' && item.configured) return false;
+      if (quickFilter === 'secrets' && !item.isSecret) return false;
+      if (quickFilter === 'restart' && !item.requiresRestart) return false;
+      if (quickFilter === 'dirty' && !dirtyKeys.includes(item.key)) return false;
       if (!q) return true;
       return (
         item.key.toLowerCase().includes(q) ||
@@ -131,7 +180,7 @@ export function AdminEnvConfigPanel({ onEnvChanged }: AdminEnvConfigPanelProps) 
         item.description.toLowerCase().includes(q)
       );
     });
-  }, [items, selectedCategory, searchQuery, onlyConfigured]);
+  }, [items, selectedCategory, quickFilter, searchQuery, dirtyKeys]);
 
   const categoryCounts = useMemo(() => {
     const map: Record<string, number> = { all: items.length };
@@ -140,6 +189,21 @@ export function AdminEnvConfigPanel({ onEnvChanged }: AdminEnvConfigPanelProps) 
     }
     return map;
   }, [items]);
+
+  const quickCounts = useMemo(
+    () => ({
+      all: items.length,
+      configured: items.filter((i) => i.configured).length,
+      unset: items.filter((i) => !i.configured).length,
+      secrets: items.filter((i) => i.isSecret).length,
+      restart: items.filter((i) => i.requiresRestart).length,
+      dirty: dirtyKeys.length,
+    }),
+    [items, dirtyKeys],
+  );
+
+  const hasActiveFilters =
+    selectedCategory !== 'all' || quickFilter !== 'all' || searchQuery.trim().length > 0;
 
   const getFieldValue = (item: EnvVarPublicItem): string => {
     if (Object.prototype.hasOwnProperty.call(draftValues, item.key)) {
@@ -152,6 +216,12 @@ export function AdminEnvConfigPanel({ onEnvChanged }: AdminEnvConfigPanelProps) 
     setDraftValues((prev) => ({ ...prev, [key]: nextValue }));
   };
 
+  const handleClearFilters = () => {
+    setSelectedCategory('all');
+    setQuickFilter('all');
+    setSearchQuery('');
+  };
+
   const handleDiscardAll = () => {
     setDraftValues({});
     setErrorMsg(null);
@@ -159,7 +229,7 @@ export function AdminEnvConfigPanel({ onEnvChanged }: AdminEnvConfigPanelProps) 
   };
 
   const handleSaveAll = async () => {
-    if (dirtyKeys.length === 0) return;
+    if (dirtyKeys.length === 0 || saving) return;
 
     if (dirtyKeys.includes('LICENSE_TUNNEL_SUBDOMAIN')) {
       const subEval = evaluateLicenseTunnelSubdomainField(
@@ -203,6 +273,7 @@ export function AdminEnvConfigPanel({ onEnvChanged }: AdminEnvConfigPanelProps) 
         summary: res.summary,
       });
       setDraftValues({});
+      if (quickFilter === 'dirty') setQuickFilter('all');
       setRestartNoticeKeys(res.requiresRestartKeys);
       setFeedback(
         `${res.appliedKeys.length} variável(is) salva(s) no .env e aplicada(s) em tempo real no servidor.`,
@@ -217,7 +288,22 @@ export function AdminEnvConfigPanel({ onEnvChanged }: AdminEnvConfigPanelProps) 
     }
   };
 
-  const handleClearVar = async (item: EnvVarPublicItem) => {
+  // Productivity shortcut: Ctrl/Cmd+S saves pending .env edits
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's' && dirtyKeys.length > 0) {
+        e.preventDefault();
+        void handleSaveAll();
+      }
+      if (e.key === 'Escape' && pendingDeleteItem) {
+        setPendingDeleteItem(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
+
+  const handleConfirmClearVar = async (item: EnvVarPublicItem) => {
     setDeletingKey(item.key);
     setErrorMsg(null);
     setFeedback(null);
@@ -235,6 +321,7 @@ export function AdminEnvConfigPanel({ onEnvChanged }: AdminEnvConfigPanelProps) 
         delete next[item.key];
         return next;
       });
+      setPendingDeleteItem(null);
       setFeedback(
         item.isCustom
           ? `Variável customizada ${item.key} removida do .env.`
@@ -294,34 +381,54 @@ export function AdminEnvConfigPanel({ onEnvChanged }: AdminEnvConfigPanelProps) 
     }
   };
 
-  const handleCopySanitizedTemplate = () => {
+  const handleCopySanitizedTemplate = async () => {
     if (!snapshot) return;
-    const text = buildSanitizedEnvTemplate(snapshot.items);
-    void navigator.clipboard.writeText(text);
-    setCopiedTemplate(true);
-    setTimeout(() => setCopiedTemplate(false), 1800);
+    const text = buildSanitizedEnvTemplate(filteredItems.length > 0 ? filteredItems : snapshot.items);
+    const ok = await safeCopyToClipboard(text);
+    if (ok) {
+      setCopiedTemplate(true);
+      setFeedback('Template sanitizado copiado com todos os segredos mascarados.');
+      setTimeout(() => setCopiedTemplate(false), 1800);
+    } else {
+      setErrorMsg('Não foi possível copiar automaticamente. Use a exportação CSV segura.');
+    }
+  };
+
+  const handleExportSafeCsv = () => {
+    if (!snapshot || filteredItems.length === 0) return;
+    const csv = buildEnvAuditCsv(filteredItems);
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `auditoria-env-mascarado-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    setFeedback(`${filteredItems.length} variável(is) exportada(s) em CSV seguro (segredos mascarados).`);
   };
 
   return (
     <div className="space-y-5" data-testid="admin-env-config-panel">
       {/* Header */}
-      <section className="bg-white border border-slate-200/90 rounded-2xl px-5 py-4 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+      <section className="bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-700/80 rounded-2xl px-5 py-4 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div className="space-y-1 min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.14em] text-[#009966]">
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.14em] text-[#009966] dark:text-emerald-400">
               <FileCode2 className="w-3.5 h-3.5" />
               Configuração Exclusiva Super Admin
             </span>
-            <span className="text-[11px] text-slate-400">·</span>
-            <span className="text-[11px] font-mono text-slate-500">
+            <span className="text-[11px] text-slate-400 dark:text-slate-600">·</span>
+            <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
               .env: {formatDateTimeBR(snapshot?.envFileUpdatedAt ?? null)}
             </span>
           </div>
-          <h2 className="text-base sm:text-lg font-extrabold tracking-tight text-slate-950">
+          <h2 className="text-base sm:text-lg font-extrabold tracking-tight text-slate-950 dark:text-slate-50">
             Variáveis de Ambiente do Servidor (.env)
           </h2>
-          <p className="text-xs text-slate-500 max-w-2xl">
-            Gerencie chaves de IA, gateways de pagamento, Supabase, licenciamento e variáveis customizadas.
+          <p className="text-xs text-slate-500 dark:text-slate-400 max-w-2xl">
+            Gerencie chaves de IA, gateways, assinatura Authenticode, Supabase, licenciamento e variáveis customizadas.
             Segredos são gravados apenas no servidor (permissão 0600) e nunca exibidos em texto puro.
           </p>
         </div>
@@ -331,7 +438,7 @@ export function AdminEnvConfigPanel({ onEnvChanged }: AdminEnvConfigPanelProps) 
             type="button"
             onClick={() => void loadSnapshot()}
             disabled={loading}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors cursor-pointer disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-lg transition-colors cursor-pointer disabled:opacity-50"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
             Recarregar
@@ -339,12 +446,22 @@ export function AdminEnvConfigPanel({ onEnvChanged }: AdminEnvConfigPanelProps) 
 
           <button
             type="button"
-            onClick={handleCopySanitizedTemplate}
+            onClick={handleExportSafeCsv}
+            disabled={!snapshot || filteredItems.length === 0}
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-lg transition-colors cursor-pointer disabled:opacity-50"
+          >
+            <Download className="w-3.5 h-3.5" />
+            Exportar CSV
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void handleCopySanitizedTemplate()}
             disabled={!snapshot}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors cursor-pointer disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-lg transition-colors cursor-pointer disabled:opacity-50"
           >
             {copiedTemplate ? (
-              <Check className="w-3.5 h-3.5 text-emerald-700" />
+              <Check className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
             ) : (
               <Copy className="w-3.5 h-3.5" />
             )}
@@ -366,54 +483,136 @@ export function AdminEnvConfigPanel({ onEnvChanged }: AdminEnvConfigPanelProps) 
         </div>
       </section>
 
-      {/* Summary KPI strip */}
+      {/* Clickable Summary KPI strip */}
       {snapshot && (
         <section className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-          <div className="bg-white border border-slate-200 rounded-xl px-4 py-3">
-            <p className="text-[11px] text-slate-500">Variáveis gerenciadas</p>
-            <p className="text-lg font-extrabold text-slate-900 font-mono tabular-nums mt-0.5">
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedCategory('all');
+              setQuickFilter('all');
+            }}
+            className="text-left bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 hover:border-emerald-400 dark:hover:border-emerald-600 rounded-xl px-4 py-3 transition-colors cursor-pointer"
+          >
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">Variáveis gerenciadas</p>
+            <p className="text-lg font-extrabold text-slate-900 dark:text-slate-50 font-mono tabular-nums mt-0.5">
               {snapshot.summary.total}
             </p>
-          </div>
-          <div className="bg-white border border-slate-200 rounded-xl px-4 py-3">
-            <p className="text-[11px] text-slate-500">Configuradas no servidor</p>
-            <p className="text-lg font-extrabold text-emerald-700 font-mono tabular-nums mt-0.5">
+          </button>
+          <button
+            type="button"
+            onClick={() => setQuickFilter((v) => (v === 'configured' ? 'all' : 'configured'))}
+            className={`text-left bg-white dark:bg-slate-900 border rounded-xl px-4 py-3 transition-colors cursor-pointer ${
+              quickFilter === 'configured'
+                ? 'border-emerald-500 ring-1 ring-emerald-500/30'
+                : 'border-slate-200 dark:border-slate-700/80 hover:border-emerald-400 dark:hover:border-emerald-600'
+            }`}
+          >
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">Configuradas no servidor</p>
+            <p className="text-lg font-extrabold text-emerald-700 dark:text-emerald-400 font-mono tabular-nums mt-0.5">
               {snapshot.summary.configured} / {snapshot.summary.total}
             </p>
-          </div>
-          <div className="bg-white border border-slate-200 rounded-xl px-4 py-3">
-            <p className="text-[11px] text-slate-500 flex items-center gap-1">
-              <Lock className="w-3 h-3 text-emerald-700" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setQuickFilter((v) => (v === 'secrets' ? 'all' : 'secrets'))}
+            className={`text-left bg-white dark:bg-slate-900 border rounded-xl px-4 py-3 transition-colors cursor-pointer ${
+              quickFilter === 'secrets'
+                ? 'border-emerald-500 ring-1 ring-emerald-500/30'
+                : 'border-slate-200 dark:border-slate-700/80 hover:border-emerald-400 dark:hover:border-emerald-600'
+            }`}
+          >
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1">
+              <Lock className="w-3 h-3 text-emerald-700 dark:text-emerald-400" />
               Segredos protegidos
             </p>
-            <p className="text-lg font-extrabold text-slate-900 font-mono tabular-nums mt-0.5">
+            <p className="text-lg font-extrabold text-slate-900 dark:text-slate-50 font-mono tabular-nums mt-0.5">
               {snapshot.summary.secretsConfigured}
             </p>
-          </div>
-          <div className="bg-white border border-slate-200 rounded-xl px-4 py-3">
-            <p className="text-[11px] text-slate-500">Customizadas (.env)</p>
-            <p className="text-lg font-extrabold text-slate-900 font-mono tabular-nums mt-0.5">
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedCategory(snapshot.summary.customCount > 0 ? 'custom' : 'all');
+              setQuickFilter('all');
+            }}
+            className={`text-left bg-white dark:bg-slate-900 border rounded-xl px-4 py-3 transition-colors cursor-pointer ${
+              selectedCategory === 'custom'
+                ? 'border-emerald-500 ring-1 ring-emerald-500/30'
+                : 'border-slate-200 dark:border-slate-700/80 hover:border-emerald-400 dark:hover:border-emerald-600'
+            }`}
+          >
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">Customizadas (.env)</p>
+            <p className="text-lg font-extrabold text-slate-900 dark:text-slate-50 font-mono tabular-nums mt-0.5">
               {snapshot.summary.customCount}
             </p>
-          </div>
+          </button>
         </section>
+      )}
+
+      {/* Explicit Confirmation Banner Before Clearing/Deleting an Env Variable */}
+      {pendingDeleteItem && (
+        <div
+          role="alertdialog"
+          aria-label={`Confirmar remoção de ${pendingDeleteItem.key}`}
+          className="px-4 py-3.5 rounded-2xl border border-red-300 dark:border-red-800 bg-red-50 dark:bg-red-950/50 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+        >
+          <div className="flex items-start gap-2.5 text-xs text-red-900 dark:text-red-200">
+            <AlertTriangle className="w-4 h-4 text-red-600 dark:text-red-400 shrink-0 mt-0.5" />
+            <div>
+              <p className="font-bold">
+                {pendingDeleteItem.isCustom
+                  ? `Remover variável customizada ${pendingDeleteItem.key}?`
+                  : `Limpar valor de ${pendingDeleteItem.key} no .env?`}
+              </p>
+              <p className="mt-0.5 text-red-800 dark:text-red-300">
+                {pendingDeleteItem.isSecret
+                  ? 'Este é um segredo sensível. Serviços que dependem desta chave poderão parar imediatamente.'
+                  : 'O valor será removido do arquivo .env e do ambiente ativo do servidor.'}
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              disabled={deletingKey === pendingDeleteItem.key}
+              onClick={() => setPendingDeleteItem(null)}
+              className="px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-700 cursor-pointer"
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              disabled={deletingKey === pendingDeleteItem.key}
+              onClick={() => void handleConfirmClearVar(pendingDeleteItem)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-red-600 hover:bg-red-700 rounded-lg cursor-pointer disabled:opacity-60"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              {deletingKey === pendingDeleteItem.key
+                ? 'Removendo...'
+                : pendingDeleteItem.isCustom
+                  ? 'Confirmar remoção'
+                  : 'Confirmar limpeza'}
+            </button>
+          </div>
+        </div>
       )}
 
       {/* Feedback / Warning / Error banners */}
       {feedback && (
         <div
           role="status"
-          className="px-4 py-2.5 text-xs font-medium text-emerald-900 bg-emerald-50 border border-emerald-200 rounded-xl flex items-center justify-between gap-2"
+          className="px-4 py-2.5 text-xs font-medium text-emerald-900 dark:text-emerald-200 bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 rounded-xl flex items-center justify-between gap-2"
         >
           <span className="flex items-center gap-2">
-            <ShieldCheck className="w-4 h-4 text-emerald-700 shrink-0" />
+            <ShieldCheck className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0" />
             {feedback}
           </span>
           <button
             type="button"
             aria-label="Fechar aviso"
             onClick={() => setFeedback(null)}
-            className="text-emerald-700 hover:text-emerald-900 cursor-pointer"
+            className="text-emerald-700 dark:text-emerald-400 hover:text-emerald-900 dark:hover:text-emerald-200 cursor-pointer"
           >
             <X className="w-3.5 h-3.5" />
           </button>
@@ -423,9 +622,9 @@ export function AdminEnvConfigPanel({ onEnvChanged }: AdminEnvConfigPanelProps) 
       {restartNoticeKeys.length > 0 && (
         <div
           role="status"
-          className="px-4 py-2.5 text-xs font-medium text-amber-900 bg-amber-50 border border-amber-200 rounded-xl flex items-start gap-2"
+          className="px-4 py-2.5 text-xs font-medium text-amber-900 dark:text-amber-200 bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 rounded-xl flex items-start gap-2"
         >
-          <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+          <AlertTriangle className="w-4 h-4 text-amber-700 dark:text-amber-400 shrink-0 mt-0.5" />
           <span>
             As variáveis <span className="font-mono font-bold">{restartNoticeKeys.join(', ')}</span>{' '}
             foram gravadas no <span className="font-mono">.env</span>, mas exigem reinício do servidor Node.js para entrar plenamente em vigor.
@@ -436,14 +635,14 @@ export function AdminEnvConfigPanel({ onEnvChanged }: AdminEnvConfigPanelProps) 
       {errorMsg && (
         <div
           role="alert"
-          className="px-4 py-2.5 text-xs font-medium text-red-800 bg-red-50 border border-red-200 rounded-xl flex items-center justify-between gap-2"
+          className="px-4 py-2.5 text-xs font-medium text-red-800 dark:text-red-200 bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-800 rounded-xl flex items-center justify-between gap-2"
         >
           <span>{errorMsg}</span>
           <button
             type="button"
             aria-label="Fechar erro"
             onClick={() => setErrorMsg(null)}
-            className="text-red-700 hover:text-red-900 cursor-pointer"
+            className="text-red-700 dark:text-red-400 hover:text-red-900 dark:hover:text-red-200 cursor-pointer"
           >
             <X className="w-3.5 h-3.5" />
           </button>
@@ -454,18 +653,18 @@ export function AdminEnvConfigPanel({ onEnvChanged }: AdminEnvConfigPanelProps) 
       {showAddForm && (
         <form
           onSubmit={handleAddCustomVar}
-          className="bg-white border border-emerald-200 rounded-2xl p-4 space-y-3 shadow-xs"
+          className="bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-800 rounded-2xl p-4 space-y-3 shadow-xs"
         >
           <div className="flex items-center justify-between gap-2">
-            <h3 className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
-              <KeyRound className="w-3.5 h-3.5 text-emerald-700" />
+            <h3 className="text-xs font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
+              <KeyRound className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
               Adicionar variável personalizada ao .env
             </h3>
             <button
               type="button"
               aria-label="Fechar formulário de nova variável"
               onClick={() => setShowAddForm(false)}
-              className="text-slate-400 hover:text-slate-700 cursor-pointer"
+              className="text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
@@ -473,7 +672,10 @@ export function AdminEnvConfigPanel({ onEnvChanged }: AdminEnvConfigPanelProps) 
 
           <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
             <div className="sm:col-span-4 space-y-1">
-              <label htmlFor="env-new-key" className="block text-[11px] font-medium text-slate-700">
+              <label
+                htmlFor="env-new-key"
+                className="block text-[11px] font-medium text-slate-700 dark:text-slate-300"
+              >
                 Nome da variável (MAIÚSCULAS)
               </label>
               <input
@@ -483,15 +685,18 @@ export function AdminEnvConfigPanel({ onEnvChanged }: AdminEnvConfigPanelProps) 
                 value={newKey}
                 onChange={(e) => setNewKey(e.target.value.toUpperCase().replace(/[^A-Z0-9_]/g, ''))}
                 placeholder="Ex: SMTP_API_KEY"
-                className="w-full px-3 py-2 text-xs font-mono bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                className="w-full px-3 py-2 text-xs font-mono bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-600"
               />
             </div>
 
             <div className="sm:col-span-6 space-y-1">
-              <label htmlFor="env-new-val" className="block text-[11px] font-medium text-slate-700">
+              <label
+                htmlFor="env-new-val"
+                className="block text-[11px] font-medium text-slate-700 dark:text-slate-300"
+              >
                 Valor
                 {newKey && isSensitiveEnvKey(newKey) && (
-                  <span className="ml-1.5 text-[10px] font-semibold text-emerald-700">
+                  <span className="ml-1.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-400">
                     (detectado como segredo — ficará mascarado)
                   </span>
                 )}
@@ -504,14 +709,14 @@ export function AdminEnvConfigPanel({ onEnvChanged }: AdminEnvConfigPanelProps) 
                   value={newValue}
                   onChange={(e) => setNewValue(e.target.value)}
                   placeholder="Informe o valor da variável"
-                  className="w-full pl-3 pr-9 py-2 text-xs font-mono bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  className="w-full pl-3 pr-9 py-2 text-xs font-mono bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                 />
                 {newKey && isSensitiveEnvKey(newKey) && (
                   <button
                     type="button"
                     aria-label={showNewValue ? 'Ocultar valor' : 'Mostrar valor'}
                     onClick={() => setShowNewValue((v) => !v)}
-                    className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
                   >
                     {showNewValue ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                   </button>
@@ -534,17 +739,17 @@ export function AdminEnvConfigPanel({ onEnvChanged }: AdminEnvConfigPanelProps) 
       )}
 
       {/* Main Filter + Variables List Card */}
-      <section className="bg-white border border-slate-200/90 rounded-2xl overflow-hidden shadow-xs">
-        {/* Category Tabs & Search */}
-        <div className="px-4 py-3.5 border-b border-slate-200 bg-slate-50/60 space-y-3">
+      <section className="bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-700/80 rounded-2xl overflow-hidden shadow-xs">
+        {/* Category Tabs, Quick Filters & Search */}
+        <div className="px-4 py-3.5 border-b border-slate-200 dark:border-slate-700/80 bg-slate-50/60 dark:bg-slate-950/40 space-y-3">
           <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
               onClick={() => setSelectedCategory('all')}
               className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
                 selectedCategory === 'all'
-                  ? 'bg-slate-900 text-white'
-                  : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
+                  ? 'bg-slate-900 dark:bg-emerald-600 text-white'
+                  : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
               }`}
             >
               Todas ({categoryCounts.all ?? 0})
@@ -561,7 +766,7 @@ export function AdminEnvConfigPanel({ onEnvChanged }: AdminEnvConfigPanelProps) 
                   className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
                     active
                       ? 'bg-[#009966] text-white'
-                      : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
+                      : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
                   }`}
                 >
                   {cat.label} ({count})
@@ -570,42 +775,83 @@ export function AdminEnvConfigPanel({ onEnvChanged }: AdminEnvConfigPanelProps) 
             })}
           </div>
 
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-            <div className="relative flex-1 max-w-md">
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type="search"
-                aria-label="Buscar variável do .env"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Buscar por chave (ex: GEMINI, STRIPE, SUPABASE)..."
-                className="w-full pl-8 pr-3 py-1.5 text-xs bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
-              />
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(
+                [
+                  { id: 'all', label: `Tudo (${quickCounts.all})` },
+                  { id: 'configured', label: `Configuradas (${quickCounts.configured})` },
+                  { id: 'unset', label: `Não definidas (${quickCounts.unset})` },
+                  { id: 'secrets', label: `Segredos (${quickCounts.secrets})` },
+                  { id: 'restart', label: `Exigem reinício (${quickCounts.restart})` },
+                  ...(quickCounts.dirty > 0
+                    ? [{ id: 'dirty' as const, label: `Alteradas (${quickCounts.dirty})` }]
+                    : []),
+                ] as const
+              ).map((chip) => {
+                const active = quickFilter === chip.id;
+                return (
+                  <button
+                    key={chip.id}
+                    type="button"
+                    onClick={() => setQuickFilter(chip.id)}
+                    className={`px-2.5 py-1 text-[11px] font-semibold rounded-md transition-colors cursor-pointer ${
+                      active
+                        ? 'bg-emerald-700 text-white'
+                        : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
+                    }`}
+                  >
+                    {chip.label}
+                  </button>
+                );
+              })}
             </div>
 
-            <label className="inline-flex items-center gap-2 text-xs text-slate-600 cursor-pointer select-none">
-              <input
-                type="checkbox"
-                checked={onlyConfigured}
-                onChange={(e) => setOnlyConfigured(e.target.checked)}
-                className="w-3.5 h-3.5 rounded border-slate-300 text-emerald-700 focus:ring-emerald-600"
-              />
-              Mostrar apenas configuradas
-            </label>
+            <div className="flex items-center gap-2">
+              <div className="relative flex-1 sm:w-72">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="search"
+                  aria-label="Buscar variável do .env"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Buscar chave (ex: GEMINI, CODESIGN)..."
+                  className="w-full pl-8 pr-3 py-1.5 text-xs bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                />
+              </div>
+              {hasActiveFilters && (
+                <button
+                  type="button"
+                  onClick={handleClearFilters}
+                  className="px-2.5 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white underline whitespace-nowrap cursor-pointer"
+                >
+                  Limpar filtros
+                </button>
+              )}
+            </div>
           </div>
         </div>
 
         {/* Variable Rows */}
         {loading && !snapshot ? (
-          <div className="p-10 text-center text-xs text-slate-500">
+          <div className="p-10 text-center text-xs text-slate-500 dark:text-slate-400">
             Carregando variáveis do servidor...
           </div>
         ) : filteredItems.length === 0 ? (
-          <div className="p-10 text-center text-xs text-slate-500">
-            Nenhuma variável encontrada para os filtros selecionados.
+          <div className="p-10 text-center space-y-2 text-xs text-slate-500 dark:text-slate-400">
+            <p>Nenhuma variável encontrada para os filtros selecionados.</p>
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={handleClearFilters}
+                className="text-emerald-700 dark:text-emerald-400 font-semibold hover:underline cursor-pointer"
+              >
+                Limpar filtros e exibir todas
+              </button>
+            )}
           </div>
         ) : (
-          <ul className="divide-y divide-slate-200">
+          <ul className="divide-y divide-slate-200 dark:divide-slate-800">
             {filteredItems.map((item) => {
               const fieldVal = getFieldValue(item);
               const isDirty = dirtyKeys.includes(item.key);
@@ -617,7 +863,9 @@ export function AdminEnvConfigPanel({ onEnvChanged }: AdminEnvConfigPanelProps) 
                 <li
                   key={item.key}
                   className={`px-5 py-4 transition-colors ${
-                    isDirty ? 'bg-emerald-50/35' : 'hover:bg-slate-50/60'
+                    isDirty
+                      ? 'bg-emerald-50/35 dark:bg-emerald-950/25'
+                      : 'hover:bg-slate-50/60 dark:hover:bg-slate-800/40'
                   }`}
                 >
                   <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 lg:gap-4 items-start">
@@ -626,30 +874,30 @@ export function AdminEnvConfigPanel({ onEnvChanged }: AdminEnvConfigPanelProps) 
                       <div className="flex flex-wrap items-center gap-1.5">
                         <label
                           htmlFor={`env-input-${item.key}`}
-                          className="text-xs font-bold text-slate-900"
+                          className="text-xs font-bold text-slate-900 dark:text-slate-100"
                         >
                           {item.label}
                         </label>
                         {item.isSecret && (
-                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-semibold rounded bg-slate-900 text-white">
+                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-semibold rounded bg-slate-900 dark:bg-slate-700 text-white">
                             <Lock className="w-2.5 h-2.5" />
                             Segredo
                           </span>
                         )}
                         {item.requiresRestart && (
-                          <span className="px-1.5 py-0.5 text-[10px] font-medium rounded bg-amber-100 text-amber-900">
+                          <span className="px-1.5 py-0.5 text-[10px] font-medium rounded bg-amber-100 dark:bg-amber-950/70 text-amber-900 dark:text-amber-300">
                             Reinício
                           </span>
                         )}
                         {isDirty && (
-                          <span className="px-1.5 py-0.5 text-[10px] font-semibold rounded bg-emerald-100 text-emerald-800">
+                          <span className="px-1.5 py-0.5 text-[10px] font-semibold rounded bg-emerald-100 dark:bg-emerald-950/70 text-emerald-800 dark:text-emerald-300">
                             Alterado
                           </span>
                         )}
                       </div>
 
                       <div className="flex flex-wrap items-center gap-2">
-                        <code className="text-[11px] font-mono font-semibold text-slate-700 bg-slate-100 px-1.5 py-0.5 rounded">
+                        <code className="text-[11px] font-mono font-semibold text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 rounded">
                           {item.key}
                         </code>
                         <span
@@ -658,13 +906,13 @@ export function AdminEnvConfigPanel({ onEnvChanged }: AdminEnvConfigPanelProps) 
                           {sourceMeta.label}
                         </span>
                         {item.isSecret && item.configured && item.maskedValue && (
-                          <span className="text-[11px] font-mono text-slate-500">
+                          <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
                             Atual: {item.maskedValue}
                           </span>
                         )}
                       </div>
 
-                      <p className="text-[11px] text-slate-500 leading-relaxed">
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
                         {item.description}
                       </p>
                     </div>
@@ -677,7 +925,7 @@ export function AdminEnvConfigPanel({ onEnvChanged }: AdminEnvConfigPanelProps) 
                             id={`env-input-${item.key}`}
                             value={fieldVal}
                             onChange={(e) => setFieldValue(item.key, e.target.value)}
-                            className="w-full px-3 py-2 text-xs font-mono bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                            className="w-full px-3 py-2 text-xs font-mono bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                           >
                             {item.options.map((opt) => (
                               <option key={opt.value} value={opt.value}>
@@ -688,7 +936,7 @@ export function AdminEnvConfigPanel({ onEnvChanged }: AdminEnvConfigPanelProps) 
                         ) : item.inputType === 'boolean' ? (
                           <div
                             id={`env-input-${item.key}`}
-                            className="inline-flex items-center p-1 bg-slate-100 rounded-lg gap-1"
+                            className="inline-flex items-center p-1 bg-slate-100 dark:bg-slate-800 rounded-lg gap-1"
                           >
                             {(['true', 'false'] as const).map((boolOpt) => {
                               const selected =
@@ -703,8 +951,8 @@ export function AdminEnvConfigPanel({ onEnvChanged }: AdminEnvConfigPanelProps) 
                                     selected
                                       ? boolOpt === 'true'
                                         ? 'bg-emerald-700 text-white'
-                                        : 'bg-slate-800 text-white'
-                                      : 'text-slate-600 hover:text-slate-900'
+                                        : 'bg-slate-800 dark:bg-slate-600 text-white'
+                                      : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                                   }`}
                                 >
                                   {boolOpt}
@@ -719,7 +967,7 @@ export function AdminEnvConfigPanel({ onEnvChanged }: AdminEnvConfigPanelProps) 
                             value={fieldVal}
                             onChange={(e) => setFieldValue(item.key, e.target.value)}
                             placeholder={item.placeholder}
-                            className="w-full px-3 py-2 text-xs font-mono bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                            className="w-full px-3 py-2 text-xs font-mono bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                           />
                         ) : item.isSecret ? (
                           <div className="relative">
@@ -734,7 +982,7 @@ export function AdminEnvConfigPanel({ onEnvChanged }: AdminEnvConfigPanelProps) 
                                   ? `Manter atual (${item.maskedValue}) ou digite novo valor`
                                   : item.placeholder
                               }
-                              className="w-full pl-3 pr-9 py-2 text-xs font-mono bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                              className="w-full pl-3 pr-9 py-2 text-xs font-mono bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                             />
                             <button
                               type="button"
@@ -749,7 +997,7 @@ export function AdminEnvConfigPanel({ onEnvChanged }: AdminEnvConfigPanelProps) 
                                   [item.key]: !prev[item.key],
                                 }))
                               }
-                              className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
+                              className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
                             >
                               {isRevealed ? (
                                 <EyeOff className="w-3.5 h-3.5" />
@@ -779,23 +1027,23 @@ export function AdminEnvConfigPanel({ onEnvChanged }: AdminEnvConfigPanelProps) 
                                   placeholder={item.placeholder}
                                   aria-invalid={isInvalid}
                                   aria-describedby="env-license-tunnel-subdomain-feedback"
-                                  className={`w-full px-3 py-2 text-xs font-mono bg-white border rounded-lg text-slate-900 focus:outline-none focus:ring-2 transition-colors ${
+                                  className={`w-full px-3 py-2 text-xs font-mono bg-white dark:bg-slate-950 border rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 transition-colors ${
                                     isInvalid
-                                      ? 'border-red-400 bg-red-50/40 focus:ring-red-500'
+                                      ? 'border-red-400 bg-red-50/40 dark:bg-red-950/30 focus:ring-red-500'
                                       : isWarning
-                                        ? 'border-amber-400 bg-amber-50/30 focus:ring-amber-500'
+                                        ? 'border-amber-400 bg-amber-50/30 dark:bg-amber-950/30 focus:ring-amber-500'
                                         : isValid
                                           ? 'border-emerald-400 focus:ring-emerald-600'
-                                          : 'border-slate-300 focus:ring-emerald-600'
+                                          : 'border-slate-300 dark:border-slate-700 focus:ring-emerald-600'
                                   }`}
                                 />
                                 <div id="env-license-tunnel-subdomain-feedback" aria-live="polite">
                                   {isInvalid && subEval.message && (
                                     <div
                                       role="alert"
-                                      className="rounded-md bg-red-50 border border-red-200 px-2.5 py-1.5 space-y-1"
+                                      className="rounded-md bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-800 px-2.5 py-1.5 space-y-1"
                                     >
-                                      <p className="text-[11px] font-medium text-red-800">
+                                      <p className="text-[11px] font-medium text-red-800 dark:text-red-200">
                                         {subEval.message}
                                       </p>
                                       {subEval.suggestedFix && (
@@ -804,7 +1052,7 @@ export function AdminEnvConfigPanel({ onEnvChanged }: AdminEnvConfigPanelProps) 
                                           onClick={() =>
                                             setFieldValue(item.key, subEval.suggestedFix || '')
                                           }
-                                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold bg-white text-red-800 border border-red-300 hover:bg-red-100/70 cursor-pointer"
+                                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold bg-white dark:bg-slate-900 text-red-800 dark:text-red-300 border border-red-300 dark:border-red-700 hover:bg-red-100/70 dark:hover:bg-red-950 cursor-pointer"
                                         >
                                           Corrigir para{' '}
                                           <code className="font-mono">{subEval.suggestedFix}</code>
@@ -815,9 +1063,9 @@ export function AdminEnvConfigPanel({ onEnvChanged }: AdminEnvConfigPanelProps) 
                                   {isWarning && subEval.message && (
                                     <div
                                       role="status"
-                                      className="rounded-md bg-amber-50 border border-amber-200 px-2.5 py-1.5 space-y-1"
+                                      className="rounded-md bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 px-2.5 py-1.5 space-y-1"
                                     >
-                                      <p className="text-[11px] font-medium text-amber-900">
+                                      <p className="text-[11px] font-medium text-amber-900 dark:text-amber-200">
                                         {subEval.message}
                                       </p>
                                       {subEval.suggestedFix && (
@@ -826,7 +1074,7 @@ export function AdminEnvConfigPanel({ onEnvChanged }: AdminEnvConfigPanelProps) 
                                           onClick={() =>
                                             setFieldValue(item.key, subEval.suggestedFix || '')
                                           }
-                                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold bg-white text-amber-900 border border-amber-300 hover:bg-amber-100/70 cursor-pointer"
+                                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold bg-white dark:bg-slate-900 text-amber-900 dark:text-amber-300 border border-amber-300 dark:border-amber-700 hover:bg-amber-100/70 dark:hover:bg-amber-950 cursor-pointer"
                                         >
                                           Usar{' '}
                                           <code className="font-mono">{subEval.suggestedFix}</code>
@@ -837,7 +1085,7 @@ export function AdminEnvConfigPanel({ onEnvChanged }: AdminEnvConfigPanelProps) 
                                   {isValid && subEval.message && (
                                     <p
                                       role="status"
-                                      className="text-[11px] font-medium text-emerald-700"
+                                      className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400"
                                     >
                                       {subEval.message}
                                     </p>
@@ -853,7 +1101,7 @@ export function AdminEnvConfigPanel({ onEnvChanged }: AdminEnvConfigPanelProps) 
                             value={fieldVal}
                             onChange={(e) => setFieldValue(item.key, e.target.value)}
                             placeholder={item.placeholder}
-                            className="w-full px-3 py-2 text-xs font-mono bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                            className="w-full px-3 py-2 text-xs font-mono bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                           />
                         )}
                       </div>
@@ -868,8 +1116,8 @@ export function AdminEnvConfigPanel({ onEnvChanged }: AdminEnvConfigPanelProps) 
                               : `Limpar valor de ${item.key}`
                           }
                           title={item.isCustom ? 'Remover variável' : 'Limpar valor no .env'}
-                          onClick={() => void handleClearVar(item)}
-                          className="p-2 text-slate-400 hover:text-red-700 bg-white border border-slate-200 hover:border-red-200 rounded-lg transition-colors cursor-pointer disabled:opacity-40 shrink-0"
+                          onClick={() => setPendingDeleteItem(item)}
+                          className="p-2 text-slate-400 hover:text-red-700 dark:hover:text-red-400 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:border-red-300 dark:hover:border-red-800 rounded-lg transition-colors cursor-pointer disabled:opacity-40 shrink-0"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
@@ -883,12 +1131,12 @@ export function AdminEnvConfigPanel({ onEnvChanged }: AdminEnvConfigPanelProps) 
         )}
 
         {/* Sticky Save Footer */}
-        <div className="px-5 py-3.5 border-t border-slate-200 bg-slate-50/90 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="text-xs text-slate-600">
+        <div className="px-5 py-3.5 border-t border-slate-200 dark:border-slate-700/80 bg-slate-50/90 dark:bg-slate-950/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="text-xs text-slate-600 dark:text-slate-400">
             {dirtyKeys.length > 0 ? (
-              <span className="font-semibold text-emerald-800">
-                {dirtyKeys.length} alteração(ões) pendente(s):{' '}
-                <span className="font-mono font-normal text-slate-600">
+              <span className="font-semibold text-emerald-800 dark:text-emerald-400">
+                {dirtyKeys.length} alteração(ões) pendente(s) (Ctrl+S):{' '}
+                <span className="font-mono font-normal text-slate-600 dark:text-slate-400">
                   {dirtyKeys.slice(0, 4).join(', ')}
                   {dirtyKeys.length > 4 ? ` +${dirtyKeys.length - 4}` : ''}
                 </span>
@@ -904,7 +1152,7 @@ export function AdminEnvConfigPanel({ onEnvChanged }: AdminEnvConfigPanelProps) 
                 type="button"
                 disabled={saving}
                 onClick={handleDiscardAll}
-                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-100 rounded-lg cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-lg cursor-pointer"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
                 Descartar
