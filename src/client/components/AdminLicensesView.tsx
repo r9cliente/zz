@@ -265,6 +265,7 @@ interface AdminLicensesViewProps {
   }>;
   onRefreshSiteAnalytics: () => Promise<void>;
   onResetSiteAnalytics: () => Promise<void>;
+  onBulkDeleteSiteVisitors?: (visitorIds: string[]) => Promise<number>;
   onSaveLgpdBanner: (config: LgpdBannerConfig) => Promise<void>;
   onResetLgpdBanner: () => Promise<void>;
   onSaveSiteVersion: (payload: {
@@ -478,6 +479,7 @@ export function AdminLicensesView({
   onAskSuperAdminAi,
   onRefreshSiteAnalytics,
   onResetSiteAnalytics,
+  onBulkDeleteSiteVisitors,
   onSaveLgpdBanner,
   onResetLgpdBanner,
   onSaveSiteVersion,
@@ -1195,6 +1197,7 @@ export function AdminLicensesView({
           lgpdBannerConfig={lgpdBannerConfig}
           onRefresh={onRefreshSiteAnalytics}
           onReset={onResetSiteAnalytics}
+          onBulkDeleteVisitors={onBulkDeleteSiteVisitors}
           onSaveLgpdBanner={onSaveLgpdBanner}
           onResetLgpdBanner={onResetLgpdBanner}
         />

@@ -255,7 +255,9 @@ export function CookieConsentBanner({
       aria-label="Aviso de cookies e privacidade LGPD"
       data-lgpd-layout={config.layout}
       data-lgpd-theme={config.theme}
-      className={`${positionClass} border shadow-xl transition-all ${surfaceThemeClass} ${radiusClass}`}
+      className={`${positionClass} border shadow-xl transition-all ${surfaceThemeClass} ${radiusClass} ${
+        embeddedPreview ? '' : 'app-panel-enter'
+      }`}
     >
       <div className={`${isBar ? 'mx-auto max-w-7xl px-4 py-4 sm:px-6' : 'p-4 sm:p-5'} space-y-3.5 text-xs`}>
         <div

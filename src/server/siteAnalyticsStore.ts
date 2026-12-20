@@ -329,6 +329,24 @@ export function resetSiteAnalyticsData(): SiteAnalyticsSummary {
   return computeSiteAnalyticsSummary([], []);
 }
 
+export function deleteSiteAnalyticsVisitors(visitorIds: string[]): {
+  removedCount: number;
+  summary: SiteAnalyticsSummary;
+} {
+  const targetSet = new Set(visitorIds);
+  const beforeCount = analyticsState.visitors.length;
+  analyticsState.visitors = analyticsState.visitors.filter((v) => !targetSet.has(v.visitorId));
+  analyticsState.sessions = analyticsState.sessions.filter((s) => !targetSet.has(s.visitorId));
+  const removedCount = beforeCount - analyticsState.visitors.length;
+  if (removedCount > 0) {
+    schedulePersistAnalytics();
+  }
+  return {
+    removedCount,
+    summary: computeSiteAnalyticsSummary(analyticsState.visitors, analyticsState.sessions),
+  };
+}
+
 export function getLgpdBannerConfig(): LgpdBannerConfig {
   return analyticsState.lgpdBannerConfig ?? DEFAULT_LGPD_BANNER_CONFIG;
 }

@@ -563,6 +563,314 @@ aside nav button[aria-current="page"]:hover {
 .section-stage-generic > * > *:nth-child(5) { animation-delay: 220ms; }
 .section-stage-generic > * > *:nth-child(6) { animation-delay: 260ms; }
 
+/* Custom lead field completion confirmation & app-wide fluid motion (compositor-only) */
+@keyframes cf-field-saved {
+  0% {
+    opacity: 0.72;
+    transform: translate3d(0, 2px, 0) scale(0.985);
+    box-shadow: 0 0 0 0 rgba(16, 185, 129, 0);
+  }
+  35% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1.012);
+    box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.36);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+    box-shadow: 0 0 0 0 rgba(16, 185, 129, 0);
+  }
+}
+
+@keyframes cf-check-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.45) rotate(-14deg);
+  }
+  58% {
+    opacity: 1;
+    transform: scale(1.16) rotate(4deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+@keyframes cf-check-draw {
+  0% {
+    stroke-dashoffset: 24;
+  }
+  100% {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes cf-circle-draw {
+  0% {
+    stroke-dashoffset: 63;
+  }
+  100% {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes cf-burst-particle {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0) scale(0.5);
+  }
+  20% {
+    opacity: 1;
+    transform: translate3d(calc(var(--burst-x, 18px) * 0.35), calc(var(--burst-y, -12px) * 0.35), 0) scale(1.15);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--burst-x, 18px), var(--burst-y, -12px), 0) scale(0.2);
+  }
+}
+
+@keyframes cf-bar-shine {
+  0% {
+    transform: translate3d(-120%, 0, 0);
+    opacity: 0;
+  }
+  30% {
+    opacity: 0.65;
+  }
+  100% {
+    transform: translate3d(220%, 0, 0);
+    opacity: 0;
+  }
+}
+
+@keyframes cf-complete-banner-in {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -6px, 0) scale(0.97);
+  }
+  65% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1.01);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes app-backdrop-fade {
+  0% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes app-modal-pop {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0) scale(0.968);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes app-drawer-in-right {
+  0% {
+    opacity: 0.7;
+    transform: translate3d(42px, 0, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes app-drawer-in-left {
+  0% {
+    opacity: 0.75;
+    transform: translate3d(-100%, 0, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes app-panel-in {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes app-toast-in {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -8px, 0) scale(0.985);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.cf-field-saved-pulse {
+  will-change: transform, opacity, box-shadow;
+  animation: cf-field-saved 560ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.cf-check-pop {
+  will-change: transform, opacity;
+  animation: cf-check-pop 420ms cubic-bezier(0.22, 1.4, 0.36, 1) both;
+}
+
+.cf-check-stroke {
+  stroke-dasharray: 24;
+  stroke-dashoffset: 24;
+  animation: cf-check-draw 320ms cubic-bezier(0.16, 1, 0.3, 1) 90ms both;
+}
+
+.cf-circle-stroke {
+  stroke-dasharray: 63;
+  stroke-dashoffset: 63;
+  animation: cf-circle-draw 360ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.cf-burst-dot {
+  position: absolute;
+  width: 5px;
+  height: 5px;
+  border-radius: 9999px;
+  pointer-events: none;
+  animation: cf-burst-particle 580ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.cf-bar-shine-sweep {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.55), transparent);
+  pointer-events: none;
+  animation: cf-bar-shine 900ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.cf-complete-banner {
+  will-change: transform, opacity;
+  animation: cf-complete-banner-in 380ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.cf-card-flash {
+  will-change: transform, box-shadow;
+  animation: cf-field-saved 620ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.app-backdrop-enter {
+  animation: app-backdrop-fade 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.app-modal-enter {
+  will-change: transform, opacity;
+  animation: app-modal-pop 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.app-drawer-enter-right {
+  will-change: transform, opacity;
+  animation: app-drawer-in-right 280ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.app-drawer-enter-left {
+  will-change: transform, opacity;
+  animation: app-drawer-in-left 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.app-panel-enter {
+  will-change: transform, opacity;
+  animation: app-panel-in 210ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.app-toast-enter {
+  will-change: transform, opacity;
+  animation: app-toast-in 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.app-press {
+  transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1), background-color 160ms ease, border-color 160ms ease, color 160ms ease, box-shadow 160ms ease;
+}
+
+.app-press:active:not(:disabled) {
+  transform: scale(0.975);
+}
+
+@keyframes app-card-mount {
+  0% {
+    opacity: 0;
+    transform: perspective(900px) translate3d(0, 10px, 0) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: perspective(900px) translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.app-card-lift {
+  will-change: transform, box-shadow;
+  transform-origin: center bottom;
+  box-shadow:
+    0 1px 2px rgba(15, 23, 42, 0.04),
+    0 2px 6px -2px rgba(15, 23, 42, 0.03);
+  transition:
+    transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 180ms ease,
+    box-shadow 240ms cubic-bezier(0.22, 1, 0.36, 1);
+  animation: app-card-mount 320ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+
+.app-card-lift.cf-card-flash {
+  animation: cf-field-saved 620ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.app-card-lift:hover {
+  transform: perspective(900px) translate3d(0, -4px, 0) rotateX(1.2deg) scale(1.01);
+  box-shadow:
+    0 10px 24px -8px rgba(15, 23, 42, 0.14),
+    0 4px 10px -4px rgba(15, 23, 42, 0.08),
+    0 1px 2px rgba(15, 23, 42, 0.06);
+}
+
+.app-card-lift:active {
+  transform: perspective(900px) translate3d(0, -1px, 0) rotateX(0.4deg) scale(0.996);
+  box-shadow:
+    0 4px 10px -4px rgba(15, 23, 42, 0.12),
+    0 1px 3px rgba(15, 23, 42, 0.06);
+}
+
+html.dark .app-card-lift {
+  box-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.28),
+    0 2px 8px -2px rgba(0, 0, 0, 0.22);
+}
+
+html.dark .app-card-lift:hover {
+  box-shadow:
+    0 14px 28px -10px rgba(0, 0, 0, 0.55),
+    0 6px 14px -6px rgba(0, 0, 0, 0.4),
+    0 0 0 1px rgba(148, 163, 184, 0.12);
+}
+
+html.dark .app-card-lift:active {
+  box-shadow:
+    0 5px 12px -4px rgba(0, 0, 0, 0.45),
+    0 1px 3px rgba(0, 0, 0, 0.35);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .agent-face_face__VtBD_[data-locomotion="running"] .agent-face_foot__left,
   .agent-face_face__VtBD_[data-locomotion="running"] .agent-face_foot__right,
@@ -578,15 +886,41 @@ aside nav button[aria-current="page"]:hover {
   .crm-kanban-card-moved,
   .proposal-card-reveal,
   .proposal-metric-shift,
-  .section-stage-generic > * > * {
+  .section-stage-generic > * > *,
+  .cf-field-saved-pulse,
+  .cf-check-pop,
+  .cf-check-stroke,
+  .cf-circle-stroke,
+  .cf-burst-dot,
+  .cf-bar-shine-sweep,
+  .cf-complete-banner,
+  .cf-card-flash,
+  .app-backdrop-enter,
+  .app-modal-enter,
+  .app-drawer-enter-right,
+  .app-drawer-enter-left,
+  .app-panel-enter,
+  .app-toast-enter,
+  .app-card-lift,
+  .app-card-lift.cf-card-flash {
     animation: none;
   }
 
+  .cf-check-stroke,
+  .cf-circle-stroke {
+    stroke-dashoffset: 0;
+  }
+
+  .app-press,
+  .app-card-lift,
   aside nav button,
   aside nav button svg {
     transition: none;
   }
 
+  .app-press:active:not(:disabled),
+  .app-card-lift:hover,
+  .app-card-lift:active,
   aside nav button:hover,
   aside nav button:active,
   aside nav button[aria-current="page"]:hover {

@@ -21,9 +21,19 @@ export const MAX_AGENT_PROMPT_LEN = 8000;
 export const MAX_BOT_COMMAND_LEN = 1000;
 
 export function isValidIsoDateYMD(raw: string): boolean {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(raw.trim())) return false;
-  const parsed = Date.parse(`${raw.trim()}T12:00:00Z`);
-  return Number.isFinite(parsed);
+  const trimmed = raw.trim();
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+  if (!match) return false;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (month < 1 || month > 12 || day < 1 || day > 31) return false;
+  const dt = new Date(Date.UTC(year, month - 1, day, 12, 0, 0));
+  return (
+    dt.getUTCFullYear() === year &&
+    dt.getUTCMonth() === month - 1 &&
+    dt.getUTCDate() === day
+  );
 }
 
 export function formatCurrentLocalDateTime(now: Date = new Date()): string {
@@ -115,13 +125,78 @@ export function validateInvoiceCreateInput(
   };
 }
 
-export type BulkInvoiceAction = 'mark_paid' | 'mark_pending' | 'mark_overdue' | 'send_reminder';
+export interface ValidatedInvoicePatch {
+  customerName?: string;
+  description?: string;
+  amount?: number;
+  dueDate?: string;
+  status?: InvoiceStatus;
+}
+
+export function validateInvoicePatchInput(
+  raw: Record<string, unknown>,
+): ValidationResult<ValidatedInvoicePatch> {
+  const out: ValidatedInvoicePatch = {};
+  if (raw.customerName !== undefined) {
+    const customerName = stripControlChars(
+      typeof raw.customerName === 'string' ? raw.customerName.trim() : '',
+    );
+    if (customerName.length < 2 || customerName.length > 100) {
+      return { ok: false, error: 'Informe o nome do cliente (entre 2 e 100 caracteres).' };
+    }
+    out.customerName = customerName;
+  }
+  if (raw.description !== undefined) {
+    const description = stripControlChars(
+      typeof raw.description === 'string' ? raw.description.trim() : '',
+    );
+    if (description.length < 3 || description.length > 200) {
+      return { ok: false, error: 'Informe a descrição da cobrança (entre 3 e 200 caracteres).' };
+    }
+    out.description = description;
+  }
+  if (raw.amount !== undefined) {
+    const amount = Number(raw.amount);
+    if (!Number.isFinite(amount) || amount <= 0 || amount > MAX_INVOICE_AMOUNT_BRL) {
+      return {
+        ok: false,
+        error: `Informe um valor válido entre R$ 0,01 e R$ ${MAX_INVOICE_AMOUNT_BRL.toLocaleString('pt-BR')}.`,
+      };
+    }
+    out.amount = Math.round(amount * 100) / 100;
+  }
+  if (raw.dueDate !== undefined) {
+    const dueDate = typeof raw.dueDate === 'string' ? raw.dueDate.trim() : '';
+    if (!isValidIsoDateYMD(dueDate)) {
+      return { ok: false, error: 'Data de vencimento inválida. Use o formato AAAA-MM-DD.' };
+    }
+    out.dueDate = dueDate;
+  }
+  if (raw.status !== undefined) {
+    if (!isValidInvoiceStatusValue(raw.status)) {
+      return { ok: false, error: 'Status de fatura inválido. Use pendente, pago ou vencido.' };
+    }
+    out.status = raw.status;
+  }
+  if (Object.keys(out).length === 0) {
+    return { ok: false, error: 'Nenhuma alteração válida foi informada para a fatura.' };
+  }
+  return { ok: true, value: out };
+}
+
+export type BulkInvoiceAction =
+  | 'mark_paid'
+  | 'mark_pending'
+  | 'mark_overdue'
+  | 'send_reminder'
+  | 'delete';
 
 const VALID_BULK_INVOICE_ACTIONS: ReadonlySet<BulkInvoiceAction> = new Set([
   'mark_paid',
   'mark_pending',
   'mark_overdue',
   'send_reminder',
+  'delete',
 ]);
 
 export function validateBulkInvoiceActionInput(
@@ -186,6 +261,7 @@ export interface InvoiceCollectionMetrics {
   pendingAmountBRL: number;
   overdueAmountBRL: number;
   dueSoonAmountBRL: number;
+  averageTicketBRL: number;
   collectionRatePercent: number;
 }
 
@@ -234,7 +310,103 @@ export function computeInvoiceCollectionMetrics(
     pendingAmountBRL: Math.round(pendingAmountBRL * 100) / 100,
     overdueAmountBRL: Math.round(overdueAmountBRL * 100) / 100,
     dueSoonAmountBRL: Math.round(dueSoonAmountBRL * 100) / 100,
+    averageTicketBRL:
+      invoices.length > 0 ? Math.round((totalVolume / invoices.length) * 100) / 100 : 0,
     collectionRatePercent: totalVolume > 0 ? Math.round((paidAmountBRL / totalVolume) * 100) : 0,
+  };
+}
+
+export type InvoiceQuickFilter = 'todas' | 'pendentes' | 'vencendo' | 'vencidas' | 'pagas';
+export type InvoicePaymentChannelFilter = 'todos' | 'pix_webhook' | 'manual' | 'em_aberto';
+export type InvoiceSortKey = 'recentes' | 'vencimento_asc' | 'maior_valor' | 'menor_valor';
+
+export function filterAndSortInvoices(
+  invoices: readonly Invoice[],
+  options: {
+    search?: string;
+    statusFilter?: InvoiceQuickFilter;
+    channelFilter?: InvoicePaymentChannelFilter;
+    sortBy?: InvoiceSortKey;
+    todayYmd?: string;
+  } = {},
+): Invoice[] {
+  const {
+    search = '',
+    statusFilter = 'todas',
+    channelFilter = 'todos',
+    sortBy = 'recentes',
+    todayYmd = formatCurrentIsoDateYMD(),
+  } = options;
+  const term = search.trim().toLowerCase();
+
+  const filtered = invoices.filter((inv) => {
+    const pastDue = isInvoicePastDue(inv, todayYmd);
+    const dueSoon = isInvoiceDueSoon(inv, todayYmd, 3);
+    if (statusFilter === 'pagas' && inv.status !== 'pago') return false;
+    if (statusFilter === 'vencidas' && !pastDue) return false;
+    if (statusFilter === 'vencendo' && (inv.status === 'pago' || pastDue || !dueSoon)) return false;
+    if (statusFilter === 'pendentes' && (inv.status === 'pago' || pastDue)) return false;
+
+    if (channelFilter === 'pix_webhook' && inv.paidVia !== 'pix_webhook') return false;
+    if (channelFilter === 'manual' && (inv.status !== 'pago' || inv.paidVia === 'pix_webhook')) {
+      return false;
+    }
+    if (channelFilter === 'em_aberto' && inv.status === 'pago') return false;
+
+    if (!term) return true;
+    return (
+      inv.id.toLowerCase().includes(term) ||
+      inv.customerName.toLowerCase().includes(term) ||
+      inv.description.toLowerCase().includes(term) ||
+      (inv.pixEndToEndId?.toLowerCase().includes(term) ?? false)
+    );
+  });
+
+  if (sortBy === 'vencimento_asc') {
+    return [...filtered].sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+  }
+  if (sortBy === 'maior_valor') {
+    return [...filtered].sort((a, b) => b.amount - a.amount);
+  }
+  if (sortBy === 'menor_valor') {
+    return [...filtered].sort((a, b) => a.amount - b.amount);
+  }
+  return filtered;
+}
+
+export function resolveInvoiceSummaryForSelection(
+  invoices: readonly Invoice[],
+  selectedIds: readonly string[],
+): {
+  count: number;
+  totalAmountBRL: number;
+  paidCount: number;
+  webhookPaidCount: number;
+  openCount: number;
+} {
+  const idSet = new Set(selectedIds);
+  let count = 0;
+  let totalAmountBRL = 0;
+  let paidCount = 0;
+  let webhookPaidCount = 0;
+  let openCount = 0;
+  for (const inv of invoices) {
+    if (!idSet.has(inv.id)) continue;
+    count += 1;
+    totalAmountBRL += inv.amount;
+    if (inv.status === 'pago') {
+      paidCount += 1;
+      if (inv.paidVia === 'pix_webhook') webhookPaidCount += 1;
+    } else {
+      openCount += 1;
+    }
+  }
+  return {
+    count,
+    totalAmountBRL: Math.round(totalAmountBRL * 100) / 100,
+    paidCount,
+    webhookPaidCount,
+    openCount,
   };
 }
 
@@ -276,7 +448,10 @@ function escapeCsvCell(raw: string | number | undefined): string {
   return safe;
 }
 
-export function exportInvoicesToCsv(invoices: readonly Invoice[]): string {
+export function exportInvoicesToCsv(
+  invoices: readonly Invoice[],
+  todayYmd: string = formatCurrentIsoDateYMD(),
+): string {
   const headers = [
     'ID',
     'Cliente',
@@ -287,6 +462,7 @@ export function exportInvoicesToCsv(invoices: readonly Invoice[]): string {
     'Pago_Em',
     'Canal_Pagamento',
     'EndToEndId',
+    'Atrasada',
   ];
   const rows = invoices.map((inv) =>
     [
@@ -299,6 +475,7 @@ export function exportInvoicesToCsv(invoices: readonly Invoice[]): string {
       inv.paidAt ?? '',
       inv.paidVia ?? '',
       inv.pixEndToEndId ?? '',
+      isInvoicePastDue(inv, todayYmd) ? 'Sim' : 'Nao',
     ]
       .map(escapeCsvCell)
       .join(','),

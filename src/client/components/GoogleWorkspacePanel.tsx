@@ -628,9 +628,9 @@ export function GoogleWorkspacePanel({
           role="dialog"
           aria-modal="true"
           data-testid="google-workspace-confirm-modal"
-          className="fixed inset-0 z-[70] bg-slate-950/60 backdrop-blur-[2px] flex items-center justify-center p-4"
+          className="fixed inset-0 z-[70] bg-slate-950/60 backdrop-blur-[2px] flex items-center justify-center p-4 app-backdrop-enter"
         >
-          <div className="w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl p-5 space-y-4">
+          <div className="w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl p-5 space-y-4 app-modal-enter">
             <div className="flex items-start gap-3">
               <div
                 className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${

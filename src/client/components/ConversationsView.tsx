@@ -73,6 +73,9 @@ import {
   type ThreadMessageFilter,
 } from '../../shared/inbox';
 import { CollaboratorSidePanel } from './CollaboratorSidePanel';
+import type { AgentTeamMember } from '../../shared/agentPlatform';
+import type { CustomLeadField } from '../../shared/customLeadFields';
+import type { CustomLeadFieldWritePayload } from '../api';
 
 interface ConversationsViewProps {
   activeNiche: NichePreset;
@@ -85,6 +88,13 @@ interface ConversationsViewProps {
   isWhatsAppBusinessActive?: boolean;
   catalogPrioritized?: boolean;
   catalogItems?: RankedCatalogProduct[];
+  customFields?: CustomLeadField[];
+  agents?: AgentTeamMember[];
+  onCreateCustomField?: (payload: CustomLeadFieldWritePayload) => Promise<void>;
+  onUpdateCustomField?: (
+    fieldId: string,
+    patch: Partial<CustomLeadFieldWritePayload>,
+  ) => Promise<void>;
   onRecordCatalogOffer?: (itemId: string) => Promise<void>;
   onSelectLead: (leadId: string) => void;
   onToggleAi: (leadId: string, paused: boolean) => Promise<void>;
@@ -97,6 +107,7 @@ interface ConversationsViewProps {
       tags: string[];
       followUpAt: string;
       notes: string;
+      customFields: Record<string, string>;
     }>,
   ) => Promise<void>;
   onRequestCopilot: (
@@ -161,6 +172,10 @@ export function ConversationsView({
   isWhatsAppBusinessActive = false,
   catalogPrioritized = true,
   catalogItems = [],
+  customFields = [],
+  agents = [],
+  onCreateCustomField,
+  onUpdateCustomField,
   onRecordCatalogOffer,
   onSelectLead,
   onToggleAi,
@@ -2008,9 +2023,14 @@ export function ConversationsView({
         <div className="lg:col-span-12 xl:col-span-3">
           <CollaboratorSidePanel
             lead={activeLead}
+            allLeads={leads}
             activeNiche={activeNiche}
             leadInvoices={activeLeadInvoices}
             operatorName={operatorName}
+            customFields={customFields}
+            agents={agents}
+            onCreateCustomField={onCreateCustomField}
+            onUpdateCustomField={onUpdateCustomField}
             onUpdateLead={onUpdateLead}
             onRequestSummary={(leadId) => onRequestCopilot(leadId, { mode: 'summarize' })}
             onCreateAndSendPix={onCreateAndSendPix}

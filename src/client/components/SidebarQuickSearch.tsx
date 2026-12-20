@@ -135,7 +135,7 @@ export function SidebarIndexedResults({
     return (
       <div
         data-testid="sidebar-search-empty"
-        className="mx-1 mt-2 rounded-xl border border-dashed border-slate-200 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-800/60 px-3 py-4 text-center space-y-2"
+        className="mx-1 mt-2 rounded-xl border border-dashed border-slate-200 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-800/60 px-3 py-4 text-center space-y-2 app-panel-enter"
       >
         <p className="text-xs font-medium text-slate-600 dark:text-slate-300">
           Nenhum resultado para <span className="font-semibold text-slate-800 dark:text-white">“{query.trim()}”</span>
@@ -166,7 +166,7 @@ export function SidebarIndexedResults({
   return (
     <div
       data-testid="sidebar-indexed-results"
-      className={`${matchedNavCount > 0 ? 'pt-2 mt-2 border-t border-slate-200/80 dark:border-slate-800' : 'pt-0.5'} space-y-3`}
+      className={`${matchedNavCount > 0 ? 'pt-2 mt-2 border-t border-slate-200/80 dark:border-slate-800' : 'pt-0.5'} space-y-3 app-panel-enter`}
     >
       <div className="flex items-center justify-between px-2.5">
         <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-emerald-700 dark:text-emerald-400">

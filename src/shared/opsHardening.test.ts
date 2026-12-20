@@ -6,12 +6,16 @@ import {
   computeInvoiceCollectionMetrics,
   evaluateBroadcastDispatchGuard,
   exportInvoicesToCsv,
+  filterAndSortInvoices,
   filterEligibleCampaignLeads,
   generateUniqueInvoiceId,
+  isValidIsoDateYMD,
+  resolveInvoiceSummaryForSelection,
   validateAgentSandboxInput,
   validateBotCommanderTestInput,
   validateBulkInvoiceActionInput,
   validateInvoiceCreateInput,
+  validateInvoicePatchInput,
   validateSafeHttpsUrl,
 } from './opsHardening.js';
 
@@ -139,6 +143,66 @@ test('validateBulkInvoiceActionInput deduplicates and caps ids', () => {
     assert.deepEqual(res.value.invoiceIds, ['FAT-1', 'FAT-2']);
     assert.equal(res.value.force, true);
   }
+  const delRes = validateBulkInvoiceActionInput({
+    invoiceIds: ['FAT-1'],
+    action: 'delete',
+  });
+  assert.equal(delRes.ok, true);
+});
+
+test('isValidIsoDateYMD rejects impossible calendar dates and accepts leap day', () => {
+  assert.equal(isValidIsoDateYMD('2026-02-31'), false);
+  assert.equal(isValidIsoDateYMD('2026-13-01'), false);
+  assert.equal(isValidIsoDateYMD('2025-02-29'), false);
+  assert.equal(isValidIsoDateYMD('2024-02-29'), true);
+  assert.equal(isValidIsoDateYMD('2026-12-31'), true);
+});
+
+test('validateInvoicePatchInput, filterAndSortInvoices, and resolveInvoiceSummaryForSelection behave accurately', () => {
+  assert.equal(validateInvoicePatchInput({}).ok, false);
+  assert.equal(validateInvoicePatchInput({ amount: -10 }).ok, false);
+  assert.equal(validateInvoicePatchInput({ dueDate: '2026-02-30' }).ok, false);
+
+  const patchOk = validateInvoicePatchInput({
+    customerName: 'Ana\u0000 Paula',
+    amount: 450.789,
+    dueDate: '2026-12-28',
+  });
+  assert.equal(patchOk.ok, true);
+  if (patchOk.ok) {
+    assert.equal(patchOk.value.customerName, 'Ana Paula');
+    assert.equal(patchOk.value.amount, 450.79);
+  }
+
+  const metrics = computeInvoiceCollectionMetrics(sampleInvoices, '2026-12-19');
+  assert.equal(metrics.averageTicketBRL, 2000);
+
+  const dueSoonOnly = filterAndSortInvoices(sampleInvoices, {
+    statusFilter: 'vencendo',
+    todayYmd: '2026-12-19',
+  });
+  assert.deepEqual(dueSoonOnly.map((i) => i.id), ['FAT-2026-086']);
+
+  const webhookOnly = filterAndSortInvoices(sampleInvoices, {
+    channelFilter: 'pix_webhook',
+    todayYmd: '2026-12-19',
+  });
+  assert.deepEqual(webhookOnly.map((i) => i.id), ['FAT-2026-087']);
+
+  const byHighest = filterAndSortInvoices(sampleInvoices, {
+    sortBy: 'maior_valor',
+    todayYmd: '2026-12-19',
+  });
+  assert.deepEqual(byHighest.map((i) => i.id), ['FAT-2026-087', 'FAT-2026-086', 'FAT-2026-085']);
+
+  const sel = resolveInvoiceSummaryForSelection(sampleInvoices, ['FAT-2026-085', 'FAT-2026-087']);
+  assert.deepEqual(sel, {
+    count: 2,
+    totalAmountBRL: 4000,
+    paidCount: 1,
+    webhookPaidCount: 1,
+    openCount: 1,
+  });
 });
 
 test('evaluateBroadcastDispatchGuard and filterEligibleCampaignLeads block risky sends', () => {

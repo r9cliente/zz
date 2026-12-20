@@ -269,11 +269,32 @@ import {
   validateVisualSearchPayload,
 } from './shared/visualProductMatch.js';
 import {
+  validateBulkCatalogInput,
+  validateCatalogItemPatchInput,
+  validateSimulationInput,
+} from './shared/catalogSimHardening.js';
+import {
+  DEFAULT_LEAD_COLLECTION_GLOBAL_RULES,
+  MAX_CUSTOM_LEAD_FIELDS,
+  TENANT_FIELD_PRESETS,
+  applyCustomFieldUpdates,
+  buildCustomLeadFieldsPromptBlock,
+  extractCustomFieldUpdatesFromAiReply,
+  extractCustomFieldValuesHeuristic,
+  getCustomFieldsForLead,
+  getOverwriteAllowedKeys,
+  normalizeAutoFillRule,
+  validateCustomLeadFieldInput,
+  validateLeadCollectionGlobalRules,
+  type CustomLeadField,
+} from './shared/customLeadFields.js';
+import {
   buildSuperAdminExecutiveContext,
   type SuperAdminAutonomyMode,
   type SuperAdminMandateId,
 } from './shared/superAdminAi.js';
 import {
+  deleteSiteAnalyticsVisitors,
   getLgpdBannerConfig,
   getSiteAnalyticsSummary,
   ingestSiteAnalyticsEvent,
@@ -281,6 +302,7 @@ import {
   resetSiteAnalyticsData,
   updateLgpdBannerConfig,
 } from './server/siteAnalyticsStore.js';
+import { validateBulkVisitorDeleteInput } from './shared/growthSeoHardening.js';
 import {
   activateSiteVersion,
   createAffiliateMasterLicense,
@@ -403,6 +425,7 @@ import {
   validateBotCommanderTestInput,
   validateBulkInvoiceActionInput,
   validateInvoiceCreateInput,
+  validateInvoicePatchInput,
   validateSafeHttpsUrl,
 } from './shared/opsHardening.js';
 import {
@@ -731,6 +754,7 @@ export async function createApp() {
   const visualSearchLimiter = new SlidingWindowRateLimiter({ maxRequests: 20, windowMs: 60_000 });
   const tenantProvisionLimiter = new SlidingWindowRateLimiter({ maxRequests: 10, windowMs: 10 * 60_000 });
   const analyticsCollectLimiter = new SlidingWindowRateLimiter({ maxRequests: 120, windowMs: 60_000 });
+  const analyticsAdminBulkLimiter = new SlidingWindowRateLimiter({ maxRequests: 20, windowMs: 60_000 });
   const licenseValidateLimiter = new SlidingWindowRateLimiter({ maxRequests: 40, windowMs: 60_000 });
   const mcpRpcLimiter = new SlidingWindowRateLimiter({ maxRequests: 60, windowMs: 60_000 });
   const externalStockLookupLimiter = new SlidingWindowRateLimiter({
@@ -741,6 +765,10 @@ export async function createApp() {
   app.use('/api/ecommerce/visual-search', createRateLimitMiddleware(visualSearchLimiter, 'busca visual'));
   app.use('/api/tenants/provision', createRateLimitMiddleware(tenantProvisionLimiter, 'cadastro de tenant'));
   app.use('/api/analytics/collect', createRateLimitMiddleware(analyticsCollectLimiter, 'telemetria'));
+  app.use(
+    '/api/admin/analytics/visitors/bulk-delete',
+    createRateLimitMiddleware(analyticsAdminBulkLimiter, 'remoção em lote de visitantes'),
+  );
   app.use('/api/licenses/validate', createRateLimitMiddleware(licenseValidateLimiter, 'validação de licença'));
   app.use('/api/license-node/heartbeat', createRateLimitMiddleware(licenseValidateLimiter, 'heartbeat do nó de licenças'));
   app.use('/api/mcp/rpc', createRateLimitMiddleware(mcpRpcLimiter, 'MCP RPC'));
@@ -937,14 +965,21 @@ export async function createApp() {
   });
 
   app.post('/api/niche/apply', (req: Request, res: Response) => {
-    const body = req.body as Record<string, unknown>;
-    const nicheId = typeof body.nicheId === 'string' ? body.nicheId.trim() : '';
+    if (!checkOpsRateLimit(req, 'niche-apply', 15, 60_000)) {
+      res.status(429).json({ error: 'Muitas trocas de ambiente seguidas. Aguarde um instante.' });
+      return;
+    }
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const nicheId = typeof body.nicheId === 'string' ? body.nicheId.trim().slice(0, 80) : '';
     if (!nicheId) {
       res.status(400).json({ error: 'Informe o nicho que deseja ativar.' });
       return;
     }
     const loadDemoData = body.loadDemoData !== false;
-    const companyName = typeof body.companyName === 'string' ? body.companyName : undefined;
+    const companyName =
+      typeof body.companyName === 'string' && body.companyName.trim()
+        ? body.companyName.trim().slice(0, 120)
+        : undefined;
     applyNicheEnvironment(nicheId, { loadDemoData, companyName });
     res.json(buildStatePayload({ isSuperAdmin: Boolean(req.authUser?.isSuperAdmin) }));
   });
@@ -1334,6 +1369,9 @@ export async function createApp() {
     if (patch.notes !== undefined) lead.notes = patch.notes;
     if (patch.creditAmount !== undefined) lead.creditAmount = patch.creditAmount;
     if (patch.termMonths !== undefined) lead.termMonths = patch.termMonths;
+    if (patch.customFields !== undefined) {
+      applyCustomFieldUpdates(lead, patch.customFields, { onlyEmpty: false });
+    }
     if (patch.proposalNote) {
       const nowTime = getTimeStampShort();
       lead.messages.push({
@@ -1612,7 +1650,27 @@ export async function createApp() {
       try {
         const activeKeys = getTenantAiKeys(store.activeTenantId);
         const bizStatus = getWhatsAppBusinessStatus();
-        const { text: replyText } = await generateTenantAwareReply(activeKeys, lead, store.settings, {
+        const platformCfgForFields = getTenantPlatformConfig(store.activeTenantId);
+        const customFields = platformCfgForFields.customLeadFields ?? [];
+        const leadCustomFields = getCustomFieldsForLead(customFields, lead.id);
+        const leadCollectionRules = platformCfgForFields.leadCollectionRules;
+        const overwriteAllowedKeys = getOverwriteAllowedKeys(leadCustomFields);
+        const activeMascot =
+          platformCfgForFields.agentTeam.find((a) => a.enabled && a.isEntryAgent) ??
+          platformCfgForFields.agentTeam.find((a) => a.enabled);
+        const clientTextForExtract = [text || '', transcript || ''].filter(Boolean).join('\n');
+        if (leadCollectionRules?.enabled !== false && leadCustomFields.length > 0 && clientTextForExtract) {
+          const heuristicUpdates = extractCustomFieldValuesHeuristic(
+            clientTextForExtract,
+            leadCustomFields,
+            lead.customFields,
+          );
+          applyCustomFieldUpdates(lead, heuristicUpdates, {
+            onlyEmpty: true,
+            overwriteAllowedKeys,
+          });
+        }
+        const { text: rawReplyText } = await generateTenantAwareReply(activeKeys, lead, store.settings, {
           text: text || undefined,
           imageBuffer: mediaType === 'image' ? mediaBuffer : undefined,
           imageMimeType: mediaType === 'image' ? mediaMimeType || 'image/jpeg' : undefined,
@@ -1633,13 +1691,25 @@ export async function createApp() {
               text || transcript || '',
               getActiveTenant().companyName,
             ).promptBlock,
-            buildExternalStockPromptBlock(
-              getTenantPlatformConfig(store.activeTenantId).externalStock,
+            buildExternalStockPromptBlock(platformCfgForFields.externalStock),
+            buildCustomLeadFieldsPromptBlock(
+              leadCustomFields,
+              lead,
+              activeMascot?.id,
+              leadCollectionRules,
             ),
           ]
             .filter(Boolean)
             .join('\n\n'),
         });
+        const extracted = extractCustomFieldUpdatesFromAiReply(rawReplyText, leadCustomFields);
+        if (leadCollectionRules?.enabled !== false && Object.keys(extracted.updates).length > 0) {
+          applyCustomFieldUpdates(lead, extracted.updates, {
+            onlyEmpty: true,
+            overwriteAllowedKeys,
+          });
+        }
+        const replyText = extracted.cleanText || rawReplyText.trim();
         recordCatalogMentionsFromText(store.activeTenantId, replyText);
 
         const shouldUseAudioReply =
@@ -1805,24 +1875,36 @@ export async function createApp() {
   });
 
   app.post('/api/simulations', (req: Request, res: Response) => {
-    const body = req.body as Record<string, unknown>;
+    if (!checkOpsRateLimit(req, 'simulations', 60, 60_000)) {
+      res.status(429).json({ error: 'Muitas simulações em sequência. Aguarde alguns segundos.' });
+      return;
+    }
+    const body = (req.body ?? {}) as Record<string, unknown>;
     const activeNiche = getActiveNiche();
+    const validation = validateSimulationInput(body, {
+      mode: activeNiche.calculatorMode,
+      defaultCategory: activeNiche.categories[0]?.id ?? 'geral',
+      defaultCreditAmount: activeNiche.categories[0]?.defaultValue || 1000,
+      defaultTermMonths: activeNiche.categories[0]?.defaultTerm || 12,
+    });
+    if (!validation.ok) {
+      res.status(400).json({ error: validation.error });
+      return;
+    }
     const result = calculateConsortiumSimulation({
       mode: activeNiche.calculatorMode,
-      category: typeof body.category === 'string' ? body.category : activeNiche.categories[0]?.id ?? 'geral',
-      creditAmount: Number(body.creditAmount || activeNiche.categories[0]?.defaultValue || 1000),
-      termMonths: Number(body.termMonths || activeNiche.categories[0]?.defaultTerm || 12),
-      adminFeePercent: Number(body.adminFeePercent ?? (activeNiche.calculatorMode === 'consorcio' ? 16 : 0)),
-      reserveFundPercent: Number(body.reserveFundPercent ?? (activeNiche.calculatorMode === 'consorcio' ? 2 : 0)),
-      bidPercent: Number(body.bidPercent ?? 20),
-      embeddedBidPercent: Number(body.embeddedBidPercent ?? (activeNiche.calculatorMode === 'consorcio' ? 15 : 0)),
+      ...validation.value,
     });
     res.json(result);
   });
 
   app.post('/api/simulations/card', async (req: Request, res: Response) => {
-    const body = req.body as Record<string, unknown>;
-    const leadId = typeof body.leadId === 'string' ? body.leadId : '';
+    if (!checkOpsRateLimit(req, 'simulations-card', 20, 60_000)) {
+      res.status(429).json({ error: 'Muitos cards gerados em sequência. Aguarde um instante.' });
+      return;
+    }
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const leadId = typeof body.leadId === 'string' ? body.leadId.trim() : '';
     const lead = store.leads.find((l) => l.id === leadId);
     if (!lead) {
       res.status(404).json({ error: 'Lead não encontrado para gerar o card da proposta.' });
@@ -1840,20 +1922,23 @@ export async function createApp() {
     }
 
     const activeNiche = getActiveNiche();
-    const category =
-      typeof body.category === 'string' && body.category ? body.category : lead.category;
+    const validation = validateSimulationInput(body, {
+      mode: activeNiche.calculatorMode,
+      defaultCategory: lead.category || activeNiche.categories[0]?.id || 'geral',
+      defaultCreditAmount: lead.creditAmount || activeNiche.categories[0]?.defaultValue || 1000,
+      defaultTermMonths: lead.termMonths || activeNiche.categories[0]?.defaultTerm || 12,
+    });
+    if (!validation.ok) {
+      res.status(400).json({ error: validation.error });
+      return;
+    }
+    const category = validation.value.category;
     const categoryLabel =
       activeNiche.categories.find((c) => c.id === category)?.label ?? category;
 
     const simulation = calculateConsortiumSimulation({
       mode: activeNiche.calculatorMode,
-      category,
-      creditAmount: Number(body.creditAmount || lead.creditAmount),
-      termMonths: Number(body.termMonths || lead.termMonths),
-      adminFeePercent: Number(body.adminFeePercent ?? (activeNiche.calculatorMode === 'consorcio' ? 16 : 0)),
-      reserveFundPercent: Number(body.reserveFundPercent ?? (activeNiche.calculatorMode === 'consorcio' ? 2 : 0)),
-      bidPercent: Number(body.bidPercent ?? 20),
-      embeddedBidPercent: Number(body.embeddedBidPercent ?? (activeNiche.calculatorMode === 'consorcio' ? 15 : 0)),
+      ...validation.value,
     });
 
     const pngBuffer = await renderProposalCardPng({
@@ -1922,6 +2007,10 @@ export async function createApp() {
   });
 
   app.post('/api/invoices', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'invoices_create', 25, 60_000)) {
+      res.status(429).json({ error: 'Muitas emissões de faturas seguidas. Aguarde alguns segundos.' });
+      return;
+    }
     const validation = validateInvoiceCreateInput((req.body ?? {}) as Record<string, unknown>);
     if (!validation.ok) {
       res.status(400).json({ error: validation.error });
@@ -1929,10 +2018,11 @@ export async function createApp() {
     }
 
     const { customerName, description, amount, dueDate, leadId } = validation.value;
+    const verifiedLeadId = leadId && store.leads.some((l) => l.id === leadId) ? leadId : '';
     const id = generateUniqueInvoiceId(store.invoices.map((i) => i.id));
     const invoice = {
       id,
-      leadId,
+      leadId: verifiedLeadId,
       customerName,
       description,
       amount,
@@ -1983,22 +2073,37 @@ export async function createApp() {
       });
       return;
     }
+    if (action === 'send_reminder') {
+      const quotaGate = evaluateTenantQuotaGate(activeTenant, 'whatsapp_message', store.sessions.length);
+      if (!quotaGate.allowed) {
+        res.status(quotaGate.httpStatus).json({ error: quotaGate.reason, code: quotaGate.code });
+        return;
+      }
+    }
 
-    const baseUrl =
-      `${req.protocol}://${req.get('host') || 'localhost:3000'}`;
+    const baseUrl = resolvePublicBaseUrl(req);
     const actor = resolveActorName(req);
     let updatedCount = 0;
     let remindedCount = 0;
+    let deletedCount = 0;
     let skippedCount = 0;
 
     for (const id of invoiceIds) {
-      const inv = store.invoices.find((i) => i.id === id);
-      if (!inv) {
+      const invIndex = store.invoices.findIndex((i) => i.id === id);
+      if (invIndex === -1) {
         skippedCount += 1;
         continue;
       }
+      const inv = store.invoices[invIndex];
 
-      if (action === 'mark_paid') {
+      if (action === 'delete') {
+        if (inv.status === 'pago' && !force) {
+          skippedCount += 1;
+          continue;
+        }
+        store.invoices.splice(invIndex, 1);
+        deletedCount += 1;
+      } else if (action === 'mark_paid') {
         if (inv.status === 'pago') {
           skippedCount += 1;
           continue;
@@ -2019,6 +2124,10 @@ export async function createApp() {
       } else if (action === 'mark_pending' || action === 'mark_overdue') {
         const targetStatus: InvoiceStatus = action === 'mark_pending' ? 'pendente' : 'vencido';
         if (inv.status === targetStatus) {
+          skippedCount += 1;
+          continue;
+        }
+        if (inv.status === 'pago' && inv.paidVia === 'pix_webhook' && !force) {
           skippedCount += 1;
           continue;
         }
@@ -2075,19 +2184,24 @@ export async function createApp() {
       }
     }
 
-    if (updatedCount > 0 || remindedCount > 0) {
+    if (updatedCount > 0 || remindedCount > 0 || deletedCount > 0) {
       notifyStoreChanged();
     }
 
     res.json({
       updatedCount,
       remindedCount,
+      deletedCount,
       skippedCount,
       state: buildStatePayload({ isSuperAdmin: Boolean(req.authUser?.isSuperAdmin) }),
     });
   });
 
   app.post('/api/invoices/:id/remind', async (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'invoices_remind', 20, 60_000)) {
+      res.status(429).json({ error: 'Muitos lembretes PIX enviados em sequência. Aguarde um instante.' });
+      return;
+    }
     const invoice = store.invoices.find((inv) => inv.id === req.params.id);
     if (!invoice) {
       res.status(404).json({ error: 'Fatura não encontrada.' });
@@ -2126,7 +2240,7 @@ export async function createApp() {
       return;
     }
 
-    const baseUrl = `${req.protocol}://${req.get('host') || 'localhost:3000'}`;
+    const baseUrl = resolvePublicBaseUrl(req);
     const reminderMsg = buildInvoiceReminderMessage({
       invoice,
       companyName: activeTenant.companyName,
@@ -2165,22 +2279,52 @@ export async function createApp() {
   });
 
   app.patch('/api/invoices/:id', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'invoices_write', 40, 60_000)) {
+      res.status(429).json({ error: 'Muitas atualizações de faturas seguidas. Aguarde um instante.' });
+      return;
+    }
     const invoice = store.invoices.find((inv) => inv.id === req.params.id);
     if (!invoice) {
       res.status(404).json({ error: 'Fatura não encontrada.' });
       return;
     }
     const body = (req.body ?? {}) as Record<string, unknown>;
-    if (body.status !== undefined && !isValidInvoiceStatusValue(body.status)) {
-      res.status(400).json({ error: 'Status de fatura inválido. Use pendente, pago ou vencido.' });
+    const validation = validateInvoicePatchInput(body);
+    if (!validation.ok) {
+      res.status(400).json({ error: validation.error });
       return;
     }
+    const patch = validation.value;
     const previousStatus = invoice.status;
-    if (isValidInvoiceStatus(body.status)) {
-      invoice.status = body.status;
-      if (body.status === 'pago') {
-        invoice.paidAt = formatCurrentLocalDateTime();
-        invoice.paidVia = 'manual';
+    const targetStatus = patch.status ?? invoice.status;
+
+    const changingChargeIdentity =
+      (patch.amount !== undefined && patch.amount !== invoice.amount) ||
+      (patch.customerName !== undefined && patch.customerName !== invoice.customerName);
+    if (changingChargeIdentity && targetStatus === 'pago') {
+      res.status(409).json({
+        error: 'Reabra a fatura como pendente antes de alterar o cliente ou o valor da cobrança.',
+      });
+      return;
+    }
+
+    if (patch.customerName !== undefined) invoice.customerName = patch.customerName;
+    if (patch.description !== undefined) invoice.description = patch.description;
+    if (patch.amount !== undefined) invoice.amount = patch.amount;
+    if (patch.dueDate !== undefined) invoice.dueDate = patch.dueDate;
+
+    if (changingChargeIdentity) {
+      invoice.pixCode = buildPixCopyPaste(invoice.id, invoice.customerName, invoice.amount);
+      invoice.boletoLine = `23793.38128 60083.013528 56000.063304 9 9935${String(Math.round(invoice.amount * 100)).padStart(10, '0')}`;
+    }
+
+    if (patch.status !== undefined && isValidInvoiceStatus(patch.status)) {
+      invoice.status = patch.status;
+      if (patch.status === 'pago') {
+        if (previousStatus !== 'pago') {
+          invoice.paidAt = formatCurrentLocalDateTime();
+          invoice.paidVia = 'manual';
+        }
       } else {
         delete invoice.paidAt;
         delete invoice.paidVia;
@@ -2203,6 +2347,30 @@ export async function createApp() {
     }
     notifyStoreChanged();
     res.json(invoice);
+  });
+
+  app.delete('/api/invoices/:id', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'invoices_write', 25, 60_000)) {
+      res.status(429).json({ error: 'Muitas exclusões de faturas seguidas. Aguarde um instante.' });
+      return;
+    }
+    const idx = store.invoices.findIndex((inv) => inv.id === req.params.id);
+    if (idx === -1) {
+      res.status(404).json({ error: 'Fatura não encontrada.' });
+      return;
+    }
+    const force = req.query.force === 'true';
+    const inv = store.invoices[idx];
+    if (inv.status === 'pago' && !force) {
+      res.status(409).json({
+        error: 'Fatura já paga. Confirme a exclusão forçada caso deseje removê-la do histórico.',
+        code: 'PAID_INVOICE',
+      });
+      return;
+    }
+    store.invoices.splice(idx, 1);
+    notifyStoreChanged();
+    res.json({ deletedId: inv.id });
   });
 
   // =========================================================================
@@ -2426,6 +2594,10 @@ export async function createApp() {
   });
 
   app.put('/api/pix/webhook/config', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'pix_webhook_config', 20, 60_000)) {
+      res.status(429).json({ error: 'Muitas alterações de webhook PIX em sequência. Aguarde um instante.' });
+      return;
+    }
     const body = (req.body ?? {}) as Record<string, unknown>;
     let customSecret: string | undefined;
     if (typeof body.customSecret === 'string' && body.customSecret.trim()) {
@@ -2463,6 +2635,10 @@ export async function createApp() {
   });
 
   app.post('/api/pix/webhook/rotate-secret', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'pix_webhook_rotate', 10, 60_000)) {
+      res.status(429).json({ error: 'Muitas rotações de segredo seguidas. Aguarde um minuto.' });
+      return;
+    }
     const { secret, config } = rotateTenantPixWebhookSecret(store.activeTenantId);
     res.json({
       secret,
@@ -2472,6 +2648,10 @@ export async function createApp() {
   });
 
   app.post('/api/pix/webhook/simulate', async (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'pix_webhook_simulate', 15, 60_000)) {
+      res.status(429).json({ error: 'Muitas simulações de webhook PIX seguidas. Aguarde um instante.' });
+      return;
+    }
     const body = (req.body ?? {}) as Record<string, unknown>;
     const invoiceId = typeof body.invoiceId === 'string' ? body.invoiceId.trim() : '';
     const providerOverride = isValidPixWebhookProvider(body.provider)
@@ -2669,8 +2849,12 @@ export async function createApp() {
   });
 
   app.post('/api/catalog/sync', async (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'catalog-sync', 10, 60_000)) {
+      res.status(429).json({ error: 'Muitas sincronizações seguidas. Aguarde um minuto.' });
+      return;
+    }
     const body = (req.body ?? {}) as Record<string, unknown>;
-    const sessionId = typeof body.sessionId === 'string' ? body.sessionId : undefined;
+    const sessionId = typeof body.sessionId === 'string' ? body.sessionId.trim() : undefined;
     try {
       const result = await whatsappManager.syncBusinessCatalog(sessionId);
       res.json({
@@ -2686,6 +2870,10 @@ export async function createApp() {
   });
 
   app.put('/api/catalog/config', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'catalog-config', 30, 60_000)) {
+      res.status(429).json({ error: 'Muitas atualizações de configuração. Aguarde um instante.' });
+      return;
+    }
     const body = (req.body ?? {}) as Record<string, unknown>;
     const updated = updateTenantCatalogConfig(store.activeTenantId, {
       prioritizeBusinessCatalog:
@@ -2710,6 +2898,10 @@ export async function createApp() {
   });
 
   app.post('/api/catalog/items', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'catalog-items-write', 40, 60_000)) {
+      res.status(429).json({ error: 'Muitas alterações no catálogo. Aguarde um instante.' });
+      return;
+    }
     const body = (req.body ?? {}) as Record<string, unknown>;
     const validation = validateNewCatalogItemInput(body);
     if (!validation.valid) {
@@ -2733,35 +2925,63 @@ export async function createApp() {
     });
   });
 
+  app.post('/api/catalog/items/bulk', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'catalog-items-bulk', 15, 60_000)) {
+      res.status(429).json({ error: 'Muitas ações em lote no catálogo. Aguarde um instante.' });
+      return;
+    }
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const validation = validateBulkCatalogInput(body);
+    if (!validation.ok) {
+      res.status(400).json({ error: validation.error });
+      return;
+    }
+    const { ids, action } = validation.value;
+    let affectedCount = 0;
+    const missingIds: string[] = [];
+
+    for (const itemId of ids) {
+      if (action === 'delete') {
+        const deleted = deleteTenantCatalogItem(store.activeTenantId, itemId);
+        if (deleted) affectedCount += 1;
+        else missingIds.push(itemId);
+        continue;
+      }
+      const patch =
+        action === 'show'
+          ? { isHidden: false }
+          : action === 'hide'
+            ? { isHidden: true }
+            : action === 'in_stock'
+              ? { availability: 'in_stock' as const }
+              : { availability: 'out_of_stock' as const };
+      const updated = updateTenantCatalogItem(store.activeTenantId, itemId, patch);
+      if (updated) affectedCount += 1;
+      else missingIds.push(itemId);
+    }
+
+    res.json({
+      action,
+      affectedCount,
+      missingIds,
+      state: buildStatePayload({ isSuperAdmin: Boolean(req.authUser?.isSuperAdmin) }),
+    });
+  });
+
   app.patch('/api/catalog/items/:id', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'catalog-items-write', 40, 60_000)) {
+      res.status(429).json({ error: 'Muitas alterações no catálogo. Aguarde um instante.' });
+      return;
+    }
     const itemId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
     const body = (req.body ?? {}) as Record<string, unknown>;
-
-    if (typeof body.productUrl === 'string' && body.productUrl.trim() && !isSafeCatalogExternalUrl(body.productUrl)) {
-      res.status(400).json({ error: 'URL do produto deve usar HTTPS público válido.' });
-      return;
-    }
-    if (typeof body.imageUrl === 'string' && body.imageUrl.trim() && !isSafeCatalogExternalUrl(body.imageUrl)) {
-      res.status(400).json({ error: 'URL da imagem deve usar HTTPS público válido.' });
+    const validation = validateCatalogItemPatchInput(body);
+    if (!validation.ok) {
+      res.status(400).json({ error: validation.error });
       return;
     }
 
-    const updated = updateTenantCatalogItem(store.activeTenantId, itemId, {
-      name: typeof body.name === 'string' ? body.name : undefined,
-      description: typeof body.description === 'string' ? body.description : undefined,
-      category: typeof body.category === 'string' ? body.category : undefined,
-      priceBRL: body.priceBRL !== undefined ? Number(body.priceBRL) : undefined,
-      retailerId: typeof body.retailerId === 'string' ? body.retailerId : undefined,
-      productUrl: typeof body.productUrl === 'string' ? body.productUrl : undefined,
-      imageUrl: typeof body.imageUrl === 'string' ? body.imageUrl : undefined,
-      manualPriority:
-        body.manualPriority !== undefined ? Number(body.manualPriority) : undefined,
-      availability:
-        body.availability === 'in_stock' || body.availability === 'out_of_stock'
-          ? body.availability
-          : undefined,
-      isHidden: typeof body.isHidden === 'boolean' ? body.isHidden : undefined,
-    });
+    const updated = updateTenantCatalogItem(store.activeTenantId, itemId, validation.value);
     if (!updated) {
       res.status(404).json({ error: 'Item do catálogo não encontrado.' });
       return;
@@ -2773,6 +2993,10 @@ export async function createApp() {
   });
 
   app.delete('/api/catalog/items/:id', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'catalog-items-write', 40, 60_000)) {
+      res.status(429).json({ error: 'Muitas alterações no catálogo. Aguarde um instante.' });
+      return;
+    }
     const itemId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
     const deleted = deleteTenantCatalogItem(store.activeTenantId, itemId);
     if (!deleted) {
@@ -2786,16 +3010,28 @@ export async function createApp() {
   });
 
   app.post('/api/catalog/items/:id/event', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'catalog-items-event', 60, 60_000)) {
+      res.status(429).json({ error: 'Muitos registros seguidos. Aguarde alguns segundos.' });
+      return;
+    }
     const itemId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
     const body = (req.body ?? {}) as Record<string, unknown>;
-    const eventType = body.type === 'sale' ? 'sale' : 'offer';
-    const amountBRL =
-      body.amountBRL !== undefined && Number.isFinite(Number(body.amountBRL))
-        ? Number(body.amountBRL)
-        : undefined;
+    if (body.type !== 'sale' && body.type !== 'offer') {
+      res.status(400).json({ error: 'Tipo de evento inválido. Use offer ou sale.' });
+      return;
+    }
+    let amountBRL: number | undefined;
+    if (body.amountBRL !== undefined) {
+      const parsed = Number(body.amountBRL);
+      if (!Number.isFinite(parsed) || parsed < 0 || parsed > 100_000_000) {
+        res.status(400).json({ error: 'Valor da venda inválido.' });
+        return;
+      }
+      amountBRL = parsed;
+    }
 
     const updated =
-      eventType === 'sale'
+      body.type === 'sale'
         ? recordCatalogItemSale(store.activeTenantId, itemId, amountBRL)
         : recordCatalogItemOffer(store.activeTenantId, itemId);
 
@@ -4802,6 +5038,24 @@ export async function createApp() {
       state: buildStatePayload({ isSuperAdmin: true }),
     });
   });
+
+  app.post(
+    '/api/admin/analytics/visitors/bulk-delete',
+    requireSuperAdmin,
+    (req: Request, res: Response) => {
+      const check = validateBulkVisitorDeleteInput(req.body);
+      if (!check.valid) {
+        res.status(400).json({ error: check.error });
+        return;
+      }
+      const { removedCount, summary } = deleteSiteAnalyticsVisitors(check.visitorIds);
+      res.json({
+        removedCount,
+        summary,
+        state: buildStatePayload({ isSuperAdmin: true }),
+      });
+    },
+  );
 
   app.get('/api/public/lgpd-banner', (_req: Request, res: Response) => {
     res.json({
@@ -7186,6 +7440,224 @@ export async function createApp() {
             : 502;
       res.status(status).json({ error: message });
     }
+  });
+
+  app.post('/api/platform/custom-fields', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'custom-fields-write', 30, 60_000)) {
+      res.status(429).json({ error: 'Muitas alterações de campos seguidas. Aguarde um instante.' });
+      return;
+    }
+    const cfg = getTenantPlatformConfig(store.activeTenantId);
+    const existing = cfg.customLeadFields ?? [];
+    if (existing.length >= MAX_CUSTOM_LEAD_FIELDS) {
+      res.status(400).json({ error: `Limite máximo de ${MAX_CUSTOM_LEAD_FIELDS} campos atingido.` });
+      return;
+    }
+    const allowedAgentIds = cfg.agentTeam.map((a) => a.id);
+    const allowedLeadIds = store.leads.map((l) => l.id);
+    const validation = validateCustomLeadFieldInput(
+      (req.body ?? {}) as Record<string, unknown>,
+      existing,
+      { allowedAgentIds, allowedLeadIds },
+    );
+    if (!validation.ok) {
+      res.status(400).json({ error: validation.error });
+      return;
+    }
+    const newField: CustomLeadField = {
+      id: `cf_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      ...validation.value,
+      order: existing.length + 1,
+      createdAt: new Date().toISOString(),
+    };
+    updateTenantPlatformConfig(store.activeTenantId, {
+      customLeadFields: [...existing, newField],
+    });
+    res.status(201).json({
+      field: newField,
+      state: buildStatePayload({ isSuperAdmin: Boolean(req.authUser?.isSuperAdmin) }),
+    });
+  });
+
+  app.patch('/api/platform/custom-fields/:id', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'custom-fields-write', 40, 60_000)) {
+      res.status(429).json({ error: 'Muitas alterações de campos seguidas. Aguarde um instante.' });
+      return;
+    }
+    const fieldId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    const cfg = getTenantPlatformConfig(store.activeTenantId);
+    const existing = [...(cfg.customLeadFields ?? [])];
+    const idx = existing.findIndex((f) => f.id === fieldId);
+    if (idx === -1) {
+      res.status(404).json({ error: 'Campo personalizado não encontrado.' });
+      return;
+    }
+    const current = existing[idx];
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const allowedAgentIds = cfg.agentTeam.map((a) => a.id);
+    const allowedLeadIds = store.leads.map((l) => l.id);
+    const merged = {
+      label: body.label !== undefined ? body.label : current.label,
+      key: body.key !== undefined ? body.key : current.key,
+      description: body.description !== undefined ? body.description : current.description,
+      type: body.type !== undefined ? body.type : current.type,
+      options: body.options !== undefined ? body.options : current.options,
+      required: body.required !== undefined ? body.required : current.required,
+      assignedAgentId:
+        body.assignedAgentId !== undefined ? body.assignedAgentId : current.assignedAgentId,
+      enabled: body.enabled !== undefined ? body.enabled : current.enabled,
+      targetLeadIds:
+        body.targetLeadIds !== undefined ? body.targetLeadIds : current.targetLeadIds,
+      autoFillRule:
+        body.autoFillRule !== undefined ? body.autoFillRule : current.autoFillRule,
+    };
+    const validation = validateCustomLeadFieldInput(merged, existing, {
+      editingId: current.id,
+      allowedAgentIds,
+      allowedLeadIds,
+    });
+    if (!validation.ok) {
+      res.status(400).json({ error: validation.error });
+      return;
+    }
+    const nextOrder =
+      body.order !== undefined && Number.isFinite(Number(body.order))
+        ? Math.max(1, Math.min(MAX_CUSTOM_LEAD_FIELDS, Math.round(Number(body.order))))
+        : current.order;
+    const updatedField: CustomLeadField = {
+      ...current,
+      ...validation.value,
+      order: nextOrder,
+    };
+    if (validation.value.targetLeadIds && validation.value.targetLeadIds.length > 0) {
+      updatedField.targetLeadIds = validation.value.targetLeadIds;
+    } else {
+      delete updatedField.targetLeadIds;
+    }
+    existing[idx] = updatedField;
+    existing.sort((a, b) => a.order - b.order);
+    existing.forEach((f, i) => {
+      f.order = i + 1;
+    });
+    updateTenantPlatformConfig(store.activeTenantId, { customLeadFields: existing });
+    res.json({
+      field: updatedField,
+      state: buildStatePayload({ isSuperAdmin: Boolean(req.authUser?.isSuperAdmin) }),
+    });
+  });
+
+  app.delete('/api/platform/custom-fields/:id', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'custom-fields-write', 30, 60_000)) {
+      res.status(429).json({ error: 'Muitas alterações de campos seguidas. Aguarde um instante.' });
+      return;
+    }
+    const fieldId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    const cfg = getTenantPlatformConfig(store.activeTenantId);
+    const existing = cfg.customLeadFields ?? [];
+    const next = existing.filter((f) => f.id !== fieldId);
+    if (next.length === existing.length) {
+      res.status(404).json({ error: 'Campo personalizado não encontrado.' });
+      return;
+    }
+    next.forEach((f, i) => {
+      f.order = i + 1;
+    });
+    updateTenantPlatformConfig(store.activeTenantId, { customLeadFields: next });
+    res.json({
+      deleted: true,
+      state: buildStatePayload({ isSuperAdmin: Boolean(req.authUser?.isSuperAdmin) }),
+    });
+  });
+
+  app.put('/api/platform/custom-fields/rules', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'custom-fields-write', 30, 60_000)) {
+      res.status(429).json({ error: 'Muitas alterações de regras seguidas. Aguarde um instante.' });
+      return;
+    }
+    const cfg = getTenantPlatformConfig(store.activeTenantId);
+    const current = cfg.leadCollectionRules ?? DEFAULT_LEAD_COLLECTION_GLOBAL_RULES;
+    const check = validateLeadCollectionGlobalRules(req.body, current);
+    if (!check.ok) {
+      res.status(400).json({ error: check.error });
+      return;
+    }
+    updateTenantPlatformConfig(store.activeTenantId, { leadCollectionRules: check.value });
+    res.json({
+      rules: check.value,
+      state: buildStatePayload({ isSuperAdmin: Boolean(req.authUser?.isSuperAdmin) }),
+    });
+  });
+
+  app.post('/api/platform/custom-fields/apply-preset', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'custom-fields-write', 20, 60_000)) {
+      res.status(429).json({ error: 'Muitas aplicações de pré-configuração seguidas. Aguarde um instante.' });
+      return;
+    }
+    const body = (req.body ?? {}) as {
+      presetId?: unknown;
+      mode?: unknown;
+      applyTone?: unknown;
+    };
+    const presetId = typeof body.presetId === 'string' ? body.presetId.trim() : '';
+    const preset = TENANT_FIELD_PRESETS.find((p) => p.id === presetId);
+    if (!preset) {
+      res.status(400).json({ error: 'Pré-configuração de campos não encontrada.' });
+      return;
+    }
+    const mode = body.mode === 'replace' ? 'replace' : 'merge';
+    const cfg = getTenantPlatformConfig(store.activeTenantId);
+    const existing = mode === 'replace' ? [] : [...(cfg.customLeadFields ?? [])];
+    const existingKeys = new Set(existing.map((f) => f.key.toLowerCase()));
+    const now = new Date().toISOString();
+    let createdCount = 0;
+
+    for (const spec of preset.fields) {
+      if (existing.length >= MAX_CUSTOM_LEAD_FIELDS) break;
+      if (existingKeys.has(spec.key.toLowerCase())) continue;
+      existingKeys.add(spec.key.toLowerCase());
+      existing.push({
+        id: `cf_${Date.now()}_${Math.random().toString(36).slice(2, 6)}_${createdCount}`,
+        key: spec.key,
+        label: spec.label,
+        description: spec.description,
+        type: spec.type,
+        ...(spec.options ? { options: [...spec.options] } : {}),
+        required: spec.required,
+        assignedAgentId: 'auto',
+        enabled: true,
+        order: existing.length + 1,
+        autoFillRule: normalizeAutoFillRule(spec.autoFillRule),
+        createdAt: now,
+      });
+      createdCount += 1;
+    }
+
+    existing.forEach((f, idx) => {
+      f.order = idx + 1;
+    });
+
+    const patch: {
+      customLeadFields: CustomLeadField[];
+      leadCollectionRules?: typeof DEFAULT_LEAD_COLLECTION_GLOBAL_RULES;
+    } = { customLeadFields: existing };
+
+    if (body.applyTone !== false) {
+      const currentRules = cfg.leadCollectionRules ?? DEFAULT_LEAD_COLLECTION_GLOBAL_RULES;
+      patch.leadCollectionRules = {
+        ...currentRules,
+        tone: preset.recommendedTone,
+      };
+    }
+
+    updateTenantPlatformConfig(store.activeTenantId, patch);
+    res.json({
+      presetId: preset.id,
+      presetName: preset.name,
+      mode,
+      createdCount,
+      totalCount: existing.length,
+      state: buildStatePayload({ isSuperAdmin: Boolean(req.authUser?.isSuperAdmin) }),
+    });
   });
 
   app.post('/api/platform/training', (req: Request, res: Response) => {

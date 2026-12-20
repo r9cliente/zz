@@ -157,6 +157,7 @@ export interface Lead {
   activityLog?: LeadActivityEntry[];
   lastInteraction: string;
   notes: string;
+  customFields?: Record<string, string>;
   messages: ChatMessage[];
 }
 

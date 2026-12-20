@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { ArrowLeft, Moon, Sun, Zap } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Eye, EyeOff, Moon, Sun, Zap } from 'lucide-react';
 import type { PlanId } from '../../shared/tenants';
 import {
   deriveCompanyNameFromSignup,
@@ -79,11 +79,21 @@ export function TenantSignupPage({
   const [submitting, setSubmitting] = useState(false);
   const [googlePendingProvision, setGooglePendingProvision] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [showCadastroPassword, setShowCadastroPassword] = useState(false);
+  const [showCadastroConfirm, setShowCadastroConfirm] = useState(false);
+  const [showLoginPassword, setShowLoginPassword] = useState(false);
 
   useEffect(() => {
     setMode(initialMode);
     setFormError(null);
+    setGooglePendingProvision(false);
   }, [initialMode]);
+
+  useEffect(() => {
+    if (authError) {
+      setGooglePendingProvision(false);
+    }
+  }, [authError]);
 
   // If the visitor clicked "Criar conta com o Google" and Firebase auth succeeds,
   // auto-provision their trial workspace immediately and enter /dashboard.
@@ -138,7 +148,14 @@ export function TenantSignupPage({
       return;
     }
     setGooglePendingProvision(true);
-    await signInWithGoogle();
+    try {
+      const result = await signInWithGoogle();
+      if (!result) {
+        setGooglePendingProvision(false);
+      }
+    } catch {
+      setGooglePendingProvision(false);
+    }
   };
 
   const handleEmailCadastroSubmit = async (e: FormEvent) => {
@@ -184,12 +201,19 @@ export function TenantSignupPage({
       setFormError('Informe sua senha (mínimo 6 caracteres).');
       return;
     }
+    if (!user) {
+      setFormError(
+        'Por segurança, o acesso ao painel exige sessão autenticada. Clique em "Continuar com o Google" abaixo para entrar.',
+      );
+      return;
+    }
     onOpenWorkspace();
   };
 
   const switchMode = (nextMode: 'cadastro' | 'login') => {
     setMode(nextMode);
     setFormError(null);
+    setGooglePendingProvision(false);
     if (typeof window !== 'undefined') {
       const targetPath = nextMode === 'login' ? '/login' : '/cadastro';
       if (window.location.pathname !== targetPath) {
@@ -197,6 +221,9 @@ export function TenantSignupPage({
       }
     }
   };
+
+  const passwordMinOk = password.length >= 8;
+  const passwordsMatch = confirmPassword.length > 0 && password === confirmPassword;
 
   const pageBg = darkTheme
     ? 'bg-[#060b16] text-slate-100'
@@ -383,7 +410,11 @@ export function TenantSignupPage({
                       required
                       autoComplete="name"
                       value={name}
-                      onChange={(e) => setName(e.target.value)}
+                      aria-invalid={Boolean(formError && !name.trim())}
+                      onChange={(e) => {
+                        setName(e.target.value);
+                        if (formError) setFormError(null);
+                      }}
                       placeholder="Como podemos te chamar?"
                       className={`w-full h-11 px-3.5 rounded-xl border text-sm focus:outline-none focus:ring-2 transition-colors ${inputSurface}`}
                     />
@@ -404,7 +435,11 @@ export function TenantSignupPage({
                       required
                       autoComplete="email"
                       value={email}
-                      onChange={(e) => setEmail(e.target.value)}
+                      aria-invalid={Boolean(formError && !email.includes('@'))}
+                      onChange={(e) => {
+                        setEmail(e.target.value);
+                        if (formError) setFormError(null);
+                      }}
                       placeholder="seu@email.com"
                       className={`w-full h-11 px-3.5 rounded-xl border text-sm focus:outline-none focus:ring-2 transition-colors ${inputSurface}`}
                     />
@@ -419,16 +454,38 @@ export function TenantSignupPage({
                     >
                       Senha
                     </label>
-                    <input
-                      id="cadastro-senha"
-                      type="password"
-                      required
-                      autoComplete="new-password"
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      placeholder="Mínimo de 8 caracteres"
-                      className={`w-full h-11 px-3.5 rounded-xl border text-sm focus:outline-none focus:ring-2 transition-colors ${inputSurface}`}
-                    />
+                    <div className="relative">
+                      <input
+                        id="cadastro-senha"
+                        type={showCadastroPassword ? 'text' : 'password'}
+                        required
+                        autoComplete="new-password"
+                        value={password}
+                        aria-invalid={Boolean(formError && !passwordMinOk)}
+                        onChange={(e) => {
+                          setPassword(e.target.value);
+                          if (formError) setFormError(null);
+                        }}
+                        placeholder="Mínimo de 8 caracteres"
+                        className={`w-full h-11 pl-3.5 pr-10 rounded-xl border text-sm focus:outline-none focus:ring-2 transition-colors ${inputSurface}`}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowCadastroPassword((prev) => !prev)}
+                        aria-label={showCadastroPassword ? 'Ocultar senha' : 'Mostrar senha'}
+                        className={`absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-md cursor-pointer ${
+                          darkTheme
+                            ? 'text-slate-400 hover:text-slate-200'
+                            : 'text-slate-500 hover:text-slate-800'
+                        }`}
+                      >
+                        {showCadastroPassword ? (
+                          <EyeOff className="w-4 h-4" />
+                        ) : (
+                          <Eye className="w-4 h-4" />
+                        )}
+                      </button>
+                    </div>
                   </div>
 
                   <div className="space-y-1.5">
@@ -440,16 +497,74 @@ export function TenantSignupPage({
                     >
                       Confirmar senha
                     </label>
-                    <input
-                      id="cadastro-confirmar-senha"
-                      type="password"
-                      required
-                      autoComplete="new-password"
-                      value={confirmPassword}
-                      onChange={(e) => setConfirmPassword(e.target.value)}
-                      placeholder="Repita a senha"
-                      className={`w-full h-11 px-3.5 rounded-xl border text-sm focus:outline-none focus:ring-2 transition-colors ${inputSurface}`}
-                    />
+                    <div className="relative">
+                      <input
+                        id="cadastro-confirmar-senha"
+                        type={showCadastroConfirm ? 'text' : 'password'}
+                        required
+                        autoComplete="new-password"
+                        value={confirmPassword}
+                        aria-invalid={Boolean(confirmPassword && !passwordsMatch)}
+                        onChange={(e) => {
+                          setConfirmPassword(e.target.value);
+                          if (formError) setFormError(null);
+                        }}
+                        placeholder="Repita a senha"
+                        className={`w-full h-11 pl-3.5 pr-10 rounded-xl border text-sm focus:outline-none focus:ring-2 transition-colors ${inputSurface}`}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowCadastroConfirm((prev) => !prev)}
+                        aria-label={
+                          showCadastroConfirm
+                            ? 'Ocultar confirmação de senha'
+                            : 'Mostrar confirmação de senha'
+                        }
+                        className={`absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-md cursor-pointer ${
+                          darkTheme
+                            ? 'text-slate-400 hover:text-slate-200'
+                            : 'text-slate-500 hover:text-slate-800'
+                        }`}
+                      >
+                        {showCadastroConfirm ? (
+                          <EyeOff className="w-4 h-4" />
+                        ) : (
+                          <Eye className="w-4 h-4" />
+                        )}
+                      </button>
+                    </div>
+                    {(password.length > 0 || confirmPassword.length > 0) && (
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 pt-0.5 text-[11px]">
+                        <span
+                          className={`inline-flex items-center gap-1 ${
+                            passwordMinOk
+                              ? darkTheme
+                                ? 'text-emerald-400'
+                                : 'text-emerald-700'
+                              : darkTheme
+                                ? 'text-slate-400'
+                                : 'text-slate-500'
+                          }`}
+                        >
+                          <CheckCircle2 className="w-3 h-3" />
+                          8+ caracteres
+                        </span>
+                        <span
+                          className={`inline-flex items-center gap-1 ${
+                            passwordsMatch
+                              ? darkTheme
+                                ? 'text-emerald-400'
+                                : 'text-emerald-700'
+                              : darkTheme
+                                ? 'text-slate-400'
+                                : 'text-slate-500'
+                          }`}
+                        >
+                          <CheckCircle2 className="w-3 h-3" />
+                          Senhas iguais
+                        </span>
+                      </div>
+                    )}
                   </div>
 
                   {(formError || authError) && (
@@ -525,7 +640,11 @@ export function TenantSignupPage({
                     required
                     autoComplete="email"
                     value={loginEmail}
-                    onChange={(e) => setLoginEmail(e.target.value)}
+                    aria-invalid={Boolean(formError && !loginEmail.includes('@'))}
+                    onChange={(e) => {
+                      setLoginEmail(e.target.value);
+                      if (formError) setFormError(null);
+                    }}
                     placeholder="seu@email.com"
                     className={`w-full h-11 px-3.5 rounded-xl border text-sm focus:outline-none focus:ring-2 transition-colors ${inputSurface}`}
                   />
@@ -540,16 +659,38 @@ export function TenantSignupPage({
                   >
                     Senha
                   </label>
-                  <input
-                    id="login-senha"
-                    type="password"
-                    required
-                    autoComplete="current-password"
-                    value={loginPassword}
-                    onChange={(e) => setLoginPassword(e.target.value)}
-                    placeholder="••••••••"
-                    className={`w-full h-11 px-3.5 rounded-xl border text-sm focus:outline-none focus:ring-2 transition-colors ${inputSurface}`}
-                  />
+                  <div className="relative">
+                    <input
+                      id="login-senha"
+                      type={showLoginPassword ? 'text' : 'password'}
+                      required
+                      autoComplete="current-password"
+                      value={loginPassword}
+                      aria-invalid={Boolean(formError && loginPassword.length < 6)}
+                      onChange={(e) => {
+                        setLoginPassword(e.target.value);
+                        if (formError) setFormError(null);
+                      }}
+                      placeholder="••••••••"
+                      className={`w-full h-11 pl-3.5 pr-10 rounded-xl border text-sm focus:outline-none focus:ring-2 transition-colors ${inputSurface}`}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowLoginPassword((prev) => !prev)}
+                      aria-label={showLoginPassword ? 'Ocultar senha' : 'Mostrar senha'}
+                      className={`absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-md cursor-pointer ${
+                        darkTheme
+                          ? 'text-slate-400 hover:text-slate-200'
+                          : 'text-slate-500 hover:text-slate-800'
+                      }`}
+                    >
+                      {showLoginPassword ? (
+                        <EyeOff className="w-4 h-4" />
+                      ) : (
+                        <Eye className="w-4 h-4" />
+                      )}
+                    </button>
+                  </div>
                 </div>
 
                 {(formError || authError) && (

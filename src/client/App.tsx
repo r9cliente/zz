@@ -52,8 +52,14 @@ import {
   deleteTenantAiKeyApi,
   deleteTenantApi,
   bulkRetryWebhookDeliveriesApi,
+  bulkCatalogItemsApi,
   bulkTenantAiKeysApi,
   bulkTenantWebhooksApi,
+  createCustomLeadFieldApi,
+  updateCustomLeadFieldApi,
+  deleteCustomLeadFieldApi,
+  updateLeadCollectionRulesApi,
+  applyCustomLeadFieldPresetApi,
   deleteTenantWebhookApi,
   downloadTenantInstallerExe,
   downloadTenantInstallerZip,
@@ -85,6 +91,8 @@ import {
   updateCommissionStatusApi,
   updateGatewayConfigApi,
   updateInvoiceStatus,
+  updateInvoiceApi,
+  deleteInvoiceApi,
   remindInvoiceApi,
   bulkUpdateInvoicesApi,
   updateLead,
@@ -129,6 +137,7 @@ import {
   askSuperAdminAiApi,
   fetchAdminSiteAnalyticsApi,
   resetAdminSiteAnalyticsApi,
+  bulkDeleteAdminSiteVisitorsApi,
   generateAiMessageTemplateApi,
   updateAdminLgpdBannerApi,
   resetAdminLgpdBannerApi,
@@ -197,6 +206,7 @@ import { AgentCreatorSalesPage } from './components/AgentCreatorSalesPage';
 import { NicheSalesPage, type NicheSalesProfession } from './components/NicheSalesPage';
 import { EcommerceSalesPage } from './components/EcommerceSalesPage';
 import { TenantSignupPage } from './components/TenantSignupPage';
+import { applyRouteSeoMeta } from '../shared/growthSeoHardening';
 import { NewLeadModal } from './components/NewLeadModal';
 import { QrMatrix } from './components/QrMatrix';
 import { ThemeToggleButton } from './components/ThemeProvider';
@@ -594,6 +604,11 @@ export function App() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [surface]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    applyRouteSeoMeta(window.location.pathname);
+  }, [surface, section]);
 
   const navigateSurface = (nextSurface: AppSurface, nextSection?: SectionKey) => {
     setSurface(nextSurface);
@@ -1411,8 +1426,8 @@ export function App() {
       {/* Mobile Drawer */}
       {mobileMenuOpen && (
         <div className="fixed inset-0 z-40 md:hidden flex">
-          <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs" onClick={() => setMobileMenuOpen(false)} />
-          <aside className="relative w-72 max-w-[85vw] bg-white dark:bg-[#0f172a] border-r border-slate-200 dark:border-slate-800 flex flex-col z-10">
+          <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs app-backdrop-enter" onClick={() => setMobileMenuOpen(false)} />
+          <aside className="relative w-72 max-w-[85vw] bg-white dark:bg-[#0f172a] border-r border-slate-200 dark:border-slate-800 flex flex-col z-10 shadow-2xl app-drawer-enter-left">
             <div className="h-14 px-4 flex items-center justify-between border-b border-slate-200 dark:border-slate-800">
               <div className="flex items-center gap-2">
                 <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-[#00bc7d] to-[#009966] text-white">
@@ -2084,6 +2099,36 @@ export function App() {
                   }}
                   slaThresholds={getSlaThresholds(state.platformConfig.followUp)}
                   operatorName={user?.displayName || user?.email?.split('@')[0] || state.activeTenant.ownerName}
+                  customFields={state.platformConfig.customLeadFields ?? []}
+                  leadCollectionRules={state.platformConfig.leadCollectionRules}
+                  tenantNicheId={state.activeTenant.nicheId}
+                  tenantCompanyName={state.activeTenant.companyName}
+                  agents={state.platformConfig.agentTeam}
+                  onCreateCustomField={async (payload) => {
+                    const res = await createCustomLeadFieldApi(payload);
+                    setState(res.state);
+                  }}
+                  onUpdateCustomField={async (fieldId, patch) => {
+                    const res = await updateCustomLeadFieldApi(fieldId, patch);
+                    setState(res.state);
+                  }}
+                  onDeleteCustomField={async (fieldId) => {
+                    const res = await deleteCustomLeadFieldApi(fieldId);
+                    setState(res.state);
+                  }}
+                  onSaveLeadCollectionRules={async (rules) => {
+                    const res = await updateLeadCollectionRulesApi(rules);
+                    setState(res.state);
+                  }}
+                  onApplyCustomFieldPreset={async (payload) => {
+                    const res = await applyCustomLeadFieldPresetApi(payload);
+                    setState(res.state);
+                    return {
+                      presetName: res.presetName,
+                      createdCount: res.createdCount,
+                      totalCount: res.totalCount,
+                    };
+                  }}
                   onBulkAction={async (payload) => {
                     const res = await bulkUpdateLeadsApi(payload);
                     setState(res.state);
@@ -2108,6 +2153,16 @@ export function App() {
                   isWhatsAppBusinessActive={state.isWhatsAppBusinessActive}
                   catalogPrioritized={state.catalogConfig.prioritizeBusinessCatalog}
                   catalogItems={state.catalogItems}
+                  customFields={state.platformConfig.customLeadFields ?? []}
+                  agents={state.platformConfig.agentTeam}
+                  onCreateCustomField={async (payload) => {
+                    const res = await createCustomLeadFieldApi(payload);
+                    setState(res.state);
+                  }}
+                  onUpdateCustomField={async (fieldId, patch) => {
+                    const res = await updateCustomLeadFieldApi(fieldId, patch);
+                    setState(res.state);
+                  }}
                   onRecordCatalogOffer={async (itemId) => {
                     const res = await recordCatalogItemEventApi(itemId, { type: 'offer' });
                     setState(res.state);
@@ -2207,6 +2262,11 @@ export function App() {
                     const res = await recordCatalogItemEventApi(itemId, { type });
                     setState(res.state);
                   }}
+                  onBulkAction={async (ids, action) => {
+                    const res = await bulkCatalogItemsApi({ ids, action });
+                    setState(res.state);
+                    return { affectedCount: res.affectedCount, missingIds: res.missingIds };
+                  }}
                   onOpenWhatsAppSettings={() => setSection('configuracoes')}
                 />
               )}
@@ -2265,6 +2325,22 @@ export function App() {
                         : prev,
                     );
                   }}
+                  onUpdateInvoice={async (id, patch) => {
+                    const updated = await updateInvoiceApi(id, patch);
+                    setState((prev) =>
+                      prev
+                        ? { ...prev, invoices: prev.invoices.map((inv) => (inv.id === id ? updated : inv)) }
+                        : prev,
+                    );
+                  }}
+                  onDeleteInvoice={async (id, force) => {
+                    await deleteInvoiceApi(id, force);
+                    setState((prev) =>
+                      prev
+                        ? { ...prev, invoices: prev.invoices.filter((inv) => inv.id !== id) }
+                        : prev,
+                    );
+                  }}
                   onRemindInvoice={async (id, force) => {
                     const res = await remindInvoiceApi(id, force);
                     setState(res.state);
@@ -2276,6 +2352,7 @@ export function App() {
                     return {
                       updatedCount: res.updatedCount,
                       remindedCount: res.remindedCount,
+                      deletedCount: res.deletedCount,
                       skippedCount: res.skippedCount,
                     };
                   }}
@@ -2685,6 +2762,13 @@ export function App() {
                           prev ? { ...prev, siteAnalyticsSummary: res.summary } : prev,
                         );
                       }}
+                      onBulkDeleteSiteVisitors={async (visitorIds) => {
+                        const res = await bulkDeleteAdminSiteVisitorsApi(visitorIds);
+                        setState((prev) =>
+                          prev ? { ...prev, siteAnalyticsSummary: res.summary } : prev,
+                        );
+                        return res.removedCount;
+                      }}
                       onSaveLgpdBanner={async (config) => {
                         const res = await updateAdminLgpdBannerApi(config);
                         setState(res.state);
@@ -2800,12 +2884,12 @@ export function App() {
 
       {installerModalOpen && state?.activeTenant && (
         <div
-          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4 app-backdrop-enter"
           role="dialog"
           aria-modal="true"
           aria-labelledby="tenant-exe-modal-title"
         >
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xl max-w-xl w-full p-5 space-y-4">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xl max-w-xl w-full p-5 space-y-4 app-modal-enter">
             <div className="flex items-start justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-3">
               <div className="flex items-center gap-3">
                 <div

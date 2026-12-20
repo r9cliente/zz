@@ -1,6 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import {
-  Check,
   Clock,
   FileText,
   History,
@@ -16,12 +15,25 @@ import { formatBRL, type Invoice, type Lead, type LeadStage } from '../../shared
 import { isLeadLost, toggleLeadLostTag } from '../../shared/crm';
 import { computeLeadSlaStatus, type SlaThresholds } from '../../shared/teamOps';
 import type { NichePreset } from '../../shared/niches';
+import type { AgentTeamMember } from '../../shared/agentPlatform';
+import type { CustomLeadField } from '../../shared/customLeadFields';
+import type { CustomLeadFieldWritePayload } from '../api';
+import { AnimatedCheckIcon } from './MotionFeedback';
+import { LeadCustomFieldsPanel } from './LeadCustomFieldsPanel';
 
 interface LeadDetailDrawerProps {
   lead: Lead;
+  allLeads?: Lead[];
   activeNiche: NichePreset;
   leadInvoices: Invoice[];
   slaThresholds?: SlaThresholds;
+  customFields?: CustomLeadField[];
+  agents?: AgentTeamMember[];
+  onCreateCustomField?: (payload: CustomLeadFieldWritePayload) => Promise<void>;
+  onUpdateCustomField?: (
+    fieldId: string,
+    patch: Partial<CustomLeadFieldWritePayload>,
+  ) => Promise<void>;
   onClose: () => void;
   onUpdateLead: (
     leadId: string,
@@ -35,6 +47,7 @@ interface LeadDetailDrawerProps {
       creditAmount: number;
       termMonths: number;
       tags: string[];
+      customFields: Record<string, string>;
     }>,
   ) => Promise<void>;
   onSelectConversation: (leadId: string) => void;
@@ -50,9 +63,14 @@ interface LeadDetailDrawerProps {
 
 export function LeadDetailDrawer({
   lead,
+  allLeads = [],
   activeNiche,
   leadInvoices,
   slaThresholds,
+  customFields = [],
+  agents = [],
+  onCreateCustomField,
+  onUpdateCustomField,
   onClose,
   onUpdateLead,
   onSelectConversation,
@@ -89,7 +107,7 @@ export function LeadDetailDrawer({
     setNotes(lead.notes);
     setSavedNotice(false);
     setError(null);
-  }, [lead]);
+  }, [lead.id, lead.name, lead.phone, lead.category, lead.creditAmount, lead.termMonths, lead.stage, lead.notes]);
 
   const handleSave = async (e: FormEvent) => {
     e.preventDefault();
@@ -113,7 +131,7 @@ export function LeadDetailDrawer({
         notes: notes.trim(),
       });
       setSavedNotice(true);
-      setTimeout(() => setSavedNotice(false), 2000);
+      setTimeout(() => setSavedNotice(false), 2400);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Erro ao salvar alterações do lead.');
     } finally {
@@ -153,12 +171,12 @@ export function LeadDetailDrawer({
       role="dialog"
       aria-modal="true"
       aria-labelledby="lead-drawer-title"
-      className="fixed inset-0 z-50 bg-slate-950/55 flex justify-end"
+      className="fixed inset-0 z-50 bg-slate-950/55 backdrop-blur-[2px] flex justify-end app-backdrop-enter"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="bg-white dark:bg-slate-900 w-full max-w-xl h-full border-l border-slate-200 dark:border-slate-800 flex flex-col overflow-hidden">
+      <div className="bg-white dark:bg-slate-900 w-full max-w-xl h-full border-l border-slate-200 dark:border-slate-800 flex flex-col overflow-hidden shadow-2xl app-drawer-enter-right">
         {/* Drawer header */}
         <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-4 shrink-0">
           <div className="min-w-0">
@@ -239,7 +257,7 @@ export function LeadDetailDrawer({
           {error && (
             <p
               role="alert"
-              className="text-xs px-3 py-2 rounded-md bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-900 text-red-700 dark:text-red-300"
+              className="text-xs px-3 py-2 rounded-md bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-900 text-red-700 dark:text-red-300 app-toast-enter"
             >
               {error}
             </p>
@@ -249,7 +267,7 @@ export function LeadDetailDrawer({
           {showInvoiceForm && (
             <form
               onSubmit={(e) => void handleQuickInvoice(e)}
-              className="border border-emerald-200 dark:border-emerald-800/70 bg-emerald-50/40 dark:bg-emerald-950/40 rounded-lg p-4 space-y-3"
+              className="border border-emerald-200 dark:border-emerald-800/70 bg-emerald-50/40 dark:bg-emerald-950/40 rounded-lg p-4 space-y-3 app-panel-enter"
             >
               <div className="flex items-center justify-between">
                 <p className="text-xs font-semibold text-emerald-900 dark:text-emerald-200">
@@ -447,13 +465,34 @@ export function LeadDetailDrawer({
               <button
                 type="submit"
                 disabled={saving}
-                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-emerald-700 rounded-md hover:bg-emerald-800 disabled:opacity-60 cursor-pointer"
+                className={`relative inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white rounded-md disabled:opacity-60 cursor-pointer app-press ${
+                  savedNotice ? 'bg-emerald-600' : 'bg-emerald-700 hover:bg-emerald-800'
+                }`}
               >
-                {savedNotice ? <Check className="w-3.5 h-3.5" /> : <Save className="w-3.5 h-3.5" />}
+                {savedNotice ? (
+                  <AnimatedCheckIcon size={14} className="text-white" strokeWidth={2.8} />
+                ) : (
+                  <Save className="w-3.5 h-3.5" />
+                )}
                 {savedNotice ? 'Alterações salvas' : saving ? 'Salvando...' : 'Salvar ficha CRM'}
               </button>
             </div>
           </form>
+
+          {/* Custom Lead Fields: Filled & Open + Inline Creator & Multi-Lead Assignment */}
+          <div className="border-t border-slate-200 dark:border-slate-800 pt-5">
+            <LeadCustomFieldsPanel
+              lead={lead}
+              allLeads={allLeads.length > 0 ? allLeads : [lead]}
+              customFields={customFields}
+              agents={agents}
+              onSaveLeadCustomFields={(leadId, nextFields) =>
+                onUpdateLead(leadId, { customFields: nextFields })
+              }
+              onCreateCustomField={onCreateCustomField}
+              onUpdateCustomField={onUpdateCustomField}
+            />
+          </div>
 
           {/* Linked invoices */}
           <div className="border-t border-slate-200 dark:border-slate-800 pt-5 space-y-3">

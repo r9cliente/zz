@@ -11,6 +11,7 @@ import {
   createDefaultExternalStockConfig,
   type ExternalStockConnectorConfig,
 } from './externalStockApi.js';
+import type { CustomLeadField, LeadCollectionGlobalRules } from './customLeadFields.js';
 
 export type HumanPauseDuration = '1h' | '6h' | '12h' | '24h' | '48h' | '72h' | 'permanent';
 
@@ -244,6 +245,8 @@ export interface TenantPlatformConfig {
   customMessageTemplates?: WhatsAppMessageTemplate[];
   broadcastCampaigns?: BroadcastCampaign[];
   externalStock?: ExternalStockConnectorConfig;
+  customLeadFields?: CustomLeadField[];
+  leadCollectionRules?: LeadCollectionGlobalRules;
 }
 
 export const FUNNEL_COLOR_PALETTE = [

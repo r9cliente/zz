@@ -56,13 +56,15 @@ interface PixInstantWebhookPanelProps {
 }
 
 const LOG_STATUS_META: Record<PixWebhookEventStatus, { label: string; colorClass: string }> = {
-  confirmed: { label: 'Confirmado', colorClass: 'text-emerald-700' },
-  idempotent: { label: 'Idempotente', colorClass: 'text-slate-600' },
-  amount_mismatch: { label: 'Valor divergente', colorClass: 'text-amber-700' },
-  not_found: { label: 'Fatura não encontrada', colorClass: 'text-amber-700' },
-  rejected_signature: { label: 'Assinatura rejeitada', colorClass: 'text-red-700' },
-  ignored: { label: 'Ignorado', colorClass: 'text-slate-500' },
+  confirmed: { label: 'Confirmado', colorClass: 'text-emerald-700 dark:text-emerald-400' },
+  idempotent: { label: 'Idempotente', colorClass: 'text-slate-600 dark:text-slate-400' },
+  amount_mismatch: { label: 'Valor divergente', colorClass: 'text-amber-700 dark:text-amber-400' },
+  not_found: { label: 'Fatura não encontrada', colorClass: 'text-amber-700 dark:text-amber-400' },
+  rejected_signature: { label: 'Assinatura rejeitada', colorClass: 'text-red-700 dark:text-red-400' },
+  ignored: { label: 'Ignorado', colorClass: 'text-slate-500 dark:text-slate-400' },
 };
+
+type PixLogFilter = 'todos' | 'confirmados' | 'idempotentes' | 'alertas';
 
 function formatShortIsoTime(iso: string): string {
   const date = new Date(iso);
@@ -106,10 +108,26 @@ export function PixInstantWebhookPanel({
   const [showCustomSecret, setShowCustomSecret] = useState(false);
   const [customSecretInput, setCustomSecretInput] = useState('');
   const [showPayloadDocs, setShowPayloadDocs] = useState(false);
+  const [logFilter, setLogFilter] = useState<PixLogFilter>('todos');
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ kind: 'success' | 'error'; text: string } | null>(
     null,
   );
+
+  const filteredLogs = useMemo(() => {
+    return logs.filter((log) => {
+      if (logFilter === 'confirmados') return log.status === 'confirmed';
+      if (logFilter === 'idempotentes') return log.status === 'idempotent';
+      if (logFilter === 'alertas') {
+        return (
+          log.status === 'rejected_signature' ||
+          log.status === 'amount_mismatch' ||
+          log.status === 'not_found'
+        );
+      }
+      return true;
+    });
+  }, [logs, logFilter]);
 
   const activeProvider =
     providers.find((p) => p.id === config.provider) ?? providers[0];
@@ -158,13 +176,39 @@ export function PixInstantWebhookPanel({
   }, [activeProvider, config.provider, sampleInvoice, webhookUrl]);
 
   const copyText = async (key: string, value: string) => {
+    let copied = false;
     try {
-      await navigator.clipboard.writeText(value);
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(value);
+        copied = true;
+      }
     } catch {
-      // clipboard unavailable in restricted iframe
+      copied = false;
     }
-    setCopiedField(key);
-    setTimeout(() => setCopiedField((prev) => (prev === key ? null : prev)), 2000);
+    if (!copied) {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = value;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        copied = document.execCommand('copy');
+        ta.remove();
+      } catch {
+        copied = false;
+      }
+    }
+    if (copied) {
+      setCopiedField(key);
+      setTimeout(() => setCopiedField((prev) => (prev === key ? null : prev)), 2000);
+    } else {
+      setFeedback({
+        kind: 'error',
+        text: 'Não foi possível copiar automaticamente. Selecione o texto manualmente.',
+      });
+    }
   };
 
   const runUpdate = async (
@@ -267,27 +311,31 @@ export function PixInstantWebhookPanel({
   return (
     <section
       aria-label="Webhook de confirmação instantânea de PIX"
-      className="bg-white border border-slate-200 rounded-lg overflow-hidden"
+      className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden"
     >
       {/* Header */}
-      <div className="px-6 py-5 border-b border-slate-200 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+      <div className="px-4 sm:px-6 py-5 border-b border-slate-200 dark:border-slate-800 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
         <div className="space-y-1">
           <div className="flex items-center gap-2">
-            <Zap className="w-4 h-4 text-emerald-700 shrink-0" />
-            <h2 className="text-base font-semibold text-slate-900">
+            <Zap className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0" />
+            <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
               Webhook de Confirmação Instantânea de PIX
             </h2>
           </div>
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-slate-500 dark:text-slate-400">
             Receba notificações em tempo real do seu banco ou PSP (Efí, Mercado Pago, Asaas,
             OpenPix, Inter, PagBank) para dar baixa automática, mover o lead e enviar recibo no
             WhatsApp.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-4">
+        <div className="flex flex-wrap items-center gap-3 sm:gap-4">
           <span
-            className={`text-xs font-medium ${config.enabled ? 'text-emerald-700' : 'text-slate-500'}`}
+            className={`text-xs font-medium ${
+              config.enabled
+                ? 'text-emerald-700 dark:text-emerald-400'
+                : 'text-slate-500 dark:text-slate-400'
+            }`}
           >
             {config.enabled
               ? 'Ativo · Escutando liquidações PIX'
@@ -305,9 +353,9 @@ export function PixInstantWebhookPanel({
                   : 'Webhook PIX pausado.',
               )
             }
-            className={`px-3 py-1.5 text-xs font-medium rounded-md border whitespace-nowrap cursor-pointer disabled:opacity-60 ${
+            className={`px-3 py-1.5 text-xs font-medium rounded-md border whitespace-nowrap cursor-pointer disabled:opacity-60 app-press ${
               config.enabled
-                ? 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                ? 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700'
                 : 'border-emerald-700 bg-emerald-700 text-white hover:bg-emerald-800'
             }`}
           >
@@ -316,41 +364,47 @@ export function PixInstantWebhookPanel({
         </div>
       </div>
 
-      <div className="p-6 space-y-6">
+      <div className="p-4 sm:p-6 space-y-6">
         {/* Endpoint URL + Provider */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
           <div className="lg:col-span-7 space-y-2">
-            <label htmlFor="pix-webhook-url" className="block text-xs font-medium text-slate-700">
+            <label
+              htmlFor="pix-webhook-url"
+              className="block text-xs font-medium text-slate-700 dark:text-slate-300"
+            >
               URL de destino do Webhook PIX (POST HTTPS)
             </label>
-            <div className="flex gap-2">
+            <div className="flex flex-col sm:flex-row gap-2">
               <input
                 id="pix-webhook-url"
                 type="text"
                 readOnly
                 value={webhookUrl}
-                className="flex-1 min-w-0 px-3 py-2 text-xs font-mono bg-slate-50 border border-slate-200 rounded-md text-slate-800"
+                className="flex-1 min-w-0 px-3 py-2 text-xs font-mono bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-md text-slate-800 dark:text-slate-200"
               />
               <button
                 type="button"
                 onClick={() => void copyText('url', webhookUrl)}
-                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-800 bg-white border border-slate-300 rounded-md hover:bg-slate-50 whitespace-nowrap cursor-pointer"
+                className="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-800 dark:text-slate-100 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-md hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap cursor-pointer app-press"
               >
                 {copiedField === 'url' ? (
-                  <Check className="w-3.5 h-3.5 text-emerald-700" />
+                  <Check className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
                 ) : (
                   <Copy className="w-3.5 h-3.5" />
                 )}
                 {copiedField === 'url' ? 'Copiado' : 'Copiar URL'}
               </button>
             </div>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-slate-500 dark:text-slate-400">
               {activeProvider?.docsHint}
             </p>
           </div>
 
           <div className="lg:col-span-5 space-y-2">
-            <label htmlFor="pix-provider-select" className="block text-xs font-medium text-slate-700">
+            <label
+              htmlFor="pix-provider-select"
+              className="block text-xs font-medium text-slate-700 dark:text-slate-300"
+            >
               Banco / Provedor PIX (PSP)
             </label>
             <select
@@ -364,7 +418,7 @@ export function PixInstantWebhookPanel({
                   'Provedor PIX atualizado.',
                 )
               }
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              className="w-full px-3 py-2 text-sm border border-slate-300 dark:border-slate-700 rounded-md bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-600"
             >
               {providers.map((provider) => (
                 <option key={provider.id} value={provider.id}>
@@ -372,10 +426,11 @@ export function PixInstantWebhookPanel({
                 </option>
               ))}
             </select>
-            <p className="text-xs text-slate-500">
-              Aceita assinatura <span className="font-mono text-slate-700">X-Pix-Signature</span>{' '}
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Aceita assinatura{' '}
+              <span className="font-mono text-slate-700 dark:text-slate-200">X-Pix-Signature</span>{' '}
               (HMAC-SHA256) ou cabeçalho{' '}
-              <span className="font-mono text-slate-700">
+              <span className="font-mono text-slate-700 dark:text-slate-200">
                 {activeProvider?.authHeader ?? 'X-Pix-Token'}
               </span>
               .
@@ -384,17 +439,19 @@ export function PixInstantWebhookPanel({
         </div>
 
         {/* Secret & Security */}
-        <div className="border border-slate-200 rounded-lg p-4 bg-slate-50/70 space-y-3">
+        <div className="border border-slate-200 dark:border-slate-800 rounded-lg p-4 bg-slate-50/70 dark:bg-slate-950/60 space-y-3">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
             <div className="flex items-start gap-2.5">
-              <ShieldCheck className="w-4 h-4 text-emerald-700 mt-0.5 shrink-0" />
+              <ShieldCheck className="w-4 h-4 text-emerald-700 dark:text-emerald-400 mt-0.5 shrink-0" />
               <div>
-                <p className="text-xs font-semibold text-slate-900">
+                <p className="text-xs font-semibold text-slate-900 dark:text-slate-100">
                   Segredo de Assinatura HMAC-SHA256 / Token do PSP
                 </p>
-                <p className="text-xs text-slate-500 mt-0.5">
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                   Armazenado criptografado no servidor:{' '}
-                  <span className="font-mono text-slate-800">{config.maskedSecret}</span>
+                  <span className="font-mono text-slate-800 dark:text-slate-200">
+                    {config.maskedSecret}
+                  </span>
                 </p>
               </div>
             </div>
@@ -403,7 +460,7 @@ export function PixInstantWebhookPanel({
               <button
                 type="button"
                 onClick={() => setShowCustomSecret((prev) => !prev)}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 whitespace-nowrap cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-md hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap cursor-pointer"
               >
                 <KeyRound className="w-3.5 h-3.5" />
                 Informar token do PSP
@@ -412,7 +469,7 @@ export function PixInstantWebhookPanel({
                 type="button"
                 disabled={busyAction === 'rotate'}
                 onClick={() => void handleRotateSecret()}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 whitespace-nowrap cursor-pointer disabled:opacity-60"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-md hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap cursor-pointer disabled:opacity-60"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${busyAction === 'rotate' ? 'animate-spin' : ''}`} />
                 Gerar novo segredo
@@ -421,13 +478,13 @@ export function PixInstantWebhookPanel({
           </div>
 
           {showCustomSecret && (
-            <div className="pt-2 border-t border-slate-200 flex flex-col sm:flex-row gap-2">
+            <div className="pt-2 border-t border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row gap-2 app-panel-enter">
               <input
                 type="password"
                 value={customSecretInput}
                 onChange={(e) => setCustomSecretInput(e.target.value)}
                 placeholder="Cole o token de webhook fornecido pelo Asaas, Efí ou Mercado Pago"
-                className="flex-1 px-3 py-1.5 text-xs font-mono bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                className="flex-1 px-3 py-1.5 text-xs font-mono bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-600"
               />
               <button
                 type="button"
@@ -441,12 +498,12 @@ export function PixInstantWebhookPanel({
           )}
 
           {revealedSecret && (
-            <div className="pt-2 border-t border-emerald-200 bg-emerald-50/70 -mx-4 -mb-4 px-4 py-3 rounded-b-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="pt-3 border-t border-emerald-200 dark:border-emerald-800/70 bg-emerald-50/70 dark:bg-emerald-950/50 -mx-4 -mb-4 px-4 py-3 rounded-b-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3 app-panel-enter">
               <div className="min-w-0">
-                <p className="text-xs font-medium text-emerald-900">
+                <p className="text-xs font-medium text-emerald-900 dark:text-emerald-200">
                   Novo segredo gerado (exibido apenas agora):
                 </p>
-                <p className="text-xs font-mono text-emerald-800 break-all mt-0.5">
+                <p className="text-xs font-mono text-emerald-800 dark:text-emerald-300 break-all mt-0.5">
                   {revealedSecret}
                 </p>
               </div>
@@ -454,10 +511,10 @@ export function PixInstantWebhookPanel({
                 <button
                   type="button"
                   onClick={() => void copyText('secret', revealedSecret)}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-emerald-900 bg-white border border-emerald-300 rounded-md hover:bg-emerald-50 cursor-pointer"
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-emerald-900 dark:text-emerald-100 bg-white dark:bg-slate-800 border border-emerald-300 dark:border-emerald-700 rounded-md hover:bg-emerald-50 dark:hover:bg-slate-700 cursor-pointer"
                 >
                   {copiedField === 'secret' ? (
-                    <Check className="w-3.5 h-3.5 text-emerald-700" />
+                    <Check className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
                   ) : (
                     <Copy className="w-3.5 h-3.5" />
                   )}
@@ -466,7 +523,7 @@ export function PixInstantWebhookPanel({
                 <button
                   type="button"
                   onClick={() => setRevealedSecret(null)}
-                  className="px-2 py-1.5 text-xs text-slate-600 hover:text-slate-900 cursor-pointer"
+                  className="px-2 py-1.5 text-xs text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white cursor-pointer"
                 >
                   Ocultar
                 </button>
@@ -477,7 +534,7 @@ export function PixInstantWebhookPanel({
 
         {/* Automation checkboxes */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-          <label className="flex items-start gap-2.5 p-3 border border-slate-200 rounded-md cursor-pointer hover:bg-slate-50/60">
+          <label className="flex items-start gap-2.5 p-3 border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950/40 rounded-md cursor-pointer hover:bg-slate-50/60 dark:hover:bg-slate-800/40 transition-colors">
             <input
               type="checkbox"
               checked={config.autoMarkInvoicePaid}
@@ -486,13 +543,15 @@ export function PixInstantWebhookPanel({
               }
               className="mt-0.5 accent-emerald-700"
             />
-            <span className="text-xs text-slate-700 leading-relaxed">
-              <strong className="block text-slate-900 font-medium">Baixa automática</strong>
+            <span className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
+              <strong className="block text-slate-900 dark:text-slate-100 font-medium">
+                Baixa automática
+              </strong>
               Marca a fatura como paga na hora
             </span>
           </label>
 
-          <label className="flex items-start gap-2.5 p-3 border border-slate-200 rounded-md cursor-pointer hover:bg-slate-50/60">
+          <label className="flex items-start gap-2.5 p-3 border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950/40 rounded-md cursor-pointer hover:bg-slate-50/60 dark:hover:bg-slate-800/40 transition-colors">
             <input
               type="checkbox"
               checked={config.autoMoveLeadToClosed}
@@ -501,13 +560,15 @@ export function PixInstantWebhookPanel({
               }
               className="mt-0.5 accent-emerald-700"
             />
-            <span className="text-xs text-slate-700 leading-relaxed">
-              <strong className="block text-slate-900 font-medium">Avançar funil CRM</strong>
+            <span className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
+              <strong className="block text-slate-900 dark:text-slate-100 font-medium">
+                Avançar funil CRM
+              </strong>
               Move o lead para etapa Fechado
             </span>
           </label>
 
-          <label className="flex items-start gap-2.5 p-3 border border-slate-200 rounded-md cursor-pointer hover:bg-slate-50/60">
+          <label className="flex items-start gap-2.5 p-3 border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950/40 rounded-md cursor-pointer hover:bg-slate-50/60 dark:hover:bg-slate-800/40 transition-colors">
             <input
               type="checkbox"
               checked={config.autoSendWhatsAppReceipt}
@@ -516,13 +577,15 @@ export function PixInstantWebhookPanel({
               }
               className="mt-0.5 accent-emerald-700"
             />
-            <span className="text-xs text-slate-700 leading-relaxed">
-              <strong className="block text-slate-900 font-medium">Recibo no WhatsApp</strong>
+            <span className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
+              <strong className="block text-slate-900 dark:text-slate-100 font-medium">
+                Recibo no WhatsApp
+              </strong>
               Envia comprovante E2E ao cliente
             </span>
           </label>
 
-          <label className="flex items-start gap-2.5 p-3 border border-slate-200 rounded-md cursor-pointer hover:bg-slate-50/60">
+          <label className="flex items-start gap-2.5 p-3 border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950/40 rounded-md cursor-pointer hover:bg-slate-50/60 dark:hover:bg-slate-800/40 transition-colors">
             <input
               type="checkbox"
               checked={config.strictAmountCheck}
@@ -531,18 +594,23 @@ export function PixInstantWebhookPanel({
               }
               className="mt-0.5 accent-emerald-700"
             />
-            <span className="text-xs text-slate-700 leading-relaxed">
-              <strong className="block text-slate-900 font-medium">Validar valor exato</strong>
+            <span className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
+              <strong className="block text-slate-900 dark:text-slate-100 font-medium">
+                Validar valor exato
+              </strong>
               Bloqueia PIX com valor abaixo da fatura
             </span>
           </label>
         </div>
 
         {/* Instant Confirmation Tester + Docs toggle */}
-        <div className="border-t border-slate-200 pt-5 flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+        <div className="border-t border-slate-200 dark:border-slate-800 pt-5 flex flex-col lg:flex-row lg:items-end justify-between gap-4">
           <div className="flex-1 grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
             <div className="sm:col-span-7 space-y-1.5">
-              <label htmlFor="pix-sim-invoice" className="block text-xs font-medium text-slate-700">
+              <label
+                htmlFor="pix-sim-invoice"
+                className="block text-xs font-medium text-slate-700 dark:text-slate-300"
+              >
                 Testar confirmação instantânea assinada (HMAC-SHA256 real)
               </label>
               <select
@@ -550,7 +618,7 @@ export function PixInstantWebhookPanel({
                 value={effectiveSelectedId}
                 onChange={(e) => setSelectedInvoiceId(e.target.value)}
                 disabled={invoices.length === 0}
-                className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-md bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                className="w-full px-3 py-2 text-xs font-mono border border-slate-300 dark:border-slate-700 rounded-md bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-600"
               >
                 {invoices.length === 0 ? (
                   <option value="">Nenhuma fatura emitida</option>
@@ -569,7 +637,7 @@ export function PixInstantWebhookPanel({
                 type="button"
                 disabled={busyAction === 'simulate' || !config.enabled || invoices.length === 0}
                 onClick={() => void handleSimulate()}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-emerald-700 rounded-md hover:bg-emerald-800 whitespace-nowrap cursor-pointer disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-emerald-700 rounded-md hover:bg-emerald-800 whitespace-nowrap cursor-pointer disabled:opacity-50 app-press"
               >
                 <Send className="w-3.5 h-3.5" />
                 {busyAction === 'simulate' ? 'Enviando...' : 'Simular PIX confirmado'}
@@ -578,7 +646,7 @@ export function PixInstantWebhookPanel({
               <button
                 type="button"
                 onClick={() => setShowPayloadDocs((prev) => !prev)}
-                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 whitespace-nowrap cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-md hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap cursor-pointer"
               >
                 <Code2 className="w-3.5 h-3.5" />
                 Payload &amp; cURL
@@ -591,7 +659,7 @@ export function PixInstantWebhookPanel({
             </div>
           </div>
 
-          <div className="text-xs text-slate-500 font-mono tabular-nums lg:text-right">
+          <div className="text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums lg:text-right">
             {summary.confirmedCount} confirmados · {formatBRL(summary.confirmedVolumeBRL)}
           </div>
         </div>
@@ -599,10 +667,10 @@ export function PixInstantWebhookPanel({
         {feedback && (
           <p
             role={feedback.kind === 'error' ? 'alert' : 'status'}
-            className={`text-xs px-3.5 py-2.5 rounded-md border ${
+            className={`text-xs px-3.5 py-2.5 rounded-md border app-toast-enter ${
               feedback.kind === 'error'
-                ? 'bg-red-50 border-red-200 text-red-800'
-                : 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                ? 'bg-red-50 dark:bg-red-950/50 border-red-200 dark:border-red-900 text-red-800 dark:text-red-200'
+                : 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-900 text-emerald-900 dark:text-emerald-200'
             }`}
           >
             {feedback.text}
@@ -610,37 +678,39 @@ export function PixInstantWebhookPanel({
         )}
 
         {showPayloadDocs && (
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 border border-slate-200 rounded-lg p-4 bg-slate-50">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 border border-slate-200 dark:border-slate-800 rounded-lg p-4 bg-slate-50 dark:bg-slate-950/70 app-panel-enter">
             <div className="space-y-1.5 min-w-0">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-medium text-slate-700">
+                <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
                   Exemplo JSON ({activeProvider?.shortLabel})
                 </span>
                 <button
                   type="button"
                   onClick={() => void copyText('json', samplePayloadJson)}
-                  className="text-xs text-emerald-700 hover:underline cursor-pointer"
+                  className="text-xs text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer"
                 >
                   {copiedField === 'json' ? 'Copiado' : 'Copiar JSON'}
                 </button>
               </div>
-              <pre className="text-[11px] leading-relaxed font-mono bg-white border border-slate-200 rounded-md p-3 overflow-x-auto text-slate-700">
+              <pre className="text-[11px] leading-relaxed font-mono bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-md p-3 overflow-x-auto text-slate-700 dark:text-slate-200">
                 {samplePayloadJson}
               </pre>
             </div>
 
             <div className="space-y-1.5 min-w-0">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-medium text-slate-700">Teste via cURL</span>
+                <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                  Teste via cURL
+                </span>
                 <button
                   type="button"
                   onClick={() => void copyText('curl', curlSnippet)}
-                  className="text-xs text-emerald-700 hover:underline cursor-pointer"
+                  className="text-xs text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer"
                 >
                   {copiedField === 'curl' ? 'Copiado' : 'Copiar cURL'}
                 </button>
               </div>
-              <pre className="text-[11px] leading-relaxed font-mono bg-white border border-slate-200 rounded-md p-3 overflow-x-auto text-slate-700 whitespace-pre-wrap break-all">
+              <pre className="text-[11px] leading-relaxed font-mono bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-md p-3 overflow-x-auto text-slate-700 dark:text-slate-200 whitespace-pre-wrap break-all">
                 {curlSnippet}
               </pre>
             </div>
@@ -648,27 +718,65 @@ export function PixInstantWebhookPanel({
         )}
 
         {/* Recent PIX Webhook Events Log */}
-        <div className="border-t border-slate-200 pt-5 space-y-3">
-          <div className="flex items-center justify-between">
-            <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-              Eventos recentes de confirmação PIX
-            </h3>
-            <span className="text-xs text-slate-500 font-mono tabular-nums">
-              {logs.length} eventos · {summary.idempotentCount} idempotentes ·{' '}
-              {summary.rejectedCount} bloqueados
-            </span>
+        <div className="border-t border-slate-200 dark:border-slate-800 pt-5 space-y-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                Eventos recentes de confirmação PIX
+              </h3>
+              <span className="text-[11px] text-slate-500 dark:text-slate-400 font-mono tabular-nums">
+                {logs.length} eventos · {summary.idempotentCount} idempotentes ·{' '}
+                {summary.rejectedCount} bloqueados
+              </span>
+            </div>
+
+            {logs.length > 0 && (
+              <div
+                role="tablist"
+                aria-label="Filtrar eventos de webhook PIX"
+                className="inline-flex flex-wrap items-center gap-1 p-0.5 rounded-md bg-slate-100 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700"
+              >
+                {(
+                  [
+                    { id: 'todos', label: 'Todos' },
+                    { id: 'confirmados', label: 'Confirmados' },
+                    { id: 'idempotentes', label: 'Idempotentes' },
+                    { id: 'alertas', label: 'Alertas' },
+                  ] as const
+                ).map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={logFilter === tab.id}
+                    onClick={() => setLogFilter(tab.id)}
+                    className={`px-2 py-1 text-[11px] font-medium rounded cursor-pointer transition-colors ${
+                      logFilter === tab.id
+                        ? 'bg-white dark:bg-slate-950 text-slate-900 dark:text-white shadow-xs'
+                        : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
 
           {logs.length === 0 ? (
-            <p className="text-xs text-slate-500 py-4 text-center border border-dashed border-slate-200 rounded-md">
+            <p className="text-xs text-slate-500 dark:text-slate-400 py-4 text-center border border-dashed border-slate-200 dark:border-slate-700 rounded-md">
               Nenhuma notificação PIX recebida ainda. Configure a URL acima no seu banco/PSP ou
               clique em &quot;Simular PIX confirmado&quot; para validar a baixa instantânea.
             </p>
+          ) : filteredLogs.length === 0 ? (
+            <p className="text-xs text-slate-500 dark:text-slate-400 py-4 text-center border border-dashed border-slate-200 dark:border-slate-700 rounded-md">
+              Nenhum evento encontrado para este filtro.
+            </p>
           ) : (
-            <div className="overflow-x-auto border border-slate-200 rounded-md">
+            <div className="overflow-x-auto border border-slate-200 dark:border-slate-800 rounded-md">
               <table className="w-full text-left border-collapse">
                 <thead>
-                  <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-medium text-slate-500">
+                  <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/70 text-[11px] font-medium text-slate-500 dark:text-slate-400">
                     <th className="py-2.5 px-3">Recebido em</th>
                     <th className="py-2.5 px-3">Status</th>
                     <th className="py-2.5 px-3">Fatura / E2E ID</th>
@@ -676,35 +784,40 @@ export function PixInstantWebhookPanel({
                     <th className="py-2.5 px-3">Detalhes</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-200 text-xs">
-                  {logs.slice(0, 8).map((log) => {
+                <tbody className="divide-y divide-slate-200 dark:divide-slate-800 text-xs">
+                  {filteredLogs.slice(0, 12).map((log) => {
                     const meta = LOG_STATUS_META[log.status];
                     return (
-                      <tr key={log.id} className="hover:bg-slate-50/80">
-                        <td className="py-2.5 px-3 font-mono tabular-nums text-slate-600 whitespace-nowrap">
+                      <tr
+                        key={log.id}
+                        className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40"
+                      >
+                        <td className="py-2.5 px-3 font-mono tabular-nums text-slate-600 dark:text-slate-300 whitespace-nowrap">
                           {formatShortIsoTime(log.receivedAt)}
                         </td>
                         <td className="py-2.5 px-3 whitespace-nowrap">
                           <span className={`font-medium ${meta.colorClass}`}>{meta.label}</span>
                           {log.simulated && (
-                            <span className="ml-1.5 text-[11px] text-slate-400">· teste</span>
+                            <span className="ml-1.5 text-[11px] text-slate-400 dark:text-slate-500">
+                              · teste
+                            </span>
                           )}
                         </td>
-                        <td className="py-2.5 px-3 font-mono tabular-nums text-slate-700">
+                        <td className="py-2.5 px-3 font-mono tabular-nums text-slate-700 dark:text-slate-200">
                           <div>{log.invoiceId ?? '—'}</div>
                           {log.endToEndId && (
-                            <div className="text-[11px] text-slate-400 truncate max-w-[200px]">
+                            <div className="text-[11px] text-slate-400 dark:text-slate-500 truncate max-w-[200px]">
                               {log.endToEndId}
                             </div>
                           )}
                         </td>
-                        <td className="py-2.5 px-3 text-right font-mono tabular-nums font-medium text-slate-900 whitespace-nowrap">
+                        <td className="py-2.5 px-3 text-right font-mono tabular-nums font-medium text-slate-900 dark:text-slate-100 whitespace-nowrap">
                           {log.amountBRL !== undefined ? formatBRL(log.amountBRL) : '—'}
                         </td>
-                        <td className="py-2.5 px-3 text-slate-600">
+                        <td className="py-2.5 px-3 text-slate-600 dark:text-slate-300">
                           <div>{log.message}</div>
                           {log.whatsappReceiptSent !== undefined && log.status === 'confirmed' && (
-                            <div className="text-[11px] text-slate-400 mt-0.5">
+                            <div className="text-[11px] text-slate-400 dark:text-slate-500 mt-0.5">
                               Recibo WhatsApp:{' '}
                               {log.whatsappReceiptSent
                                 ? 'enviado via Baileys'

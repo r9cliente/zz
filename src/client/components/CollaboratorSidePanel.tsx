@@ -20,12 +20,24 @@ import {
   sanitizeLeadTags,
 } from '../../shared/inbox';
 import type { NichePreset } from '../../shared/niches';
+import type { AgentTeamMember } from '../../shared/agentPlatform';
+import type { CustomLeadField } from '../../shared/customLeadFields';
+import type { CustomLeadFieldWritePayload } from '../api';
+import { LeadCustomFieldsPanel } from './LeadCustomFieldsPanel';
 
 interface CollaboratorSidePanelProps {
   lead: Lead;
+  allLeads?: Lead[];
   activeNiche: NichePreset;
   leadInvoices: Invoice[];
   operatorName: string;
+  customFields?: CustomLeadField[];
+  agents?: AgentTeamMember[];
+  onCreateCustomField?: (payload: CustomLeadFieldWritePayload) => Promise<void>;
+  onUpdateCustomField?: (
+    fieldId: string,
+    patch: Partial<CustomLeadFieldWritePayload>,
+  ) => Promise<void>;
   onUpdateLead: (
     leadId: string,
     patch: Partial<{
@@ -35,6 +47,7 @@ interface CollaboratorSidePanelProps {
       tags: string[];
       followUpAt: string;
       notes: string;
+      customFields: Record<string, string>;
     }>,
   ) => Promise<void>;
   onRequestSummary: (leadId: string) => Promise<{ text: string; usedLiveAi: boolean }>;
@@ -49,9 +62,14 @@ interface CollaboratorSidePanelProps {
 
 export function CollaboratorSidePanel({
   lead,
+  allLeads = [],
   activeNiche,
   leadInvoices,
   operatorName,
+  customFields = [],
+  agents = [],
+  onCreateCustomField,
+  onUpdateCustomField,
   onUpdateLead,
   onRequestSummary,
   onCreateAndSendPix,
@@ -234,6 +252,20 @@ export function CollaboratorSidePanel({
           </p>
         )}
       </div>
+
+      {/* Custom Lead Fields: Filled & Open + Inline Creator */}
+      <LeadCustomFieldsPanel
+        lead={lead}
+        allLeads={allLeads.length > 0 ? allLeads : [lead]}
+        customFields={customFields}
+        agents={agents}
+        compact
+        onSaveLeadCustomFields={(leadId, nextFields) =>
+          onUpdateLead(leadId, { customFields: nextFields })
+        }
+        onCreateCustomField={onCreateCustomField}
+        onUpdateCustomField={onUpdateCustomField}
+      />
 
       {/* Quick PIX Billing in Chat */}
       <div className="p-4 space-y-2.5">

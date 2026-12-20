@@ -74,6 +74,7 @@ export function AdminLgpdBannerConfigurator({
   const [previewActionNote, setPreviewActionNote] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [resetting, setResetting] = useState(false);
+  const [confirmReset, setConfirmReset] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   useEffect(() => {
@@ -106,6 +107,7 @@ export function AdminLgpdBannerConfigurator({
     setFeedback(null);
     try {
       await onReset();
+      setConfirmReset(false);
       setFeedback({
         type: 'ok',
         text: 'Banner LGPD restaurado para o padrão recomendado.',
@@ -139,46 +141,69 @@ export function AdminLgpdBannerConfigurator({
   return (
     <div className="space-y-5">
       {/* Top Action Header */}
-      <section className="rounded-xl border border-slate-200 bg-white p-5 space-y-4">
+      <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <div className="space-y-1">
-            <div className="flex items-center gap-2">
-              <ShieldCheck className="h-4.5 w-4.5 text-emerald-700" />
-              <h3 className="text-base font-bold text-slate-900">
+            <div className="flex flex-wrap items-center gap-2">
+              <ShieldCheck className="h-4.5 w-4.5 text-emerald-700 dark:text-emerald-400" />
+              <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
                 Personalização Avançada do Banner LGPD no Rodapé
               </h3>
               {hasChanges && (
-                <span className="rounded-md bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                <span className="rounded-md bg-amber-100 dark:bg-amber-950/70 px-2 py-0.5 text-[10px] font-semibold text-amber-800 dark:text-amber-200">
                   Alterações não salvas
                 </span>
               )}
             </div>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-slate-500 dark:text-slate-400">
               Personalize posição, tema, cores, textos jurídicos, categorias granulares de cookies e
               tempo de exibição. Todas as escolhas dos visitantes são respeitadas integralmente (LGPD).
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <label className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 cursor-pointer">
+            <label className="inline-flex items-center gap-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer">
               <input
                 type="checkbox"
                 checked={draft.enabled}
                 onChange={(e) => setDraft((prev) => ({ ...prev, enabled: e.target.checked }))}
-                className="h-3.5 w-3.5 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+                className="h-3.5 w-3.5 rounded border-slate-300 dark:border-slate-600 text-emerald-600 focus:ring-emerald-500"
               />
               <span>Banner ativo no site</span>
             </label>
 
-            <button
-              type="button"
-              disabled={resetting}
-              onClick={() => void handleReset()}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
-            >
-              <RotateCcw className={`h-3.5 w-3.5 ${resetting ? 'animate-spin' : ''}`} />
-              Restaurar padrão
-            </button>
+            {confirmReset ? (
+              <div className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 dark:border-amber-800/70 bg-amber-50 dark:bg-amber-950/50 px-2.5 py-1.5">
+                <span className="text-xs font-medium text-amber-900 dark:text-amber-200">
+                  Restaurar padrão?
+                </span>
+                <button
+                  type="button"
+                  disabled={resetting}
+                  onClick={() => void handleReset()}
+                  className="rounded bg-amber-700 hover:bg-amber-800 px-2 py-1 text-[11px] font-semibold text-white disabled:opacity-60 cursor-pointer"
+                >
+                  {resetting ? '...' : 'Confirmar'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmReset(false)}
+                  className="px-1.5 py-1 text-[11px] text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                >
+                  Cancelar
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                disabled={resetting}
+                onClick={() => setConfirmReset(true)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-50 cursor-pointer"
+              >
+                <RotateCcw className={`h-3.5 w-3.5 ${resetting ? 'animate-spin' : ''}`} />
+                Restaurar padrão
+              </button>
+            )}
 
             <button
               type="button"
@@ -197,9 +222,9 @@ export function AdminLgpdBannerConfigurator({
         </div>
 
         {/* 1-Click Presets Strip */}
-        <div className="border-t border-slate-100 pt-3.5">
-          <div className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold text-slate-600">
-            <Sparkles className="h-3.5 w-3.5 text-emerald-600" />
+        <div className="border-t border-slate-100 dark:border-slate-800 pt-3.5">
+          <div className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold text-slate-600 dark:text-slate-400">
+            <Sparkles className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
             <span>Modelos prontos de rodapé (1 clique)</span>
           </div>
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
@@ -220,12 +245,14 @@ export function AdminLgpdBannerConfigurator({
                   }
                   className={`rounded-xl border p-3 text-left transition cursor-pointer ${
                     isActive
-                      ? 'border-emerald-500 bg-emerald-50/70 ring-1 ring-emerald-500/20'
-                      : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50'
+                      ? 'border-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/40 ring-1 ring-emerald-500/20'
+                      : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-800/40 hover:border-slate-300 dark:hover:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
                   }`}
                 >
-                  <p className="text-xs font-bold text-slate-900">{preset.name}</p>
-                  <p className="mt-0.5 text-[11px] leading-snug text-slate-500">
+                  <p className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                    {preset.name}
+                  </p>
+                  <p className="mt-0.5 text-[11px] leading-snug text-slate-500 dark:text-slate-400">
                     {preset.description}
                   </p>
                 </button>
@@ -236,16 +263,17 @@ export function AdminLgpdBannerConfigurator({
 
         {feedback && (
           <div
+            role={feedback.type === 'err' ? 'alert' : 'status'}
             className={`flex items-center gap-2 rounded-lg border px-3.5 py-2.5 text-xs font-medium ${
               feedback.type === 'ok'
-                ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-                : 'border-rose-200 bg-rose-50 text-rose-800'
+                ? 'border-emerald-200 dark:border-emerald-800/70 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-200'
+                : 'border-rose-200 dark:border-rose-800/70 bg-rose-50 dark:bg-rose-950/50 text-rose-800 dark:text-rose-200'
             }`}
           >
             {feedback.type === 'ok' ? (
-              <Check className="h-4 w-4 shrink-0 text-emerald-600" />
+              <Check className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
             ) : (
-              <AlertCircle className="h-4 w-4 shrink-0 text-rose-600" />
+              <AlertCircle className="h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400" />
             )}
             <span>{feedback.text}</span>
           </div>
@@ -255,8 +283,8 @@ export function AdminLgpdBannerConfigurator({
       {/* Main 2-Column Studio: Left Controls, Right Live Interactive Preview */}
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
         {/* Left: Controls */}
-        <section className="xl:col-span-6 rounded-xl border border-slate-200 bg-white overflow-hidden">
-          <div className="flex items-center gap-1 overflow-x-auto border-b border-slate-200 bg-slate-50/80 px-3 py-2">
+        <section className="xl:col-span-6 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
+          <div className="flex items-center gap-1 overflow-x-auto border-b border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60 px-3 py-2">
             {(
               [
                 { id: 'visual', label: 'Visual & Posição', icon: Palette },
@@ -273,8 +301,8 @@ export function AdminLgpdBannerConfigurator({
                   onClick={() => setActiveSection(tab.id)}
                   className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
                     activeSection === tab.id
-                      ? 'bg-white text-emerald-700 shadow-xs ring-1 ring-slate-200'
-                      : 'text-slate-600 hover:text-slate-900'
+                      ? 'bg-white dark:bg-slate-800 text-emerald-700 dark:text-emerald-300 shadow-xs ring-1 ring-slate-200 dark:ring-slate-700'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                   }`}
                 >
                   <Icon className="h-3.5 w-3.5" />
@@ -289,7 +317,7 @@ export function AdminLgpdBannerConfigurator({
               <>
                 {/* Layout */}
                 <div className="space-y-2">
-                  <label className="text-xs font-bold text-slate-800">
+                  <label className="text-xs font-bold text-slate-800 dark:text-slate-200">
                     Posição e formato no rodapé
                   </label>
                   <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -300,11 +328,11 @@ export function AdminLgpdBannerConfigurator({
                         onClick={() => setDraft((prev) => ({ ...prev, layout: opt.id }))}
                         className={`rounded-xl border p-3 text-left transition cursor-pointer ${
                           draft.layout === opt.id
-                            ? 'border-emerald-500 bg-emerald-50/60'
-                            : 'border-slate-200 hover:border-slate-300'
+                            ? 'border-emerald-500 bg-emerald-50/60 dark:bg-emerald-950/40'
+                            : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
                         }`}
                       >
-                        <div className="mb-2 h-9 w-full rounded-md border border-slate-200 bg-slate-100 relative overflow-hidden">
+                        <div className="mb-2 h-9 w-full rounded-md border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 relative overflow-hidden">
                           {opt.id === 'bar' && (
                             <div className="absolute inset-x-0 bottom-0 h-3 bg-emerald-600/80" />
                           )}
@@ -318,8 +346,10 @@ export function AdminLgpdBannerConfigurator({
                             <div className="absolute bottom-1 right-1 h-4 w-2/5 rounded bg-emerald-600/80" />
                           )}
                         </div>
-                        <p className="text-xs font-semibold text-slate-900">{opt.label}</p>
-                        <p className="text-[11px] text-slate-500">{opt.hint}</p>
+                        <p className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                          {opt.label}
+                        </p>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400">{opt.hint}</p>
                       </button>
                     ))}
                   </div>
@@ -327,7 +357,9 @@ export function AdminLgpdBannerConfigurator({
 
                 {/* Theme */}
                 <div className="space-y-2">
-                  <label className="text-xs font-bold text-slate-800">Tema de fundo</label>
+                  <label className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                    Tema de fundo
+                  </label>
                   <div className="grid grid-cols-3 gap-2">
                     {THEME_OPTIONS.map((t) => (
                       <button
@@ -336,8 +368,8 @@ export function AdminLgpdBannerConfigurator({
                         onClick={() => setDraft((prev) => ({ ...prev, theme: t.id }))}
                         className={`flex items-center gap-2 rounded-xl border px-3 py-2.5 text-xs font-semibold transition cursor-pointer ${
                           draft.theme === t.id
-                            ? 'border-emerald-500 bg-emerald-50/60 text-emerald-900'
-                            : 'border-slate-200 text-slate-700 hover:border-slate-300'
+                            ? 'border-emerald-500 bg-emerald-50/60 dark:bg-emerald-950/40 text-emerald-900 dark:text-emerald-200'
+                            : 'border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:border-slate-300 dark:hover:border-slate-700'
                         }`}
                       >
                         <span className={`h-4 w-4 rounded-full border ${t.swatchClass}`} />
@@ -349,7 +381,7 @@ export function AdminLgpdBannerConfigurator({
 
                 {/* Accent Color */}
                 <div className="space-y-2">
-                  <label className="text-xs font-bold text-slate-800">
+                  <label className="text-xs font-bold text-slate-800 dark:text-slate-200">
                     Cor de destaque (botão principal e chaves ativas)
                   </label>
                   <div className="flex flex-wrap items-center gap-2">
@@ -361,8 +393,8 @@ export function AdminLgpdBannerConfigurator({
                         onClick={() => setDraft((prev) => ({ ...prev, accentColor: swatch.hex }))}
                         className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-medium transition cursor-pointer ${
                           draft.accentColor.toLowerCase() === swatch.hex
-                            ? 'border-slate-900 bg-slate-900 text-white'
-                            : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300'
+                            ? 'border-slate-900 dark:border-emerald-500 bg-slate-900 dark:bg-emerald-700 text-white'
+                            : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:border-slate-300 dark:hover:border-slate-600'
                         }`}
                       >
                         <span
@@ -373,7 +405,7 @@ export function AdminLgpdBannerConfigurator({
                       </button>
                     ))}
 
-                    <div className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1">
+                    <div className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2 py-1">
                       <input
                         type="color"
                         aria-label="Selecionar cor personalizada"
@@ -389,7 +421,7 @@ export function AdminLgpdBannerConfigurator({
                         onChange={(e) =>
                           setDraft((prev) => ({ ...prev, accentColor: e.target.value }))
                         }
-                        className="w-18 bg-transparent font-mono text-[11px] text-slate-700 focus:outline-none"
+                        className="w-18 bg-transparent font-mono text-[11px] text-slate-700 dark:text-slate-200 focus:outline-none"
                       />
                     </div>
                   </div>
@@ -398,8 +430,10 @@ export function AdminLgpdBannerConfigurator({
                 {/* Radius + Blur */}
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <div className="space-y-1.5">
-                    <label className="text-xs font-bold text-slate-800">Arredondamento</label>
-                    <div className="grid grid-cols-4 gap-1 rounded-lg border border-slate-200 bg-slate-100 p-1">
+                    <label className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                      Arredondamento
+                    </label>
+                    <div className="grid grid-cols-4 gap-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 p-1">
                       {RADIUS_OPTIONS.map((r) => (
                         <button
                           key={r.id}
@@ -407,8 +441,8 @@ export function AdminLgpdBannerConfigurator({
                           onClick={() => setDraft((prev) => ({ ...prev, borderRadius: r.id }))}
                           className={`rounded-md py-1 text-[11px] font-semibold transition cursor-pointer ${
                             draft.borderRadius === r.id
-                              ? 'bg-white text-slate-900 shadow-xs'
-                              : 'text-slate-600 hover:text-slate-900'
+                              ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
+                              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                           }`}
                         >
                           {r.label}
@@ -418,7 +452,7 @@ export function AdminLgpdBannerConfigurator({
                   </div>
 
                   <div className="flex items-end">
-                    <label className="flex w-full items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-semibold text-slate-700 cursor-pointer">
+                    <label className="flex w-full items-center justify-between rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer">
                       <span>Efeito vidro (backdrop blur)</span>
                       <input
                         type="checkbox"
@@ -426,7 +460,7 @@ export function AdminLgpdBannerConfigurator({
                         onChange={(e) =>
                           setDraft((prev) => ({ ...prev, showBackdropBlur: e.target.checked }))
                         }
-                        className="h-4 w-4 rounded border-slate-300 text-emerald-600"
+                        className="h-4 w-4 rounded border-slate-300 dark:border-slate-600 text-emerald-600"
                       />
                     </label>
                   </div>
@@ -437,7 +471,7 @@ export function AdminLgpdBannerConfigurator({
             {activeSection === 'copy' && (
               <div className="space-y-4">
                 <div>
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
                     Título do aviso
                   </label>
                   <input
@@ -445,16 +479,16 @@ export function AdminLgpdBannerConfigurator({
                     maxLength={90}
                     value={draft.title}
                     onChange={(e) => setDraft((prev) => ({ ...prev, title: e.target.value }))}
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-emerald-500 focus:outline-none"
+                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-emerald-500 focus:outline-none"
                   />
                 </div>
 
                 <div>
                   <div className="mb-1 flex items-center justify-between">
-                    <label className="text-xs font-semibold text-slate-700">
+                    <label className="text-xs font-semibold text-slate-700 dark:text-slate-200">
                       Mensagem explicativa (LGPD)
                     </label>
-                    <span className="text-[10px] text-slate-400">
+                    <span className="text-[10px] text-slate-400 dark:text-slate-500">
                       {draft.description.length}/420
                     </span>
                   </div>
@@ -463,13 +497,13 @@ export function AdminLgpdBannerConfigurator({
                     maxLength={420}
                     value={draft.description}
                     onChange={(e) => setDraft((prev) => ({ ...prev, description: e.target.value }))}
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs leading-relaxed text-slate-900 focus:border-emerald-500 focus:outline-none"
+                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-xs leading-relaxed text-slate-900 dark:text-slate-100 focus:border-emerald-500 focus:outline-none"
                   />
                 </div>
 
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div>
-                    <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
                       Botão aceitar todos
                     </label>
                     <input
@@ -479,12 +513,12 @@ export function AdminLgpdBannerConfigurator({
                       onChange={(e) =>
                         setDraft((prev) => ({ ...prev, acceptAllLabel: e.target.value }))
                       }
-                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-emerald-500 focus:outline-none"
+                      className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-emerald-500 focus:outline-none"
                     />
                   </div>
 
                   <div>
-                    <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
                       Botão apenas essenciais
                     </label>
                     <input
@@ -494,12 +528,12 @@ export function AdminLgpdBannerConfigurator({
                       onChange={(e) =>
                         setDraft((prev) => ({ ...prev, essentialOnlyLabel: e.target.value }))
                       }
-                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-emerald-500 focus:outline-none"
+                      className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-emerald-500 focus:outline-none"
                     />
                   </div>
 
                   <div>
-                    <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
                       Botão personalizar
                     </label>
                     <input
@@ -509,12 +543,12 @@ export function AdminLgpdBannerConfigurator({
                       onChange={(e) =>
                         setDraft((prev) => ({ ...prev, preferencesButtonLabel: e.target.value }))
                       }
-                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-emerald-500 focus:outline-none"
+                      className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-emerald-500 focus:outline-none"
                     />
                   </div>
 
                   <div>
-                    <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
                       Botão salvar escolhas
                     </label>
                     <input
@@ -524,14 +558,14 @@ export function AdminLgpdBannerConfigurator({
                       onChange={(e) =>
                         setDraft((prev) => ({ ...prev, savePreferencesLabel: e.target.value }))
                       }
-                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-emerald-500 focus:outline-none"
+                      className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-emerald-500 focus:outline-none"
                     />
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 gap-3 border-t border-slate-100 pt-3 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-3 border-t border-slate-100 dark:border-slate-800 pt-3 sm:grid-cols-2">
                   <div>
-                    <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
                       Texto do link da Política
                     </label>
                     <input
@@ -542,12 +576,12 @@ export function AdminLgpdBannerConfigurator({
                         setDraft((prev) => ({ ...prev, privacyPolicyLabel: e.target.value }))
                       }
                       placeholder="Política de Privacidade"
-                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-emerald-500 focus:outline-none"
+                      className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-emerald-500 focus:outline-none"
                     />
                   </div>
 
                   <div>
-                    <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
                       URL da Política de Privacidade (opcional)
                     </label>
                     <input
@@ -558,13 +592,13 @@ export function AdminLgpdBannerConfigurator({
                         setDraft((prev) => ({ ...prev, privacyPolicyUrl: e.target.value }))
                       }
                       placeholder="https://seusite.com.br/privacidade ou /privacidade"
-                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-emerald-500 focus:outline-none"
+                      className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-emerald-500 focus:outline-none"
                     />
                   </div>
                 </div>
 
                 <div>
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
                     E-mail do Encarregado de Dados / DPO (opcional)
                   </label>
                   <input
@@ -575,7 +609,7 @@ export function AdminLgpdBannerConfigurator({
                       setDraft((prev) => ({ ...prev, dpoContactEmail: e.target.value }))
                     }
                     placeholder="privacidade@zapsaaspro.com.br"
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-emerald-500 focus:outline-none"
+                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-emerald-500 focus:outline-none"
                   />
                 </div>
               </div>
@@ -583,12 +617,12 @@ export function AdminLgpdBannerConfigurator({
 
             {activeSection === 'categories' && (
               <div className="space-y-4">
-                <label className="flex items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50/50 p-3.5 cursor-pointer">
+                <label className="flex items-center justify-between gap-3 rounded-xl border border-emerald-200 dark:border-emerald-800/70 bg-emerald-50/50 dark:bg-emerald-950/40 p-3.5 cursor-pointer">
                   <div>
-                    <p className="text-xs font-bold text-slate-900">
+                    <p className="text-xs font-bold text-slate-900 dark:text-slate-100">
                       Permitir escolha granular por categoria (LGPD Art. 8º)
                     </p>
-                    <p className="text-[11px] text-slate-600">
+                    <p className="text-[11px] text-slate-600 dark:text-slate-400">
                       Exibe o botão &quot;{draft.preferencesButtonLabel}&quot; para o visitante ativar
                       ou recusar categorias individualmente.
                     </p>
@@ -602,17 +636,17 @@ export function AdminLgpdBannerConfigurator({
                         allowGranularPreferences: e.target.checked,
                       }))
                     }
-                    className="h-4 w-4 rounded border-slate-300 text-emerald-600"
+                    className="h-4 w-4 rounded border-slate-300 dark:border-slate-600 text-emerald-600"
                   />
                 </label>
 
                 {/* Essential Category */}
-                <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-2">
+                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/50 p-3.5 space-y-2">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-slate-900">
+                    <span className="text-xs font-bold text-slate-900 dark:text-slate-100">
                       1. Cookies Essenciais
                     </span>
-                    <span className="rounded bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-800">
+                    <span className="rounded bg-emerald-100 dark:bg-emerald-950/70 px-2 py-0.5 text-[10px] font-semibold text-emerald-800 dark:text-emerald-200">
                       Sempre obrigatório
                     </span>
                   </div>
@@ -628,7 +662,7 @@ export function AdminLgpdBannerConfigurator({
                         },
                       }))
                     }
-                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900"
+                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100"
                   />
                   <input
                     type="text"
@@ -642,7 +676,7 @@ export function AdminLgpdBannerConfigurator({
                         },
                       }))
                     }
-                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-600"
+                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs text-slate-600 dark:text-slate-300"
                   />
                 </div>
 
@@ -658,21 +692,23 @@ export function AdminLgpdBannerConfigurator({
                   return (
                     <div
                       key={key}
-                      className="rounded-xl border border-slate-200 bg-white p-3.5 space-y-2.5"
+                      className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-800/30 p-3.5 space-y-2.5"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="text-xs font-bold text-slate-900">{title}</span>
+                        <span className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                          {title}
+                        </span>
                         <div className="flex items-center gap-3">
-                          <label className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-600 cursor-pointer">
+                          <label className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-600 dark:text-slate-400 cursor-pointer">
                             <input
                               type="checkbox"
                               checked={cat.enabled}
                               onChange={(e) => updateCategory(key, { enabled: e.target.checked })}
-                              className="h-3.5 w-3.5 rounded border-slate-300 text-emerald-600"
+                              className="h-3.5 w-3.5 rounded border-slate-300 dark:border-slate-600 text-emerald-600"
                             />
                             <span>Exibir categoria</span>
                           </label>
-                          <label className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-600 cursor-pointer">
+                          <label className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-600 dark:text-slate-400 cursor-pointer">
                             <input
                               type="checkbox"
                               disabled={!cat.enabled}
@@ -680,7 +716,7 @@ export function AdminLgpdBannerConfigurator({
                               onChange={(e) =>
                                 updateCategory(key, { defaultChecked: e.target.checked })
                               }
-                              className="h-3.5 w-3.5 rounded border-slate-300 text-emerald-600 disabled:opacity-40"
+                              className="h-3.5 w-3.5 rounded border-slate-300 dark:border-slate-600 text-emerald-600 disabled:opacity-40"
                             />
                             <span>Pré-marcado</span>
                           </label>
@@ -691,14 +727,14 @@ export function AdminLgpdBannerConfigurator({
                         disabled={!cat.enabled}
                         value={cat.label}
                         onChange={(e) => updateCategory(key, { label: e.target.value })}
-                        className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 disabled:bg-slate-50 disabled:text-slate-400"
+                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100 disabled:bg-slate-50 dark:disabled:bg-slate-800/60 disabled:text-slate-400 dark:disabled:text-slate-500"
                       />
                       <input
                         type="text"
                         disabled={!cat.enabled}
                         value={cat.description}
                         onChange={(e) => updateCategory(key, { description: e.target.value })}
-                        className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-600 disabled:bg-slate-50 disabled:text-slate-400"
+                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs text-slate-600 dark:text-slate-300 disabled:bg-slate-50 dark:disabled:bg-slate-800/60 disabled:text-slate-400 dark:disabled:text-slate-500"
                       />
                     </div>
                   );
@@ -708,12 +744,12 @@ export function AdminLgpdBannerConfigurator({
 
             {activeSection === 'behavior' && (
               <div className="space-y-4">
-                <div className="rounded-xl border border-slate-200 p-4 space-y-2">
+                <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-2">
                   <div className="flex items-center justify-between">
-                    <label className="text-xs font-bold text-slate-800">
+                    <label className="text-xs font-bold text-slate-800 dark:text-slate-200">
                       Atraso antes de exibir o banner
                     </label>
-                    <span className="font-mono text-xs font-semibold text-emerald-700">
+                    <span className="font-mono text-xs font-semibold text-emerald-700 dark:text-emerald-400">
                       {draft.delaySeconds === 0 ? 'Imediato (0s)' : `${draft.delaySeconds} segundos`}
                     </span>
                   </div>
@@ -728,18 +764,18 @@ export function AdminLgpdBannerConfigurator({
                     }
                     className="w-full accent-emerald-600"
                   />
-                  <p className="text-[11px] text-slate-500">
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
                     Aguarda alguns segundos antes de aparecer no rodapé para não interromper a
                     primeira leitura da página.
                   </p>
                 </div>
 
-                <div className="rounded-xl border border-slate-200 p-4 space-y-2">
+                <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-2">
                   <div className="flex items-center justify-between">
-                    <label className="text-xs font-bold text-slate-800">
+                    <label className="text-xs font-bold text-slate-800 dark:text-slate-200">
                       Validade do consentimento salvo
                     </label>
-                    <span className="font-mono text-xs font-semibold text-emerald-700">
+                    <span className="font-mono text-xs font-semibold text-emerald-700 dark:text-emerald-400">
                       {draft.consentExpirationDays} dias
                     </span>
                   </div>
@@ -757,21 +793,21 @@ export function AdminLgpdBannerConfigurator({
                         ),
                       }))
                     }
-                    className="w-32 rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-mono text-xs text-slate-900"
+                    className="w-32 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1.5 font-mono text-xs text-slate-900 dark:text-slate-100"
                   />
-                  <p className="text-[11px] text-slate-500">
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
                     Após esse prazo, o aviso volta a solicitar renovação do consentimento ao
                     visitante.
                   </p>
                 </div>
 
-                <div className="rounded-xl border border-slate-200 p-4 space-y-3">
+                <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-3">
                   <label className="flex items-center justify-between gap-3 cursor-pointer">
                     <div>
-                      <p className="text-xs font-bold text-slate-900">
+                      <p className="text-xs font-bold text-slate-900 dark:text-slate-100">
                         Botão flutuante para revisar/revogar preferências
                       </p>
-                      <p className="text-[11px] text-slate-500">
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
                         Após escolher, exibe um botão discreto no canto inferior esquerdo para o
                         visitante mudar de ideia a qualquer momento (direito de revogação LGPD).
                       </p>
@@ -782,13 +818,13 @@ export function AdminLgpdBannerConfigurator({
                       onChange={(e) =>
                         setDraft((prev) => ({ ...prev, showReopenButton: e.target.checked }))
                       }
-                      className="h-4 w-4 rounded border-slate-300 text-emerald-600"
+                      className="h-4 w-4 rounded border-slate-300 dark:border-slate-600 text-emerald-600"
                     />
                   </label>
 
                   {draft.showReopenButton && (
                     <div>
-                      <label className="mb-1 block text-[11px] font-semibold text-slate-600">
+                      <label className="mb-1 block text-[11px] font-semibold text-slate-600 dark:text-slate-400">
                         Texto do botão flutuante
                       </label>
                       <input
@@ -798,7 +834,7 @@ export function AdminLgpdBannerConfigurator({
                         onChange={(e) =>
                           setDraft((prev) => ({ ...prev, reopenButtonLabel: e.target.value }))
                         }
-                        className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900"
+                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1.5 text-xs text-slate-900 dark:text-slate-100"
                       />
                     </div>
                   )}
@@ -810,34 +846,34 @@ export function AdminLgpdBannerConfigurator({
 
         {/* Right: Sticky Live Interactive Preview */}
         <section className="xl:col-span-6">
-          <div className="sticky top-6 rounded-xl border border-slate-200 bg-white overflow-hidden">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-4 py-2.5">
+          <div className="sticky top-6 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 px-4 py-2.5">
               <div className="flex items-center gap-2">
-                <Layers className="h-3.5 w-3.5 text-emerald-600" />
-                <span className="text-xs font-bold text-slate-800">
+                <Layers className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
                   Prévia Interativa no Rodapé do Site
                 </span>
               </div>
 
               <div className="flex items-center gap-2">
-                <label className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-600 cursor-pointer">
+                <label className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-600 dark:text-slate-400 cursor-pointer">
                   <input
                     type="checkbox"
                     checked={previewPrefsOpen}
                     onChange={(e) => setPreviewPrefsOpen(e.target.checked)}
-                    className="h-3.5 w-3.5 rounded border-slate-300 text-emerald-600"
+                    className="h-3.5 w-3.5 rounded border-slate-300 dark:border-slate-600 text-emerald-600"
                   />
                   <span>Expandir categorias</span>
                 </label>
 
-                <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5">
+                <div className="inline-flex rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-0.5">
                   <button
                     type="button"
                     onClick={() => setPreviewViewport('desktop')}
                     className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-semibold cursor-pointer ${
                       previewViewport === 'desktop'
-                        ? 'bg-slate-900 text-white'
-                        : 'text-slate-600 hover:text-slate-900'
+                        ? 'bg-slate-900 dark:bg-emerald-600 text-white'
+                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                     }`}
                   >
                     <Monitor className="h-3 w-3" />
@@ -848,8 +884,8 @@ export function AdminLgpdBannerConfigurator({
                     onClick={() => setPreviewViewport('mobile')}
                     className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-semibold cursor-pointer ${
                       previewViewport === 'mobile'
-                        ? 'bg-slate-900 text-white'
-                        : 'text-slate-600 hover:text-slate-900'
+                        ? 'bg-slate-900 dark:bg-emerald-600 text-white'
+                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                     }`}
                   >
                     <Smartphone className="h-3 w-3" />
@@ -915,7 +951,7 @@ export function AdminLgpdBannerConfigurator({
               </div>
 
               {previewActionNote && (
-                <p className="mt-2.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-[11px] font-medium text-emerald-800">
+                <p className="mt-2.5 rounded-lg border border-emerald-200 dark:border-emerald-800/70 bg-emerald-50 dark:bg-emerald-950/50 px-3 py-2 text-[11px] font-medium text-emerald-800 dark:text-emerald-200">
                   {previewActionNote}
                 </p>
               )}

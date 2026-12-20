@@ -217,6 +217,7 @@ export interface ValidatedLeadPatch {
   creditAmount?: number;
   termMonths?: number;
   proposalNote?: string;
+  customFields?: Record<string, string>;
 }
 
 export function validateLeadPatchInput(raw: Record<string, unknown>): ValidationResult<ValidatedLeadPatch> {
@@ -318,6 +319,35 @@ export function validateLeadPatchInput(raw: Record<string, unknown>): Validation
     }
     const clean = stripControlChars(raw.proposalNote.trim()).slice(0, 1500);
     if (clean) patch.proposalNote = clean;
+  }
+
+  if (raw.customFields !== undefined) {
+    if (!raw.customFields || typeof raw.customFields !== 'object' || Array.isArray(raw.customFields)) {
+      return { ok: false, error: 'Campos personalizados devem ser enviados como objeto.' };
+    }
+    const entries = Object.entries(raw.customFields as Record<string, unknown>);
+    if (entries.length > 40) {
+      return { ok: false, error: 'Limite máximo de 40 campos personalizados por lead.' };
+    }
+    const normalized: Record<string, string> = {};
+    for (const [k, v] of entries) {
+      const cleanKey = stripControlChars(k)
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '_')
+        .replace(/^_+|_+$/g, '')
+        .slice(0, 48);
+      if (!cleanKey) continue;
+      if (v === null || v === undefined) {
+        normalized[cleanKey] = '';
+      } else if (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') {
+        normalized[cleanKey] = stripControlChars(String(v)).trim().slice(0, 400);
+      } else {
+        return { ok: false, error: `Valor inválido para o campo "${cleanKey}".` };
+      }
+    }
+    patch.customFields = normalized;
   }
 
   return { ok: true, value: patch };

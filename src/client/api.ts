@@ -986,6 +986,7 @@ export async function updateLead(
     creditAmount: number;
     termMonths: number;
     proposalNote: string;
+    customFields: Record<string, string>;
   }>,
 ): Promise<Lead> {
   const res = await authFetch(`/api/leads/${encodeURIComponent(id)}`, {
@@ -1087,6 +1088,35 @@ export async function updateInvoiceStatus(id: string, status: InvoiceStatus): Pr
   return parseJson<Invoice>(res);
 }
 
+export async function updateInvoiceApi(
+  id: string,
+  patch: Partial<{
+    customerName: string;
+    description: string;
+    amount: number;
+    dueDate: string;
+    status: InvoiceStatus;
+  }>,
+): Promise<Invoice> {
+  const res = await authFetch(`/api/invoices/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(patch),
+  });
+  return parseJson<Invoice>(res);
+}
+
+export async function deleteInvoiceApi(
+  id: string,
+  force = false,
+): Promise<{ deletedId: string }> {
+  const qs = force ? '?force=true' : '';
+  const res = await authFetch(`/api/invoices/${encodeURIComponent(id)}${qs}`, {
+    method: 'DELETE',
+  });
+  return parseJson<{ deletedId: string }>(res);
+}
+
 export async function remindInvoiceApi(
   id: string,
   force = false,
@@ -1106,6 +1136,7 @@ export async function bulkUpdateInvoicesApi(payload: {
 }): Promise<{
   updatedCount: number;
   remindedCount: number;
+  deletedCount?: number;
   skippedCount: number;
   state: AppStateResponse;
 }> {
@@ -1236,6 +1267,28 @@ export async function recordCatalogItemEventApi(
   return parseJson<{ item: CatalogProduct; state: AppStateResponse }>(res);
 }
 
+export async function bulkCatalogItemsApi(payload: {
+  ids: string[];
+  action: 'show' | 'hide' | 'in_stock' | 'out_of_stock' | 'delete';
+}): Promise<{
+  action: 'show' | 'hide' | 'in_stock' | 'out_of_stock' | 'delete';
+  affectedCount: number;
+  missingIds: string[];
+  state: AppStateResponse;
+}> {
+  const res = await authFetch('/api/catalog/items/bulk', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson<{
+    action: 'show' | 'hide' | 'in_stock' | 'out_of_stock' | 'delete';
+    affectedCount: number;
+    missingIds: string[];
+    state: AppStateResponse;
+  }>(res);
+}
+
 export async function saveSettings(settings: Partial<BotSettings>): Promise<BotSettings> {
   const res = await authFetch('/api/settings', {
     method: 'PUT',
@@ -1333,6 +1386,94 @@ export async function updatePlatformConfigApi(
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(patch),
+  });
+  return parseJson(res);
+}
+
+export interface CustomLeadFieldWritePayload {
+  label: string;
+  key?: string;
+  description?: string;
+  type: 'text' | 'number' | 'email' | 'phone' | 'date' | 'select' | 'cpf_cnpj' | 'boolean';
+  options?: string[];
+  required: boolean;
+  assignedAgentId: 'auto' | string;
+  enabled: boolean;
+  order?: number;
+  targetLeadIds?: string[];
+  autoFillRule?: {
+    autoAsk: boolean;
+    askStrategy: 'natural' | 'direct' | 'on_interest';
+    triggerStages: Array<'novo' | 'qualificado' | 'simulacao' | 'proposta' | 'fechado'>;
+    questionTemplate?: string;
+    keywords?: string[];
+    overwriteExisting: boolean;
+  };
+}
+
+export async function createCustomLeadFieldApi(
+  payload: CustomLeadFieldWritePayload,
+): Promise<{ field: unknown; state: AppStateResponse }> {
+  const res = await authFetch('/api/platform/custom-fields', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson(res);
+}
+
+export async function updateCustomLeadFieldApi(
+  fieldId: string,
+  patch: Partial<CustomLeadFieldWritePayload>,
+): Promise<{ field: unknown; state: AppStateResponse }> {
+  const res = await authFetch(`/api/platform/custom-fields/${encodeURIComponent(fieldId)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(patch),
+  });
+  return parseJson(res);
+}
+
+export async function deleteCustomLeadFieldApi(
+  fieldId: string,
+): Promise<{ deleted: boolean; state: AppStateResponse }> {
+  const res = await authFetch(`/api/platform/custom-fields/${encodeURIComponent(fieldId)}`, {
+    method: 'DELETE',
+  });
+  return parseJson(res);
+}
+
+export async function updateLeadCollectionRulesApi(payload: {
+  enabled: boolean;
+  silentExtractOnly: boolean;
+  maxQuestionsPerReply: 1 | 2;
+  tone: 'consultivo' | 'objetivo' | 'amigavel';
+  respectTriggerStages: boolean;
+}): Promise<{ rules: unknown; state: AppStateResponse }> {
+  const res = await authFetch('/api/platform/custom-fields/rules', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson(res);
+}
+
+export async function applyCustomLeadFieldPresetApi(payload: {
+  presetId: string;
+  mode: 'merge' | 'replace';
+  applyTone?: boolean;
+}): Promise<{
+  presetId: string;
+  presetName: string;
+  mode: 'merge' | 'replace';
+  createdCount: number;
+  totalCount: number;
+  state: AppStateResponse;
+}> {
+  const res = await authFetch('/api/platform/custom-fields/apply-preset', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
   });
   return parseJson(res);
 }
@@ -1689,6 +1830,19 @@ export async function resetAdminSiteAnalyticsApi(): Promise<{
 }> {
   const res = await authFetch('/api/admin/analytics', {
     method: 'DELETE',
+  });
+  return parseJson(res);
+}
+
+export async function bulkDeleteAdminSiteVisitorsApi(visitorIds: string[]): Promise<{
+  removedCount: number;
+  summary: SiteAnalyticsSummary;
+  state: AppStateResponse;
+}> {
+  const res = await authFetch('/api/admin/analytics/visitors/bulk-delete', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ visitorIds }),
   });
   return parseJson(res);
 }

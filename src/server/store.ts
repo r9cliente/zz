@@ -2763,6 +2763,12 @@ export function updateTenantPlatformConfig(
       ? { broadcastCampaigns: patch.broadcastCampaigns.slice(0, 100) }
       : {}),
     ...(patch.externalStock ? { externalStock: patch.externalStock } : {}),
+    ...(patch.customLeadFields
+      ? { customLeadFields: patch.customLeadFields.slice(0, 40) }
+      : {}),
+    ...(patch.leadCollectionRules
+      ? { leadCollectionRules: patch.leadCollectionRules }
+      : {}),
   };
 
   tenant.platformConfig = next;

@@ -49,6 +49,14 @@ import {
 } from '../shared/whatsappBotMode.js';
 import { buildExternalStockPromptBlock } from '../shared/externalStockApi.js';
 import {
+  applyCustomFieldUpdates,
+  buildCustomLeadFieldsPromptBlock,
+  extractCustomFieldUpdatesFromAiReply,
+  extractCustomFieldValuesHeuristic,
+  getCustomFieldsForLead,
+  getOverwriteAllowedKeys,
+} from '../shared/customLeadFields.js';
+import {
   evaluateNumberFilter,
   extractLinksFromText,
   normalizeExtendedWhatsAppMessage,
@@ -686,6 +694,25 @@ class WhatsAppManager {
 
     try {
       const bizStatus = getWhatsAppBusinessStatus();
+      const customFields = platformCfg.customLeadFields ?? [];
+      const leadCustomFields = getCustomFieldsForLead(customFields, lead.id);
+      const leadCollectionRules = platformCfg.leadCollectionRules;
+      const overwriteAllowedKeys = getOverwriteAllowedKeys(leadCustomFields);
+      const activeMascot =
+        platformCfg.agentTeam.find((a) => a.enabled && a.isEntryAgent) ??
+        platformCfg.agentTeam.find((a) => a.enabled);
+      const clientTextForExtract = [textContent.trim(), audioTranscript].filter(Boolean).join('\n');
+      if (leadCollectionRules?.enabled !== false && leadCustomFields.length > 0 && clientTextForExtract) {
+        const heuristicUpdates = extractCustomFieldValuesHeuristic(
+          clientTextForExtract,
+          leadCustomFields,
+          lead.customFields,
+        );
+        applyCustomFieldUpdates(lead, heuristicUpdates, {
+          onlyEmpty: true,
+          overwriteAllowedKeys,
+        });
+      }
       const { text: replyText } = await generateTenantAwareReply(activeKeys, lead, store.settings, {
         text: textContent.trim() || undefined,
         imageBuffer,
@@ -701,11 +728,19 @@ class WhatsAppManager {
         commanderInstructionsBlock: [
           buildCommanderInstructionsPromptBlock(botModeConfig),
           buildExternalStockPromptBlock(platformCfg.externalStock),
+          buildCustomLeadFieldsPromptBlock(leadCustomFields, lead, activeMascot?.id, leadCollectionRules),
         ]
           .filter(Boolean)
           .join('\n\n'),
       });
-      const cleanReply = sanitizeWhatsAppMarkdownLinks(replyText);
+      const extracted = extractCustomFieldUpdatesFromAiReply(replyText, leadCustomFields);
+      if (leadCollectionRules?.enabled !== false && Object.keys(extracted.updates).length > 0) {
+        applyCustomFieldUpdates(lead, extracted.updates, {
+          onlyEmpty: true,
+          overwriteAllowedKeys,
+        });
+      }
+      const cleanReply = sanitizeWhatsAppMarkdownLinks(extracted.cleanText);
       recordCatalogMentionsFromText(store.activeTenantId, cleanReply);
 
       if (shouldReplyWithAudio) {

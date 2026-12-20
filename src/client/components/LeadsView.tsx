@@ -13,6 +13,7 @@ import {
   Play,
   Search,
   SlidersHorizontal,
+  Sparkles,
   Square,
   Trash2,
   UserPlus,
@@ -45,6 +46,15 @@ import { computeFollowUpPresetIso } from '../../shared/inbox';
 import { CrmFunnelCharts } from './CrmFunnelCharts';
 import { LeadDetailDrawer } from './LeadDetailDrawer';
 import { TeamOpsMetricsPanel } from './TeamOpsMetricsPanel';
+import { CrmCustomFieldsManager } from './CrmCustomFieldsManager';
+import type { AgentTeamMember } from '../../shared/agentPlatform';
+import {
+  getLeadFieldCompletion,
+  type CustomLeadField,
+  type LeadCollectionGlobalRules,
+} from '../../shared/customLeadFields';
+import type { CustomLeadFieldWritePayload } from '../api';
+import { AnimatedCheckIcon, CompletionBurst, FieldCompletionBar } from './MotionFeedback';
 
 interface LeadsViewProps {
   activeNiche: NichePreset;
@@ -66,6 +76,7 @@ interface LeadsViewProps {
       creditAmount: number;
       termMonths: number;
       tags: string[];
+      customFields: Record<string, string>;
     }>,
   ) => Promise<void>;
   onCreateQuickInvoice: (payload: {
@@ -78,6 +89,23 @@ interface LeadsViewProps {
   onDeleteLead: (leadId: string) => Promise<void>;
   slaThresholds?: SlaThresholds;
   operatorName?: string;
+  customFields?: CustomLeadField[];
+  leadCollectionRules?: LeadCollectionGlobalRules;
+  tenantNicheId?: string;
+  tenantCompanyName?: string;
+  agents?: AgentTeamMember[];
+  onCreateCustomField?: (payload: CustomLeadFieldWritePayload) => Promise<void>;
+  onUpdateCustomField?: (
+    fieldId: string,
+    patch: Partial<CustomLeadFieldWritePayload>,
+  ) => Promise<void>;
+  onDeleteCustomField?: (fieldId: string) => Promise<void>;
+  onSaveLeadCollectionRules?: (rules: LeadCollectionGlobalRules) => Promise<void>;
+  onApplyCustomFieldPreset?: (payload: {
+    presetId: string;
+    mode: 'merge' | 'replace';
+    applyTone?: boolean;
+  }) => Promise<{ presetName: string; createdCount: number; totalCount: number }>;
   onBulkAction?: (payload: {
     leadIds: string[];
     action: BulkLeadAction;
@@ -88,7 +116,7 @@ interface LeadsViewProps {
   }) => Promise<{ updatedCount: number; deletedCount: number; skippedCount: number }>;
 }
 
-type CrmDisplayMode = 'kanban' | 'lista';
+type CrmDisplayMode = 'kanban' | 'lista' | 'campos';
 
 export function LeadsView({
   activeNiche,
@@ -103,6 +131,16 @@ export function LeadsView({
   onDeleteLead,
   slaThresholds,
   operatorName,
+  customFields = [],
+  leadCollectionRules,
+  tenantNicheId,
+  tenantCompanyName,
+  agents = [],
+  onCreateCustomField,
+  onUpdateCustomField,
+  onDeleteCustomField,
+  onSaveLeadCollectionRules,
+  onApplyCustomFieldPreset,
   onBulkAction,
 }: LeadsViewProps) {
   const [displayMode, setDisplayMode] = useState<CrmDisplayMode>('kanban');
@@ -125,12 +163,59 @@ export function LeadsView({
   const [dragOverStage, setDragOverStage] = useState<LeadStage | null>(null);
   const [recentlyMovedLeadId, setRecentlyMovedLeadId] = useState<string | null>(null);
   const movedTimerRef = useRef<number | null>(null);
+  const prevLeadCompletionRef = useRef<Map<string, number>>(new Map());
+  const [fieldCompletedLeadIds, setFieldCompletedLeadIds] = useState<Record<string, number>>({});
+  const fieldPulseTimersRef = useRef<Record<string, number>>({});
+
+  useEffect(() => {
+    const enabledCount = customFields.filter((f) => f.enabled).length;
+    if (enabledCount === 0) {
+      prevLeadCompletionRef.current = new Map();
+      return;
+    }
+    const prev = prevLeadCompletionRef.current;
+    const next = new Map<string, number>();
+    const newlyIncreased: string[] = [];
+
+    for (const lead of leads) {
+      const comp = getLeadFieldCompletion(customFields, lead);
+      next.set(lead.id, comp.filled);
+      const before = prev.get(lead.id);
+      if (before !== undefined && comp.filled > before) {
+        newlyIncreased.push(lead.id);
+      }
+    }
+    prevLeadCompletionRef.current = next;
+
+    if (newlyIncreased.length > 0) {
+      const nonce = Date.now();
+      setFieldCompletedLeadIds((curr) => {
+        const updated = { ...curr };
+        for (const id of newlyIncreased) updated[id] = nonce;
+        return updated;
+      });
+      for (const id of newlyIncreased) {
+        if (fieldPulseTimersRef.current[id]) {
+          window.clearTimeout(fieldPulseTimersRef.current[id]);
+        }
+        fieldPulseTimersRef.current[id] = window.setTimeout(() => {
+          setFieldCompletedLeadIds((curr) => {
+            if (curr[id] !== nonce) return curr;
+            const copy = { ...curr };
+            delete copy[id];
+            return copy;
+          });
+        }, 1400);
+      }
+    }
+  }, [leads, customFields]);
 
   useEffect(() => {
     return () => {
       if (movedTimerRef.current !== null) {
         window.clearTimeout(movedTimerRef.current);
       }
+      Object.values(fieldPulseTimersRef.current).forEach((t) => window.clearTimeout(t));
     };
   }, []);
 
@@ -387,7 +472,7 @@ export function LeadsView({
       {actionError && (
         <div
           role="alert"
-          className="bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 rounded-lg px-4 py-3 flex items-center justify-between gap-3 text-xs text-red-800 dark:text-red-200"
+          className="bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 rounded-lg px-4 py-3 flex items-center justify-between gap-3 text-xs text-red-800 dark:text-red-200 app-toast-enter"
         >
           <span>{actionError}</span>
           <button
@@ -400,8 +485,14 @@ export function LeadsView({
         </div>
       )}
       {actionFeedback && (
-        <div className="bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900 rounded-lg px-4 py-3 flex items-center justify-between gap-3 text-xs text-emerald-900 dark:text-emerald-200">
-          <span>{actionFeedback}</span>
+        <div
+          role="status"
+          className="bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900 rounded-lg px-4 py-3 flex items-center justify-between gap-3 text-xs text-emerald-900 dark:text-emerald-200 app-toast-enter"
+        >
+          <span className="inline-flex items-center gap-2">
+            <AnimatedCheckIcon size={15} withCircle />
+            {actionFeedback}
+          </span>
           <button
             type="button"
             onClick={() => setActionFeedback(null)}
@@ -503,6 +594,26 @@ export function LeadsView({
                   <List className="w-3.5 h-3.5" />
                   Lista
                 </button>
+                {onCreateCustomField && onUpdateCustomField && onDeleteCustomField && (
+                  <button
+                    type="button"
+                    aria-pressed={displayMode === 'campos'}
+                    onClick={() => setDisplayMode('campos')}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                      displayMode === 'campos'
+                        ? 'bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-400 shadow-xs'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                    }`}
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    Campos de Coleta
+                    {customFields.filter((f) => f.enabled).length > 0 && (
+                      <span className="font-mono text-[10px] opacity-80">
+                        ({customFields.filter((f) => f.enabled).length})
+                      </span>
+                    )}
+                  </button>
+                )}
               </div>
 
               <button
@@ -773,8 +884,28 @@ export function LeadsView({
           )}
         </div>
 
-        {/* KANBAN PIPELINE VIEW */}
-        {displayMode === 'kanban' ? (
+        {/* CUSTOM FIELDS / KANBAN / LIST VIEW */}
+        {displayMode === 'campos' &&
+        onCreateCustomField &&
+        onUpdateCustomField &&
+        onDeleteCustomField ? (
+          <div key="crm-mode-campos" className="app-panel-enter">
+            <CrmCustomFieldsManager
+              fields={customFields}
+              agents={agents}
+              leads={leads}
+              stageLabels={activeNiche.stageLabels}
+              globalRules={leadCollectionRules}
+              tenantNicheId={tenantNicheId ?? activeNiche.id}
+              tenantCompanyName={tenantCompanyName}
+              onCreateField={onCreateCustomField}
+              onUpdateField={onUpdateCustomField}
+              onDeleteField={onDeleteCustomField}
+              onSaveGlobalRules={onSaveLeadCollectionRules}
+              onApplyPreset={onApplyCustomFieldPreset}
+            />
+          </div>
+        ) : displayMode === 'kanban' ? (
           kanbanLeads.length === 0 ? (
             <div className="p-12 text-center space-y-3">
               <p className="text-sm font-medium text-slate-900">
@@ -924,6 +1055,59 @@ export function LeadsView({
                                     {isLeadLost(lead) ? 'Perdido' : lead.aiPaused ? 'Humano' : 'IA'}
                                   </span>
                                 </div>
+                                {(() => {
+                                  const comp = getLeadFieldCompletion(customFields, lead);
+                                  if (comp.total === 0) return null;
+                                  const pct = Math.round((comp.filled / comp.total) * 100);
+                                  const isAllDone = comp.filled === comp.total;
+                                  const justUpdated = fieldCompletedLeadIds[lead.id];
+                                  return (
+                                    <div
+                                      key={justUpdated ? `cf-${lead.id}-${justUpdated}` : `cf-${lead.id}`}
+                                      className={`space-y-1 rounded-md transition-colors ${
+                                        justUpdated
+                                          ? 'cf-field-saved-pulse bg-emerald-50/70 dark:bg-emerald-950/35 px-1.5 py-1 -mx-1.5'
+                                          : ''
+                                      }`}
+                                    >
+                                      <div className="flex items-center justify-between gap-2">
+                                        <span
+                                          className={`relative inline-flex items-center gap-1 text-[10px] font-mono tabular-nums ${
+                                            isAllDone
+                                              ? 'text-emerald-700 dark:text-emerald-400 font-semibold'
+                                              : comp.missingRequired > 0
+                                                ? 'text-amber-700 dark:text-amber-400'
+                                                : 'text-emerald-700 dark:text-emerald-400'
+                                          }`}
+                                        >
+                                          {isAllDone && (
+                                            <>
+                                              <CompletionBurst
+                                                active={Boolean(justUpdated)}
+                                                triggerKey={justUpdated}
+                                              />
+                                              <AnimatedCheckIcon
+                                                key={justUpdated ?? 'done'}
+                                                size={12}
+                                                strokeWidth={2.8}
+                                              />
+                                            </>
+                                          )}
+                                          Coleta IA: {comp.filled}/{comp.total}
+                                        </span>
+                                        <span className="text-[10px] font-mono tabular-nums text-slate-400 dark:text-slate-500">
+                                          {pct}%
+                                        </span>
+                                      </div>
+                                      <FieldCompletionBar
+                                        percent={pct}
+                                        complete={isAllDone}
+                                        heightClass="h-1"
+                                        shineKey={justUpdated ?? comp.filled}
+                                      />
+                                    </div>
+                                  );
+                                })()}
                                 {(sla.level === 'warning' || sla.level === 'critical' || lead.assignee) && (
                                   <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px]">
                                     {(sla.level === 'warning' || sla.level === 'critical') && (
@@ -1106,6 +1290,43 @@ export function LeadsView({
                           {lead.phone} · {lead.lastInteraction}
                           {lead.assignee ? ` · @${lead.assignee}` : ''}
                         </div>
+                        {(() => {
+                          const comp = getLeadFieldCompletion(customFields, lead);
+                          if (comp.total === 0) return null;
+                          const pct = Math.round((comp.filled / comp.total) * 100);
+                          const isAllDone = comp.filled === comp.total;
+                          const justUpdated = fieldCompletedLeadIds[lead.id];
+                          return (
+                            <div
+                              key={justUpdated ? `row-cf-${justUpdated}` : undefined}
+                              className={`mt-1 inline-flex items-center gap-2 rounded px-1 -mx-1 ${
+                                justUpdated ? 'cf-field-saved-pulse bg-emerald-50/70 dark:bg-emerald-950/35' : ''
+                              }`}
+                            >
+                              <FieldCompletionBar
+                                percent={pct}
+                                complete={isAllDone}
+                                className="w-14"
+                                heightClass="h-1"
+                                shineKey={justUpdated ?? comp.filled}
+                              />
+                              <span
+                                className={`inline-flex items-center gap-1 text-[10px] font-mono tabular-nums ${
+                                  isAllDone
+                                    ? 'text-emerald-700 dark:text-emerald-400 font-semibold'
+                                    : comp.missingRequired > 0
+                                      ? 'text-amber-700 dark:text-amber-400'
+                                      : 'text-slate-500 dark:text-slate-400'
+                                }`}
+                              >
+                                {isAllDone && (
+                                  <AnimatedCheckIcon key={justUpdated ?? 'done'} size={11} strokeWidth={2.8} />
+                                )}
+                                {comp.filled}/{comp.total} ({pct}%)
+                              </span>
+                            </div>
+                          );
+                        })()}
                       </button>
                     </td>
                     <td className="py-3.5 px-4 text-slate-700 dark:text-slate-300">
@@ -1218,9 +1439,14 @@ export function LeadsView({
       {selectedLead && (
         <LeadDetailDrawer
           lead={selectedLead}
+          allLeads={leads}
           activeNiche={activeNiche}
           leadInvoices={selectedLeadInvoices}
           slaThresholds={slaThresholds}
+          customFields={customFields}
+          agents={agents}
+          onCreateCustomField={onCreateCustomField}
+          onUpdateCustomField={onUpdateCustomField}
           onClose={() => setSelectedLeadId(null)}
           onUpdateLead={onUpdateLead}
           onSelectConversation={onSelectConversation}

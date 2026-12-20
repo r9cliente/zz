@@ -1287,7 +1287,7 @@ export function LandingPage({
           <div
             role="dialog"
             aria-label="Testar assistente de WhatsApp ao vivo"
-            className="w-[330px] sm:w-[360px] bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden flex flex-col"
+            className="w-[330px] sm:w-[360px] bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden flex flex-col origin-bottom-right app-modal-enter"
           >
             <div className="px-4 py-3 bg-[#075e54] dark:bg-emerald-950 text-white flex items-center justify-between gap-2 border-b border-emerald-900/30">
               <div className="flex items-center gap-2.5">
