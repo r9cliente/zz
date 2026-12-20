@@ -4,6 +4,9 @@ import './index.css';
 import { App } from './App';
 import { FirebaseAuthProvider } from './components/FirebaseAuthProvider';
 import { ThemeProvider } from './components/ThemeProvider';
+import { registerAppServiceWorker } from './hooks/usePWAInstall';
+
+registerAppServiceWorker();
 
 const rootElement = document.getElementById('root');
 if (!rootElement) {

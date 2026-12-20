@@ -30,6 +30,7 @@ import {
   ShieldAlert,
   ShieldCheck,
   ShoppingBag,
+  Smartphone,
   Sparkles,
   Webhook,
   X,
@@ -213,6 +214,8 @@ import { QrMatrix } from './components/QrMatrix';
 import { ThemeToggleButton } from './components/ThemeProvider';
 import { ProductionGlobalStatusBar } from './components/ProductionGlobalStatusBar';
 import { AppErrorBoundary } from './components/AppErrorBoundary';
+import { TenantAndroidApkModal } from './components/TenantAndroidApkModal';
+import { OfflineIndicator } from './components/PWAInstallPrompt';
 import { getSectionMotionPreset } from '../shared/theme';
 import type { PublicVerticalPath } from '../shared/ecommercePlaybook';
 
@@ -385,6 +388,15 @@ function getInitialRoute(): { surface: AppSurface; section: SectionKey } {
     return { surface: 'workspace', section: 'dev_portal' };
   }
   if (path.startsWith('/app') || params.get('autostart') === '1') {
+    const requestedSection = params.get('section')?.trim();
+    if (
+      requestedSection === 'conversas' ||
+      requestedSection === 'dashboard_ia' ||
+      requestedSection === 'crm' ||
+      requestedSection === 'followup'
+    ) {
+      return { surface: 'workspace', section: requestedSection };
+    }
     return { surface: 'workspace', section: 'dashboard_ia' };
   }
   return { surface: 'landing', section: 'dashboard_ia' };
@@ -532,6 +544,7 @@ export function App() {
   const [downloadingZip, setDownloadingZip] = useState(false);
   const [installerError, setInstallerError] = useState<string | null>(null);
   const [installerModalOpen, setInstallerModalOpen] = useState(false);
+  const [apkModalOpen, setApkModalOpen] = useState(false);
   const [installerModalMeta, setInstallerModalMeta] = useState<TenantInstallerExeMetadata | null>(null);
   const [loadingInstallerModalMeta, setLoadingInstallerModalMeta] = useState(false);
   const [installerStandaloneMode, setInstallerStandaloneMode] = useState(true);
@@ -723,6 +736,42 @@ export function App() {
     setInstallerError(null);
     await refreshInstallerModalMeta(tenant, installerStandaloneMode);
   };
+
+  // Sync dynamic PWA manifest & touch icon to active tenant for Android home-screen install
+  useEffect(() => {
+    const tenant = state?.activeTenant;
+    if (!tenant || typeof document === 'undefined') return;
+    const encodedId = encodeURIComponent(tenant.id);
+    const manifestHref = `/api/tenants/${encodedId}/apk/manifest.webmanifest`;
+    let manifestLink = document.querySelector<HTMLLinkElement>('link[rel="manifest"]');
+    if (!manifestLink) {
+      manifestLink = document.createElement('link');
+      manifestLink.rel = 'manifest';
+      document.head.appendChild(manifestLink);
+    }
+    manifestLink.href = manifestHref;
+
+    const touchIconHref = `/api/tenants/${encodedId}/apk/icon/180.png`;
+    let touchIcon = document.querySelector<HTMLLinkElement>('link[rel="apple-touch-icon"]');
+    if (touchIcon) {
+      touchIcon.href = touchIconHref;
+    }
+
+    const appTitle = document.querySelector<HTMLMetaElement>('meta[name="apple-mobile-web-app-title"]');
+    if (appTitle) {
+      appTitle.content = tenant.androidAppConfig?.shortName || tenant.companyName.slice(0, 12);
+    }
+
+    const themeMeta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+    if (themeMeta && tenant.androidAppConfig?.themeColor) {
+      themeMeta.content = tenant.androidAppConfig.themeColor;
+    }
+  }, [
+    state?.activeTenant?.id,
+    state?.activeTenant?.companyName,
+    state?.activeTenant?.androidAppConfig?.shortName,
+    state?.activeTenant?.androidAppConfig?.themeColor,
+  ]);
 
   useEffect(() => {
     const eventSource = new EventSource('/api/events');
@@ -1289,16 +1338,28 @@ export function App() {
             <>
               <ThemeToggleButton variant="icon" testId="sidebar-theme-toggle" />
               {state?.activeTenant && (
-                <button
-                  type="button"
-                  data-testid="sidebar-open-installer-btn"
-                  onClick={() => void handleOpenInstallerModal(state.activeTenant)}
-                  title="Instalador (.exe Ofuscado)"
-                  aria-label="Instalador (.exe Ofuscado)"
-                  className="inline-flex h-9 w-9 items-center justify-center text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-all duration-200 hover:-translate-y-0.5 hover:shadow-sm cursor-pointer"
-                >
-                  <Download className="w-4 h-4 shrink-0" />
-                </button>
+                <>
+                  <button
+                    type="button"
+                    data-testid="sidebar-open-installer-btn"
+                    onClick={() => void handleOpenInstallerModal(state.activeTenant)}
+                    title="Instalador (.exe Ofuscado)"
+                    aria-label="Instalador (.exe Ofuscado)"
+                    className="inline-flex h-9 w-9 items-center justify-center text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-all duration-200 hover:-translate-y-0.5 hover:shadow-sm cursor-pointer"
+                  >
+                    <Download className="w-4 h-4 shrink-0" />
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="sidebar-open-apk-btn"
+                    onClick={() => setApkModalOpen(true)}
+                    title="App Android (.apk)"
+                    aria-label="App Android (.apk)"
+                    className="inline-flex h-9 w-9 items-center justify-center text-emerald-800 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 rounded-lg transition-all duration-200 hover:-translate-y-0.5 cursor-pointer"
+                  >
+                    <Smartphone className="w-4 h-4 shrink-0" />
+                  </button>
+                </>
               )}
               {user ? (
                 <button
@@ -1375,6 +1436,15 @@ export function App() {
                   >
                     <Download className="w-3.5 h-3.5 shrink-0" />
                     Instalador (.exe Ofuscado)
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="sidebar-open-apk-btn"
+                    onClick={() => setApkModalOpen(true)}
+                    className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-emerald-800 dark:text-emerald-200 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 rounded-lg transition-colors cursor-pointer"
+                  >
+                    <Smartphone className="w-3.5 h-3.5 shrink-0" />
+                    App Android (.apk)
                   </button>
                 </div>
               )}
@@ -3162,6 +3232,15 @@ export function App() {
           </div>
         </div>
       )}
+
+      {apkModalOpen && state?.activeTenant && (
+        <TenantAndroidApkModal
+          tenant={state.activeTenant}
+          onClose={() => setApkModalOpen(false)}
+        />
+      )}
+
+      <OfflineIndicator />
     </div>
   );
 }

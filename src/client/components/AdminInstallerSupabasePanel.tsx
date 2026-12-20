@@ -11,6 +11,7 @@ import {
   RefreshCw,
   Save,
   ShieldCheck,
+  Smartphone,
   Terminal,
 } from 'lucide-react';
 import { PLAN_SPECS, resolveTenantInstallSerial, type TenantRecord } from '../../shared/tenants';
@@ -23,6 +24,7 @@ import {
 } from '../../shared/tenantInstaller';
 import { MascotDuo } from './BrandMascots';
 import { safeCopyToClipboard } from '../utils/clipboard';
+import { TenantAndroidApkModal } from './TenantAndroidApkModal';
 
 interface AdminInstallerSupabasePanelProps {
   tenants: TenantRecord[];
@@ -69,6 +71,7 @@ export function AdminInstallerSupabasePanel({
   const [previewTab, setPreviewTab] = useState<'env' | 'windows' | 'unix'>('env');
   const [downloadingExe, setDownloadingExe] = useState(false);
   const [downloadingZip, setDownloadingZip] = useState(false);
+  const [apkModalOpen, setApkModalOpen] = useState(false);
   const [exeMeta, setExeMeta] = useState<TenantInstallerExeMetadata | null>(null);
   const [loadingMeta, setLoadingMeta] = useState(false);
 
@@ -758,6 +761,44 @@ export function AdminInstallerSupabasePanel({
           </div>
         )}
       </section>
+
+      {/* 3. Per-Tenant Android App / APK Kit for Collaborators */}
+      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 rounded-lg p-5 flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-start gap-3 min-w-0">
+          <div className="w-10 h-10 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 flex items-center justify-center shrink-0">
+            <Smartphone className="w-5 h-5 text-emerald-700 dark:text-emerald-400" />
+          </div>
+          <div className="min-w-0">
+            <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+              App Android dos Colaboradores (.apk / PWA)
+            </h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              Personalize ícone, cores, nome, pacote Android e baixe o Kit APK (.zip) com workflow de compilação na nuvem para o tenant{' '}
+              <strong className="text-slate-700 dark:text-slate-200">
+                {selectedTenant ? selectedTenant.companyName : 'selecionado'}
+              </strong>
+              .
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          data-testid="admin-open-apk-modal-btn"
+          disabled={!selectedTenant}
+          onClick={() => setApkModalOpen(true)}
+          className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-md disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
+        >
+          <Smartphone className="w-4 h-4" />
+          Configurar App Android (.apk)
+        </button>
+      </section>
+
+      {apkModalOpen && selectedTenant && (
+        <TenantAndroidApkModal
+          tenant={selectedTenant}
+          onClose={() => setApkModalOpen(false)}
+        />
+      )}
     </div>
   );
 }

@@ -482,6 +482,16 @@ import {
 import { attachAuthMiddleware, requireSuperAdmin } from './server/auth.js';
 import { buildZipBuffer } from './server/zipBuilder.js';
 import {
+  ALLOWED_APK_ICON_SIZES,
+  buildAssetLinksEntries,
+  buildTenantAndroidAppMetadata,
+  buildTenantWebManifest,
+  resolveDefaultTenantApkConfig,
+  sanitizeApkSlug,
+  validateTenantApkConfigPatch,
+} from './shared/tenantApk.js';
+import { buildTenantApkKitZip, renderTenantAppIconPng } from './server/tenantApkBundle.js';
+import {
   dispatchCustomWebhookEvent,
   dispatchWebhookToEndpoint,
   emitTenantWebhookEvent,
@@ -4500,6 +4510,229 @@ export async function createApp() {
     res.setHeader('Content-Type', 'text/sql; charset=utf-8');
     res.setHeader('Content-Disposition', 'attachment; filename="zapsaaspro-supabase-schema.sql"');
     res.send(readSupabaseSchemaSql());
+  });
+
+  // --- Per-Tenant Android App (PWA / TWA / APK Build Kit) Routes ---
+  const findTenantByIdOrSlug = (value: string) => {
+    const clean = value.trim();
+    return (
+      store.tenants.find((t) => t.id === clean) ||
+      store.tenants.find((t) => sanitizeApkSlug(t.slug) === sanitizeApkSlug(clean)) ||
+      null
+    );
+  };
+
+  app.get('/.well-known/assetlinks.json', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'assetlinks', 120, 60_000)) {
+      res.status(429).json({ error: 'Muitas requisições. Aguarde alguns segundos.' });
+      return;
+    }
+    const baseUrl = resolvePublicBaseUrl(req);
+    const entries = buildAssetLinksEntries(store.tenants, baseUrl);
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    res.json(entries);
+  });
+
+  app.get('/manifest.webmanifest', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'pwa_manifest', 120, 60_000)) {
+      res.status(429).json({ error: 'Muitas requisições. Aguarde alguns segundos.' });
+      return;
+    }
+    const tenantQuery = typeof req.query.tenant === 'string' ? req.query.tenant.trim() : '';
+    const tenant = (tenantQuery ? findTenantByIdOrSlug(tenantQuery) : null) || getActiveTenant();
+    const baseUrl = resolvePublicBaseUrl(req);
+    res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(buildTenantWebManifest(tenant, baseUrl));
+  });
+
+  app.get('/api/pwa/icon/:sizeFile', async (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'pwa_icon', 180, 60_000)) {
+      res.status(429).json({ error: 'Muitas requisições.' });
+      return;
+    }
+    const sizeFile = Array.isArray(req.params.sizeFile) ? req.params.sizeFile[0] : req.params.sizeFile;
+    const sizeMatch = /^(\d+)\.png$/.exec(sizeFile || '');
+    const size = sizeMatch ? Number(sizeMatch[1]) : 0;
+    if (!ALLOWED_APK_ICON_SIZES.includes(size as (typeof ALLOWED_APK_ICON_SIZES)[number])) {
+      res.status(400).json({ error: 'Tamanho de ícone inválido. Use 180, 192 ou 512.' });
+      return;
+    }
+    const tenant = getActiveTenant();
+    const cfg = resolveDefaultTenantApkConfig(tenant, resolvePublicBaseUrl(req));
+    const png = await renderTenantAppIconPng({
+      companyName: tenant.companyName,
+      themeColor: cfg.themeColor,
+      backgroundColor: cfg.backgroundColor,
+      size,
+      maskable: req.query.maskable === '1',
+    });
+    res.setHeader('Content-Type', 'image/png');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    res.send(png);
+  });
+
+  app.get('/api/tenants/:id/apk/icon/:sizeFile', async (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'tenant_apk_icon', 180, 60_000)) {
+      res.status(429).json({ error: 'Muitas requisições.' });
+      return;
+    }
+    const tenantId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    const sizeFile = Array.isArray(req.params.sizeFile) ? req.params.sizeFile[0] : req.params.sizeFile;
+    const sizeMatch = /^(\d+)\.png$/.exec(sizeFile || '');
+    const size = sizeMatch ? Number(sizeMatch[1]) : 0;
+    if (!ALLOWED_APK_ICON_SIZES.includes(size as (typeof ALLOWED_APK_ICON_SIZES)[number])) {
+      res.status(400).json({ error: 'Tamanho de ícone inválido. Use 180, 192 ou 512.' });
+      return;
+    }
+    const tenant = findTenantByIdOrSlug(tenantId);
+    if (!tenant) {
+      res.status(404).json({ error: 'Tenant não encontrado.' });
+      return;
+    }
+    const cfg = resolveDefaultTenantApkConfig(tenant, resolvePublicBaseUrl(req));
+    const png = await renderTenantAppIconPng({
+      companyName: tenant.companyName,
+      themeColor: cfg.themeColor,
+      backgroundColor: cfg.backgroundColor,
+      size,
+      maskable: req.query.maskable === '1',
+    });
+    res.setHeader('Content-Type', 'image/png');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    res.send(png);
+  });
+
+  app.get('/api/tenants/:id/apk/manifest.webmanifest', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'tenant_apk_manifest', 120, 60_000)) {
+      res.status(429).json({ error: 'Muitas requisições.' });
+      return;
+    }
+    const tenantId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    const tenant = findTenantByIdOrSlug(tenantId);
+    if (!tenant) {
+      res.status(404).json({ error: 'Tenant não encontrado.' });
+      return;
+    }
+    const baseUrl = resolvePublicBaseUrl(req);
+    res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(buildTenantWebManifest(tenant, baseUrl));
+  });
+
+  app.get('/api/tenants/:id/apk/config', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'tenant_apk_config_get', 60, 60_000)) {
+      res.status(429).json({ error: 'Muitas requisições.' });
+      return;
+    }
+    const tenantId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    const activeTenant = getActiveTenant();
+    const isAdmin = Boolean(req.authUser?.isSuperAdmin);
+    if (!canCallerAccessTenant({ isSuperAdmin: isAdmin, activeTenantId: activeTenant.id, targetTenantId: tenantId })) {
+      res.status(403).json({
+        error: 'Você só pode consultar a configuração Android do seu próprio tenant.',
+      });
+      return;
+    }
+    const tenant = store.tenants.find((t) => t.id === tenantId);
+    if (!tenant) {
+      res.status(404).json({ error: 'Tenant não encontrado.' });
+      return;
+    }
+    const metadata = buildTenantAndroidAppMetadata(tenant, resolvePublicBaseUrl(req));
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ metadata });
+  });
+
+  app.put('/api/tenants/:id/apk/config', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'tenant_apk_config_put', 30, 60_000)) {
+      res.status(429).json({ error: 'Limite de alterações atingido. Aguarde um minuto.' });
+      return;
+    }
+    const tenantId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    const activeTenant = getActiveTenant();
+    const isAdmin = Boolean(req.authUser?.isSuperAdmin);
+    if (!canCallerAccessTenant({ isSuperAdmin: isAdmin, activeTenantId: activeTenant.id, targetTenantId: tenantId })) {
+      res.status(403).json({
+        error: 'Você só pode editar a configuração Android do seu próprio tenant.',
+      });
+      return;
+    }
+    const tenant = store.tenants.find((t) => t.id === tenantId);
+    if (!tenant) {
+      res.status(404).json({ error: 'Tenant não encontrado.' });
+      return;
+    }
+    const baseUrl = resolvePublicBaseUrl(req);
+    const currentConfig = resolveDefaultTenantApkConfig(tenant, baseUrl);
+    const parsed = validateTenantApkConfigPatch(req.body, currentConfig);
+    if (!parsed.ok) {
+      res.status(400).json({ error: parsed.error });
+      return;
+    }
+    tenant.androidAppConfig = parsed.config;
+    persistTenantsState();
+    notifyStoreChanged();
+    const metadata = buildTenantAndroidAppMetadata(tenant, baseUrl);
+    res.json({ ok: true, metadata });
+  });
+
+  app.get('/api/tenants/:id/apk/assetlinks.json', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'tenant_apk_assetlinks', 60, 60_000)) {
+      res.status(429).json({ error: 'Muitas requisições.' });
+      return;
+    }
+    const tenantId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    const activeTenant = getActiveTenant();
+    const isAdmin = Boolean(req.authUser?.isSuperAdmin);
+    if (!canCallerAccessTenant({ isSuperAdmin: isAdmin, activeTenantId: activeTenant.id, targetTenantId: tenantId })) {
+      res.status(403).json({
+        error: 'Você só pode baixar o assetlinks.json do seu próprio tenant.',
+      });
+      return;
+    }
+    const tenant = store.tenants.find((t) => t.id === tenantId);
+    if (!tenant) {
+      res.status(404).json({ error: 'Tenant não encontrado.' });
+      return;
+    }
+    const entries = buildAssetLinksEntries([tenant], resolvePublicBaseUrl(req));
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="assetlinks-${sanitizeApkSlug(tenant.slug)}.json"`);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.send(JSON.stringify(entries, null, 2));
+  });
+
+  app.get('/api/tenants/:id/android-apk-kit.zip', async (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'tenant_apk_zip', 20, 60_000)) {
+      res.status(429).json({ error: 'Limite de downloads atingido. Aguarde um minuto.' });
+      return;
+    }
+    const tenantId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    const activeTenant = getActiveTenant();
+    const isAdmin = Boolean(req.authUser?.isSuperAdmin);
+    if (!canCallerAccessTenant({ isSuperAdmin: isAdmin, activeTenantId: activeTenant.id, targetTenantId: tenantId })) {
+      res.status(403).json({
+        error: 'Você só pode baixar o kit APK Android do seu próprio tenant.',
+      });
+      return;
+    }
+    const tenant = store.tenants.find((t) => t.id === tenantId);
+    if (!tenant) {
+      res.status(404).json({ error: 'Tenant não encontrado.' });
+      return;
+    }
+    const built = await buildTenantApkKitZip(tenant, resolvePublicBaseUrl(req));
+    res.setHeader('Content-Type', 'application/zip');
+    res.setHeader('Content-Disposition', `attachment; filename="${built.filename}"`);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Apk-Package-Id', built.config.packageId);
+    res.setHeader('X-Apk-Version', built.config.versionName);
+    res.send(built.zipBuffer);
   });
 
   // --- Super Admin Recurring Revenue (MRR), Gateways, Partners, Commissions & Supabase Routes ---

@@ -6,6 +6,7 @@ import type { PixWebhookConfig, PixWebhookLogRecord } from './pixWebhook.js';
 import type { TenantKnowledgeBase } from './tenantKnowledge.js';
 import type { TenantPlatformConfig } from './agentPlatform.js';
 import type { WhatsAppBotModeConfig } from './whatsappBotMode.js';
+import type { TenantAndroidAppConfig } from './tenantApk.js';
 
 export type PlanId = 'trial' | 'starter' | 'pro' | 'enterprise';
 export type LicenseStatus = 'ativa' | 'trial' | 'carencia' | 'suspensa' | 'expirada';
@@ -142,6 +143,7 @@ export interface TenantRecord {
   knowledgeBase?: TenantKnowledgeBase;
   platformConfig?: TenantPlatformConfig;
   whatsappBotMode?: WhatsAppBotModeConfig;
+  androidAppConfig?: TenantAndroidAppConfig;
 }
 
 export type TelemetryEventType =

@@ -3475,6 +3475,87 @@ export async function executeSafeGetEndpointApi(
   return { status: res.status, ok: res.ok, latencyMs, body };
 }
 
+export async function fetchTenantApkMetadataApi(
+  tenantId: string,
+): Promise<import('../shared/tenantApk').TenantAndroidAppMetadata> {
+  const res = await authFetch(`/api/tenants/${encodeURIComponent(tenantId)}/apk/config`);
+  const data = (await parseJson(res)) as {
+    metadata: import('../shared/tenantApk').TenantAndroidAppMetadata;
+  };
+  return data.metadata;
+}
+
+export async function saveTenantApkConfigApi(
+  tenantId: string,
+  patch: Partial<import('../shared/tenantApk').TenantAndroidAppConfig>,
+): Promise<import('../shared/tenantApk').TenantAndroidAppMetadata> {
+  const res = await authFetch(`/api/tenants/${encodeURIComponent(tenantId)}/apk/config`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(patch),
+  });
+  const data = (await parseJson(res)) as {
+    ok: boolean;
+    metadata: import('../shared/tenantApk').TenantAndroidAppMetadata;
+  };
+  return data.metadata;
+}
+
+export async function downloadTenantApkKitZip(
+  tenantId: string,
+  fallbackFilename: string,
+): Promise<{ filename: string; packageId: string; version: string }> {
+  const res = await authFetch(`/api/tenants/${encodeURIComponent(tenantId)}/android-apk-kit.zip`);
+  if (!res.ok) {
+    let errMsg = `Erro ao gerar kit APK Android (HTTP ${res.status})`;
+    try {
+      const data = (await res.json()) as { error?: string };
+      if (data.error) errMsg = data.error;
+    } catch {
+      // ignore non-json
+    }
+    throw new Error(errMsg);
+  }
+  const packageId = res.headers.get('X-Apk-Package-Id') ?? '';
+  const version = res.headers.get('X-Apk-Version') ?? '';
+  const blob = await res.blob();
+  const objectUrl = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = objectUrl;
+  anchor.download = fallbackFilename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+  return { filename: fallbackFilename, packageId, version };
+}
+
+export async function downloadTenantAssetLinksApi(
+  tenantId: string,
+  slug: string,
+): Promise<void> {
+  const res = await authFetch(`/api/tenants/${encodeURIComponent(tenantId)}/apk/assetlinks.json`);
+  if (!res.ok) {
+    let errMsg = `Erro ao baixar assetlinks.json (HTTP ${res.status})`;
+    try {
+      const data = (await res.json()) as { error?: string };
+      if (data.error) errMsg = data.error;
+    } catch {
+      // ignore non-json
+    }
+    throw new Error(errMsg);
+  }
+  const blob = await res.blob();
+  const objectUrl = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = objectUrl;
+  anchor.download = `assetlinks-${slug}.json`;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+}
+
 
 
 
