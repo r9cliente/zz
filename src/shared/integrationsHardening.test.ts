@@ -4,16 +4,27 @@ import {
   BULK_INTEGRATION_ACTIONS,
   MAX_BULK_INTEGRATION_IDS,
   MAX_BULK_WEBHOOK_RETRIES,
+  computeApiKeyOpsMetrics,
+  computeDriveFilesSummary,
+  computeExternalStockSummary,
+  computeWebhookOpsMetrics,
   escapeIntegrationCsvCell,
   exportAiKeysToCsv,
+  exportBackordersToCsv,
+  exportDriveFilesToCsv,
   exportExternalToolsToCsv,
+  exportScannedStockToCsv,
   exportWebhookDeliveriesToCsv,
   exportWebhooksToCsv,
   exportWhatsAppSessionsToCsv,
+  filterBackorderRequests,
+  filterDriveFiles,
   filterExternalTools,
+  filterScannedStockItems,
   filterTenantAiKeys,
   filterTenantWebhooks,
   filterWhatsAppSessions,
+  validateBulkBackorderAction,
   validateBulkIntegrationIds,
   validateBulkWebhookRetryIds,
 } from './integrationsHardening.js';
@@ -21,6 +32,11 @@ import type { TenantAiKeyPublic } from './aiProviders.js';
 import type { TenantWebhookPublic, WebhookDeliveryRecord } from './webhooks.js';
 import type { ExternalToolIntegration } from './agentPlatform.js';
 import type { WhatsAppSession } from './consortium.js';
+import type {
+  BackorderApprovalRequest,
+  ExternalStockItemSnapshot,
+} from './externalStockApi.js';
+import type { DriveFileSummary } from './googleWorkspace.js';
 
 test('validateBulkIntegrationIds validates, deduplicates, strips control chars, and enforces caps', () => {
   assert.equal(validateBulkIntegrationIds({ ids: [], action: 'delete' }, BULK_INTEGRATION_ACTIONS).ok, false);
@@ -88,6 +104,19 @@ test('filters work accurately across keys, webhooks, external tools, and WhatsAp
   assert.equal(filterTenantAiKeys(keys, { search: '', status: 'pausadas' }).length, 1);
   assert.equal(filterTenantAiKeys(keys, { search: 'voz', status: 'todos' }).length, 1);
   assert.equal(filterTenantAiKeys(keys, { search: '', status: 'todos', provider: 'openai' }).length, 1);
+  assert.equal(filterTenantAiKeys(keys, { search: '', status: 'todos', role: 'audio_voz' }).length, 1);
+  assert.equal(filterTenantAiKeys(keys, { search: '', status: 'todos', role: 'fallback' }).length, 0);
+
+  const keyMetrics = computeApiKeyOpsMetrics([
+    { ...keys[0], lastTestOk: true },
+    { ...keys[1], lastTestOk: false },
+  ]);
+  assert.equal(keyMetrics.totalKeys, 2);
+  assert.equal(keyMetrics.activeKeys, 1);
+  assert.equal(keyMetrics.pausedKeys, 1);
+  assert.equal(keyMetrics.uniqueProviders, 2);
+  assert.equal(keyMetrics.testedOkCount, 1);
+  assert.equal(keyMetrics.testedErrorCount, 1);
 
   const webhooks: TenantWebhookPublic[] = [
     {
@@ -121,6 +150,52 @@ test('filters work accurately across keys, webhooks, external tools, and WhatsAp
   ];
   assert.equal(filterTenantWebhooks(webhooks, { search: '', status: 'ativos' }).length, 1);
   assert.equal(filterTenantWebhooks(webhooks, { search: 'invoice.paid', status: 'pausados' }).length, 1);
+  assert.equal(filterTenantWebhooks(webhooks, { search: '', status: 'todos', system: 'rd_station' }).length, 1);
+  assert.equal(filterTenantWebhooks(webhooks, { search: '', status: 'todos', system: 'bling_erp' }).length, 1);
+  assert.equal(filterTenantWebhooks(webhooks, { search: '', status: 'todos', system: 'hubspot' }).length, 0);
+
+  const whMetrics = computeWebhookOpsMetrics(webhooks, [
+    {
+      id: 'd1',
+      webhookId: 'w1',
+      webhookName: 'RD Station CRM',
+      tenantId: 't1',
+      event: 'lead.created',
+      targetUrl: 'https://hooks.example.com/rd',
+      status: 'delivered',
+      httpStatus: 200,
+      latencyMs: 120,
+      triggeredBy: 'event',
+      occurredAt: '2026-01-01T10:00:00Z',
+      responsePreview: 'ok',
+      payloadPreview: '{}',
+    },
+    {
+      id: 'd2',
+      webhookId: 'w2',
+      webhookName: 'ERP Bling',
+      tenantId: 't1',
+      event: 'invoice.paid',
+      targetUrl: 'https://hooks.example.com/bling',
+      status: 'failed',
+      httpStatus: 500,
+      latencyMs: 280,
+      triggeredBy: 'event',
+      occurredAt: '2026-01-01T10:05:00Z',
+      responsePreview: 'err',
+      payloadPreview: '{}',
+    },
+  ]);
+  assert.equal(whMetrics.totalEndpoints, 2);
+  assert.equal(whMetrics.activeEndpoints, 1);
+  assert.equal(whMetrics.pausedEndpoints, 1);
+  assert.equal(whMetrics.totalDeliveries, 2);
+  assert.equal(whMetrics.deliveredCount, 1);
+  assert.equal(whMetrics.failedCount, 1);
+  assert.equal(whMetrics.deliveryRatePercent, 50);
+  assert.equal(whMetrics.avgLatencyMs, 200);
+  assert.equal(computeWebhookOpsMetrics([], []).deliveryRatePercent, 100);
+  assert.equal(computeWebhookOpsMetrics([], []).avgLatencyMs, 0);
 
   const tools: ExternalToolIntegration[] = [
     {
@@ -261,4 +336,178 @@ test('CSV exports neutralize formula injection and never leak raw secrets', () =
   ]);
   assert.ok(sessionsCsv.includes("'@Linha1"));
   assert.ok(!sessionsCsv.includes('PRIVATE_QR_DATA'));
+});
+
+test('validateBulkBackorderAction enforces allowed actions, sanitizes notes, and deduplicates IDs', () => {
+  assert.equal(validateBulkBackorderAction({ ids: [], action: 'delete' }).ok, false);
+  assert.equal(validateBulkBackorderAction({ ids: ['bo-1'], action: 'unknown' }).ok, false);
+
+  const ok = validateBulkBackorderAction({
+    ids: ['bo-1', 'bo-1', ' bo-2\u0007 '],
+    action: 'approve_manager',
+    managerNote: '  Aprovado\u0000 pela diretoria  ',
+  });
+  assert.equal(ok.ok, true);
+  if (ok.ok) {
+    assert.deepEqual(ok.value.ids, ['bo-1', 'bo-2']);
+    assert.equal(ok.value.action, 'approve_manager');
+    assert.equal(ok.value.managerNote, 'Aprovado pela diretoria');
+  }
+});
+
+test('external stock summary, filters, and CSV exports handle edge cases safely', () => {
+  const scanned: ExternalStockItemSnapshot[] = [
+    {
+      sku: 'SKU-1',
+      name: 'Inversor 5kW',
+      category: 'Energia',
+      priceBRL: 4500,
+      availableQty: 0,
+      warehouse: 'CD SP',
+    },
+    {
+      sku: 'SKU-2',
+      name: 'Inversor 5.5kW',
+      category: 'Energia',
+      priceBRL: 4900,
+      availableQty: 2,
+      warehouse: 'CD RJ',
+    },
+    {
+      sku: 'SKU-3',
+      name: '=Painel Solar 550W',
+      category: 'Energia',
+      priceBRL: 890,
+      availableQty: 14,
+      warehouse: 'CD SP',
+    },
+  ];
+
+  const backorders: BackorderApprovalRequest[] = [
+    {
+      id: 'bo-1',
+      sku: 'SKU-1',
+      productName: '=Inversor 5kW',
+      customerName: 'Ana Silva',
+      customerPhone: '5511999990001',
+      quantity: 2,
+      estimatedUnitPriceBRL: 4500,
+      supplierQuoteBRL: 4200,
+      supplierName: 'SolTech',
+      supplierEtaDays: 5,
+      requiresManagerApproval: true,
+      supplierApproved: false,
+      managerApproved: false,
+      status: 'aguardando_fornecedor',
+      whatsappReplyPreview: 'Em cotação',
+      createdAt: '2026-01-01T10:00:00Z',
+      updatedAt: '2026-01-01T10:00:00Z',
+    },
+    {
+      id: 'bo-2',
+      sku: 'SKU-2',
+      productName: 'Poltrona Bouclé',
+      customerName: 'Bruno Dias',
+      customerPhone: '5511988880002',
+      quantity: 1,
+      estimatedUnitPriceBRL: 1200,
+      supplierName: 'MoveisSul',
+      supplierEtaDays: 7,
+      requiresManagerApproval: false,
+      supplierApproved: true,
+      managerApproved: false,
+      status: 'aguardando_gerente',
+      whatsappReplyPreview: 'Aguardando gerente',
+      createdAt: '2026-01-02T10:00:00Z',
+      updatedAt: '2026-01-02T10:00:00Z',
+    },
+    {
+      id: 'bo-3',
+      sku: 'SKU-3',
+      productName: 'Painel Solar',
+      customerName: 'Carla',
+      customerPhone: '5511977770003',
+      quantity: 1,
+      estimatedUnitPriceBRL: 890,
+      supplierName: 'SolTech',
+      supplierEtaDays: 3,
+      requiresManagerApproval: false,
+      supplierApproved: true,
+      managerApproved: true,
+      status: 'aprovado',
+      whatsappReplyPreview: 'Aprovado',
+      createdAt: '2026-01-03T10:00:00Z',
+      updatedAt: '2026-01-03T10:00:00Z',
+    },
+  ];
+
+  const summary = computeExternalStockSummary({
+    storefrontScannedItems: scanned,
+    backorderRequests: backorders,
+  });
+  assert.equal(summary.scannedCount, 3);
+  assert.equal(summary.outOfStockCount, 1);
+  assert.equal(summary.lowStockCount, 1);
+  assert.equal(summary.inStockCount, 1);
+  assert.equal(summary.pendingBackorders, 2);
+  assert.equal(summary.approvedBackorders, 1);
+  assert.equal(summary.pendingValueBRL, 9600);
+
+  assert.equal(filterScannedStockItems(scanned, { search: '', stockStatus: 'zerado' }).length, 1);
+  assert.equal(filterScannedStockItems(scanned, { search: '', stockStatus: 'baixo' }).length, 1);
+  assert.equal(filterScannedStockItems(scanned, { search: 'rj', stockStatus: 'em_estoque' }).length, 1);
+
+  assert.equal(filterBackorderRequests(backorders, { search: '', status: 'pendentes' }).length, 2);
+  assert.equal(filterBackorderRequests(backorders, { search: 'bouclé', status: 'todos' }).length, 1);
+  assert.equal(filterBackorderRequests(backorders, { search: '', status: 'aprovado' }).length, 1);
+
+  const scannedCsv = exportScannedStockToCsv(scanned);
+  assert.ok(scannedCsv.startsWith('\uFEFF'));
+  assert.ok(scannedCsv.includes("'=Painel Solar 550W"));
+
+  const backorderCsv = exportBackordersToCsv(backorders);
+  assert.ok(backorderCsv.startsWith('\uFEFF'));
+  assert.ok(backorderCsv.includes("'=Inversor 5kW"));
+  assert.ok(!backorderCsv.includes('5511999990001'));
+});
+
+test('Google Drive summary, filters, and CSV export work cleanly', () => {
+  const files: DriveFileSummary[] = [
+    {
+      id: 'f1',
+      name: 'ZapSaaSPro — Pasta',
+      mimeType: 'application/vnd.google-apps.folder',
+      modifiedTime: '2026-01-01T10:00:00Z',
+      webViewLink: 'https://drive.google.com/folder/f1',
+    },
+    {
+      id: 'f2',
+      name: '@Leads Comercial',
+      mimeType: 'application/vnd.google-apps.spreadsheet',
+      modifiedTime: '2026-01-02T10:00:00Z',
+      webViewLink: 'https://docs.google.com/spreadsheets/d/f2',
+    },
+    {
+      id: 'f3',
+      name: 'ZapSaaSPro-Automacao.gs',
+      mimeType: 'text/plain',
+      modifiedTime: '2026-01-03T10:00:00Z',
+    },
+  ];
+
+  const summary = computeDriveFilesSummary(files);
+  assert.equal(summary.total, 3);
+  assert.equal(summary.folders, 1);
+  assert.equal(summary.spreadsheets, 1);
+  assert.equal(summary.scripts, 1);
+  assert.equal(summary.others, 0);
+
+  assert.equal(filterDriveFiles(files, { search: '', type: 'pastas' }).length, 1);
+  assert.equal(filterDriveFiles(files, { search: 'leads', type: 'planilhas' }).length, 1);
+  assert.equal(filterDriveFiles(files, { search: '', type: 'scripts' }).length, 1);
+
+  const csv = exportDriveFilesToCsv(files);
+  assert.ok(csv.startsWith('\uFEFF'));
+  assert.ok(csv.includes("'@Leads Comercial"));
+  assert.ok(csv.includes('Apps Script'));
 });

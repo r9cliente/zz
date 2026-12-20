@@ -80,6 +80,10 @@ test('resolveRouteSeoMeta mantém títulos e descrições dentro da faixa recome
     '/contadores',
     '/imobiliarias',
     '/estetica',
+    '/consorcio',
+    '/nail-design',
+    '/barbeiro',
+    '/lash',
     '/ecommerce',
   ];
 

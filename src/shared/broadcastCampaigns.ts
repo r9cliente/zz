@@ -1,5 +1,25 @@
 import { formatBRL, type Lead, type LeadStage } from './consortium.js';
 import type { NichePreset } from './niches.js';
+import { escapeCsvCell } from './adminTools.js';
+
+export const KNOWN_CAMPAIGN_TEMPLATE_TOKENS = [
+  'nome',
+  'cliente',
+  'primeiro_nome',
+  'empresa',
+  'estagio',
+  'etapa',
+  'categoria',
+  'servico',
+  'valor',
+  'prazo',
+] as const;
+
+export type BroadcastCampaignSortKey =
+  | 'scheduled_asc'
+  | 'created_desc'
+  | 'targeted_desc'
+  | 'sent_desc';
 
 export type BroadcastCampaignStatus =
   | 'agendada'
@@ -174,6 +194,53 @@ export function renderCampaignMessageForLead(
   });
 }
 
+export function findUnknownCampaignTokens(template: string): string[] {
+  const known = new Set<string>(KNOWN_CAMPAIGN_TEMPLATE_TOKENS);
+  const unknown = new Set<string>();
+  const regex = /\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g;
+  let match: RegExpExecArray | null = null;
+  while ((match = regex.exec(template)) !== null) {
+    const key = match[1].toLowerCase();
+    if (!known.has(key)) {
+      unknown.add(`{{${match[1]}}}`);
+    }
+  }
+  return Array.from(unknown);
+}
+
+export function hasUnclosedCampaignBraces(template: string): boolean {
+  const stripped = template.replace(/\{\{\s*[a-zA-Z0-9_]+\s*\}\}/g, '');
+  return stripped.includes('{{') || stripped.includes('}}');
+}
+
+export function isValidCalendarDateYMD(raw: string): boolean {
+  const trimmed = raw.trim();
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+  if (!match) return false;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (month < 1 || month > 12 || day < 1 || day > 31) return false;
+  const dt = new Date(Date.UTC(year, month - 1, day, 12, 0, 0));
+  return (
+    dt.getUTCFullYear() === year &&
+    dt.getUTCMonth() === month - 1 &&
+    dt.getUTCDate() === day
+  );
+}
+
+export function isValidCampaignTimezone(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 64) return false;
+  if (!/^[A-Za-z][A-Za-z0-9_+\-/]*$/.test(trimmed)) return false;
+  try {
+    Intl.DateTimeFormat(undefined, { timeZone: trimmed });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export interface ValidatedBroadcastCampaignInput {
   name: string;
   targetStages: LeadStage[];
@@ -246,10 +313,10 @@ export function validateBroadcastCampaignInput(input: {
 
   const scheduledDateIso =
     typeof input.scheduledDateIso === 'string' ? input.scheduledDateIso.trim() : '';
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(scheduledDateIso)) {
+  if (!isValidCalendarDateYMD(scheduledDateIso)) {
     return {
       valid: false,
-      error: 'Informe uma data válida de agendamento no formato AAAA-MM-DD.',
+      error: 'Informe uma data real e válida de agendamento no formato AAAA-MM-DD.',
     };
   }
 
@@ -266,10 +333,17 @@ export function validateBroadcastCampaignInput(input: {
     typeof input.sessionId === 'string' && input.sessionId.trim()
       ? input.sessionId.trim()
       : 'sess-1';
-  const timezone =
+  const rawTimezone =
     typeof input.timezone === 'string' && input.timezone.trim()
       ? input.timezone.trim()
       : 'America/Sao_Paulo';
+  if (!isValidCampaignTimezone(rawTimezone)) {
+    return {
+      valid: false,
+      error: 'Fuso horário inválido. Selecione um fuso IANA válido (ex: America/Sao_Paulo).',
+    };
+  }
+  const timezone = rawTimezone;
   const rawThrottle = Number(input.throttleDelaySec ?? 5);
   const throttleDelaySec = Number.isFinite(rawThrottle)
     ? Math.min(60, Math.max(2, Math.round(rawThrottle)))
@@ -303,19 +377,47 @@ export function isCampaignDueForDispatch(
   return now.getTime() >= targetMs;
 }
 
+export function computeCampaignDeliveryRate(
+  campaign: Pick<BroadcastCampaign, 'sentCount' | 'deliveredCount'>,
+): number {
+  if (!campaign.sentCount || campaign.sentCount <= 0) return 0;
+  return Math.min(100, Math.max(0, Math.round((campaign.deliveredCount / campaign.sentCount) * 100)));
+}
+
+export function estimateCampaignDurationSec(targetedCount: number, throttleDelaySec: number): number {
+  const safeCount = Math.max(0, Math.floor(targetedCount));
+  if (safeCount <= 1) return 0;
+  const safeDelay = Math.min(60, Math.max(2, Math.round(throttleDelaySec || 5)));
+  return (safeCount - 1) * safeDelay;
+}
+
+export function formatCampaignDurationLabel(seconds: number): string {
+  const safe = Math.max(0, Math.round(seconds));
+  if (safe === 0) return 'Imediato';
+  if (safe < 60) return `~${safe}s`;
+  const mins = Math.floor(safe / 60);
+  const rem = safe % 60;
+  return rem === 0 ? `~${mins} min` : `~${mins} min ${rem}s`;
+}
+
 export function computeBroadcastSummary(
   campaigns: BroadcastCampaign[],
   leads: Lead[],
 ): {
   scheduledCount: number;
   completedCount: number;
+  pausedCount: number;
+  canceledCount: number;
   totalSentMessages: number;
   totalDeliveredMessages: number;
+  deliveryRatePercent: number;
   activeFunnelLeadsCount: number;
   nextScheduledLabel: string | null;
 } {
   let scheduledCount = 0;
   let completedCount = 0;
+  let pausedCount = 0;
+  let canceledCount = 0;
   let totalSentMessages = 0;
   let totalDeliveredMessages = 0;
 
@@ -327,6 +429,10 @@ export function computeBroadcastSummary(
       scheduledList.push(camp);
     } else if (camp.status === 'concluida') {
       completedCount += 1;
+    } else if (camp.status === 'pausada') {
+      pausedCount += 1;
+    } else if (camp.status === 'cancelada') {
+      canceledCount += 1;
     }
     totalSentMessages += camp.sentCount;
     totalDeliveredMessages += camp.deliveredCount;
@@ -338,14 +444,179 @@ export function computeBroadcastSummary(
     ? `${nextCamp.scheduledDateIso.split('-').reverse().join('/')} às ${nextCamp.scheduledTimeSlot}`
     : null;
 
+  const deliveryRatePercent =
+    totalSentMessages > 0
+      ? Math.min(100, Math.round((totalDeliveredMessages / totalSentMessages) * 100))
+      : 0;
+
   return {
     scheduledCount,
     completedCount,
+    pausedCount,
+    canceledCount,
     totalSentMessages,
     totalDeliveredMessages,
+    deliveryRatePercent,
     activeFunnelLeadsCount: leads.length,
     nextScheduledLabel,
   };
+}
+
+export function filterAndSortBroadcastCampaigns(
+  campaigns: readonly BroadcastCampaign[],
+  options: {
+    status?: 'todas' | BroadcastCampaignStatus;
+    search?: string;
+    sortBy?: BroadcastCampaignSortKey;
+    stageLabels?: Partial<Record<LeadStage, string>>;
+  } = {},
+): BroadcastCampaign[] {
+  const {
+    status = 'todas',
+    search = '',
+    sortBy = 'scheduled_asc',
+    stageLabels = {},
+  } = options;
+  const term = search.trim().toLowerCase();
+
+  const filtered = campaigns.filter((camp) => {
+    if (status !== 'todas' && camp.status !== status) return false;
+    if (!term) return true;
+    const stageText = camp.targetStages
+      .map((s) => `${s} ${stageLabels[s] ?? ''}`.toLowerCase())
+      .join(' ');
+    return (
+      camp.name.toLowerCase().includes(term) ||
+      camp.messageTemplate.toLowerCase().includes(term) ||
+      camp.scheduledDateIso.includes(term) ||
+      camp.scheduledTimeSlot.includes(term) ||
+      stageText.includes(term)
+    );
+  });
+
+  const sorted = [...filtered];
+  switch (sortBy) {
+    case 'created_desc':
+      sorted.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      break;
+    case 'targeted_desc':
+      sorted.sort((a, b) => b.totalTargeted - a.totalTargeted || a.name.localeCompare(b.name));
+      break;
+    case 'sent_desc':
+      sorted.sort((a, b) => b.sentCount - a.sentCount || b.createdAt.localeCompare(a.createdAt));
+      break;
+    case 'scheduled_asc':
+    default:
+      sorted.sort((a, b) => a.scheduledAtIso.localeCompare(b.scheduledAtIso));
+      break;
+  }
+  return sorted;
+}
+
+export function buildDuplicateCampaignDraft(
+  campaign: BroadcastCampaign,
+  nextDateIso: string,
+): {
+  name: string;
+  targetStages: LeadStage[];
+  targetCategories: string[];
+  onlyActiveAiLeads: boolean;
+  sessionId: string;
+  messageTemplate: string;
+  scheduledDateIso: string;
+  scheduledTimeSlot: string;
+  timezone: string;
+  throttleDelaySec: number;
+} {
+  const baseName = campaign.name.replace(/\s*\(cópia\)$/i, '').trim();
+  const suffix = ' (cópia)';
+  const maxBaseLen = 100 - suffix.length;
+  const trimmedName = `${baseName.slice(0, maxBaseLen)}${suffix}`;
+
+  return {
+    name: trimmedName,
+    targetStages: [...campaign.targetStages],
+    targetCategories: [...campaign.targetCategories],
+    onlyActiveAiLeads: campaign.onlyActiveAiLeads,
+    sessionId: campaign.sessionId,
+    messageTemplate: campaign.messageTemplate,
+    scheduledDateIso: nextDateIso,
+    scheduledTimeSlot: campaign.scheduledTimeSlot,
+    timezone: campaign.timezone || 'America/Sao_Paulo',
+    throttleDelaySec: campaign.throttleDelaySec || 5,
+  };
+}
+
+export function buildCampaignDeliveryCsv(
+  campaign: BroadcastCampaign,
+  niche: Pick<NichePreset, 'stageLabels'>,
+): string {
+  const headers = [
+    'Campanha',
+    'Lead_ID',
+    'Nome_Lead',
+    'Telefone',
+    'Estagio',
+    'Status_Envio',
+    'Entregue_WhatsApp',
+    'Enviado_Em',
+    'Mensagem_Renderizada',
+  ];
+  const rows = campaign.recipientLogs.map((log) =>
+    [
+      campaign.name,
+      log.leadId,
+      log.leadName,
+      log.leadPhone,
+      niche.stageLabels[log.stage] ?? log.stage,
+      log.status,
+      log.whatsappDelivered ? 'Sim' : 'Nao',
+      log.sentAt,
+      log.renderedMessage.replace(/\r?\n/g, ' '),
+    ]
+      .map(escapeCsvCell)
+      .join(','),
+  );
+  return `\uFEFF${[headers.join(','), ...rows].join('\n')}`;
+}
+
+export function buildCampaignsSummaryCsv(
+  campaigns: readonly BroadcastCampaign[],
+  niche: Pick<NichePreset, 'stageLabels'>,
+): string {
+  const headers = [
+    'ID',
+    'Nome',
+    'Status',
+    'Data_Agendada',
+    'Horario',
+    'Fuso',
+    'Estagios',
+    'Cadencia_Seg',
+    'Alvo_Leads',
+    'Enviadas',
+    'Entregues_WhatsApp',
+    'Taxa_Entrega_Pct',
+  ];
+  const rows = campaigns.map((camp) =>
+    [
+      camp.id,
+      camp.name,
+      camp.status,
+      camp.scheduledDateIso,
+      camp.scheduledTimeSlot,
+      camp.timezone,
+      camp.targetStages.map((s) => niche.stageLabels[s] ?? s).join(' | '),
+      camp.throttleDelaySec,
+      camp.totalTargeted,
+      camp.sentCount,
+      camp.deliveredCount,
+      computeCampaignDeliveryRate(camp),
+    ]
+      .map(escapeCsvCell)
+      .join(','),
+  );
+  return `\uFEFF${[headers.join(','), ...rows].join('\n')}`;
 }
 
 export function createDefaultBroadcastCampaignsForNiche(

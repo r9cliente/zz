@@ -26,6 +26,7 @@ import {
 } from '../../shared/integrationsDocs';
 import type { ExternalStockLookupResult } from '../../shared/externalStockApi';
 import type { Lead } from '../../shared/consortium';
+import { safeCopyToClipboard } from '../utils/clipboard';
 
 interface LiveTestResult {
   status: number;
@@ -173,11 +174,17 @@ export function IntegrationsInteractiveDocs({
     activeEntry?.responseExamples[selectedResponseIdx] ?? activeEntry?.responseExamples[0];
 
   const handleCopy = (key: string, text: string) => {
-    void navigator.clipboard.writeText(text);
-    setCopiedKey(key);
-    setTimeout(() => {
-      setCopiedKey((prev) => (prev === key ? null : prev));
-    }, 1800);
+    void (async () => {
+      const ok = await safeCopyToClipboard(text);
+      if (!ok) {
+        setTestError('Não foi possível copiar automaticamente. Selecione o texto e use Ctrl+C.');
+        return;
+      }
+      setCopiedKey(key);
+      setTimeout(() => {
+        setCopiedKey((prev) => (prev === key ? null : prev));
+      }, 1800);
+    })();
   };
 
   const handleFormatJson = () => {

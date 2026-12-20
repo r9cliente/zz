@@ -11,6 +11,15 @@ import {
   validateInstaboxIdentifier,
 } from './shared/instabox.js';
 import {
+  buildLlmsFullTxt,
+  buildLlmsTxt,
+  buildRobotsTxt,
+  buildSitemapXml,
+  injectSeoIntoHtml,
+  isHtmlPageRouteCandidate,
+  sanitizeOriginUrl,
+} from './shared/llmDiscovery.js';
+import {
   isRouteAllowedInLicenseOnlyMode,
 } from './shared/licenseTunnel.js';
 import {
@@ -154,19 +163,25 @@ import {
   resolveSafeMediaPath,
 } from './shared/securityGuards.js';
 import {
+  BULK_DEV_ADDON_ACTIONS,
+  BULK_DEV_TOKEN_ACTIONS,
   DEV_API_ENDPOINTS,
   buildOpenApiSpecDocument,
+  validateBulkDevIds,
   type DevAddonInput,
   type DevEnvironmentMode,
   type DevEnvironmentSettings,
   type DevTokenScope,
 } from './shared/devPortal.js';
 import {
+  bulkDeleteTenantDevTokens,
+  bulkMutateTenantDevAddons,
   createTenantDevAddon,
   createTenantDevToken,
   deleteTenantDevAddon,
   deleteTenantDevToken,
   getTenantDevPortalSnapshot,
+  rotateTenantDevAddonSecret,
   testTenantDevAddonEndpoint,
   updateTenantDevAddon,
   updateTenantDevSettings,
@@ -372,6 +387,7 @@ import {
 import {
   buildTenantIntelligencePromptBlock,
   collectCrawlTargetsFromProfile,
+  removeKnowledgeSourceAndResynthesize,
   synthesizeTenantOperationalDossier,
   validateTenantCompanyProfile,
   type TenantKnowledgeInput,
@@ -446,9 +462,14 @@ import {
 } from './shared/studioHardening.js';
 import {
   BULK_INTEGRATION_ACTIONS,
+  validateBulkBackorderAction,
   validateBulkIntegrationIds,
   validateBulkWebhookRetryIds,
 } from './shared/integrationsHardening.js';
+import {
+  synthesizeAgentFromCreator,
+  validateAgentCreatorInput,
+} from './shared/agentCreator.js';
 import {
   PLAN_SPECS,
   calculateFleetTelemetrySummary,
@@ -483,14 +504,23 @@ import { attachAuthMiddleware, requireSuperAdmin } from './server/auth.js';
 import { buildZipBuffer } from './server/zipBuilder.js';
 import {
   ALLOWED_APK_ICON_SIZES,
+  MAX_APK_BUILDS_PER_TENANT,
   buildAssetLinksEntries,
   buildTenantAndroidAppMetadata,
+  buildTenantApkInstallUrl,
   buildTenantWebManifest,
+  computeApkBuildsSummary,
   resolveDefaultTenantApkConfig,
   sanitizeApkSlug,
+  validateApkBuildPatchInput,
+  validateNewApkBuildInput,
   validateTenantApkConfigPatch,
 } from './shared/tenantApk.js';
-import { buildTenantApkKitZip, renderTenantAppIconPng } from './server/tenantApkBundle.js';
+import {
+  buildTenantApkKitZip,
+  renderTenantAppIconPng,
+  renderTenantInstallQrSvg,
+} from './server/tenantApkBundle.js';
 import {
   dispatchCustomWebhookEvent,
   dispatchWebhookToEndpoint,
@@ -3626,10 +3656,18 @@ export async function createApp() {
   };
 
   app.get('/api/dev-portal/state', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'dev_portal_read', 90, 60_000)) {
+      res.status(429).json({ error: 'Muitas consultas ao ambiente dev. Aguarde um instante.' });
+      return;
+    }
     res.json(buildDevPortalResponse(req));
   });
 
   app.get('/api/dev-portal/openapi.json', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'dev_portal_openapi', 60, 60_000)) {
+      res.status(429).json({ error: 'Muitos downloads do contrato OpenAPI. Aguarde um instante.' });
+      return;
+    }
     const active = getActiveTenant();
     const proto = req.header('x-forwarded-proto') || req.protocol || 'http';
     const host = req.header('x-forwarded-host') || req.get('host') || `localhost:${PORT}`;
@@ -3641,6 +3679,10 @@ export async function createApp() {
   });
 
   app.put('/api/dev-portal/settings', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'dev_portal_settings', 25, 60_000)) {
+      res.status(429).json({ error: 'Muitas alterações no ambiente dev. Aguarde um instante.' });
+      return;
+    }
     const active = getActiveTenant();
     const body = (req.body ?? {}) as Partial<DevEnvironmentSettings>;
     const updated = updateTenantDevSettings(active.id, body);
@@ -3652,6 +3694,10 @@ export async function createApp() {
   });
 
   app.post('/api/dev-portal/tokens', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'dev_portal_token_create', 20, 60_000)) {
+      res.status(429).json({ error: 'Muitas chaves criadas em sequência. Aguarde um instante.' });
+      return;
+    }
     const active = getActiveTenant();
     const body = (req.body ?? {}) as {
       name?: string;
@@ -3674,7 +3720,34 @@ export async function createApp() {
     });
   });
 
+  app.post('/api/dev-portal/tokens/bulk', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'dev_portal_token_bulk', 15, 60_000)) {
+      res.status(429).json({ error: 'Muitas revogações em lote. Aguarde um instante.' });
+      return;
+    }
+    const validation = validateBulkDevIds(
+      (req.body ?? {}) as Record<string, unknown>,
+      BULK_DEV_TOKEN_ACTIONS,
+      'chaves dev',
+    );
+    if (!validation.ok) {
+      res.status(400).json({ error: validation.error });
+      return;
+    }
+    const active = getActiveTenant();
+    const affectedCount = bulkDeleteTenantDevTokens(active.id, validation.ids);
+    if (affectedCount === 0) {
+      res.status(404).json({ error: 'Nenhuma chave dev correspondente foi encontrada.' });
+      return;
+    }
+    res.json({ affectedCount, ...buildDevPortalResponse(req) });
+  });
+
   app.delete('/api/dev-portal/tokens/:id', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'dev_portal_token_delete', 30, 60_000)) {
+      res.status(429).json({ error: 'Muitas revogações em sequência. Aguarde um instante.' });
+      return;
+    }
     const active = getActiveTenant();
     const deleted = deleteTenantDevToken(active.id, String(req.params.id || ''));
     if (!deleted) {
@@ -3685,6 +3758,10 @@ export async function createApp() {
   });
 
   app.post('/api/dev-portal/addons', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'dev_portal_addon_create', 25, 60_000)) {
+      res.status(429).json({ error: 'Muitos Add-ons criados em sequência. Aguarde um instante.' });
+      return;
+    }
     const active = getActiveTenant();
     const body = (req.body ?? {}) as DevAddonInput;
     const created = createTenantDevAddon(active.id, body);
@@ -3699,18 +3776,68 @@ export async function createApp() {
     });
   });
 
+  app.post('/api/dev-portal/addons/bulk', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'dev_portal_addon_bulk', 15, 60_000)) {
+      res.status(429).json({ error: 'Muitas ações em lote em Add-ons. Aguarde um instante.' });
+      return;
+    }
+    const validation = validateBulkDevIds(
+      (req.body ?? {}) as Record<string, unknown>,
+      BULK_DEV_ADDON_ACTIONS,
+      'add-ons',
+    );
+    if (!validation.ok) {
+      res.status(400).json({ error: validation.error });
+      return;
+    }
+    const active = getActiveTenant();
+    const affectedCount = bulkMutateTenantDevAddons(active.id, validation.ids, validation.action);
+    if (affectedCount === 0) {
+      res.status(404).json({ error: 'Nenhum Add-on correspondente foi encontrado.' });
+      return;
+    }
+    res.json({ affectedCount, action: validation.action, ...buildDevPortalResponse(req) });
+  });
+
   app.patch('/api/dev-portal/addons/:id', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'dev_portal_addon_patch', 40, 60_000)) {
+      res.status(429).json({ error: 'Muitas atualizações de Add-ons. Aguarde um instante.' });
+      return;
+    }
     const active = getActiveTenant();
     const body = (req.body ?? {}) as Partial<DevAddonInput> & { enabled?: boolean };
     const updated = updateTenantDevAddon(active.id, String(req.params.id || ''), body);
     if (!updated.ok) {
-      res.status(400).json({ error: updated.errors.join(' '), errors: updated.errors });
+      const notFound = updated.errors.some((e) => e.toLowerCase().includes('não encontrado'));
+      res.status(notFound ? 404 : 400).json({ error: updated.errors.join(' '), errors: updated.errors });
       return;
     }
     res.json({ addon: updated.addon, ...buildDevPortalResponse(req) });
   });
 
+  app.post('/api/dev-portal/addons/:id/rotate-secret', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'dev_portal_addon_rotate', 15, 60_000)) {
+      res.status(429).json({ error: 'Muitas rotações de segredo em sequência. Aguarde um instante.' });
+      return;
+    }
+    const active = getActiveTenant();
+    const rotated = rotateTenantDevAddonSecret(active.id, String(req.params.id || ''));
+    if (!rotated.ok) {
+      res.status(404).json({ error: rotated.error });
+      return;
+    }
+    res.json({
+      addon: rotated.addon,
+      signingSecretOnce: rotated.signingSecretOnce,
+      ...buildDevPortalResponse(req),
+    });
+  });
+
   app.delete('/api/dev-portal/addons/:id', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'dev_portal_addon_delete', 30, 60_000)) {
+      res.status(429).json({ error: 'Muitas remoções de Add-ons em sequência. Aguarde um instante.' });
+      return;
+    }
     const active = getActiveTenant();
     const deleted = deleteTenantDevAddon(active.id, String(req.params.id || ''));
     if (!deleted) {
@@ -3721,6 +3848,10 @@ export async function createApp() {
   });
 
   app.post('/api/dev-portal/addons/:id/test', async (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'dev_portal_addon_test', 20, 60_000)) {
+      res.status(429).json({ error: 'Muitos pings de Add-on em pouco tempo. Aguarde alguns segundos.' });
+      return;
+    }
     const active = getActiveTenant();
     const tested = await testTenantDevAddonEndpoint(active.id, String(req.params.id || ''));
     if (!tested.ok) {
@@ -3894,6 +4025,10 @@ export async function createApp() {
   });
 
   app.patch('/api/tenants/:id/knowledge', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'tenant_knowledge_write', 30, 60_000)) {
+      res.status(429).json({ error: 'Muitas atualizações em sequência. Aguarde alguns segundos.' });
+      return;
+    }
     const tenantId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
     const isAdminCaller = Boolean(req.authUser?.isSuperAdmin);
     if (!tenantId || (!isAdminCaller && tenantId !== store.activeTenantId)) {
@@ -3956,6 +4091,10 @@ export async function createApp() {
   });
 
   app.post('/api/tenants/:id/knowledge/scan', async (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'tenant_knowledge_scan', 10, 60_000)) {
+      res.status(429).json({ error: 'Limite de varreduras atingido. Aguarde um minuto antes de tentar novamente.' });
+      return;
+    }
     const tenantId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
     const isAdminCaller = Boolean(req.authUser?.isSuperAdmin);
     if (!tenantId || (!isAdminCaller && tenantId !== store.activeTenantId)) {
@@ -3998,6 +4137,85 @@ export async function createApp() {
 
     res.json({
       knowledgeBase: scannedKb,
+      tenant: updated ?? tenant,
+      state: buildStatePayload({ isSuperAdmin: isAdminCaller }),
+    });
+  });
+
+  app.delete('/api/tenants/:id/knowledge/sources/:sourceId', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'tenant_knowledge_write', 30, 60_000)) {
+      res.status(429).json({ error: 'Muitas atualizações em sequência. Aguarde alguns segundos.' });
+      return;
+    }
+    const tenantId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    const sourceId = Array.isArray(req.params.sourceId) ? req.params.sourceId[0] : req.params.sourceId;
+    const isAdminCaller = Boolean(req.authUser?.isSuperAdmin);
+    if (!tenantId || (!isAdminCaller && tenantId !== store.activeTenantId)) {
+      res.status(403).json({ error: 'Sem permissão para remover fontes deste tenant.' });
+      return;
+    }
+    const tenant = store.tenants.find((t) => t.id === tenantId);
+    if (!tenant) {
+      res.status(404).json({ error: 'Tenant não encontrado.' });
+      return;
+    }
+    const existingKb = getTenantKnowledgeBase(tenant.id);
+    const matchedNiche = NICHE_PRESETS.find((n) => n.id === tenant.nicheId);
+    const outcome = removeKnowledgeSourceAndResynthesize({
+      companyName: tenant.companyName,
+      nicheName: matchedNiche?.name ?? tenant.nicheId,
+      knowledgeBase: existingKb,
+      sourceId: sourceId ?? '',
+    });
+    if (outcome.removedCount === 0) {
+      res.status(404).json({ error: 'Fonte varrida não encontrada.' });
+      return;
+    }
+    const updated = updateTenantKnowledgeBase(
+      tenant.id,
+      outcome.knowledgeBase,
+      `Fonte removida da inteligência de ${tenant.companyName}.`,
+    );
+    res.json({
+      removedCount: outcome.removedCount,
+      knowledgeBase: outcome.knowledgeBase,
+      tenant: updated ?? tenant,
+      state: buildStatePayload({ isSuperAdmin: isAdminCaller }),
+    });
+  });
+
+  app.delete('/api/tenants/:id/knowledge/sources', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'tenant_knowledge_clear', 15, 60_000)) {
+      res.status(429).json({ error: 'Muitas limpezas em sequência. Aguarde alguns segundos.' });
+      return;
+    }
+    const tenantId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    const isAdminCaller = Boolean(req.authUser?.isSuperAdmin);
+    if (!tenantId || (!isAdminCaller && tenantId !== store.activeTenantId)) {
+      res.status(403).json({ error: 'Sem permissão para limpar fontes deste tenant.' });
+      return;
+    }
+    const tenant = store.tenants.find((t) => t.id === tenantId);
+    if (!tenant) {
+      res.status(404).json({ error: 'Tenant não encontrado.' });
+      return;
+    }
+    const existingKb = getTenantKnowledgeBase(tenant.id);
+    const matchedNiche = NICHE_PRESETS.find((n) => n.id === tenant.nicheId);
+    const outcome = removeKnowledgeSourceAndResynthesize({
+      companyName: tenant.companyName,
+      nicheName: matchedNiche?.name ?? tenant.nicheId,
+      knowledgeBase: existingKb,
+      clearAll: true,
+    });
+    const updated = updateTenantKnowledgeBase(
+      tenant.id,
+      outcome.knowledgeBase,
+      `${outcome.removedCount} fonte(s) varrida(s) limpa(s) em ${tenant.companyName}.`,
+    );
+    res.json({
+      removedCount: outcome.removedCount,
+      knowledgeBase: outcome.knowledgeBase,
       tenant: updated ?? tenant,
       state: buildStatePayload({ isSuperAdmin: isAdminCaller }),
     });
@@ -4706,6 +4924,252 @@ export async function createApp() {
     res.send(JSON.stringify(entries, null, 2));
   });
 
+  app.get('/api/tenants/:id/apk/qr.svg', async (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'tenant_apk_qr', 120, 60_000)) {
+      res.status(429).json({ error: 'Muitas requisições.' });
+      return;
+    }
+    const tenantId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    const tenant = findTenantByIdOrSlug(tenantId);
+    if (!tenant) {
+      res.status(404).json({ error: 'Tenant não encontrado.' });
+      return;
+    }
+    const baseUrl = resolvePublicBaseUrl(req);
+    const cfg = resolveDefaultTenantApkConfig(tenant, baseUrl);
+    const installUrl = buildTenantApkInstallUrl(cfg.serverUrl, tenant.slug, cfg.defaultSection);
+    const svg = await renderTenantInstallQrSvg(installUrl);
+    res.setHeader('Content-Type', 'image/svg+xml; charset=utf-8');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(svg);
+  });
+
+  app.get('/api/tenants/:id/apk/builds', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'tenant_apk_builds_get', 90, 60_000)) {
+      res.status(429).json({ error: 'Muitas requisições. Aguarde alguns segundos.' });
+      return;
+    }
+    const tenantId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    const activeTenant = getActiveTenant();
+    const isAdmin = Boolean(req.authUser?.isSuperAdmin);
+    if (!canCallerAccessTenant({ isSuperAdmin: isAdmin, activeTenantId: activeTenant.id, targetTenantId: tenantId })) {
+      res.status(403).json({
+        error: 'Você só pode gerenciar builds Android do seu próprio tenant.',
+      });
+      return;
+    }
+    const tenant = store.tenants.find((t) => t.id === tenantId);
+    if (!tenant) {
+      res.status(404).json({ error: 'Tenant não encontrado.' });
+      return;
+    }
+    const builds = Array.isArray(tenant.androidApkBuilds) ? tenant.androidApkBuilds : [];
+    const metadata = buildTenantAndroidAppMetadata(tenant, resolvePublicBaseUrl(req));
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      builds,
+      summary: computeApkBuildsSummary(builds),
+      metadata,
+    });
+  });
+
+  app.post('/api/tenants/:id/apk/builds', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'tenant_apk_builds_create', 25, 60_000)) {
+      res.status(429).json({ error: 'Limite de criação de builds atingido. Aguarde um minuto.' });
+      return;
+    }
+    const tenantId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    const activeTenant = getActiveTenant();
+    const isAdmin = Boolean(req.authUser?.isSuperAdmin);
+    if (!canCallerAccessTenant({ isSuperAdmin: isAdmin, activeTenantId: activeTenant.id, targetTenantId: tenantId })) {
+      res.status(403).json({
+        error: 'Você só pode criar builds Android no seu próprio tenant.',
+      });
+      return;
+    }
+    const tenant = store.tenants.find((t) => t.id === tenantId);
+    if (!tenant) {
+      res.status(404).json({ error: 'Tenant não encontrado.' });
+      return;
+    }
+    const existing = Array.isArray(tenant.androidApkBuilds) ? tenant.androidApkBuilds : [];
+    if (existing.length >= MAX_APK_BUILDS_PER_TENANT) {
+      res.status(400).json({
+        error: `Limite máximo de ${MAX_APK_BUILDS_PER_TENANT} builds por tenant atingido. Arquive ou remova versões antigas.`,
+      });
+      return;
+    }
+    const baseCfg = resolveDefaultTenantApkConfig(tenant, resolvePublicBaseUrl(req));
+    const author = req.authUser?.email ? req.authUser.email.split('@')[0] : tenant.ownerName || 'Equipe';
+    const parsed = validateNewApkBuildInput(req.body, tenant.id, baseCfg, existing, author);
+    if (!parsed.ok) {
+      res.status(400).json({ error: parsed.error });
+      return;
+    }
+    const nowIso = new Date().toISOString();
+    const newBuild = {
+      id: `apk-${crypto.randomBytes(6).toString('hex')}`,
+      ...parsed.build,
+      downloadsCount: 0,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+    tenant.androidApkBuilds = [newBuild, ...existing];
+    persistTenantsState();
+    notifyStoreChanged();
+    res.status(201).json({
+      ok: true,
+      build: newBuild,
+      builds: tenant.androidApkBuilds,
+      summary: computeApkBuildsSummary(tenant.androidApkBuilds),
+    });
+  });
+
+  app.patch('/api/tenants/:id/apk/builds/:buildId', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'tenant_apk_builds_update', 40, 60_000)) {
+      res.status(429).json({ error: 'Limite de alterações atingido. Aguarde um minuto.' });
+      return;
+    }
+    const tenantId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    const buildId = Array.isArray(req.params.buildId) ? req.params.buildId[0] : req.params.buildId;
+    const activeTenant = getActiveTenant();
+    const isAdmin = Boolean(req.authUser?.isSuperAdmin);
+    if (!canCallerAccessTenant({ isSuperAdmin: isAdmin, activeTenantId: activeTenant.id, targetTenantId: tenantId })) {
+      res.status(403).json({
+        error: 'Você só pode editar builds Android do seu próprio tenant.',
+      });
+      return;
+    }
+    const tenant = store.tenants.find((t) => t.id === tenantId);
+    if (!tenant) {
+      res.status(404).json({ error: 'Tenant não encontrado.' });
+      return;
+    }
+    const list = Array.isArray(tenant.androidApkBuilds) ? tenant.androidApkBuilds : [];
+    const idx = list.findIndex((b) => b.id === buildId);
+    if (idx < 0) {
+      res.status(404).json({ error: 'Build não encontrada.' });
+      return;
+    }
+    const parsed = validateApkBuildPatchInput(req.body);
+    if (!parsed.ok) {
+      res.status(400).json({ error: parsed.error });
+      return;
+    }
+    const nowIso = new Date().toISOString();
+    const current = list[idx];
+    const nextChannel = parsed.patch.channel ?? current.channel;
+    const nextStatus = parsed.patch.status ?? current.status;
+    const updated = {
+      ...current,
+      ...parsed.patch,
+      updatedAt: nowIso,
+      ...(nextStatus === 'publicado' && !current.publishedAt ? { publishedAt: nowIso } : {}),
+    };
+    if ('externalApkUrl' in parsed.patch && parsed.patch.externalApkUrl === undefined) {
+      delete updated.externalApkUrl;
+    }
+    if ('sha256Checksum' in parsed.patch && parsed.patch.sha256Checksum === undefined) {
+      delete updated.sha256Checksum;
+    }
+    if ('fileSizeMb' in parsed.patch && parsed.patch.fileSizeMb === undefined) {
+      delete updated.fileSizeMb;
+    }
+
+    const nextList = list.map((b, i) => {
+      if (i === idx) return updated;
+      if (
+        parsed.archivePreviousInChannel &&
+        nextStatus === 'publicado' &&
+        b.channel === nextChannel &&
+        b.status === 'publicado'
+      ) {
+        return { ...b, status: 'arquivado' as const, updatedAt: nowIso };
+      }
+      return b;
+    });
+    tenant.androidApkBuilds = nextList;
+    persistTenantsState();
+    notifyStoreChanged();
+    res.json({
+      ok: true,
+      build: updated,
+      builds: nextList,
+      summary: computeApkBuildsSummary(nextList),
+    });
+  });
+
+  app.delete('/api/tenants/:id/apk/builds/:buildId', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'tenant_apk_builds_delete', 30, 60_000)) {
+      res.status(429).json({ error: 'Limite de exclusões atingido. Aguarde um minuto.' });
+      return;
+    }
+    const tenantId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    const buildId = Array.isArray(req.params.buildId) ? req.params.buildId[0] : req.params.buildId;
+    const activeTenant = getActiveTenant();
+    const isAdmin = Boolean(req.authUser?.isSuperAdmin);
+    if (!canCallerAccessTenant({ isSuperAdmin: isAdmin, activeTenantId: activeTenant.id, targetTenantId: tenantId })) {
+      res.status(403).json({
+        error: 'Você só pode excluir builds Android do seu próprio tenant.',
+      });
+      return;
+    }
+    const tenant = store.tenants.find((t) => t.id === tenantId);
+    if (!tenant) {
+      res.status(404).json({ error: 'Tenant não encontrado.' });
+      return;
+    }
+    const list = Array.isArray(tenant.androidApkBuilds) ? tenant.androidApkBuilds : [];
+    const nextList = list.filter((b) => b.id !== buildId);
+    if (nextList.length === list.length) {
+      res.status(404).json({ error: 'Build não encontrada.' });
+      return;
+    }
+    tenant.androidApkBuilds = nextList;
+    persistTenantsState();
+    notifyStoreChanged();
+    res.json({
+      ok: true,
+      builds: nextList,
+      summary: computeApkBuildsSummary(nextList),
+    });
+  });
+
+  app.post('/api/tenants/:id/apk/builds/:buildId/track-download', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'tenant_apk_builds_track', 60, 60_000)) {
+      res.status(429).json({ error: 'Muitas requisições.' });
+      return;
+    }
+    const tenantId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    const buildId = Array.isArray(req.params.buildId) ? req.params.buildId[0] : req.params.buildId;
+    const activeTenant = getActiveTenant();
+    const isAdmin = Boolean(req.authUser?.isSuperAdmin);
+    if (!canCallerAccessTenant({ isSuperAdmin: isAdmin, activeTenantId: activeTenant.id, targetTenantId: tenantId })) {
+      res.status(403).json({ error: 'Acesso negado para este tenant.' });
+      return;
+    }
+    const tenant = store.tenants.find((t) => t.id === tenantId);
+    if (!tenant) {
+      res.status(404).json({ error: 'Tenant não encontrado.' });
+      return;
+    }
+    const list = Array.isArray(tenant.androidApkBuilds) ? tenant.androidApkBuilds : [];
+    const target = list.find((b) => b.id === buildId);
+    if (!target) {
+      res.status(404).json({ error: 'Build não encontrada.' });
+      return;
+    }
+    target.downloadsCount = (Number.isFinite(target.downloadsCount) ? target.downloadsCount : 0) + 1;
+    target.updatedAt = new Date().toISOString();
+    persistTenantsState();
+    res.json({
+      ok: true,
+      build: target,
+      summary: computeApkBuildsSummary(list),
+    });
+  });
+
   app.get('/api/tenants/:id/android-apk-kit.zip', async (req: Request, res: Response) => {
     if (!checkOpsRateLimit(req, 'tenant_apk_zip', 20, 60_000)) {
       res.status(429).json({ error: 'Limite de downloads atingido. Aguarde um minuto.' });
@@ -4725,7 +5189,30 @@ export async function createApp() {
       res.status(404).json({ error: 'Tenant não encontrado.' });
       return;
     }
-    const built = await buildTenantApkKitZip(tenant, resolvePublicBaseUrl(req));
+    const buildId = typeof req.query.buildId === 'string' ? req.query.buildId.trim() : '';
+    const matchedBuild = buildId
+      ? (tenant.androidApkBuilds ?? []).find((b) => b.id === buildId)
+      : undefined;
+    if (matchedBuild) {
+      matchedBuild.downloadsCount =
+        (Number.isFinite(matchedBuild.downloadsCount) ? matchedBuild.downloadsCount : 0) + 1;
+      matchedBuild.updatedAt = new Date().toISOString();
+      persistTenantsState();
+    }
+    const built = await buildTenantApkKitZip(
+      tenant,
+      resolvePublicBaseUrl(req),
+      matchedBuild
+        ? {
+            versionName: matchedBuild.versionName,
+            versionCode: matchedBuild.versionCode,
+            packageId: matchedBuild.packageId,
+            defaultSection: matchedBuild.defaultSection,
+            channel: matchedBuild.channel,
+            releaseNotes: matchedBuild.releaseNotes,
+          }
+        : undefined,
+    );
     res.setHeader('Content-Type', 'application/zip');
     res.setHeader('Content-Disposition', `attachment; filename="${built.filename}"`);
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -7698,7 +8185,7 @@ export async function createApp() {
       patch.groups = body.groups;
     }
 
-    if (body.agentTeam) patch.agentTeam = body.agentTeam.slice(0, 12);
+    if (Array.isArray(body.agentTeam)) patch.agentTeam = body.agentTeam.slice(0, 12);
     if (body.handoff) patch.handoff = body.handoff;
     if (body.numberFilters) patch.numberFilters = body.numberFilters;
     if (body.aiRuntime) patch.aiRuntime = body.aiRuntime;
@@ -7764,6 +8251,67 @@ export async function createApp() {
 
     const updated = updateTenantPlatformConfig(store.activeTenantId, patch);
     res.json({
+      platformConfig: updated,
+      state: buildStatePayload({ isSuperAdmin: req.authUser?.isSuperAdmin }),
+    });
+  });
+
+  app.post('/api/agent-studio/quick-create', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'agent_quick_create', 20, 60_000)) {
+      res.status(429).json({
+        error: 'Muitas criações de agente em sequência. Aguarde alguns segundos.',
+      });
+      return;
+    }
+
+    const activeTenant = getActiveTenant();
+    const existingConfig = getTenantPlatformConfig(store.activeTenantId);
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+
+    const check = validateAgentCreatorInput({
+      agentName: body.agentName,
+      role: body.role,
+      promptText: body.promptText,
+      websiteUrl: body.websiteUrl,
+      instagramHandle: body.instagramHandle,
+      mascotId: body.mascotId,
+      activationMode: body.activationMode,
+      selectedOptionByCategory: body.selectedOptionByCategory,
+      chipOverrides: body.chipOverrides,
+      connectMercadoPago: body.connectMercadoPago,
+      connectGoogleCalendar: body.connectGoogleCalendar,
+      connectCompanySources: body.connectCompanySources,
+      currentTeamSize: existingConfig.agentTeam.length,
+    });
+    if (!check.ok) {
+      res.status(400).json({ error: check.error, field: check.field });
+      return;
+    }
+
+    const result = synthesizeAgentFromCreator({
+      companyName: activeTenant.companyName,
+      agentName: check.value.agentName,
+      role: check.value.role,
+      promptText: check.value.promptText,
+      websiteUrl: check.value.websiteUrl,
+      instagramHandle: check.value.instagramHandle,
+      mascotId: check.value.mascotId,
+      chipOverrides: check.value.chipOverrides,
+      selectedOptionByCategory: check.value.selectedOptionByCategory,
+      connectMercadoPago: check.value.connectMercadoPago,
+      connectGoogleCalendar: check.value.connectGoogleCalendar,
+      connectCompanySources: check.value.connectCompanySources,
+      activationMode: check.value.activationMode,
+      existingConfig,
+    });
+
+    if (check.value.activationMode === 'replace_entry' || existingConfig.agentTeam.length === 0) {
+      store.settings.systemPrompt = sanitizeStudioText(result.systemPrompt, 4000);
+    }
+
+    const updated = updateTenantPlatformConfig(store.activeTenantId, result.platformConfigPatch);
+    res.status(201).json({
+      result,
       platformConfig: updated,
       state: buildStatePayload({ isSuperAdmin: req.authUser?.isSuperAdmin }),
     });
@@ -8586,6 +9134,13 @@ export async function createApp() {
     const timeShort = getTimeStampShort();
     const whatsappOnline = whatsappManager.hasConnectedSession();
 
+    // Mark campaign as enviando while transmitting so concurrent triggers cannot double-send
+    upsertTenantBroadcastCampaign(tenantId, {
+      ...campaign,
+      status: 'enviando',
+      totalTargeted: targetLeads.length,
+    });
+
     for (const lead of targetLeads) {
       const renderedMessage = renderCampaignMessageForLead(campaign.messageTemplate, lead, {
         companyName: activeTenant.companyName,
@@ -8662,11 +9217,18 @@ export async function createApp() {
     }
 
     const { normalized } = check;
-    const matchedLeads = filterLeadsForCampaign(store.leads, {
+    const matchedLeads = filterEligibleCampaignLeads(store.leads, {
       targetStages: normalized.targetStages,
       targetCategories: normalized.targetCategories,
       onlyActiveAiLeads: normalized.onlyActiveAiLeads,
     });
+
+    if (Boolean(body.dispatchNow) && !checkOpsRateLimit(req, 'campaign_dispatch', 8, 60_000)) {
+      res.status(429).json({
+        error: 'Muitos disparos de campanha em sequência. Aguarde um minuto antes de tentar novamente.',
+      });
+      return;
+    }
 
     const created: BroadcastCampaign = {
       id: `camp-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
@@ -8756,13 +9318,20 @@ export async function createApp() {
       'pausada',
       'cancelada',
     ];
+    if (body.status !== undefined) {
+      if (typeof body.status !== 'string' || !(allowedStatuses as string[]).includes(body.status)) {
+        res.status(400).json({
+          error: 'Status de campanha inválido. Use agendada, pausada, cancelada, enviando ou concluida.',
+        });
+        return;
+      }
+    }
     const nextStatus =
-      typeof body.status === 'string' &&
-      (allowedStatuses as string[]).includes(body.status)
+      body.status !== undefined
         ? (body.status as BroadcastCampaignStatus)
         : existing.status;
 
-    const matchedLeads = filterLeadsForCampaign(store.leads, {
+    const matchedLeads = filterEligibleCampaignLeads(store.leads, {
       targetStages: check.normalized.targetStages,
       targetCategories: check.normalized.targetCategories,
       onlyActiveAiLeads: check.normalized.onlyActiveAiLeads,
@@ -8793,6 +9362,13 @@ export async function createApp() {
     const existing = list.find((c) => c.id === req.params.id);
     if (!existing) {
       res.status(404).json({ error: 'Campanha de transmissão não encontrada.' });
+      return;
+    }
+    if (existing.status === 'cancelada') {
+      res.status(409).json({
+        error: 'Esta campanha foi cancelada. Reative ou reagende antes de disparar.',
+        code: 'CANCELED',
+      });
       return;
     }
     const force = Boolean((req.body as { force?: boolean } | undefined)?.force);
@@ -8864,6 +9440,10 @@ export async function createApp() {
   };
 
   app.put('/api/integrations/external-stock/config', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'external_stock_config', 25, 60_000)) {
+      res.status(429).json({ error: 'Muitas alterações no conector de estoque. Aguarde um instante.' });
+      return;
+    }
     const body = (req.body ?? {}) as Record<string, unknown>;
     const validation = validateExternalStockConfig({
       enabled: typeof body.enabled === 'boolean' ? body.enabled : undefined,
@@ -8933,6 +9513,10 @@ export async function createApp() {
   });
 
   app.post('/api/integrations/external-stock/scan-storefront', async (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'external_stock_scan', 12, 60_000)) {
+      res.status(429).json({ error: 'Muitas varreduras de loja em pouco tempo. Aguarde alguns segundos.' });
+      return;
+    }
     const body = (req.body ?? {}) as { storefrontUrl?: string; query?: string };
     const tenantId = store.activeTenantId;
     const cfg = getOrInitExternalStock(tenantId);
@@ -9006,6 +9590,10 @@ export async function createApp() {
   });
 
   app.post('/api/integrations/external-stock/lookup', async (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'external_stock_lookup', 45, 60_000)) {
+      res.status(429).json({ error: 'Limite de consultas de estoque atingido. Tente novamente em instantes.' });
+      return;
+    }
     const body = (req.body ?? {}) as {
       query?: string;
       quantity?: number;
@@ -9188,6 +9776,10 @@ export async function createApp() {
   });
 
   app.post('/api/integrations/external-stock/backorders', async (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'external_stock_backorder_create', 25, 60_000)) {
+      res.status(429).json({ error: 'Muitas cotações abertas em sequência. Aguarde um instante.' });
+      return;
+    }
     const body = (req.body ?? {}) as Record<string, unknown>;
     const sku = String(body.sku ?? '').trim().slice(0, 60);
     const productName = String(body.productName ?? '').trim().slice(0, 140);
@@ -9262,7 +9854,65 @@ export async function createApp() {
     });
   });
 
+  app.post('/api/integrations/external-stock/backorders/bulk', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'external_stock_backorder_bulk', 20, 60_000)) {
+      res.status(429).json({ error: 'Muitas ações em lote em sequência. Aguarde um instante.' });
+      return;
+    }
+    const validation = validateBulkBackorderAction((req.body ?? {}) as Record<string, unknown>);
+    if (!validation.ok) {
+      res.status(400).json({ error: validation.error });
+      return;
+    }
+
+    const { ids, action, managerNote } = validation.value;
+    const idSet = new Set(ids);
+    const tenantId = store.activeTenantId;
+    const cfg = getOrInitExternalStock(tenantId);
+
+    let affectedCount = 0;
+    let nextList: BackorderApprovalRequest[];
+
+    if (action === 'delete') {
+      nextList = cfg.backorderRequests.filter((item) => {
+        if (idSet.has(item.id)) {
+          affectedCount += 1;
+          return false;
+        }
+        return true;
+      });
+    } else {
+      nextList = cfg.backorderRequests.map((item) => {
+        if (!idSet.has(item.id)) return item;
+        affectedCount += 1;
+        return applyBackorderDecision(item, action as BackorderDecisionAction, {
+          managerNote,
+        });
+      });
+    }
+
+    if (affectedCount === 0) {
+      res.status(404).json({ error: 'Nenhuma solicitação sob encomenda correspondente foi encontrada.' });
+      return;
+    }
+
+    const updated = updateTenantPlatformConfig(tenantId, {
+      externalStock: { ...cfg, backorderRequests: nextList },
+    });
+
+    res.json({
+      affectedCount,
+      action,
+      externalStock: updated.externalStock,
+      state: buildStatePayload({ isSuperAdmin: req.authUser?.isSuperAdmin }),
+    });
+  });
+
   app.patch('/api/integrations/external-stock/backorders/:id', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'external_stock_backorder_patch', 40, 60_000)) {
+      res.status(429).json({ error: 'Muitas atualizações de cotação. Aguarde um instante.' });
+      return;
+    }
     const { id } = req.params;
     const body = (req.body ?? {}) as {
       action?: string;
@@ -9317,6 +9967,10 @@ export async function createApp() {
   });
 
   app.post('/api/mcp/rpc', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'mcp_rpc', 90, 60_000)) {
+      res.status(429).json({ error: 'Limite de chamadas MCP excedido. Aguarde um instante.' });
+      return;
+    }
     const cfg = getTenantPlatformConfig(store.activeTenantId);
     if (!cfg.mcp.enabled) {
       res.status(403).json({ error: 'Integração Claude MCP está desativada para este tenant.' });
@@ -9411,6 +10065,55 @@ export async function createApp() {
     });
   });
 
+  const resolveRequestPublicOrigin = (req: Request): string => {
+    const envOrigin = process.env.APP_URL?.trim();
+    if (envOrigin) return sanitizeOriginUrl(envOrigin);
+    const forwardedProto = String(req.headers['x-forwarded-proto'] || '')
+      .split(',')[0]
+      .trim()
+      .toLowerCase();
+    const proto = forwardedProto === 'https' || forwardedProto === 'http' ? forwardedProto : req.protocol || 'http';
+    const rawHost = String(req.headers.host || '').trim();
+    const safeHost = /^[a-zA-Z0-9.:-]+$/.test(rawHost) ? rawHost : `localhost:${PORT}`;
+    return sanitizeOriginUrl(`${proto}://${safeHost}`);
+  };
+
+  app.get('/robots.txt', (req: Request, res: Response) => {
+    const origin = resolveRequestPublicOrigin(req);
+    res
+      .status(200)
+      .set('Content-Type', 'text/plain; charset=utf-8')
+      .set('Cache-Control', 'public, max-age=3600')
+      .send(buildRobotsTxt(origin));
+  });
+
+  app.get('/sitemap.xml', (req: Request, res: Response) => {
+    const origin = resolveRequestPublicOrigin(req);
+    res
+      .status(200)
+      .set('Content-Type', 'application/xml; charset=utf-8')
+      .set('Cache-Control', 'public, max-age=3600')
+      .send(buildSitemapXml(origin));
+  });
+
+  app.get('/llms.txt', (req: Request, res: Response) => {
+    const origin = resolveRequestPublicOrigin(req);
+    res
+      .status(200)
+      .set('Content-Type', 'text/plain; charset=utf-8')
+      .set('Cache-Control', 'public, max-age=3600')
+      .send(buildLlmsTxt(origin));
+  });
+
+  app.get('/llms-full.txt', (req: Request, res: Response) => {
+    const origin = resolveRequestPublicOrigin(req);
+    res
+      .status(200)
+      .set('Content-Type', 'text/plain; charset=utf-8')
+      .set('Cache-Control', 'public, max-age=3600')
+      .send(buildLlmsFullTxt(origin));
+  });
+
   const isProd = process.env.NODE_ENV === 'production';
   const clientDistDir = path.join(rootDir, 'dist', 'client');
 
@@ -9420,15 +10123,45 @@ export async function createApp() {
       server: { middlewareMode: true },
       appType: 'spa',
     });
+    const devIndexHtmlPath = path.join(rootDir, 'index.html');
+    app.use(async (req: Request, res: Response, next: NextFunction) => {
+      if (req.method !== 'GET' || !isHtmlPageRouteCandidate(req.path)) {
+        next();
+        return;
+      }
+      try {
+        const rawTemplate = fs.readFileSync(devIndexHtmlPath, 'utf-8');
+        const transformed = await vite.transformIndexHtml(req.originalUrl, rawTemplate);
+        const origin = resolveRequestPublicOrigin(req);
+        res
+          .status(200)
+          .set('Content-Type', 'text/html; charset=utf-8')
+          .send(injectSeoIntoHtml(transformed, req.path, origin));
+      } catch (err) {
+        next(err);
+      }
+    });
     app.use(vite.middlewares);
   } else if (fs.existsSync(clientDistDir)) {
-    app.use(express.static(clientDistDir));
+    app.use(express.static(clientDistDir, { index: false }));
+    const prodIndexHtmlPath = path.join(clientDistDir, 'index.html');
+    const cachedProdTemplate = fs.existsSync(prodIndexHtmlPath)
+      ? fs.readFileSync(prodIndexHtmlPath, 'utf-8')
+      : null;
     app.use((req: Request, res: Response) => {
       if (req.path.startsWith('/api/')) {
         res.status(404).json({ error: 'Rota API não encontrada.' });
         return;
       }
-      res.sendFile(path.join(clientDistDir, 'index.html'));
+      if (cachedProdTemplate) {
+        const origin = resolveRequestPublicOrigin(req);
+        res
+          .status(200)
+          .set('Content-Type', 'text/html; charset=utf-8')
+          .send(injectSeoIntoHtml(cachedProdTemplate, req.path, origin));
+        return;
+      }
+      res.sendFile(prodIndexHtmlPath);
     });
   }
 

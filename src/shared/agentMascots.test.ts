@@ -2,7 +2,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   AGENT_MASCOT_PRESETS,
+  MASCOT_REACTION_OPTIONS,
   getAgentMascotPreset,
+  getMascotReactionMeta,
+  nextMascotReaction,
   parseMascotFaceSpec,
   pickNextAvailableMascotPreset,
   randomizeMascotFaceTraits,
@@ -123,3 +126,27 @@ test('parseMascotFaceSpec, serializeMascotFaceTraits, and randomizeMascotFaceTra
   assert.equal(randomKeep.color, 'fb923c');
   assert.ok(serializeMascotFaceTraits(randomKeep).startsWith('rosto:'));
 });
+
+test('MASCOT_REACTION_OPTIONS and reaction helpers support wink, wave, and celebrate', () => {
+  assert.deepEqual(
+    MASCOT_REACTION_OPTIONS.map((r) => r.id),
+    ['wink', 'wave', 'celebrate'],
+  );
+
+  for (const item of MASCOT_REACTION_OPTIONS) {
+    assert.ok(item.label.length > 0);
+    assert.ok(item.stageMessage.length > 0);
+    assert.ok(item.durationMs >= 1000);
+    assert.equal(getMascotReactionMeta(item.id)?.id, item.id);
+  }
+
+  assert.equal(getMascotReactionMeta('none'), null);
+  assert.equal(getMascotReactionMeta(null), null);
+  assert.equal(getMascotReactionMeta('unknown'), null);
+
+  assert.equal(nextMascotReaction('none'), 'wink');
+  assert.equal(nextMascotReaction('wink'), 'wave');
+  assert.equal(nextMascotReaction('wave'), 'celebrate');
+  assert.equal(nextMascotReaction('celebrate'), 'wink');
+});
+

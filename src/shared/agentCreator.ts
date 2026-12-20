@@ -536,6 +536,10 @@ export function segmentPromptWithToolChips(
   return segments;
 }
 
+export type AgentCreatorActivationMode = 'replace_entry' | 'add_specialist';
+
+export const MAX_AGENT_TEAM_SIZE = 12;
+
 export interface SynthesizeAgentInput {
   companyName: string;
   agentName: string;
@@ -544,10 +548,12 @@ export interface SynthesizeAgentInput {
   websiteUrl?: string;
   instagramHandle?: string;
   mascotId?: string;
+  chipOverrides?: Partial<Record<CreatorToolCategoryId, string>>;
   selectedOptionByCategory?: Partial<Record<CreatorToolCategoryId, string>>;
   connectMercadoPago?: boolean;
   connectGoogleCalendar?: boolean;
   connectCompanySources?: boolean;
+  activationMode?: AgentCreatorActivationMode;
   existingConfig: TenantPlatformConfig;
 }
 
@@ -567,8 +573,14 @@ export function synthesizeAgentFromCreator(
   const cleanPrompt =
     input.promptText.trim() ||
     `Atenda os clientes da ${cleanCompany} no WhatsApp com cordialidade, tire dúvidas sobre nossos produtos e serviços, agende horários e envie cobranças PIX.`;
+  const activationMode: AgentCreatorActivationMode =
+    input.activationMode === 'add_specialist' ? 'add_specialist' : 'replace_entry';
 
-  const detected = detectPromptTools(cleanPrompt, input.selectedOptionByCategory);
+  const detected = detectPromptTools(
+    cleanPrompt,
+    input.selectedOptionByCategory,
+    input.chipOverrides
+  );
   const toolLines = detected.map(
     (d) => `- ${d.categoryTitle}: utilizar ${d.selectedOption.name} (${d.selectedOption.description}).`
   );
@@ -609,6 +621,9 @@ export function synthesizeAgentFromCreator(
     getAgentMascotPreset(input.mascotId) ??
     pickNextAvailableMascotPreset(input.existingConfig.agentTeam, cleanAgentName);
 
+  const isEntry =
+    activationMode === 'replace_entry' || input.existingConfig.agentTeam.length === 0;
+
   const newAgentMember: AgentTeamMember = {
     id: `agent_${Date.now()}`,
     name: cleanAgentName,
@@ -616,36 +631,56 @@ export function synthesizeAgentFromCreator(
     objective: cleanPrompt.slice(0, 180),
     prompt: systemPrompt,
     handoffTriggers: ['atendente', 'humano', 'gerente', 'urgente'],
-    isEntryAgent: true,
+    isEntryAgent: isEntry,
     enabled: true,
     mascotId: chosenMascot.id,
     mascotFaceSpec: chosenMascot.faceSpec,
   };
 
-  const existingTeam = input.existingConfig.agentTeam.map((member) => ({
-    ...member,
-    isEntryAgent: false,
-  }));
+  const existingTeam =
+    activationMode === 'replace_entry'
+      ? input.existingConfig.agentTeam.map((member) => ({
+          ...member,
+          isEntryAgent: false,
+        }))
+      : input.existingConfig.agentTeam.map((member) => ({ ...member }));
+
+  const nextTeam =
+    activationMode === 'replace_entry'
+      ? [newAgentMember, ...existingTeam]
+      : [...existingTeam, newAgentMember];
 
   const platformConfigPatch: Partial<TenantPlatformConfig> = {
-    agentTeam: [newAgentMember, ...existingTeam],
+    agentTeam: nextTeam.slice(0, MAX_AGENT_TEAM_SIZE),
     aiRuntime: {
       ...input.existingConfig.aiRuntime,
-      enableWebSearch: input.connectCompanySources !== false ? true : input.existingConfig.aiRuntime.enableWebSearch,
+      enableWebSearch:
+        input.connectCompanySources !== false
+          ? true
+          : input.existingConfig.aiRuntime.enableWebSearch,
       enableFileSearch: true,
     },
     calendar: {
       ...input.existingConfig.calendar,
-      connected: input.connectGoogleCalendar !== false ? true : input.existingConfig.calendar.connected,
+      connected:
+        input.connectGoogleCalendar !== false
+          ? true
+          : input.existingConfig.calendar.connected,
       whatsappReminderEnabled: true,
     },
   };
 
   const summaryBullets = [
-    `Agente "${cleanAgentName}" configurado como recepção principal (${cleanRole})`,
+    isEntry
+      ? `Agente "${cleanAgentName}" configurado como recepção principal (${cleanRole})`
+      : `Agente "${cleanAgentName}" adicionado como especialista (${cleanRole})`,
     ...detected.map((d) => `${d.categoryTitle}: ${d.selectedOption.name}`),
-    ...(input.connectGoogleCalendar !== false ? ['Google Calendar ativo com lembretes no WhatsApp'] : []),
-    ...(input.connectMercadoPago !== false ? ['Mercado Pago & PIX instantâneo conectados'] : []),
+    ...(input.connectGoogleCalendar !== false
+      ? ['Google Calendar ativo com lembretes no WhatsApp']
+      : []),
+    ...(input.connectMercadoPago !== false
+      ? ['Mercado Pago & PIX instantâneo conectados']
+      : []),
   ];
 
   return {
@@ -653,5 +688,382 @@ export function synthesizeAgentFromCreator(
     newAgentMember,
     platformConfigPatch,
     summaryBullets,
+  };
+}
+
+// --- Preset Segments, Search/Filters, Validation & Summary Helpers ---
+
+export type CreatorPresetSegment = 'all' | 'retail' | 'services' | 'health_edu' | 'b2b';
+
+export interface CreatorPresetSegmentMeta {
+  id: CreatorPresetSegment;
+  label: string;
+}
+
+export const CREATOR_PRESET_SEGMENTS: CreatorPresetSegmentMeta[] = [
+  { id: 'all', label: 'Todos' },
+  { id: 'retail', label: 'Varejo & Delivery' },
+  { id: 'services', label: 'Serviços & Agenda' },
+  { id: 'health_edu', label: 'Saúde & Educação' },
+  { id: 'b2b', label: 'B2B & Digital' },
+];
+
+const PRESET_SEGMENT_MAP: Record<string, Exclude<CreatorPresetSegment, 'all'>> = {
+  restaurante: 'retail',
+  loja: 'retail',
+  ecommerce: 'retail',
+  cafeteria: 'retail',
+  barbearia: 'services',
+  imobiliaria: 'services',
+  academia: 'services',
+  consultorio: 'health_edu',
+  escola: 'health_edu',
+  advocacia: 'b2b',
+  design: 'b2b',
+};
+
+export function getCreatorPresetSegment(
+  presetId: string
+): Exclude<CreatorPresetSegment, 'all'> {
+  return PRESET_SEGMENT_MAP[presetId] ?? 'services';
+}
+
+function normalizeSearchText(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
+export function filterCreatorPresets(
+  presets: CreatorNichePreset[],
+  options: { query?: string; segment?: CreatorPresetSegment } = {}
+): CreatorNichePreset[] {
+  const segment = options.segment ?? 'all';
+  const query = normalizeSearchText(options.query ?? '');
+
+  return presets.filter((preset) => {
+    if (segment !== 'all' && getCreatorPresetSegment(preset.id) !== segment) {
+      return false;
+    }
+    if (!query) return true;
+    const haystack = normalizeSearchText(
+      [
+        preset.label,
+        preset.agentName,
+        preset.role,
+        preset.promptText,
+        ...Object.values(preset.chipOverrides).filter(Boolean),
+      ].join(' ')
+    );
+    return haystack.includes(query);
+  });
+}
+
+function stripControlChars(raw: string, maxLen: number): string {
+  return raw.replace(/[\u0000-\u001F\u007F]/g, '').trim().slice(0, maxLen);
+}
+
+function isDisallowedPrivateHostname(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  if (
+    host === 'localhost' ||
+    host === '127.0.0.1' ||
+    host === '0.0.0.0' ||
+    host === '::1' ||
+    host.endsWith('.local') ||
+    host.endsWith('.internal')
+  ) {
+    return true;
+  }
+  const ipv4Match = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (ipv4Match) {
+    const a = Number(ipv4Match[1]);
+    const b = Number(ipv4Match[2]);
+    if (a === 10 || a === 127 || a === 0) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+  }
+  return false;
+}
+
+export function normalizeCreatorWebsiteUrl(
+  raw: string
+): { ok: true; url: string } | { ok: false; error: string } {
+  const cleaned = stripControlChars(raw, 260);
+  if (!cleaned) return { ok: true, url: '' };
+
+  if (/^(javascript|data|vbscript|file):/i.test(cleaned)) {
+    return { ok: false, error: 'URL inválida: use um endereço http:// ou https://.' };
+  }
+
+  const candidate = /^https?:\/\//i.test(cleaned) ? cleaned : `https://${cleaned}`;
+  let parsed: URL;
+  try {
+    parsed = new URL(candidate);
+  } catch {
+    return { ok: false, error: 'Informe um site válido (ex: https://suaempresa.com.br).' };
+  }
+
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+    return { ok: false, error: 'O site deve usar protocolo http:// ou https://.' };
+  }
+  if (!parsed.hostname || !parsed.hostname.includes('.') || isDisallowedPrivateHostname(parsed.hostname)) {
+    return { ok: false, error: 'Informe um domínio público válido (ex: suaempresa.com.br).' };
+  }
+
+  return { ok: true, url: parsed.toString() };
+}
+
+export function normalizeCreatorInstagramHandle(
+  raw: string
+): { ok: true; handle: string } | { ok: false; error: string } {
+  const cleaned = stripControlChars(raw, 120);
+  if (!cleaned) return { ok: true, handle: '' };
+
+  if (/^(javascript|data|vbscript):/i.test(cleaned)) {
+    return { ok: false, error: 'Informe um @perfil válido do Instagram.' };
+  }
+
+  const strippedUrl = cleaned
+    .replace(/^https?:\/\/(www\.)?instagram\.com\//i, '')
+    .replace(/[/?#].*$/, '')
+    .replace(/^@+/, '')
+    .trim();
+
+  if (!strippedUrl || !/^[a-zA-Z0-9._]{2,40}$/.test(strippedUrl)) {
+    return {
+      ok: false,
+      error: 'Instagram inválido: use apenas letras, números, ponto ou underline (ex: @suaempresa).',
+    };
+  }
+
+  return { ok: true, handle: `@${strippedUrl}` };
+}
+
+export interface AgentCreatorValidationInput {
+  agentName: unknown;
+  role: unknown;
+  promptText: unknown;
+  websiteUrl?: unknown;
+  instagramHandle?: unknown;
+  mascotId?: unknown;
+  activationMode?: unknown;
+  selectedOptionByCategory?: unknown;
+  chipOverrides?: unknown;
+  connectMercadoPago?: unknown;
+  connectGoogleCalendar?: unknown;
+  connectCompanySources?: unknown;
+  currentTeamSize?: number;
+}
+
+export interface ValidatedAgentCreatorPayload {
+  agentName: string;
+  role: string;
+  promptText: string;
+  websiteUrl: string;
+  instagramHandle: string;
+  mascotId?: string;
+  activationMode: AgentCreatorActivationMode;
+  selectedOptionByCategory: Partial<Record<CreatorToolCategoryId, string>>;
+  chipOverrides: Partial<Record<CreatorToolCategoryId, string>>;
+  connectMercadoPago: boolean;
+  connectGoogleCalendar: boolean;
+  connectCompanySources: boolean;
+}
+
+export function validateAgentCreatorInput(
+  input: AgentCreatorValidationInput
+):
+  | { ok: true; value: ValidatedAgentCreatorPayload }
+  | { ok: false; error: string; field?: 'agentName' | 'role' | 'promptText' | 'websiteUrl' | 'instagramHandle' | 'team' } {
+  if (
+    typeof input.currentTeamSize === 'number' &&
+    input.currentTeamSize >= MAX_AGENT_TEAM_SIZE
+  ) {
+    return {
+      ok: false,
+      field: 'team',
+      error: `Limite máximo de ${MAX_AGENT_TEAM_SIZE} agentes na equipe atingido. Remova um agente antes de criar outro.`,
+    };
+  }
+
+  const agentName = stripControlChars(
+    typeof input.agentName === 'string' ? input.agentName : '',
+    80
+  );
+  if (agentName.length < 2) {
+    return {
+      ok: false,
+      field: 'agentName',
+      error: 'Informe um nome para o agente (mínimo 2 caracteres).',
+    };
+  }
+
+  const role = stripControlChars(typeof input.role === 'string' ? input.role : '', 120);
+  if (role.length < 3) {
+    return {
+      ok: false,
+      field: 'role',
+      error: 'Informe o papel do agente na empresa (mínimo 3 caracteres).',
+    };
+  }
+
+  const promptText = stripControlChars(
+    typeof input.promptText === 'string' ? input.promptText : '',
+    2000
+  );
+  if (promptText.length < 15) {
+    return {
+      ok: false,
+      field: 'promptText',
+      error: 'Descreva melhor como o agente deve atuar (mínimo 15 caracteres).',
+    };
+  }
+
+  const webCheck = normalizeCreatorWebsiteUrl(
+    typeof input.websiteUrl === 'string' ? input.websiteUrl : ''
+  );
+  if (!webCheck.ok) {
+    return { ok: false, field: 'websiteUrl', error: webCheck.error };
+  }
+
+  const igCheck = normalizeCreatorInstagramHandle(
+    typeof input.instagramHandle === 'string' ? input.instagramHandle : ''
+  );
+  if (!igCheck.ok) {
+    return { ok: false, field: 'instagramHandle', error: igCheck.error };
+  }
+
+  const validCategoryIds = Object.keys(CREATOR_TOOL_CATEGORIES) as CreatorToolCategoryId[];
+  const selectedOptionByCategory: Partial<Record<CreatorToolCategoryId, string>> = {};
+  if (
+    input.selectedOptionByCategory &&
+    typeof input.selectedOptionByCategory === 'object' &&
+    !Array.isArray(input.selectedOptionByCategory)
+  ) {
+    const rawMap = input.selectedOptionByCategory as Record<string, unknown>;
+    for (const catId of validCategoryIds) {
+      const candidate = rawMap[catId];
+      if (typeof candidate === 'string') {
+        const exists = CREATOR_TOOL_CATEGORIES[catId].options.some(
+          (o) => o.id === candidate
+        );
+        if (exists) selectedOptionByCategory[catId] = candidate;
+      }
+    }
+  }
+
+  const chipOverrides: Partial<Record<CreatorToolCategoryId, string>> = {};
+  if (
+    input.chipOverrides &&
+    typeof input.chipOverrides === 'object' &&
+    !Array.isArray(input.chipOverrides)
+  ) {
+    const rawChips = input.chipOverrides as Record<string, unknown>;
+    for (const catId of validCategoryIds) {
+      const candidate = rawChips[catId];
+      if (typeof candidate === 'string') {
+        const cleanChip = stripControlChars(candidate, 80);
+        if (cleanChip) chipOverrides[catId] = cleanChip;
+      }
+    }
+  }
+
+  const mascotId =
+    typeof input.mascotId === 'string' && getAgentMascotPreset(input.mascotId)
+      ? input.mascotId
+      : undefined;
+
+  const activationMode: AgentCreatorActivationMode =
+    input.activationMode === 'add_specialist' ? 'add_specialist' : 'replace_entry';
+
+  return {
+    ok: true,
+    value: {
+      agentName,
+      role,
+      promptText,
+      websiteUrl: webCheck.url,
+      instagramHandle: igCheck.handle,
+      mascotId,
+      activationMode,
+      selectedOptionByCategory,
+      chipOverrides,
+      connectMercadoPago: input.connectMercadoPago !== false,
+      connectGoogleCalendar: input.connectGoogleCalendar !== false,
+      connectCompanySources: input.connectCompanySources !== false,
+    },
+  };
+}
+
+export interface AgentCreatorSummaryMetrics {
+  readinessScore: number;
+  detectedToolCount: number;
+  connectedIntegrationsCount: number;
+  totalIntegrationsCount: number;
+  activeTeamCount: number;
+  totalTeamCount: number;
+  hasEntryAgent: boolean;
+  entryAgentName: string | null;
+  hasUniqueMascot: boolean;
+  promptWordCount: number;
+  hasCompanySources: boolean;
+  teamLimitReached: boolean;
+}
+
+export function computeAgentCreatorSummary(params: {
+  agentName: string;
+  role: string;
+  promptText: string;
+  websiteUrl: string;
+  instagramHandle: string;
+  detectedToolCount: number;
+  mpConnected: boolean;
+  gcalConnected: boolean;
+  sourcesConnected: boolean;
+  selectedMascotId: string;
+  usedTeamMascotIds: string[];
+  agentTeam: AgentTeamMember[];
+}): AgentCreatorSummaryMetrics {
+  const promptWords = params.promptText.trim()
+    ? params.promptText.trim().split(/\s+/).filter(Boolean).length
+    : 0;
+  const hasCompanySources = Boolean(
+    params.websiteUrl.trim() || params.instagramHandle.trim() || params.sourcesConnected
+  );
+  const connectedIntegrationsCount =
+    (params.mpConnected ? 1 : 0) +
+    (params.gcalConnected ? 1 : 0) +
+    (params.sourcesConnected ? 1 : 0);
+
+  let score = 0;
+  if (params.agentName.trim().length >= 2) score += 15;
+  if (params.role.trim().length >= 3) score += 15;
+  if (promptWords >= 8) score += 20;
+  else if (promptWords >= 3) score += 10;
+  if (params.detectedToolCount >= 3) score += 20;
+  else if (params.detectedToolCount >= 1) score += 10;
+  score += Math.min(20, connectedIntegrationsCount * 7);
+  if (hasCompanySources) score += 10;
+
+  const entryAgent = params.agentTeam.find((a) => a.isEntryAgent) ?? null;
+  const activeTeamCount = params.agentTeam.filter((a) => a.enabled).length;
+
+  return {
+    readinessScore: Math.min(100, score),
+    detectedToolCount: params.detectedToolCount,
+    connectedIntegrationsCount,
+    totalIntegrationsCount: 3,
+    activeTeamCount,
+    totalTeamCount: params.agentTeam.length,
+    hasEntryAgent: Boolean(entryAgent),
+    entryAgentName: entryAgent?.name ?? null,
+    hasUniqueMascot: !params.usedTeamMascotIds.includes(params.selectedMascotId),
+    promptWordCount: promptWords,
+    hasCompanySources,
+    teamLimitReached: params.agentTeam.length >= MAX_AGENT_TEAM_SIZE,
   };
 }

@@ -5,8 +5,11 @@ import {
   Calculator,
   CalendarCheck,
   Clock,
+  Eye,
   FileText,
+  Landmark,
   Scale,
+  Scissors,
   ShieldCheck,
   Smile,
   Sparkles,
@@ -26,6 +29,10 @@ import doctorPhoto from '../../assets/images/doctor_modern_clinic_1797079887631.
 import accountantPhoto from '../../assets/images/accountant_advisory_office_1797079888956.jpg';
 import realestatePhoto from '../../assets/images/realestate_broker_modern_1797079888637.jpg';
 import aestheticsPhoto from '../../assets/images/aesthetics_clinic_specialist_1797079888916.jpg';
+import consorcioPhoto from '../../assets/images/consorcio_advisor_office_1797784881542.jpg';
+import nailDesignPhoto from '../../assets/images/nail_design_studio_1797784882767.jpg';
+import barberPhoto from '../../assets/images/barber_shop_modern_1797784881623.jpg';
+import lashPhoto from '../../assets/images/lash_design_studio_1797784941330.jpg';
 
 export interface ProfessionSectionProps {
   onSelectProfessionNiche: (nicheId: NicheId, sampleCompany: string) => void;
@@ -61,6 +68,10 @@ const PROFESSION_ICONS: Record<ProfessionKey, typeof Scale> = {
   contadores: Calculator,
   imobiliarias: Building2,
   estetica: Sparkles,
+  consorcio: Landmark,
+  nail_design: Sparkles,
+  barbeiro: Scissors,
+  lash: Eye,
 };
 
 const DEDICATED_CONFIGS: Record<ProfessionKey, DedicatedProfessionConfig> = {
@@ -201,6 +212,98 @@ const DEDICATED_CONFIGS: Record<ProfessionKey, DedicatedProfessionConfig> = {
     teamHeading: 'Equipe estética de 3 agentes pronta no WhatsApp da clínica',
     dayHeading: 'Um dia na sua clínica com a consultora estética de IA',
     roiHeading: 'Quantas avaliações presenciais e protocolos sua clínica recupera por mês?',
+  },
+  consorcio: {
+    key: 'consorcio',
+    sectionId: 'consorcio',
+    sectionBgClass: 'bg-slate-50/80 dark:bg-slate-900/50 border-y border-slate-200/80 dark:border-slate-800',
+    badgeText: 'Exclusivo para Consultores e Corretoras de Consórcio · BACEN / Lei 11.795/08',
+    cardEyebrow: 'Simulação de Cartas, Estratégia de Lance & Reuniões no CRM',
+    sectionTitle: 'O funcionário de IA que qualifica compradores de consórcio antes do lead esfriar',
+    sectionSubtitle:
+      'Enquanto você conduz reuniões ou acompanha assembleias, seu assistente responde pedidos de simulação de imóvel, auto e pesados em segundos, explica regras de lance e FGTS com transparência e entrega o comprador pronto no CRM.',
+    photoSrc: consorcioPhoto,
+    photoAlt:
+      'Consultor de consórcios atendendo cliente em escritório contemporâneo com planejamento financeiro',
+    tabs: {
+      conversas: 'Simulações & Lances no WhatsApp',
+      rotina: 'Rotina Comercial & Equipe Consórcio IA',
+      roi: 'Simulador de Cotas e Comissões',
+    },
+    templatesFootnote:
+      'Modelos prontos de simulação de imóvel/auto, lembrete de assembleia e reativação de propostas inclusos',
+    teamHeading: 'Equipe comercial de 3 agentes pronta no WhatsApp da corretora',
+    dayHeading: 'Um dia na sua operação de consórcio com atendimento de IA',
+    roiHeading: 'Quantas cotas e comissões sua equipe recupera respondendo em segundos?',
+  },
+  nail_design: {
+    key: 'nail_design',
+    sectionId: 'nail_design',
+    sectionBgClass: 'bg-emerald-50/30 dark:bg-emerald-950/20 border-y border-emerald-200/60 dark:border-emerald-900/50',
+    badgeText: 'Exclusivo para Nail Designers & Studios de Alongamento · Biossegurança ANVISA',
+    cardEyebrow: 'Agenda Cheia, Sinal via PIX & Retorno de Manutenção',
+    sectionTitle: 'A assistente de IA que lota sua mesa sem você largar a fibra ou o gel',
+    sectionSubtitle:
+      'Enquanto você atende com foco total na cliente, sua secretária digital responde valores de alongamento e blindagem, pergunta sobre remoção, confirma o horário com sinal e lembra automaticamente a manutenção de 21 dias.',
+    photoSrc: nailDesignPhoto,
+    photoAlt:
+      'Studio moderno de nail design com atendimento cuidadoso e bancada higienizada',
+    tabs: {
+      conversas: 'Agenda & Alongamentos no WhatsApp',
+      rotina: 'Rotina do Studio & Equipe Nail IA',
+      roi: 'Simulador de Agenda e Manutenções',
+    },
+    templatesFootnote:
+      'Modelos prontos de tabela de serviços, política de sinal PIX, lista de espera e lembrete de manutenção 21d',
+    teamHeading: 'Equipe digital de 3 agentes pronta no WhatsApp do studio',
+    dayHeading: 'Um dia na sua mesa de atendimento com a assistente de IA',
+    roiHeading: 'Quantos horários e manutenções seu studio recupera todos os meses?',
+  },
+  barbeiro: {
+    key: 'barbeiro',
+    sectionId: 'barbeiro',
+    sectionBgClass: 'bg-slate-50/80 dark:bg-slate-900/50 border-y border-slate-200/80 dark:border-slate-800',
+    badgeText: 'Exclusivo para Barbeiros e Barbearias · Agenda Ágil & Clube VIP',
+    cardEyebrow: 'Horário por Barbeiro, Combos Corte + Barba & Assinatura Mensal',
+    sectionTitle: 'O funcionário de IA que enche todas as cadeiras da sua barbearia no automático',
+    sectionSubtitle:
+      'Cliente de barbearia quer agilidade. Sem parar a navalha, seu assistente agenda com o barbeiro favorito, oferece combo corte + barba, apresenta o Clube de Assinatura VIP e puxa o retorno a cada 15 dias.',
+    photoSrc: barberPhoto,
+    photoAlt:
+      'Barbearia moderna iluminada com profissional atendendo cliente com atenção aos detalhes',
+    tabs: {
+      conversas: 'Agendamentos & Combos no WhatsApp',
+      rotina: 'Rotina da Barbearia & Equipe IA',
+      roi: 'Simulador de Cadeiras e Clube VIP',
+    },
+    templatesFootnote:
+      'Modelos prontos de agenda por barbeiro, oferta de combo, assinatura mensal e retorno quinzenal inclusos',
+    teamHeading: 'Equipe digital de 3 agentes pronta no WhatsApp da barbearia',
+    dayHeading: 'Um dia nas cadeiras da sua barbearia com recepção de IA',
+    roiHeading: 'Quanto sua barbearia fatura a mais zerando faltas e vendendo combos?',
+  },
+  lash: {
+    key: 'lash',
+    sectionId: 'lash',
+    sectionBgClass: 'bg-emerald-50/30 dark:bg-emerald-950/20 border-y border-emerald-200/60 dark:border-emerald-900/50',
+    badgeText: 'Exclusivo para Lash Designers & Studios de Olhar · Pré-Anamnese ANVISA',
+    cardEyebrow: 'Escolha de Técnica, Pré-Anamnese Ocular & Retoque 15–21 Dias',
+    sectionTitle: 'A assistente de IA que fecha sua agenda enquanto você isola os fios',
+    sectionSubtitle:
+      'Durante sessões longas com pinça nas mãos, seu assistente explica diferença entre Fio a Fio, Volume Brasileiro e Egípcio, checa alergias e uso de lentes antes da maca, envia guia pós-procedimento e garante o retoque no prazo certo.',
+    photoSrc: lashPhoto,
+    photoAlt:
+      'Studio acolhedor de lash design preparado para extensão de cílios com biossegurança',
+    tabs: {
+      conversas: 'Técnicas & Pré-Anamnese no WhatsApp',
+      rotina: 'Rotina do Studio & Equipe Lash IA',
+      roi: 'Simulador de Sessões e Retoques',
+    },
+    templatesFootnote:
+      'Modelos prontos de pré-anamnese de alergia, preparo sem maquiagem, pós-sessão e retoque 15–21 dias',
+    teamHeading: 'Equipe digital de 3 agentes pronta no WhatsApp do studio',
+    dayHeading: 'Um dia no seu studio de lash com atendimento de IA',
+    roiHeading: 'Quantas extensões e retoques seu studio recupera todos os meses?',
   },
 };
 

@@ -11,6 +11,7 @@ import {
   extractLinksFromText,
   normalizeExtendedWhatsAppMessage,
   parseImportedNumbers,
+  resolveSuggestedFunnelStage,
   sanitizeWhatsAppMarkdownLinks,
   shouldRespondInGroup,
   simulateAgentSandboxReply,
@@ -226,3 +227,56 @@ test('simulateAgentSandboxReply routes team agents, triggers handoff, and builds
   assert.ok(snippet.includes('https://app.zapsaaspro.com.br/api/mcp/rpc'));
   assert.ok(snippet.includes('Bearer mcp_test_123'));
 });
+
+test('simulateAgentSandboxReply handles receipt PDF attachments and resolves funnel stages semantically', () => {
+  const niche = getNichePreset('consorcio');
+  const config = createDefaultPlatformConfig(niche, 'Loja Teste');
+
+  // Funnel without an explicit scheduling stage must NOT falsely suggest "Escolha Produto"
+  const customFunnelNoSchedule = [
+    { id: 's1', order: 1, name: 'Novo Lead', color: '#0ea5e9', aiHint: '' },
+    { id: 's2', order: 2, name: 'Escolha Produto', color: '#6366f1', aiHint: '' },
+    { id: 's3', order: 3, name: 'Proposta', color: '#f59e0b', aiHint: '' },
+    { id: 's4', order: 4, name: 'Aguardando PIX', color: '#10b981', aiHint: '' },
+  ];
+
+  const scheduleNoMatch = simulateAgentSandboxReply({
+    message: 'Quero agendar reunião',
+    systemPrompt: niche.systemPrompt,
+    companyName: 'Loja Teste',
+    team: config.agentTeam,
+    funnel: customFunnelNoSchedule,
+    handoff: config.handoff,
+    trainingItems: [],
+    separateLinksFromAudio: true,
+  });
+  assert.equal(scheduleNoMatch.suggestedStage, undefined);
+  assert.deepEqual(scheduleNoMatch.separatedLinks, ['https://meet.google.com/zap-demo']);
+
+  // Funnel WITH an explicit scheduling stage matches it accurately regardless of position
+  const customFunnelWithSchedule = [
+    ...customFunnelNoSchedule,
+    { id: 's5', order: 5, name: 'Reunião Agendada', color: '#14b8a6', aiHint: '' },
+  ];
+  assert.equal(
+    resolveSuggestedFunnelStage('Quero agendar reunião', customFunnelWithSchedule),
+    'Reunião Agendada',
+  );
+
+  // Receipt PDF attachment returns specific confirmation and matches payment stage
+  const receiptTest = simulateAgentSandboxReply({
+    message: 'Enviei um comprovante em PDF',
+    systemPrompt: niche.systemPrompt,
+    companyName: 'Loja Teste',
+    team: config.agentTeam,
+    funnel: customFunnelNoSchedule,
+    handoff: config.handoff,
+    trainingItems: [],
+    separateLinksFromAudio: true,
+  });
+  assert.equal(receiptTest.handoffTriggered, false);
+  assert.equal(receiptTest.mascotMood, 'happy');
+  assert.ok(receiptTest.reply.toLowerCase().includes('comprovante'));
+  assert.equal(receiptTest.suggestedStage, 'Aguardando PIX');
+});
+

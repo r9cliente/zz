@@ -103,6 +103,30 @@ const ROUTE_SEO_MAP: Record<
       'Converta mais agendamentos na estética pelo WhatsApp com IA: tire dúvidas de procedimentos, envie valores e acompanhe retornos no funil CRM.',
     robots: 'index, follow',
   },
+  '/consorcio': {
+    title: 'WhatsApp IA para Consórcio — Simulação e CRM',
+    description:
+      'Automatize vendas de consórcio no WhatsApp com IA: simule cartas, compare lances, qualifique leads de imóvel ou auto e agende reuniões no CRM.',
+    robots: 'index, follow',
+  },
+  '/nail-design': {
+    title: 'WhatsApp IA para Nail Design — Agenda e CRM',
+    description:
+      'Automatize a agenda de nail design no WhatsApp com IA: envie tabela de alongamento, confirme horários, evite faltas e lembre a manutenção.',
+    robots: 'index, follow',
+  },
+  '/barbeiro': {
+    title: 'WhatsApp IA para Barbearia — Agenda e Clube',
+    description:
+      'Escale sua barbearia no WhatsApp com IA: agende corte e barba, venda combos e clubes de assinatura, confirme horários e reduza faltas no CRM.',
+    robots: 'index, follow',
+  },
+  '/lash': {
+    title: 'WhatsApp IA para Lash Design — Agenda e CRM',
+    description:
+      'Automatize seu studio de lash design no WhatsApp com IA: faça pré-anamnese de alergia, explique técnicas, agende horários e lembre o retoque.',
+    robots: 'index, follow',
+  },
   '/ecommerce': {
     title: 'WhatsApp IA para E-commerce — Busca por Foto',
     description:

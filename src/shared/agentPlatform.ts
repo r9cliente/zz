@@ -1177,6 +1177,54 @@ export interface AgentSandboxResult {
   separatedLinks: string[];
 }
 
+function normalizeForIntentMatch(text: string): string {
+  return text
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+}
+
+function findMatchingFunnelStage(
+  funnel: CustomFunnelStage[],
+  pattern: RegExp,
+): string | undefined {
+  return funnel.find((stage) => pattern.test(normalizeForIntentMatch(stage.name)))?.name;
+}
+
+export function resolveSuggestedFunnelStage(
+  message: string,
+  funnel: CustomFunnelStage[],
+): string | undefined {
+  if (!funnel.length) return undefined;
+  const normalized = normalizeForIntentMatch(message);
+  const isReceipt =
+    /comprovante|\.pdf\b|\bpdf\b|anexo|anexei|enviei.*(arquivo|foto|imagem|doc|recibo)|paguei|pix feito/.test(
+      normalized,
+    );
+  if (isReceipt) {
+    return (
+      findMatchingFunnelStage(funnel, /pago|confirmad|fechad|aprovad|concluid|ganho/) ??
+      findMatchingFunnelStage(funnel, /pix|pagam|cobranc|aguardando/)
+    );
+  }
+  if (/pix|fechar|contratar|pagar/.test(normalized)) {
+    return (
+      findMatchingFunnelStage(funnel, /pix|pagam|cobranc|checkout|fecham|fechad/) ??
+      funnel[Math.min(3, funnel.length - 1)]?.name
+    );
+  }
+  if (/preco|valor|simula|orcamento|catalogo|produto|plano/.test(normalized)) {
+    return (
+      findMatchingFunnelStage(funnel, /proposta|orcament|catalogo|produto|escolha|negoci|apresent/) ??
+      funnel[Math.min(2, funnel.length - 1)]?.name
+    );
+  }
+  if (/horario|agendar|reuniao|marcar|visita|consulta|calendar|\bcall\b/.test(normalized)) {
+    return findMatchingFunnelStage(funnel, /agenda|reuniao|horario|visita|consulta|marcad|\bcall\b/);
+  }
+  return undefined;
+}
+
 export function simulateAgentSandboxReply(params: {
   message: string;
   systemPrompt: string;
@@ -1188,6 +1236,7 @@ export function simulateAgentSandboxReply(params: {
   separateLinksFromAudio: boolean;
 }): AgentSandboxResult {
   const lower = params.message.toLowerCase();
+  const normalized = normalizeForIntentMatch(params.message);
   const enabledTeam = params.team.filter((a) => a.enabled);
   const entryAgent = enabledTeam.find((a) => a.isEntryAgent) ?? enabledTeam[0];
 
@@ -1231,21 +1280,20 @@ export function simulateAgentSandboxReply(params: {
     return words.some((w) => lower.includes(w));
   });
 
-  let suggestedStage: string | undefined;
-  if (/pix|fechar|contratar|pagar/.test(lower)) {
-    suggestedStage = params.funnel[Math.min(3, params.funnel.length - 1)]?.name;
-  } else if (/preço|valor|simula|orçamento|catálogo/.test(lower)) {
-    suggestedStage = params.funnel[Math.min(2, params.funnel.length - 1)]?.name;
-  } else if (/horário|agendar|reunião|marcar/.test(lower)) {
-    suggestedStage = params.funnel[Math.min(1, params.funnel.length - 1)]?.name;
-  }
+  const isReceiptAttachment =
+    /comprovante|\.pdf\b|\bpdf\b|anexo|anexei|enviei.*(arquivo|foto|imagem|doc|recibo)|paguei|pix feito/.test(
+      normalized,
+    );
+  const suggestedStage = resolveSuggestedFunnelStage(params.message, params.funnel);
 
   let reply = '';
   if (qaMatch) {
     reply = qaMatch.suggestedAnswer;
-  } else if (/agendar|reunião|horário|calendar/.test(lower)) {
+  } else if (isReceiptAttachment) {
+    reply = `Recebi seu comprovante! Já encaminhei para conferência da ${params.companyName} e, assim que o pagamento for validado, confirmo a liberação por aqui mesmo. Posso adiantar mais algum detalhe do seu pedido?`;
+  } else if (/agendar|reuniao|horario|calendar/.test(normalized)) {
     reply = `Perfeito! Consultei nossa agenda do Google Calendar e temos horários livres hoje às 14:30 e 16:00. Qual prefere? Assim que confirmar, envio o lembrete com o link aqui no WhatsApp: https://meet.google.com/zap-demo`;
-  } else if (/preço|valor|simula|catálogo|pix/.test(lower)) {
+  } else if (/preco|valor|simula|catalogo|pix/.test(normalized)) {
     reply = `Na ${params.companyName}, já separei a opção mais procurada do nosso catálogo para o seu perfil. Posso gerar o card PNG da proposta e o link PIX com confirmação instantânea agora?`;
   } else {
     const promptFlavor = params.systemPrompt.trim().slice(0, 70);
@@ -1261,7 +1309,7 @@ export function simulateAgentSandboxReply(params: {
     reply: sanitized,
     activeAgentName: matchedAgent?.name || 'Assistente Principal',
     handoffTriggered: false,
-    mascotMood: suggestedStage ? 'happy' : 'speaking',
+    mascotMood: suggestedStage || isReceiptAttachment ? 'happy' : 'speaking',
     suggestedStage,
     separatedLinks: split.links,
   };

@@ -20,6 +20,7 @@ import {
   type WebhookHeaderEntry,
 } from '../../shared/webhooks';
 import type { TenantRecord } from '../../shared/tenants';
+import { safeCopyToClipboard } from '../utils/clipboard';
 
 export interface CustomWebhookDispatchOutcome {
   event: string;
@@ -309,10 +310,14 @@ export function WebhookDispatchModal({
               </span>
               <button
                 type="button"
-                onClick={() => {
-                  void navigator.clipboard.writeText(activeEndpointPath);
-                  setCopiedEndpoint(true);
-                  setTimeout(() => setCopiedEndpoint(false), 1600);
+                onClick={async () => {
+                  const ok = await safeCopyToClipboard(activeEndpointPath);
+                  if (ok) {
+                    setCopiedEndpoint(true);
+                    setTimeout(() => setCopiedEndpoint(false), 1600);
+                  } else {
+                    setErrorMsg('Não foi possível copiar a rota automaticamente.');
+                  }
                 }}
                 className="inline-flex items-center gap-1 text-emerald-300 hover:text-emerald-200 shrink-0 whitespace-nowrap cursor-pointer"
               >

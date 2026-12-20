@@ -73,6 +73,8 @@ interface WhatsAppSettingsViewProps {
     tenantId: string,
     profile?: TenantKnowledgeInput,
   ) => Promise<TenantKnowledgeBase>;
+  onDeleteTenantKnowledgeSource?: (tenantId: string, sourceId: string) => Promise<void>;
+  onClearTenantKnowledgeSources?: (tenantId: string) => Promise<void>;
   onPreviewTts: (payload: {
     voice: TtsVoiceName;
     tone: TtsVoiceTone;
@@ -137,6 +139,8 @@ export function WhatsAppSettingsView({
   onSaveSettings,
   onSaveTenantKnowledge,
   onScanTenantKnowledge,
+  onDeleteTenantKnowledgeSource,
+  onClearTenantKnowledgeSources,
   onPreviewTts,
   onOpenApiKeys,
   onOpenCatalog,
@@ -1403,6 +1407,8 @@ export function WhatsAppSettingsView({
               knowledgeBase={activeTenant.knowledgeBase}
               onSaveKnowledge={onSaveTenantKnowledge}
               onScanKnowledge={onScanTenantKnowledge}
+              onDeleteKnowledgeSource={onDeleteTenantKnowledgeSource}
+              onClearKnowledgeSources={onClearTenantKnowledgeSources}
             />
           </div>
         </GuidedConfigModal>

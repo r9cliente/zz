@@ -16,6 +16,8 @@
     <meta name="apple-mobile-web-app-title" content="ZapSaaSPro" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="apple-touch-icon" href="/api/pwa/icon/180.png" />
+    <link rel="alternate" type="text/plain" title="LLMs.txt" href="/llms.txt" />
+    <link rel="sitemap" type="application/xml" title="Sitemap" href="/sitemap.xml" />
     <meta property="og:type" content="website" />
     <meta property="og:locale" content="pt_BR" />
     <meta property="og:site_name" content="ZapSaaSPro" />
@@ -30,7 +32,7 @@
       name="twitter:description"
       content="Plataforma SaaS de WhatsApp com IA multinicho: agentes especializados, catálogo com busca por foto, faturas PIX e CRM completo para escalar vendas."
     />
-    <script type="application/ld+json">
+    <script type="application/ld+json" id="zapsaas-route-jsonld">
       {
         "@context": "https://schema.org",
         "@graph": [
@@ -41,6 +43,14 @@
             "operatingSystem": "Web",
             "inLanguage": "pt-BR",
             "description": "Plataforma SaaS de WhatsApp com IA multinicho: agentes especializados, catálogo com busca por foto, faturas PIX e CRM completo para escalar vendas.",
+            "featureList": [
+              "Atendimento 24h no WhatsApp com IA",
+              "Transcrição de áudio e leitura de imagem",
+              "CRM Kanban integrado",
+              "Agendamento e lembretes anti-falta",
+              "Catálogo inteligente com busca por foto e faturas PIX",
+              "Playbooks exclusivos para E-commerce, Advogados, Dentistas, Médicos, Contadores, Imobiliárias, Estética, Consórcio, Nail Design, Barbeiro e Lash Design"
+            ],
             "offers": {
               "@type": "Offer",
               "price": "0",
@@ -66,10 +76,10 @@
               },
               {
                 "@type": "Question",
-                "name": "A plataforma funciona para diferentes nichos de negócio?",
+                "name": "A plataforma funciona para quais nichos de negócio?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "Sim. O ZapSaaSPro traz modelos prontos para e-commerce, advogados, dentistas, médicos, contadores, imobiliárias e clínicas de estética."
+                  "text": "Sim. O ZapSaaSPro traz páginas e modelos exclusivos para e-commerce, advogados, dentistas, médicos, contadores, imobiliárias, clínicas de estética, consórcio, nail design, barbeiro e lash design."
                 }
               }
             ]

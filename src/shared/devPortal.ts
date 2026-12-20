@@ -1341,3 +1341,244 @@ export function buildOpenApiSpecDocument(baseUrl = 'https://app.suaempresa.com.b
     paths,
   };
 }
+
+/* -------------------------------------------------------------------------- */
+/*  DevPortal Summary, Filters, Bulk Validation & Safe CSV Exports            */
+/* -------------------------------------------------------------------------- */
+
+export const MAX_BULK_DEV_PORTAL_IDS = 30;
+
+export type BulkDevTokenAction = 'revoke';
+export type BulkDevAddonAction = 'enable' | 'disable' | 'delete';
+
+export const BULK_DEV_TOKEN_ACTIONS: ReadonlySet<BulkDevTokenAction> = new Set(['revoke']);
+export const BULK_DEV_ADDON_ACTIONS: ReadonlySet<BulkDevAddonAction> = new Set([
+  'enable',
+  'disable',
+  'delete',
+]);
+
+export function validateBulkDevIds<TAction extends string>(
+  raw: Record<string, unknown>,
+  validActions: ReadonlySet<TAction>,
+  label = 'itens',
+  maxIds = MAX_BULK_DEV_PORTAL_IDS,
+): { ok: true; ids: string[]; action: TAction } | { ok: false; error: string } {
+  if (!Array.isArray(raw.ids) || raw.ids.length === 0) {
+    return { ok: false, error: `Selecione pelo menos um registro em ${label}.` };
+  }
+  const uniqueIds = Array.from(
+    new Set(
+      raw.ids
+        .filter((id): id is string => typeof id === 'string')
+        .map((id) => id.replace(/[\u0000-\u001F\u007F]/g, '').trim().slice(0, 120))
+        .filter(Boolean),
+    ),
+  );
+  if (uniqueIds.length === 0) {
+    return { ok: false, error: `Nenhum identificador válido foi informado para ${label}.` };
+  }
+  if (uniqueIds.length > maxIds) {
+    return {
+      ok: false,
+      error: `Execute ações em lote para no máximo ${maxIds} ${label} por vez.`,
+    };
+  }
+  const action = raw.action as TAction;
+  if (typeof raw.action !== 'string' || !validActions.has(action)) {
+    return { ok: false, error: `Ação em lote inválida para ${label}.` };
+  }
+  return { ok: true, ids: uniqueIds, action };
+}
+
+export interface DevPortalSummary {
+  totalTokens: number;
+  productionTokens: number;
+  totalAddons: number;
+  activeAddons: number;
+  pausedAddons: number;
+  failingAddons: number;
+  healthyAddons: number;
+  endpointsCount: number;
+  integrationsReadyCount: number;
+  integrationsTotalCount: number;
+}
+
+export function computeDevPortalSummary(input: {
+  tokens: readonly DevApiTokenSummary[];
+  addons: readonly DevAddonRecord[];
+  endpointsCount?: number;
+  integrationsConfigured?: Record<string, boolean>;
+}): DevPortalSummary {
+  const productionTokens = input.tokens.filter((t) => t.environment === 'production').length;
+  let activeAddons = 0;
+  let pausedAddons = 0;
+  let failingAddons = 0;
+  let healthyAddons = 0;
+
+  for (const addon of input.addons) {
+    if (addon.enabled) activeAddons += 1;
+    else pausedAddons += 1;
+    if (addon.lastTest) {
+      if (addon.lastTest.ok) healthyAddons += 1;
+      else failingAddons += 1;
+    }
+  }
+
+  const integrationFlags = Object.values(input.integrationsConfigured ?? {});
+  const integrationsReadyCount = integrationFlags.filter(Boolean).length;
+
+  return {
+    totalTokens: input.tokens.length,
+    productionTokens,
+    totalAddons: input.addons.length,
+    activeAddons,
+    pausedAddons,
+    failingAddons,
+    healthyAddons,
+    endpointsCount: input.endpointsCount ?? DEV_API_ENDPOINTS.length,
+    integrationsReadyCount,
+    integrationsTotalCount: integrationFlags.length,
+  };
+}
+
+export type DevTokenEnvFilter = 'all' | DevEnvironmentMode;
+
+export function filterDevTokens(
+  tokens: readonly DevApiTokenSummary[],
+  filters: { search: string; env: DevTokenEnvFilter },
+): DevApiTokenSummary[] {
+  const q = filters.search.trim().toLowerCase();
+  return tokens.filter((t) => {
+    if (filters.env !== 'all' && t.environment !== filters.env) return false;
+    if (!q) return true;
+    return (
+      t.name.toLowerCase().includes(q) ||
+      t.prefix.toLowerCase().includes(q) ||
+      t.environment.toLowerCase().includes(q) ||
+      t.scopes.some((s) => s.toLowerCase().includes(q))
+    );
+  });
+}
+
+export type DevAddonStatusFilter = 'all' | 'active' | 'paused' | 'failing';
+
+export function filterDevAddons(
+  addons: readonly DevAddonRecord[],
+  filters: { search: string; status: DevAddonStatusFilter },
+): DevAddonRecord[] {
+  const q = filters.search.trim().toLowerCase();
+  return addons.filter((addon) => {
+    if (filters.status === 'active' && !addon.enabled) return false;
+    if (filters.status === 'paused' && addon.enabled) return false;
+    if (filters.status === 'failing' && (!addon.lastTest || addon.lastTest.ok)) return false;
+    if (!q) return true;
+    return (
+      addon.name.toLowerCase().includes(q) ||
+      addon.slug.toLowerCase().includes(q) ||
+      addon.description.toLowerCase().includes(q) ||
+      addon.endpointUrl.toLowerCase().includes(q) ||
+      addon.extensionPoint.toLowerCase().includes(q) ||
+      addon.subscribedEvents.some((e) => e.toLowerCase().includes(q))
+    );
+  });
+}
+
+export function escapeDevCsvCell(raw: string | number | boolean | null | undefined): string {
+  const str = String(raw ?? '').replace(/\r?\n/g, ' ').trim();
+  const safe = /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
+  if (safe.includes(',') || safe.includes('"') || safe.includes(';')) {
+    return `"${safe.replace(/"/g, '""')}"`;
+  }
+  return safe;
+}
+
+function buildDevCsv(
+  headers: string[],
+  rows: Array<Array<string | number | boolean | null | undefined>>,
+): string {
+  const body = rows.map((row) => row.map(escapeDevCsvCell).join(','));
+  return `\uFEFF${[headers.join(','), ...body].join('\n')}`;
+}
+
+export function exportDevTokensToCsv(tokens: readonly DevApiTokenSummary[]): string {
+  return buildDevCsv(
+    ['ID', 'Nome', 'Prefixo_Mascarado', 'Ambiente', 'Escopos', 'Criado_Em', 'Ultimo_Uso'],
+    tokens.map((t) => [
+      t.id,
+      t.name,
+      t.prefix,
+      t.environment,
+      t.scopes.join(' | '),
+      t.createdAt,
+      t.lastUsedAt ?? '',
+    ]),
+  );
+}
+
+export function exportDevAddonsToCsv(addons: readonly DevAddonRecord[]): string {
+  return buildDevCsv(
+    [
+      'ID',
+      'Nome',
+      'Slug',
+      'Versao',
+      'Status',
+      'Ponto_Extensao',
+      'Endpoint_URL',
+      'Eventos',
+      'Timeout_ms',
+      'HMAC_Mascarado',
+      'Ultimo_Ping_OK',
+      'Ultimo_Ping_HTTP',
+      'Ultimo_Ping_ms',
+    ],
+    addons.map((a) => [
+      a.id,
+      a.name,
+      a.slug,
+      a.version,
+      a.enabled ? 'Ativo' : 'Pausado',
+      a.extensionPoint,
+      a.endpointUrl,
+      a.subscribedEvents.join(' | '),
+      a.timeoutMs,
+      a.signingSecretMasked,
+      a.lastTest ? (a.lastTest.ok ? 'Sim' : 'Nao') : 'Nao testado',
+      a.lastTest?.statusCode ?? '',
+      a.lastTest?.latencyMs ?? '',
+    ]),
+  );
+}
+
+export function exportDevEndpointsToCsv(
+  endpoints: readonly DevApiEndpointDoc[],
+): string {
+  return buildDevCsv(
+    ['ID', 'Metodo', 'Rota', 'Dominio', 'Autenticacao', 'Titulo', 'Teste_GET_Ao_Vivo'],
+    endpoints.map((ep) => [
+      ep.id,
+      ep.method,
+      ep.path,
+      ep.domain,
+      ep.auth,
+      ep.title,
+      ep.safeLiveTest ? 'Sim' : 'Nao',
+    ]),
+  );
+}
+
+export function exportDevEnvVarsToCsv(
+  envVars: readonly { key: string; scope: string; description: string; example: string }[],
+): string {
+  return buildDevCsv(
+    ['Variavel', 'Escopo', 'Descricao', 'Exemplo'],
+    envVars.map((v) => [
+      v.key,
+      v.scope === 'server' ? 'Servidor (privado)' : 'Cliente (publico)',
+      v.description,
+      v.example,
+    ]),
+  );
+}
+

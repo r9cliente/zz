@@ -6,7 +6,11 @@ export type ProfessionKey =
   | 'medicos'
   | 'contadores'
   | 'imobiliarias'
-  | 'estetica';
+  | 'estetica'
+  | 'consorcio'
+  | 'nail_design'
+  | 'barbeiro'
+  | 'lash';
 
 export interface ProfessionWhatsAppMessage {
   sender: 'cliente' | 'ia';
@@ -1346,6 +1350,617 @@ export const PROFESSION_PLAYBOOKS: Record<ProfessionKey, ProfessionPlaybook> = {
       role: 'Biomédica Esteta · CRBM Ativo',
       city: 'Florianópolis, SC',
       outcome: '+21 protocolos fechados/mês e retorno recorrente automatizado',
+    },
+  },
+
+  consorcio: {
+    key: 'consorcio',
+    nicheId: 'consorcio',
+    councilTag: 'BACEN · Lei 11.795/08',
+    tabLabel: 'Para Consultores de Consórcio',
+    kicker: 'Consórcio Estratégico · Transparência ABAC e Banco Central',
+    headline: 'Você fechando assembleias e cartas grandes. Seu funcionário de IA simulando e qualificando leads no WhatsApp.',
+    subheadline:
+      'Quem vende consórcio de imóvel, auto ou pesado perde cotas valiosas quando o lead esfria esperando parcela, taxa de administração e estratégia de lance. Seu assistente entrega simulações claras 24h por dia e leva o comprador pronto para a reunião.',
+    ethicsNote:
+      'Atendimento aderente à Lei do Consórcio (11.795/2008) e às diretrizes do Banco Central e ABAC, sem prometer data de contemplação ou retorno garantido.',
+    primaryCtaLabel: 'Ativar Funcionário de IA para Consórcio',
+    sampleCompanyName: 'Horizonte Consórcios & Patrimônio',
+    heroMetrics: [
+      { value: '< 10s', label: 'Simulação inicial no WhatsApp' },
+      { value: '24/7', label: 'Triagem de lance e FGTS' },
+      { value: '+3,1×', label: 'Mais reuniões qualificadas' },
+    ],
+    pillars: [
+      {
+        index: '01',
+        title: 'Qualificação instantânea de crédito e prazo',
+        beforePain: 'Leads vindos de anúncios mandam "qual a parcela?" à noite e no dia seguinte já fecharam simulação com outro corretor.',
+        afterRelief: 'A IA identifica objetivo (imóvel, veículo, pesado ou investimento), faixa de crédito, parcela confortável e prazo em segundos.',
+      },
+      {
+        index: '02',
+        title: 'Explicação transparente de lance livre, embutido e FGTS',
+        beforePain: 'Repetir áudios de 4 minutos explicando a diferença entre fundo de reserva, taxa administrativa e lances trava sua rotina.',
+        afterRelief: 'O assistente explica regras do grupo com clareza, sem prometer contemplação, e registra o potencial de lance no CRM.',
+      },
+      {
+        index: '03',
+        title: 'Follow-up cadenciado após assembleia',
+        beforePain: 'Contatos que disseram "vou pensar até o mês que vem" somem do radar e deixam cotas paradas na carteira.',
+        afterRelief: 'Reativação automática na semana de abertura de novos grupos e após cada assembleia com oferta aderente ao perfil.',
+      },
+      {
+        index: '04',
+        title: 'Coleta organizada de documentação para proposta',
+        beforePain: 'Cota aprovada atrasa porque falta comprovante de renda, RG ou validação de dados básicos espalhados em conversas.',
+        afterRelief: 'A IA solicita os documentos certos com checklist amigável e entrega o dossiê organizado para emissão do contrato.',
+      },
+    ],
+    dayInTheLife: [
+      {
+        time: '08:15',
+        entrepreneurDoing: 'Revisando estratégia de lances para a assembleia da tarde.',
+        aiEmployeeDid: 'Qualificou 9 leads que vieram do Instagram durante a madrugada com carta desejada e capacidade de lance.',
+        resultLabel: '9 dossiês prontos no CRM',
+      },
+      {
+        time: '11:40',
+        entrepreneurDoing: 'Conduzindo fechamento presencial de carta imobiliária de R$ 450 mil.',
+        aiEmployeeDid: 'Atendeu pedido de simulação de frota leve, comparou prazos de 60 e 80 meses e agendou call para as 16h.',
+        resultLabel: 'Reunião confirmada',
+      },
+      {
+        time: '15:20',
+        entrepreneurDoing: 'Acompanhando resultado de contemplação dos clientes ativos.',
+        aiEmployeeDid: 'Enviou lembretes de vencimento da parcela mensal e avisou sobre oportunidade de lance embutido no grupo.',
+        resultLabel: 'Carteira engajada',
+      },
+      {
+        time: '20:05',
+        entrepreneurDoing: 'Descansando com a família sem depender do celular.',
+        aiEmployeeDid: 'Explicou diferença entre financiamento e consórcio para um casal e deixou agendamento fechado para amanhã às 10h.',
+        resultLabel: 'Lead quente salvo',
+      },
+    ],
+    scenarios: [
+      {
+        id: 'consorcio-imovel',
+        label: 'Carta de imóvel + lance',
+        contactName: 'Ricardo Nogueira',
+        contactContext: 'Veio do anúncio · Busca R$ 350 mil para apartamento',
+        messages: [
+          { sender: 'cliente', text: 'Vi o anúncio de consórcio imobiliário sem juros. Como funciona para uma carta de 350 mil?', time: '21:14' },
+          { sender: 'ia', text: 'Olá, Ricardo! No consórcio não há juros, apenas taxa administrativa diluída no prazo. Para uma carta de R$ 350 mil, você busca a menor parcela mensal ou pretende usar lance ou FGTS para acelerar a disputa?', time: '21:14' },
+          { sender: 'cliente', text: 'Tenho cerca de 60 mil no FGTS e queria parcela perto de R$ 2.100.', time: '21:16' },
+          { sender: 'ia', text: 'Excelente perfil! Em grupos imobiliários aderentes, seu FGTS pode compor o lance conforme as regras da administradora. Vale lembrar que a contemplação ocorre exclusivamente por sorteio ou lance em assembleia. Posso reservar 15 min amanhã às 10h para o consultor te apresentar o comparativo real?', time: '21:16' },
+          { sender: 'cliente', text: 'Pode ser amanhã às 10h sim!', time: '21:17' },
+        ],
+        crmOutcome: 'Lead classificado em "Imóvel · Lance/FGTS" com reunião confirmada às 10h.',
+        timeSavedLabel: '14 min economizados',
+      },
+      {
+        id: 'consorcio-auto',
+        label: 'Troca de veículo / SUV',
+        contactName: 'Camila Duarte',
+        contactContext: 'Indicação · Quer trocar de carro em até 12 meses',
+        messages: [
+          { sender: 'cliente', text: 'Oi! Quero trocar meu carro por um SUV de 140 mil. Vale a pena consórcio?', time: '14:02' },
+          { sender: 'ia', text: 'Oi, Camila! Se você quer fugir dos juros do financiamento e pode planejar a troca, o consórcio costuma gerar ótima economia total. Você pretende usar seu carro atual ou uma reserva como lance?', time: '14:02' },
+          { sender: 'cliente', text: 'Meu carro vale uns 55 mil, talvez use parte disso no lance.', time: '14:04' },
+          { sender: 'ia', text: 'Perfeito! Alguns grupos permitem lance embutido somado a recursos próprios. Já registrei seu objetivo de R$ 140 mil e potencial de lance. Prefere receber a tabela resumida hoje e conversar às 18h30?', time: '14:04' },
+        ],
+        crmOutcome: 'Oportunidade "Auto R$ 140k" movida para "Simulação enviada" com follow-up agendado.',
+        timeSavedLabel: '11 min economizados',
+      },
+      {
+        id: 'consorcio-pos',
+        label: 'Pós-venda e assembleia',
+        contactName: 'Eduardo Martins',
+        contactContext: 'Cliente ativo · Grupo 4082 · Cota #145',
+        messages: [
+          { sender: 'cliente', text: 'Boa tarde, perdi a data da assembleia desse mês. Como faço para ofertar lance no próximo?', time: '16:28' },
+          { sender: 'ia', text: 'Boa tarde, Eduardo! Sem problemas. Na próxima assembleia você pode ofertar lance livre ou embutido (conforme o regulamento do grupo) até 24h antes da apuração. Quer que eu te lembre 2 dias antes com o passo a passo?', time: '16:28' },
+          { sender: 'cliente', text: 'Sim, por favor! E consegue me mandar a 2ª via do boleto?', time: '16:30' },
+          { sender: 'ia', text: 'Claro! Já encaminhei sua solicitação de 2ª via ao time de atendimento e ativei seu lembrete automático antes da próxima assembleia. Posso ajudar em mais alguma dúvida da sua cota?', time: '16:30' },
+        ],
+        crmOutcome: 'Ticket de 2ª via aberto e alerta de assembleia programado sem interromper o consultor.',
+        timeSavedLabel: '9 min economizados',
+      },
+    ],
+    specializedTeam: [
+      {
+        name: 'Clara · Qualificadora',
+        role: 'Triagem de Imóvel, Auto & Pesados',
+        responsibility: 'Coleta valor da carta, parcela ideal, uso de FGTS ou reserva e agenda a consultoria.',
+      },
+      {
+        name: 'Henrique · Estrategista',
+        role: 'Educador de Grupos & Lances',
+        responsibility: 'Explica taxa administrativa, fundo de reserva e regras de lance com conformidade ABAC.',
+      },
+      {
+        name: 'Beatriz · Relacionamento',
+        role: 'Pós-venda & Assembleias',
+        responsibility: 'Envia lembretes de vencimento, avisa datas de assembleia e reativa propostas pendentes.',
+      },
+    ],
+    roiDefaults: {
+      leadsPerWeek: 45,
+      avgTicket: 4200,
+      missedPercent: 34,
+      ticketLabel: 'Comissão média por cota fechada (R$)',
+      leadsLabel: 'Leads de anúncios e indicações / semana',
+      missedLabel: 'Simulações paradas ou sem retorno (%)',
+      clientSingular: 'cota',
+      clientPlural: 'cotas',
+    },
+    testimonial: {
+      quote:
+        'Antes eu perdia metade dos leads de tráfego pago porque respondia só à noite quando saía das reuniões. Hoje o ZapSaaSPro faz a primeira triagem na hora e já entrega o comprador com carta e lance definidos.',
+      name: 'Marcelo Vasconcelos',
+      role: 'Diretor Comercial · Corretora de Consórcios',
+      city: 'Curitiba, PR',
+      outcome: '+14 cotas/mês em média e zero leads de anúncio sem resposta',
+    },
+  },
+
+  nail_design: {
+    key: 'nail_design',
+    nicheId: 'estetica',
+    councilTag: 'ANVISA · Biossegurança',
+    tabLabel: 'Para Nail Designers',
+    kicker: 'Nail Design & Alongamentos · Biossegurança e Agenda Cheia',
+    headline: 'Você concentrada na esmaltação e fibra. Seu funcionário de IA lotando sua agenda no WhatsApp.',
+    subheadline:
+      'Parar o atendimento a cada 5 minutos para responder "quanto custa alongamento?" ou "tem horário sábado?" derruba a experiência na mesa. Seu assistente envia tabela, cobra confirmação, evita faltas e lembra a manutenção de 21 dias.',
+    ethicsNote:
+      'Orientação clara de cuidados, biossegurança e esterilização conforme boas práticas da vigilância sanitária, sem promessas médicas.',
+    primaryCtaLabel: 'Ativar Funcionário de IA para Nail Design',
+    sampleCompanyName: 'Studio Bellas Unhas & Fibra',
+    heroMetrics: [
+      { value: '24/7', label: 'Agendamento enquanto você atende' },
+      { value: '-72%', label: 'Queda em faltas e atrasos' },
+      { value: '21 dias', label: 'Retorno de manutenção automático' },
+    ],
+    pillars: [
+      {
+        index: '01',
+        title: 'Mãos livres na mesa sem perder mensagens',
+        beforePain: 'Com pó de fibra e cabine UV, responder WhatsApp no meio da sessão atrasa a próxima cliente e esfria novos pedidos.',
+        afterRelief: 'A IA responde valores de fibra, gel, blindagem e banho de gel com fotos de referência e fecha o horário na hora.',
+      },
+      {
+        index: '02',
+        title: 'Confirmação anti-falta e política de sinal',
+        beforePain: 'Um horário vago de sábado à tarde representa perda direta de faturamento que não volta mais na semana.',
+        afterRelief: 'Envio automático das regras de atraso, sinal via PIX para reserva e lembrete de confirmação 24h antes.',
+      },
+      {
+        index: '03',
+        title: 'Lembrete inteligente de manutenção',
+        beforePain: 'Clientes esquecem de agendar a manutenção com 20–25 dias e acabam procurando outro studio por urgência.',
+        afterRelief: 'Disparo carinhoso no prazo ideal com horários abertos da semana para garantir agenda recorrente.',
+      },
+      {
+        index: '04',
+        title: 'Triagem de remoção e saúde da lâmina',
+        beforePain: 'Chegar sem saber que a cliente precisa remover outro alongamento estoura o tempo da agenda inteira.',
+        afterRelief: 'Antes de confirmar, a IA pergunta se há produto antigo, unha quebrada ou preferência de formato (amendoada, bailarina, quadrada).',
+      },
+    ],
+    dayInTheLife: [
+      {
+        time: '09:00',
+        entrepreneurDoing: 'Realizando aplicação completa de fibra de vidro.',
+        aiEmployeeDid: 'Respondeu 6 orçamentos do Instagram, explicou diferença entre blindagem e gel e agendou 2 horários para quinta.',
+        resultLabel: '2 novas reservas',
+      },
+      {
+        time: '13:30',
+        entrepreneurDoing: 'Pausa rápida para almoço e higienização das ferramentas.',
+        aiEmployeeDid: 'Confirmou todas as clientes do dia seguinte e remanejou um cancelamento para a lista de espera.',
+        resultLabel: 'Zero horários vazios',
+      },
+      {
+        time: '17:10',
+        entrepreneurDoing: 'Finalizando nail art encapsulada.',
+        aiEmployeeDid: 'Acionou 8 clientes que fizeram manutenção há 21 dias e preencheu os últimos horários de terça.',
+        resultLabel: 'Recorrência garantida',
+      },
+      {
+        time: '21:45',
+        entrepreneurDoing: 'Descansando após um dia inteiro de mesa cheia.',
+        aiEmployeeDid: 'Fechou um pacote pé + mão + esmaltação em gel para sábado pela manhã e enviou chave PIX do sinal.',
+        resultLabel: 'Agendamento noturno',
+      },
+    ],
+    scenarios: [
+      {
+        id: 'nail-alongamento',
+        label: 'Orçamento de alongamento',
+        contactName: 'Larissa Rocha',
+        contactContext: 'Veio do Reels · Primeira vez no studio',
+        messages: [
+          { sender: 'cliente', text: 'Oi! Quanto fica alongamento em fibra e tem horário essa semana?', time: '10:12' },
+          { sender: 'ia', text: 'Oi, Larissa! Que alegria seu contato! Nossa aplicação em fibra de vidro sai por R$ 190 (inclui cutilagem russa e esmaltação em gel lisa). Você já está com algum alongamento aplicado hoje para fazermos remoção?', time: '10:12' },
+          { sender: 'cliente', text: 'Não, minhas unhas estão naturais. Quero formato amendoado médio!', time: '10:14' },
+          { sender: 'ia', text: 'Fica lindíssimo! Tenho horários livres quinta às 14h ou sábado às 10h30. A reserva é confirmada com sinal de R$ 40 abatido no dia. Qual horário fica melhor para você?', time: '10:14' },
+          { sender: 'cliente', text: 'Quinta às 14h, pode me mandar o PIX!', time: '10:15' },
+        ],
+        crmOutcome: 'Reserva criada para quinta às 14h com solicitação de sinal enviada.',
+        timeSavedLabel: '8 min economizados',
+      },
+      {
+        id: 'nail-manutencao',
+        label: 'Lembrete de manutenção',
+        contactName: 'Juliana Freitas',
+        contactContext: 'Cliente recorrente · 21 dias desde a última sessão',
+        messages: [
+          { sender: 'ia', text: 'Oi, Ju! Já completaram 21 dias do seu último alongamento em gel. Para manter suas unhas firmes e saudáveis, que tal reservar sua manutenção essa semana?', time: '11:00' },
+          { sender: 'cliente', text: 'Nossa, ainda bem que me lembrou! Tem sexta no fim da tarde?', time: '11:18' },
+          { sender: 'ia', text: 'Tenho sexta às 17h30! Alguma unha quebrou ou soltou para eu já reservar um tempinho extra?', time: '11:18' },
+          { sender: 'cliente', text: 'Todas intactas! Só quero trocar a cor para um nude perolado.', time: '11:20' },
+          { sender: 'ia', text: 'Perfeito, anotado! Sexta às 17h30 confirmado com a manutenção e esmaltação nude perolado. Te espero!', time: '11:20' },
+        ],
+        crmOutcome: 'Manutenção agendada automaticamente antes da cliente esquecer.',
+        timeSavedLabel: '6 min economizados',
+      },
+      {
+        id: 'nail-confirmacao',
+        label: 'Reagendamento e espera',
+        contactName: 'Patrícia Alves',
+        contactContext: 'Horário marcado · Amanhã às 15h',
+        messages: [
+          { sender: 'ia', text: 'Olá, Patrícia! Passando para confirmar sua blindagem amanhã às 15h no Studio. Posso manter seu horário?', time: '15:00' },
+          { sender: 'cliente', text: 'Oi! Surgiu um imprevisto no trabalho, consigo passar para segunda?', time: '15:09' },
+          { sender: 'ia', text: 'Claro, obrigada por avisar com antecedência! Tenho segunda às 13h30 ou 18h. Qual prefere?', time: '15:09' },
+          { sender: 'cliente', text: 'Segunda às 18h fica ótimo.', time: '15:11' },
+          { sender: 'ia', text: 'Atualizado para segunda às 18h! Vou liberar o horário de amanhã para quem está na lista de espera.', time: '15:11' },
+        ],
+        crmOutcome: 'Horário remanejado e vaga liberada para lista de espera sem prejuízo.',
+        timeSavedLabel: '9 min economizados',
+      },
+    ],
+    specializedTeam: [
+      {
+        name: 'Sofia · Agenda',
+        role: 'Atendimento & Tabela de Serviços',
+        responsibility: 'Apresenta fibra, gel, blindagem e combos, verifica remoção e reserva o melhor horário.',
+      },
+      {
+        name: 'Lívia · Confirmação',
+        role: 'Anti-Falta & Sinal PIX',
+        responsibility: 'Envia política de atraso, confirma 24h antes e aciona a lista de espera em cancelamentos.',
+      },
+      {
+        name: 'Maya · Fidelização',
+        role: 'Manutenção 21 Dias',
+        responsibility: 'Chama clientes no ciclo ideal de manutenção e oferece pacotes mensais.',
+      },
+    ],
+    roiDefaults: {
+      leadsPerWeek: 36,
+      avgTicket: 185,
+      missedPercent: 30,
+      ticketLabel: 'Ticket médio por atendimento (R$)',
+      leadsLabel: 'Mensagens de agenda e Instagram / semana',
+      missedLabel: 'Faltas ou clientes sem retorno (%)',
+      clientSingular: 'horário',
+      clientPlural: 'horários',
+    },
+    testimonial: {
+      quote:
+        'Eu trabalhava o dia todo na mesa e à noite ainda ficava até meia-noite respondendo direct e WhatsApp. Agora acordo com a agenda preenchida e as manutenções voltam sozinhas.',
+      name: 'Amanda Ribeiro',
+      role: 'Nail Designer & Instrutora de Fibra',
+      city: 'Campinas, SP',
+      outcome: 'Agenda 94% ocupada e -70% em faltas de última hora',
+    },
+  },
+
+  barbeiro: {
+    key: 'barbeiro',
+    nicheId: 'estetica',
+    councilTag: 'Vigilância Sanitária · Higiene',
+    tabLabel: 'Para Barbearias',
+    kicker: 'Barbearia Moderna · Agenda Ágil, Combos e Clube VIP',
+    headline: 'Você focado na navalha e no degradê. Seu funcionário de IA enchendo as cadeiras no WhatsApp.',
+    subheadline:
+      'Cliente de barbearia quer rapidez: mandou mensagem no almoço e quer confirmar o corte sem esperar 2 horas. Seu assistente agenda com o barbeiro favorito, oferece combo corte + barba e vende planos de assinatura mensal no piloto automático.',
+    ethicsNote:
+      'Comunicação clara sobre horários, combos, política de tolerância e cuidados de higienização do ambiente, sem cobranças abusivas.',
+    primaryCtaLabel: 'Ativar Funcionário de IA para Barbearia',
+    sampleCompanyName: 'Barbearia Navalha Nobre',
+    heroMetrics: [
+      { value: '< 10s', label: 'Agendamento no meio do dia' },
+      { value: '+28%', label: 'Ticket médio com combos' },
+      { value: '15 dias', label: 'Lembrete automático de retorno' },
+    ],
+    pillars: [
+      {
+        index: '01',
+        title: 'Agendamento instantâneo com barbeiro preferido',
+        beforePain: 'Parar a máquina para atender ligação ou responder áudio no WhatsApp quebra o ritmo da cadeira e irrita quem está esperando.',
+        afterRelief: 'A IA consulta a disponibilidade, separa corte, barba ou sobrancelha e já confirma o horário com o profissional escolhido.',
+      },
+      {
+        index: '02',
+        title: 'Venda natural de combos e clube mensal',
+        beforePain: 'No balcão corrido de sábado raramente dá tempo de apresentar o plano de assinatura ilimitada ou combo com hidratação.',
+        afterRelief: 'Durante o agendamento, o assistente sugere upgrade de barba ou assinatura mensal recorrente com clareza de economia.',
+      },
+      {
+        index: '03',
+        title: 'Redução drástica de furos na sexta e sábado',
+        beforePain: 'Três clientes faltando sem avisar no sábado custam centenas de reais em tempo ocioso da equipe.',
+        afterRelief: 'Lembrete automático no dia anterior com confirmação em um toque e liberação rápida da vaga para a fila.',
+      },
+      {
+        index: '04',
+        title: 'Retorno automático a cada 15 ou 21 dias',
+        beforePain: 'Clientes fiéis demoram para voltar simplesmente porque esqueceram de marcar antes do fim de semana.',
+        afterRelief: 'Mensagem direta e amigável lembrando que já passou o ciclo do corte com os próximos horários livres.',
+      },
+    ],
+    dayInTheLife: [
+      {
+        time: '09:30',
+        entrepreneurDoing: 'Atendendo o primeiro fade do dia sem interrupções.',
+        aiEmployeeDid: 'Agendou 5 cortes para o fim da tarde e respondeu localização e estacionamento para 2 clientes novos.',
+        resultLabel: '5 cadeiras ocupadas',
+      },
+      {
+        time: '12:45',
+        entrepreneurDoing: 'Almoçando tranquilo com a equipe.',
+        aiEmployeeDid: 'Apresentou o Clube Corte + Barba mensal e converteu 2 clientes avulsos em assinantes.',
+        resultLabel: '+R$ 340 recorrentes',
+      },
+      {
+        time: '16:20',
+        entrepreneurDoing: 'Fazendo barba na toalha quente.',
+        aiEmployeeDid: 'Disparou lembrete de retorno para 12 clientes que não vinham há 18 dias e fechou 4 horários de quinta.',
+        resultLabel: 'Movimento de meio de semana',
+      },
+      {
+        time: '20:50',
+        entrepreneurDoing: 'Fechando o caixa da barbearia.',
+        aiEmployeeDid: 'Já organizou os agendamentos de sexta e mandou confirmação para toda a agenda da manhã.',
+        resultLabel: 'Sexta lotada',
+      },
+    ],
+    scenarios: [
+      {
+        id: 'barbeiro-combo',
+        label: 'Corte + upgrade barba',
+        contactName: 'Lucas Andrade',
+        contactContext: 'Cliente frequente · Quer horário sexta',
+        messages: [
+          { sender: 'cliente', text: 'Fala! Tem corte com o Bruno amanhã depois das 18h?', time: '12:08' },
+          { sender: 'ia', text: 'Fala, Lucas! Com o Bruno amanhã tenho às 18h20 ou 19h10. Quer aproveitar e adicionar barba na toalha quente por +R$ 25 no combo Corte + Barba?', time: '12:08' },
+          { sender: 'cliente', text: 'Bora no combo às 18h20!', time: '12:10' },
+          { sender: 'ia', text: 'Fechado! Amanhã às 18h20 com o Bruno — Combo Corte + Barba (R$ 85). Mando um lembrete 2h antes para você não perder o horário.', time: '12:10' },
+        ],
+        crmOutcome: 'Combo Corte + Barba agendado às 18h20 com upsell automático de R$ 25.',
+        timeSavedLabel: '5 min economizados',
+      },
+      {
+        id: 'barbeiro-clube',
+        label: 'Assinatura Clube VIP',
+        contactName: 'Rafael Moura',
+        contactContext: 'Novo contato · Veio do Google Maps',
+        messages: [
+          { sender: 'cliente', text: 'Boa tarde, quanto custa o corte e vocês têm plano mensal?', time: '15:41' },
+          { sender: 'ia', text: 'Boa tarde, Rafael! O corte avulso sai R$ 60 e o combo corte + barba R$ 85. No nosso Clube VIP Mensal você paga R$ 139/mês com corte ilimitado e 15% de desconto em produtos. Faz sentido para sua rotina?', time: '15:41' },
+          { sender: 'cliente', text: 'Compensa demais! Corto toda semana praticamente.', time: '15:43' },
+          { sender: 'ia', text: 'Show! Quer já agendar seu primeiro corte para experimentar a casa e ativar sua assinatura presencialmente?', time: '15:43' },
+          { sender: 'cliente', text: 'Sim, pode ser sábado às 10h.', time: '15:44' },
+        ],
+        crmOutcome: 'Lead marcado como "Interesse Clube VIP" com primeira visita confirmada sábado às 10h.',
+        timeSavedLabel: '7 min economizados',
+      },
+      {
+        id: 'barbeiro-retorno',
+        label: 'Retorno de 15 dias',
+        contactName: 'Thiago Costa',
+        contactContext: 'Último corte há 16 dias',
+        messages: [
+          { sender: 'ia', text: 'Fala, Thiago! Já faz 16 dias desde seu último degradê na Barbearia. Quer garantir seu horário de terça ou quarta antes que lote pro fim de semana?', time: '10:30' },
+          { sender: 'cliente', text: 'Boa! Quarta às 19h tá livre?', time: '10:42' },
+          { sender: 'ia', text: 'Tá sim! Reservado quarta às 19h. Quer repetir o mesmo estilo do último atendimento?', time: '10:42' },
+          { sender: 'cliente', text: 'Isso, mesmo corte na zero disfarçada!', time: '10:44' },
+        ],
+        crmOutcome: 'Horário de quarta preenchido e preferência registrada no histórico do cliente.',
+        timeSavedLabel: '6 min economizados',
+      },
+    ],
+    specializedTeam: [
+      {
+        name: 'Diego · Recepção',
+        role: 'Agenda por Barbeiro & Horários',
+        responsibility: 'Responde preços, endereço e confirma horários disponíveis por profissional.',
+      },
+      {
+        name: 'Mateus · Vendas',
+        role: 'Combos & Clube de Assinatura',
+        responsibility: 'Oferece upgrade de barba, sobrancelha e planos mensais no momento certo.',
+      },
+      {
+        name: 'Felipe · Retenção',
+        role: 'Retorno Quinzenal & Anti-Falta',
+        responsibility: 'Confirma a agenda do dia seguinte e chama clientes ausentes há mais de 15 dias.',
+      },
+    ],
+    roiDefaults: {
+      leadsPerWeek: 65,
+      avgTicket: 80,
+      missedPercent: 28,
+      ticketLabel: 'Ticket médio por cliente (R$)',
+      leadsLabel: 'Pedidos de horário no WhatsApp / semana',
+      missedLabel: 'Faltas ou clientes que não retornam (%)',
+      clientSingular: 'corte',
+      clientPlural: 'cortes',
+    },
+    testimonial: {
+      quote:
+        'A terça e a quarta sempre ficavam fracas. Com os lembretes automáticos e o Clube VIP apresentado no WhatsApp, equilibramos a semana inteira e quase zeramos os bolos de sábado.',
+      name: 'Bruno Carvalho',
+      role: 'Proprietário · Barbearia com 4 Cadeiras',
+      city: 'Belo Horizonte, MG',
+      outcome: '+32 assinantes no Clube VIP e +26% de faturamento mensal',
+    },
+  },
+
+  lash: {
+    key: 'lash',
+    nicheId: 'estetica',
+    councilTag: 'ANVISA · Pré-Anamnese',
+    tabLabel: 'Para Lash Designers',
+    kicker: 'Lash Design & Extensão · Mapeamento, Segurança e Retoque',
+    headline: 'Você no isolamento fio a fio. Seu funcionário de IA fazendo pré-anamnese e agendando no WhatsApp.',
+    subheadline:
+      'Durante 2 horas com pinça nas mãos, não dá para parar e explicar diferença entre Volume Brasileiro, Russo e Egípcio. Seu assistente orienta estilos, checa alergias antes da sessão, cobra sinal e garante o retoque de 15 a 21 dias.',
+    ethicsNote:
+      'Pré-anamnese responsável sobre histórico de sensibilidade ocular, uso de lentes e cuidados pós-procedimento conforme boas práticas de biossegurança.',
+    primaryCtaLabel: 'Ativar Funcionário de IA para Lash Design',
+    sampleCompanyName: 'Atelier Olhar Sublime Lash',
+    heroMetrics: [
+      { value: '100%', label: 'Pré-anamnese antes da maca' },
+      { value: '15–21d', label: 'Retoque agendado no prazo certo' },
+      { value: '-75%', label: 'Queda em faltas e atrasos' },
+    ],
+    pillars: [
+      {
+        index: '01',
+        title: 'Consultoria de estilos enquanto você isola os fios',
+        beforePain: 'Explicar mil vezes a diferença entre Fio a Fio, Volume Brasileiro, Egípcio e Fox Eyes consome o tempo que você deveria usar atendendo.',
+        afterRelief: 'A IA entende o efeito desejado (natural ou marcante), envia opções compatíveis e já reserva o horário ideal.',
+      },
+      {
+        index: '02',
+        title: 'Pré-anamnese automática de alergia e lentes',
+        beforePain: 'Descobrir só na maca que a cliente está com irritação ocular ou veio de maquiagem atrasa todo o atendimento seguinte.',
+        afterRelief: 'Coleta prévia sobre sensibilidade a cola, uso de lentes de contato e lembrete de comparecer sem rímel.',
+      },
+      {
+        index: '03',
+        title: 'Ciclo de retoque entre 15 e 21 dias',
+        beforePain: 'Quando a cliente deixa passar de 25 dias, perde a retenção e o trabalho de manutenção vira aplicação nova.',
+        afterRelief: 'Alerta automático com os horários vagos na janela ideal de manutenção e orientações de higienização.',
+      },
+      {
+        index: '04',
+        title: 'Política de sinal e preparo pós-sessão',
+        beforePain: 'Horas de maca reservadas e perdidas por esquecimento pesam muito em sessões longas de 2 horas.',
+        afterRelief: 'Envio gentil do sinal via PIX, confirmação 24h antes e guia automático de cuidados nas primeiras 24h.',
+      },
+    ],
+    dayInTheLife: [
+      {
+        time: '09:15',
+        entrepreneurDoing: 'Aplicando Volume Brasileiro com foco total na curvatura.',
+        aiEmployeeDid: 'Respondeu 5 interessadas do Instagram, indicou o efeito ideal para cada olhar e agendou 2 aplicações.',
+        resultLabel: '2 sessões garantidas',
+      },
+      {
+        time: '12:20',
+        entrepreneurDoing: 'Preparando a maca para o próximo horário.',
+        aiEmployeeDid: 'Concluiu pré-anamnese da cliente das 14h e lembrou de vir com os cílios limpos e sem maquiagem.',
+        resultLabel: 'Atendimento pontual',
+      },
+      {
+        time: '16:40',
+        entrepreneurDoing: 'Realizando retoque de 18 dias.',
+        aiEmployeeDid: 'Acionou clientes que fizeram extensão há 17 dias e já preencheu a agenda da próxima terça.',
+        resultLabel: 'Retenção garantida',
+      },
+      {
+        time: '21:10',
+        entrepreneurDoing: 'Longe das telas após um dia intenso de foco.',
+        aiEmployeeDid: 'Enviou guia de cuidados pós-lash para as clientes do dia e confirmou os sinais das reservas de sábado.',
+        resultLabel: 'Experiência premium',
+      },
+    ],
+    scenarios: [
+      {
+        id: 'lash-tecnica',
+        label: 'Escolha de técnica + agenda',
+        contactName: 'Isabela Campos',
+        contactContext: 'Veio do Instagram · Primeira extensão',
+        messages: [
+          { sender: 'cliente', text: 'Oi! Quero fazer extensão pela primeira vez mas não sei qual técnica escolher.', time: '13:05' },
+          { sender: 'ia', text: 'Oi, Isabela! Que legal! Para o primeiro olhar, você prefere um efeito mais natural (Fio a Fio Clássico, R$ 170) ou mais preenchido e marcante (Volume Brasileiro, R$ 210)?', time: '13:05' },
+          { sender: 'cliente', text: 'Quero algo preenchido mas sem ficar pesado demais!', time: '13:07' },
+          { sender: 'ia', text: 'O Volume Brasileiro com mapeamento suave costuma ser o favorito para esse resultado! Antes de reservar, você já teve alergia a cola de cílios ou usa lentes de contato?', time: '13:07' },
+          { sender: 'cliente', text: 'Nunca tive alergia e não uso lentes. Tem sábado de manhã?', time: '13:08' },
+          { sender: 'ia', text: 'Tenho sábado às 9h30! Com sinal de R$ 50 já deixo sua maca reservada e envio o preparo para vir sem rímel.', time: '13:08' },
+        ],
+        crmOutcome: 'Pré-anamnese concluída e reserva de Volume Brasileiro preparada para sábado às 9h30.',
+        timeSavedLabel: '12 min economizados',
+      },
+      {
+        id: 'lash-retoque',
+        label: 'Manutenção 15–21 dias',
+        contactName: 'Fernanda Pires',
+        contactContext: 'Cliente ativa · 17 dias desde a aplicação',
+        messages: [
+          { sender: 'ia', text: 'Oi, Fernanda! Já faz 17 dias da sua extensão em Volume Egípcio. Para manter os fios sempre cheios e valor de retoque (R$ 130), vale agendar até o dia 21. Quer ver os horários?', time: '10:15' },
+          { sender: 'cliente', text: 'Quero sim! Ainda tem muitos fios, só deu uma caída no canto.', time: '10:26' },
+          { sender: 'ia', text: 'Ótima retenção! Tenho quarta às 16h ou quinta às 10h para o seu retoque. Qual fica melhor?', time: '10:26' },
+          { sender: 'cliente', text: 'Quarta às 16h perfeito!', time: '10:27' },
+        ],
+        crmOutcome: 'Retoque garantido na janela de 21 dias preservando a recorrência.',
+        timeSavedLabel: '7 min economizados',
+      },
+      {
+        id: 'lash-pos',
+        label: 'Pós-procedimento e dúvidas',
+        contactName: 'Mariana Souza',
+        contactContext: 'Atendida hoje às 14h',
+        messages: [
+          { sender: 'cliente', text: 'Acabei de chegar em casa, amei demais! Posso lavar os olhos hoje à noite?', time: '18:02' },
+          { sender: 'ia', text: 'Que felicidade que você amou, Mariana! Para garantir máxima retenção, evite vapor muito quente e esfregar os olhos nas primeiras 24h. A partir de amanhã, lave suavemente com shampoo neutro próprio e escove após secar.', time: '18:02' },
+          { sender: 'cliente', text: 'E posso usar demaquilante bifásico na pálpebra?', time: '18:04' },
+          { sender: 'ia', text: 'Evite produtos oleosos ou bifásicos perto da raiz, pois eles reduzem a durabilidade da cola. Prefira água micelar livre de óleo! Em caso de qualquer irritação persistente, nossa especialista avalia você rapidamente.', time: '18:04' },
+        ],
+        crmOutcome: 'Dúvidas de cuidado respondidas na hora, reduzindo reclamações de baixa retenção.',
+        timeSavedLabel: '8 min economizados',
+      },
+    ],
+    specializedTeam: [
+      {
+        name: 'Helena · Consultora',
+        role: 'Estilos & Pré-Anamnese',
+        responsibility: 'Indica Fio a Fio, Brasileiro ou Egípcio, verifica sensibilidade ocular e agenda.',
+      },
+      {
+        name: 'Valentina · Retenção',
+        role: 'Retoque 15–21 Dias',
+        responsibility: 'Dispara lembrete automático antes de perder o prazo de manutenção.',
+      },
+      {
+        name: 'Alice · Cuidados',
+        role: 'Pós-Sessão & Anti-Falta',
+        responsibility: 'Envia orientações de higienização, lembrete de vir sem maquiagem e sinal PIX.',
+      },
+    ],
+    roiDefaults: {
+      leadsPerWeek: 34,
+      avgTicket: 220,
+      missedPercent: 32,
+      ticketLabel: 'Ticket médio por extensão (R$)',
+      leadsLabel: 'Dúvidas no Instagram e WhatsApp / semana',
+      missedLabel: 'Faltas ou retoques perdidos (%)',
+      clientSingular: 'sessão',
+      clientPlural: 'sessões',
+    },
+    testimonial: {
+      quote:
+        'Eu ficava 3 horas em uma aplicação e quando pegava o celular tinha 20 mensagens sem resposta. Agora a pré-anamnese já chega feita, o sinal está pago e os retoques se agendam sozinhos.',
+      name: 'Carolina Mendes',
+      role: 'Lash Designer Especialista em Retenção',
+      city: 'Porto Alegre, RS',
+      outcome: 'Retoque recorrente de 82% das clientes e zero atrasos por maquiagem',
     },
   },
 };

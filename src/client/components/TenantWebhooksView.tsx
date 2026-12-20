@@ -37,6 +37,7 @@ import {
 } from '../../shared/webhooks';
 import {
   MAX_BULK_WEBHOOK_RETRIES,
+  computeWebhookOpsMetrics,
   downloadCsvFile,
   exportWebhookDeliveriesToCsv,
   exportWebhooksToCsv,
@@ -44,6 +45,7 @@ import {
   type BulkIntegrationAction,
 } from '../../shared/integrationsHardening';
 import type { TenantRecord } from '../../shared/tenants';
+import { safeCopyToClipboard } from '../utils/clipboard';
 import { GuidedConfigModal, type GuidedModalStep } from './GuidedConfigModal';
 import {
   WebhookDispatchModal,
@@ -202,6 +204,7 @@ export function TenantWebhooksView({
     null,
   );
   const [copiedRevealedSecret, setCopiedRevealedSecret] = useState(false);
+  const [copiedUrlId, setCopiedUrlId] = useState<string | null>(null);
 
   const [saving, setSaving] = useState(false);
   const [busyWebhookId, setBusyWebhookId] = useState<string | null>(null);
@@ -216,6 +219,7 @@ export function TenantWebhooksView({
 
   const [webhookSearch, setWebhookSearch] = useState('');
   const [webhookStatusFilter, setWebhookStatusFilter] = useState<'todos' | 'ativos' | 'pausados'>('todos');
+  const [webhookSystemFilter, setWebhookSystemFilter] = useState<string>('todos');
   const [selectedWebhookIds, setSelectedWebhookIds] = useState<string[]>([]);
   const [selectedRetryIds, setSelectedRetryIds] = useState<string[]>([]);
   const [bulkBusy, setBulkBusy] = useState(false);
@@ -254,8 +258,9 @@ export function TenantWebhooksView({
       filterTenantWebhooks(webhooks, {
         search: webhookSearch,
         status: webhookStatusFilter,
+        system: webhookSystemFilter,
       }),
-    [webhooks, webhookSearch, webhookStatusFilter],
+    [webhooks, webhookSearch, webhookStatusFilter, webhookSystemFilter],
   );
 
   const filteredWebhookIdSet = useMemo(
@@ -611,9 +616,29 @@ export function TenantWebhooksView({
     }
   };
 
-  const activeWebhooksCount = webhooks.filter((w) => w.enabled).length;
-  const deliveredCount = deliveries.filter((d) => d.status === 'delivered').length;
-  const failedCount = deliveries.filter((d) => d.status === 'failed').length;
+  const metrics = useMemo(
+    () => computeWebhookOpsMetrics(webhooks, deliveries),
+    [webhooks, deliveries],
+  );
+  const hasWebhookFilters =
+    Boolean(webhookSearch.trim()) ||
+    webhookStatusFilter !== 'todos' ||
+    webhookSystemFilter !== 'todos';
+  const hasDeliveryFilters =
+    Boolean(deliverySearch.trim()) || deliveryFilter !== 'all';
+
+  const handleSafeCopy = async (
+    value: string,
+    onSuccess: () => void,
+    fallbackLabel: string,
+  ) => {
+    const ok = await safeCopyToClipboard(value);
+    if (ok) {
+      onSuccess();
+    } else {
+      setErrorMsg(`Não foi possível copiar ${fallbackLabel} automaticamente. Selecione e copie manualmente.`);
+    }
+  };
 
   return (
     <div className="space-y-5">
@@ -676,14 +701,74 @@ export function TenantWebhooksView({
         </div>
       </section>
 
+      {/* Summary KPI Strip */}
+      <section
+        aria-label="Resumo operacional de webhooks"
+        className="grid grid-cols-2 lg:grid-cols-4 gap-3"
+      >
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-3">
+          <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+            Endpoints ativos
+          </p>
+          <p className="mt-1 text-lg font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100">
+            {metrics.activeEndpoints}
+            <span className="text-xs font-normal text-slate-500 dark:text-slate-400">
+              {' '}/ {metrics.totalEndpoints}
+            </span>
+          </p>
+        </div>
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-3">
+          <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+            Taxa de entrega
+          </p>
+          <p
+            className={`mt-1 text-lg font-bold font-mono tabular-nums ${
+              metrics.totalDeliveries === 0
+                ? 'text-slate-700 dark:text-slate-300'
+                : metrics.deliveryRatePercent >= 90
+                  ? 'text-emerald-700 dark:text-emerald-400'
+                  : 'text-amber-700 dark:text-amber-400'
+            }`}
+          >
+            {metrics.totalDeliveries === 0 ? '—' : `${metrics.deliveryRatePercent}%`}
+          </p>
+        </div>
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-3">
+          <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+            Entregas / Falhas
+          </p>
+          <p className="mt-1 text-lg font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100">
+            <span className="text-emerald-700 dark:text-emerald-400">{metrics.deliveredCount}</span>
+            <span className="text-xs font-normal text-slate-400 mx-1">/</span>
+            <span
+              className={
+                metrics.failedCount > 0
+                  ? 'text-red-700 dark:text-red-400'
+                  : 'text-slate-500 dark:text-slate-400'
+              }
+            >
+              {metrics.failedCount}
+            </span>
+          </p>
+        </div>
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-3">
+          <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+            Latência média
+          </p>
+          <p className="mt-1 text-lg font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100">
+            {metrics.totalDeliveries === 0 ? '—' : `${metrics.avgLatencyMs} ms`}
+          </p>
+        </div>
+      </section>
+
       {/* One-time signing secret banner */}
       {revealedSecret && (
-        <section className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <section className="bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="space-y-1 text-xs min-w-0">
-            <p className="font-semibold text-emerald-900">
+            <p className="font-semibold text-emerald-900 dark:text-emerald-100">
               Segredo de assinatura gerado para &ldquo;{revealedSecret.label}&rdquo; (exibido apenas uma vez)
             </p>
-            <p className="text-emerald-800">
+            <p className="text-emerald-800 dark:text-emerald-200">
               Valide o cabeçalho <span className="font-mono">X-ZapSaaS-Signature-256</span>:{' '}
               <span className="font-mono font-semibold break-all">{revealedSecret.secret}</span>
             </p>
@@ -691,12 +776,17 @@ export function TenantWebhooksView({
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
-              onClick={() => {
-                void navigator.clipboard.writeText(revealedSecret.secret);
-                setCopiedRevealedSecret(true);
-                setTimeout(() => setCopiedRevealedSecret(false), 1800);
-              }}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-emerald-900 bg-white border border-emerald-300 rounded-md hover:bg-emerald-100/50 whitespace-nowrap cursor-pointer"
+              onClick={() =>
+                void handleSafeCopy(
+                  revealedSecret.secret,
+                  () => {
+                    setCopiedRevealedSecret(true);
+                    setTimeout(() => setCopiedRevealedSecret(false), 1800);
+                  },
+                  'o segredo HMAC',
+                )
+              }
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-emerald-900 dark:text-emerald-100 bg-white dark:bg-slate-900 border border-emerald-300 dark:border-emerald-700 rounded-md hover:bg-emerald-100/50 dark:hover:bg-emerald-900/50 whitespace-nowrap cursor-pointer"
             >
               {copiedRevealedSecret ? (
                 <Check className="w-3.5 h-3.5" />
@@ -709,7 +799,7 @@ export function TenantWebhooksView({
               type="button"
               aria-label="Fechar aviso de segredo gerado"
               onClick={() => setRevealedSecret(null)}
-              className="p-1.5 text-emerald-700 hover:text-emerald-900 cursor-pointer"
+              className="p-1.5 text-emerald-700 dark:text-emerald-300 hover:text-emerald-900 dark:hover:text-emerald-100 cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
@@ -755,7 +845,7 @@ export function TenantWebhooksView({
             <button
               type="button"
               onClick={() => setPendingConfirm(null)}
-              className="px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 rounded-md hover:bg-slate-50 cursor-pointer"
+              className="px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 rounded-md hover:bg-slate-50 dark:hover:bg-slate-700 cursor-pointer"
             >
               Cancelar
             </button>
@@ -805,9 +895,9 @@ export function TenantWebhooksView({
           </div>
 
           <span className="text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400">
-            {activeWebhooksCount} ativo{activeWebhooksCount === 1 ? '' : 's'} · {deliveredCount}{' '}
-            entregue{deliveredCount === 1 ? '' : 's'} · {failedCount} falha
-            {failedCount === 1 ? '' : 's'}
+            {metrics.activeEndpoints} ativo{metrics.activeEndpoints === 1 ? '' : 's'} ·{' '}
+            {metrics.deliveredCount} entregue{metrics.deliveredCount === 1 ? '' : 's'} ·{' '}
+            {metrics.failedCount} falha{metrics.failedCount === 1 ? '' : 's'}
           </span>
         </div>
 
@@ -851,6 +941,19 @@ export function TenantWebhooksView({
                       </button>
                     ))}
                   </div>
+                  <select
+                    aria-label="Filtrar por sistema de destino"
+                    value={webhookSystemFilter}
+                    onChange={(e) => setWebhookSystemFilter(e.target.value)}
+                    className="px-2.5 py-1.5 text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
+                  >
+                    <option value="todos">Todos os sistemas</option>
+                    {presets.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </select>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
@@ -893,7 +996,7 @@ export function TenantWebhooksView({
                         ids: visibleSelectedWebhookIds,
                       })
                     }
-                    className="px-2.5 py-1 font-medium text-emerald-800 dark:text-emerald-200 bg-white dark:bg-slate-800 border border-emerald-300 dark:border-emerald-700 rounded-md hover:bg-emerald-50 cursor-pointer"
+                    className="px-2.5 py-1 font-medium text-emerald-800 dark:text-emerald-200 bg-white dark:bg-slate-800 border border-emerald-300 dark:border-emerald-700 rounded-md hover:bg-emerald-50 dark:hover:bg-emerald-950/60 cursor-pointer"
                   >
                     Ativar
                   </button>
@@ -907,7 +1010,7 @@ export function TenantWebhooksView({
                         ids: visibleSelectedWebhookIds,
                       })
                     }
-                    className="px-2.5 py-1 font-medium text-amber-800 dark:text-amber-200 bg-white dark:bg-slate-800 border border-amber-300 dark:border-amber-700 rounded-md hover:bg-amber-50 cursor-pointer"
+                    className="px-2.5 py-1 font-medium text-amber-800 dark:text-amber-200 bg-white dark:bg-slate-800 border border-amber-300 dark:border-amber-700 rounded-md hover:bg-amber-50 dark:hover:bg-amber-950/60 cursor-pointer"
                   >
                     Pausar
                   </button>
@@ -921,7 +1024,7 @@ export function TenantWebhooksView({
                         ids: visibleSelectedWebhookIds,
                       })
                     }
-                    className="px-2.5 py-1 font-medium text-red-700 dark:text-red-300 bg-white dark:bg-slate-800 border border-red-300 dark:border-red-700 rounded-md hover:bg-red-50 cursor-pointer"
+                    className="px-2.5 py-1 font-medium text-red-700 dark:text-red-300 bg-white dark:bg-slate-800 border border-red-300 dark:border-red-700 rounded-md hover:bg-red-50 dark:hover:bg-red-950/60 cursor-pointer"
                   >
                     Excluir
                   </button>
@@ -954,8 +1057,21 @@ export function TenantWebhooksView({
                 </div>
               </div>
             ) : filteredWebhooks.length === 0 ? (
-              <div className="p-8 text-center text-xs text-slate-500 dark:text-slate-400">
-                Nenhum webhook encontrado para os filtros aplicados.
+              <div className="p-8 text-center space-y-2.5 text-xs text-slate-500 dark:text-slate-400">
+                <p>Nenhum webhook encontrado para os filtros aplicados.</p>
+                {hasWebhookFilters && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setWebhookSearch('');
+                      setWebhookStatusFilter('todos');
+                      setWebhookSystemFilter('todos');
+                    }}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-md cursor-pointer"
+                  >
+                    Limpar filtros
+                  </button>
+                )}
               </div>
             ) : (
               <ul className="divide-y divide-slate-200 dark:divide-slate-800">
@@ -999,9 +1115,36 @@ export function TenantWebhooksView({
                             </span>
                           </div>
 
-                          <p className="text-xs font-mono text-slate-700 dark:text-slate-300 break-all">
-                            {wh.url}
-                          </p>
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <p className="text-xs font-mono text-slate-700 dark:text-slate-300 break-all">
+                              {wh.url}
+                            </p>
+                            <button
+                              type="button"
+                              aria-label={`Copiar URL de ${wh.name}`}
+                              title="Copiar URL do endpoint"
+                              onClick={() =>
+                                void handleSafeCopy(
+                                  wh.url,
+                                  () => {
+                                    setCopiedUrlId(wh.id);
+                                    setTimeout(
+                                      () => setCopiedUrlId((prev) => (prev === wh.id ? null : prev)),
+                                      1600,
+                                    );
+                                  },
+                                  'a URL do endpoint',
+                                )
+                              }
+                              className="p-1 text-slate-400 hover:text-emerald-700 dark:hover:text-emerald-400 rounded cursor-pointer shrink-0"
+                            >
+                              {copiedUrlId === wh.id ? (
+                                <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                              ) : (
+                                <Copy className="w-3.5 h-3.5" />
+                              )}
+                            </button>
+                          </div>
 
                           <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500 dark:text-slate-400">
                             <span className="font-mono">{wh.maskedSecret}</span>
@@ -1141,7 +1284,7 @@ export function TenantWebhooksView({
                   <button
                     type="button"
                     onClick={selectUpToRetryCap}
-                    className="px-2.5 py-1 text-xs font-medium text-amber-800 dark:text-amber-200 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 rounded-md hover:bg-amber-100 cursor-pointer whitespace-nowrap"
+                    className="px-2.5 py-1 text-xs font-medium text-amber-800 dark:text-amber-200 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 rounded-md hover:bg-amber-100 dark:hover:bg-amber-900/50 cursor-pointer whitespace-nowrap"
                   >
                     {visibleSelectedRetryIds.length > 0
                       ? 'Limpar seleção'
@@ -1196,10 +1339,24 @@ export function TenantWebhooksView({
             )}
 
             {filteredDeliveries.length === 0 ? (
-              <div className="p-8 text-center text-xs text-slate-500 dark:text-slate-400">
-                {deliveries.length === 0
-                  ? 'Nenhum evento disparado ainda. Clique em "Testar envio" em um endpoint para registrar o primeiro disparo.'
-                  : 'Nenhum disparo encontrado para os filtros aplicados.'}
+              <div className="p-8 text-center space-y-2.5 text-xs text-slate-500 dark:text-slate-400">
+                <p>
+                  {deliveries.length === 0
+                    ? 'Nenhum evento disparado ainda. Clique em "Testar envio" em um endpoint para registrar o primeiro disparo.'
+                    : 'Nenhum disparo encontrado para os filtros aplicados.'}
+                </p>
+                {deliveries.length > 0 && hasDeliveryFilters && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDeliverySearch('');
+                      setDeliveryFilter('all');
+                    }}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-md cursor-pointer"
+                  >
+                    Limpar filtros
+                  </button>
+                )}
               </div>
             ) : (
               <div className="overflow-x-auto">
@@ -1268,7 +1425,9 @@ export function TenantWebhooksView({
                             <td className="py-3 px-4">
                               <span
                                 className={`font-semibold ${
-                                  d.status === 'delivered' ? 'text-emerald-700' : 'text-red-700'
+                                  d.status === 'delivered'
+                                    ? 'text-emerald-700 dark:text-emerald-400'
+                                    : 'text-red-700 dark:text-red-400'
                                 }`}
                               >
                                 {d.status === 'delivered'
@@ -1277,7 +1436,7 @@ export function TenantWebhooksView({
                                     ? `Falha (HTTP ${d.httpStatus})`
                                     : 'Falha de entrega'}
                               </span>
-                              <span className="block text-[11px] text-slate-500 max-w-[260px] truncate">
+                              <span className="block text-[11px] text-slate-500 dark:text-slate-400 max-w-[260px] truncate">
                                 {d.responsePreview}
                               </span>
                             </td>
@@ -1365,7 +1524,7 @@ export function TenantWebhooksView({
         onStepChange={setModalStep}
         size="lg"
         footerStatus={
-          <span className="text-xs text-slate-500">
+          <span className="text-xs text-slate-500 dark:text-slate-400">
             {selectedPreset.name} ·{' '}
             <span className="font-mono tabular-nums">{selectedEvents.length} evento(s)</span>
           </span>
@@ -1386,7 +1545,7 @@ export function TenantWebhooksView({
           {errorMsg && (
             <p
               role="alert"
-              className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-md px-3 py-2"
+              className="text-xs text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-800 rounded-md px-3 py-2"
             >
               {errorMsg}
             </p>
@@ -1405,38 +1564,43 @@ export function TenantWebhooksView({
                       onClick={() => handleSelectPreset(preset.id)}
                       className={`text-left px-3.5 py-3 rounded-lg border transition-colors cursor-pointer ${
                         selected
-                          ? 'border-emerald-700 ring-1 ring-emerald-700 bg-emerald-50/30'
-                          : 'border-slate-200 hover:border-slate-300 bg-white'
+                          ? 'border-emerald-700 dark:border-emerald-500 ring-1 ring-emerald-700 dark:ring-emerald-500 bg-emerald-50/30 dark:bg-emerald-950/40'
+                          : 'border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600 bg-white dark:bg-slate-800/70'
                       }`}
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-semibold text-slate-900">{preset.name}</span>
-                        <span className="text-[11px] text-slate-500 whitespace-nowrap">
+                        <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">{preset.name}</span>
+                        <span className="text-[11px] text-slate-500 dark:text-slate-400 whitespace-nowrap">
                           {preset.category} · {preset.defaultEvents.length} eventos
                         </span>
                       </div>
-                      <p className="mt-1 text-[11px] text-slate-500">{preset.hint}</p>
+                      <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">{preset.hint}</p>
                     </button>
                   );
                 })}
               </div>
 
-              <div className="space-y-2 pt-2 border-t border-slate-200">
+              <div className="space-y-2 pt-2 border-t border-slate-200 dark:border-slate-800">
                 <div className="flex items-center justify-between gap-2">
                   <label
                     htmlFor="webhook-preview-event"
-                    className="text-xs font-medium text-slate-700"
+                    className="text-xs font-medium text-slate-700 dark:text-slate-300"
                   >
                     Prévia do payload JSON enviado
                   </label>
                   <button
                     type="button"
-                    onClick={() => {
-                      void navigator.clipboard.writeText(sampleJson);
-                      setCopiedPayload(true);
-                      setTimeout(() => setCopiedPayload(false), 1800);
-                    }}
-                    className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700 hover:underline cursor-pointer"
+                    onClick={() =>
+                      void handleSafeCopy(
+                        sampleJson,
+                        () => {
+                          setCopiedPayload(true);
+                          setTimeout(() => setCopiedPayload(false), 1800);
+                        },
+                        'o JSON de exemplo',
+                      )
+                    }
+                    className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer"
                   >
                     {copiedPayload ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
                     {copiedPayload ? 'JSON copiado' : 'Copiar JSON'}
@@ -1446,7 +1610,7 @@ export function TenantWebhooksView({
                   id="webhook-preview-event"
                   value={previewEvent}
                   onChange={(e) => setPreviewEvent(e.target.value as WebhookEventType)}
-                  className="w-full px-2.5 py-2 text-xs font-mono bg-white border border-slate-300 rounded-lg text-slate-900"
+                  className="w-full px-2.5 py-2 text-xs font-mono bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
                 >
                   {eventSpecs.map((evt) => (
                     <option key={evt.id} value={evt.id}>
@@ -1454,7 +1618,7 @@ export function TenantWebhooksView({
                     </option>
                   ))}
                 </select>
-                <pre className="p-3 bg-slate-900 text-slate-100 rounded-lg text-[11px] font-mono overflow-x-auto leading-relaxed max-h-48">
+                <pre className="p-3 bg-slate-900 dark:bg-slate-950 border border-transparent dark:border-slate-800 text-slate-100 rounded-lg text-[11px] font-mono overflow-x-auto leading-relaxed max-h-48">
                   {sampleJson}
                 </pre>
               </div>
@@ -1465,7 +1629,7 @@ export function TenantWebhooksView({
             <div className="space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div className="space-y-1.5">
-                  <label htmlFor="webhook-name" className="block text-xs font-medium text-slate-700">
+                  <label htmlFor="webhook-name" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
                     Nome da integração
                   </label>
                   <input
@@ -1474,11 +1638,11 @@ export function TenantWebhooksView({
                     value={name}
                     onChange={(e) => setName(e.target.value)}
                     placeholder={`Ex: ${selectedPreset.name} Produção`}
-                    className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                    className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <label htmlFor="webhook-url" className="block text-xs font-medium text-slate-700">
+                  <label htmlFor="webhook-url" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
                     URL do endpoint de destino (HTTPS)
                   </label>
                   <input
@@ -1488,28 +1652,28 @@ export function TenantWebhooksView({
                     value={url}
                     onChange={(e) => setUrl(e.target.value)}
                     placeholder={selectedPreset.urlPlaceholder}
-                    className="w-full px-3 py-2 text-xs font-mono bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                    className="w-full px-3 py-2 text-xs font-mono bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                   />
                 </div>
               </div>
 
               <div className="space-y-2">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-medium text-slate-700">
+                  <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
                     Eventos assinados ({selectedEvents.length}/{eventSpecs.length})
                   </span>
                   <div className="flex items-center gap-3 text-[11px]">
                     <button
                       type="button"
                       onClick={() => setSelectedEvents(eventSpecs.map((e) => e.id))}
-                      className="text-emerald-700 hover:underline cursor-pointer"
+                      className="text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer"
                     >
                       Selecionar todos
                     </button>
                     <button
                       type="button"
                       onClick={() => setSelectedEvents([])}
-                      className="text-slate-500 hover:text-slate-800 hover:underline cursor-pointer"
+                      className="text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 hover:underline cursor-pointer"
                     >
                       Limpar
                     </button>
@@ -1524,21 +1688,21 @@ export function TenantWebhooksView({
                         key={evt.id}
                         className={`flex items-start gap-2.5 p-2.5 rounded-lg border text-xs cursor-pointer transition-colors ${
                           checked
-                            ? 'bg-emerald-50/30 border-emerald-600/60'
-                            : 'bg-white border-slate-200 hover:border-slate-300'
+                            ? 'bg-emerald-50/30 dark:bg-emerald-950/40 border-emerald-600/60 dark:border-emerald-500'
+                            : 'bg-white dark:bg-slate-800/70 border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600'
                         }`}
                       >
                         <input
                           type="checkbox"
                           checked={checked}
                           onChange={() => toggleEvent(evt.id)}
-                          className="mt-0.5 w-3.5 h-3.5 rounded border-slate-300 text-emerald-700 focus:ring-emerald-600"
+                          className="mt-0.5 w-3.5 h-3.5 rounded border-slate-300 dark:border-slate-600 text-emerald-700 focus:ring-emerald-600"
                         />
                         <span className="min-w-0 space-y-0.5">
-                          <span className="block font-medium text-slate-900 leading-tight">
+                          <span className="block font-medium text-slate-900 dark:text-slate-100 leading-tight">
                             {evt.label}
                           </span>
-                          <span className="block text-[11px] font-mono text-slate-500 truncate">
+                          <span className="block text-[11px] font-mono text-slate-500 dark:text-slate-400 truncate">
                             {evt.id} · {evt.category}
                           </span>
                         </span>
@@ -1548,14 +1712,14 @@ export function TenantWebhooksView({
                 </div>
 
                 {/* Custom events subscription */}
-                <div className="pt-2 border-t border-slate-200 space-y-2">
+                <div className="pt-2 border-t border-slate-200 dark:border-slate-800 space-y-2">
                   <label
                     htmlFor="webhook-custom-event-input"
-                    className="block text-xs font-medium text-slate-700"
+                    className="block text-xs font-medium text-slate-700 dark:text-slate-300"
                   >
                     Eventos personalizados ou curinga (<span className="font-mono">*</span> para receber todos)
                   </label>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-col sm:flex-row sm:items-center gap-2">
                     <input
                       id="webhook-custom-event-input"
                       type="text"
@@ -1568,12 +1732,12 @@ export function TenantWebhooksView({
                         }
                       }}
                       placeholder="Ex: pedido.aprovado ou *"
-                      className="flex-1 px-3 py-1.5 text-xs font-mono bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                      className="flex-1 px-3 py-1.5 text-xs font-mono bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                     />
                     <button
                       type="button"
                       onClick={handleAddCustomEventTag}
-                      className="px-3 py-1.5 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg cursor-pointer whitespace-nowrap"
+                      className="px-3 py-1.5 text-xs font-semibold text-emerald-800 dark:text-emerald-200 bg-emerald-50 dark:bg-emerald-950/50 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 border border-emerald-200 dark:border-emerald-800 rounded-lg cursor-pointer whitespace-nowrap"
                     >
                       Adicionar evento
                     </button>
@@ -1586,14 +1750,14 @@ export function TenantWebhooksView({
                         .map((customEvt) => (
                           <span
                             key={customEvt}
-                            className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-mono font-medium bg-emerald-50 text-emerald-800 border border-emerald-200 rounded-md"
+                            className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-mono font-medium bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-200 border border-emerald-200 dark:border-emerald-800 rounded-md"
                           >
                             {customEvt}
                             <button
                               type="button"
                               aria-label={`Remover evento ${customEvt}`}
                               onClick={() => toggleEvent(customEvt)}
-                              className="text-emerald-700 hover:text-red-700 cursor-pointer"
+                              className="text-emerald-700 dark:text-emerald-300 hover:text-red-700 dark:hover:text-red-400 cursor-pointer"
                             >
                               <X className="w-3 h-3" />
                             </button>
@@ -1609,7 +1773,7 @@ export function TenantWebhooksView({
           {modalStep === 2 && (
             <div className="space-y-4">
               <div className="space-y-1.5">
-                <label htmlFor="webhook-secret" className="block text-xs font-medium text-slate-700">
+                <label htmlFor="webhook-secret" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
                   Segredo HMAC-SHA256 (opcional)
                 </label>
                 <div className="relative">
@@ -1620,13 +1784,13 @@ export function TenantWebhooksView({
                     value={secret}
                     onChange={(e) => setSecret(e.target.value)}
                     placeholder="Deixe vazio para gerar automaticamente"
-                    className="w-full pl-3 pr-9 py-2 text-xs font-mono bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                    className="w-full pl-3 pr-9 py-2 text-xs font-mono bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                   />
                   <button
                     type="button"
                     aria-label={showSecret ? 'Ocultar segredo' : 'Mostrar segredo'}
                     onClick={() => setShowSecret((v) => !v)}
-                    className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
                   >
                     {showSecret ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                   </button>
@@ -1635,14 +1799,14 @@ export function TenantWebhooksView({
 
               <div className="space-y-2 pt-1">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-medium text-slate-700">
+                  <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
                     Cabeçalhos HTTP adicionais (opcional, até 5)
                   </span>
                   <button
                     type="button"
                     disabled={headers.length >= 5}
                     onClick={addHeaderRow}
-                    className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 hover:underline disabled:opacity-40 cursor-pointer"
+                    className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 dark:text-emerald-400 hover:underline disabled:opacity-40 cursor-pointer"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     Adicionar cabeçalho
@@ -1659,7 +1823,7 @@ export function TenantWebhooksView({
                           value={row.key}
                           onChange={(e) => updateHeaderRow(idx, 'key', e.target.value)}
                           placeholder="Ex: X-ERP-Token"
-                          className="w-2/5 px-2.5 py-1.5 text-xs font-mono bg-white border border-slate-300 rounded-md text-slate-900"
+                          className="w-2/5 px-2.5 py-1.5 text-xs font-mono bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500"
                         />
                         <input
                           type="text"
@@ -1667,13 +1831,13 @@ export function TenantWebhooksView({
                           value={row.value}
                           onChange={(e) => updateHeaderRow(idx, 'value', e.target.value)}
                           placeholder="Valor do token ou chave"
-                          className="flex-1 px-2.5 py-1.5 text-xs font-mono bg-white border border-slate-300 rounded-md text-slate-900"
+                          className="flex-1 px-2.5 py-1.5 text-xs font-mono bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500"
                         />
                         <button
                           type="button"
                           aria-label={`Remover cabeçalho ${idx + 1}`}
                           onClick={() => removeHeaderRow(idx)}
-                          className="p-1.5 text-slate-400 hover:text-red-700 cursor-pointer"
+                          className="p-1.5 text-slate-400 hover:text-red-700 dark:hover:text-red-400 cursor-pointer"
                         >
                           <X className="w-3.5 h-3.5" />
                         </button>
@@ -1683,8 +1847,8 @@ export function TenantWebhooksView({
                 )}
               </div>
 
-              <p className="text-[11px] text-slate-500 flex items-start gap-1.5 pt-2 border-t border-slate-200">
-                <ShieldCheck className="w-3.5 h-3.5 text-emerald-700 shrink-0 mt-0.5" />
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 flex items-start gap-1.5 pt-2 border-t border-slate-200 dark:border-slate-800">
+                <ShieldCheck className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400 shrink-0 mt-0.5" />
                 <span>
                   Envios exigem HTTPS público com assinatura HMAC-SHA256 protegida no servidor e
                   bloqueio automático de endereços locais ou redirecionamentos.

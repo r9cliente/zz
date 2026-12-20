@@ -1,15 +1,30 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  BULK_DEV_ADDON_ACTIONS,
+  BULK_DEV_TOKEN_ACTIONS,
   DEV_API_ENDPOINTS,
+  DEV_ENV_VARS_REFERENCE,
+  MAX_BULK_DEV_PORTAL_IDS,
   buildOpenApiSpecDocument,
+  computeDevPortalSummary,
   createDefaultDevEnvironmentSettings,
+  escapeDevCsvCell,
+  exportDevAddonsToCsv,
+  exportDevEndpointsToCsv,
+  exportDevEnvVarsToCsv,
+  exportDevTokensToCsv,
+  filterDevAddons,
   filterDevEndpoints,
+  filterDevTokens,
   generateAddonScaffold,
   generateApiCodeSnippet,
   normalizeAddonSlug,
+  validateBulkDevIds,
   validateDevAddonInput,
   validateDevSettingsPatch,
+  type DevAddonRecord,
+  type DevApiTokenSummary,
 } from './devPortal';
 
 test('validateDevAddonInput accepts valid HTTPS add-on and rejects insecure/private endpoints', () => {
@@ -108,3 +123,143 @@ test('filterDevEndpoints, snippet generator, addon scaffold, and OpenAPI spec wo
   assert.ok('/api/mascot-brain' in paths);
   assert.ok('/api/dev-portal/addons' in paths);
 });
+
+test('validateBulkDevIds deduplicates, strips control characters, and enforces limits', () => {
+  assert.equal(validateBulkDevIds({ ids: [], action: 'revoke' }, BULK_DEV_TOKEN_ACTIONS).ok, false);
+  assert.equal(validateBulkDevIds({ ids: ['a'], action: 'drop' }, BULK_DEV_ADDON_ACTIONS).ok, false);
+
+  const ok = validateBulkDevIds(
+    { ids: [' add_1 ', 'add_1', 'add_2\u0000'], action: 'disable' },
+    BULK_DEV_ADDON_ACTIONS,
+    'add-ons',
+  );
+  assert.equal(ok.ok, true);
+  if (ok.ok) {
+    assert.deepEqual(ok.ids, ['add_1', 'add_2']);
+    assert.equal(ok.action, 'disable');
+  }
+
+  const tooMany = Array.from({ length: MAX_BULK_DEV_PORTAL_IDS + 1 }, (_, i) => `id_${i}`);
+  assert.equal(validateBulkDevIds({ ids: tooMany, action: 'delete' }, BULK_DEV_ADDON_ACTIONS).ok, false);
+});
+
+test('DevPortal summary, filters, and CSV exports neutralize formulas and protect secrets', () => {
+  const tokens: DevApiTokenSummary[] = [
+    {
+      id: 't1',
+      name: '=ERP Integracao',
+      prefix: 'zsp_live_abcd••••1234',
+      scopes: ['leads:read', 'leads:write'],
+      environment: 'production',
+      createdAt: '2026-01-01T10:00:00Z',
+    },
+    {
+      id: 't2',
+      name: 'Teste Sandbox',
+      prefix: 'zsp_sbx_efgh••••5678',
+      scopes: ['mascot:train'],
+      environment: 'sandbox',
+      createdAt: '2026-01-02T10:00:00Z',
+    },
+  ];
+
+  const addons: DevAddonRecord[] = [
+    {
+      id: 'a1',
+      slug: 'bling-sync',
+      name: '+Bling Stock',
+      version: '1.0.0',
+      description: 'Sincroniza estoque',
+      author: 'Engenharia',
+      extensionPoint: 'erp_stock_connector',
+      endpointUrl: 'https://api.empresa.com/bling',
+      subscribedEvents: ['catalog.stock_lookup'],
+      timeoutMs: 6000,
+      enabled: true,
+      hasSigningSecret: true,
+      signingSecretMasked: 'zsp_whsec_••••abcd',
+      configSchemaJson: '{}',
+      createdAt: '2026-01-01T10:00:00Z',
+      updatedAt: '2026-01-01T10:00:00Z',
+      lastTest: {
+        testedAt: '2026-01-02T10:00:00Z',
+        ok: true,
+        statusCode: 200,
+        latencyMs: 120,
+        message: 'OK',
+      },
+    },
+    {
+      id: 'a2',
+      slug: 'crm-hook',
+      name: 'CRM Legacy',
+      version: '1.0.0',
+      description: 'Hook legado',
+      author: 'Engenharia',
+      extensionPoint: 'crm_event_webhook',
+      endpointUrl: 'https://api.crm.com/hook',
+      subscribedEvents: ['lead.created'],
+      timeoutMs: 5000,
+      enabled: false,
+      hasSigningSecret: true,
+      signingSecretMasked: 'zsp_whsec_••••wxyz',
+      configSchemaJson: '{}',
+      createdAt: '2026-01-01T10:00:00Z',
+      updatedAt: '2026-01-01T10:00:00Z',
+      lastTest: {
+        testedAt: '2026-01-02T10:00:00Z',
+        ok: false,
+        statusCode: 502,
+        latencyMs: 410,
+        message: 'Erro 502',
+      },
+    },
+  ];
+
+  const summary = computeDevPortalSummary({
+    tokens,
+    addons,
+    integrationsConfigured: {
+      gemini: true,
+      whatsapp: false,
+      mcp: true,
+    },
+  });
+  assert.equal(summary.totalTokens, 2);
+  assert.equal(summary.productionTokens, 1);
+  assert.equal(summary.totalAddons, 2);
+  assert.equal(summary.activeAddons, 1);
+  assert.equal(summary.pausedAddons, 1);
+  assert.equal(summary.healthyAddons, 1);
+  assert.equal(summary.failingAddons, 1);
+  assert.equal(summary.integrationsReadyCount, 2);
+  assert.equal(summary.integrationsTotalCount, 3);
+
+  assert.equal(filterDevTokens(tokens, { search: '', env: 'production' }).length, 1);
+  assert.equal(filterDevTokens(tokens, { search: 'mascot', env: 'all' }).length, 1);
+
+  assert.equal(filterDevAddons(addons, { search: '', status: 'active' }).length, 1);
+  assert.equal(filterDevAddons(addons, { search: '', status: 'paused' }).length, 1);
+  assert.equal(filterDevAddons(addons, { search: '', status: 'failing' }).length, 1);
+  assert.equal(filterDevAddons(addons, { search: 'bling', status: 'all' }).length, 1);
+
+  assert.equal(escapeDevCsvCell('=1+1'), "'=1+1");
+  const tokCsv = exportDevTokensToCsv(tokens);
+  assert.ok(tokCsv.startsWith('\uFEFF'));
+  assert.ok(tokCsv.includes("'=ERP Integracao"));
+  assert.ok(tokCsv.includes('zsp_live_abcd••••1234'));
+
+  const addonCsv = exportDevAddonsToCsv(addons);
+  assert.ok(addonCsv.startsWith('\uFEFF'));
+  assert.ok(addonCsv.includes("'+Bling Stock"));
+  assert.ok(addonCsv.includes('zsp_whsec_••••abcd'));
+
+  const epCsv = exportDevEndpointsToCsv(DEV_API_ENDPOINTS.slice(0, 3));
+  assert.ok(epCsv.startsWith('\uFEFF'));
+  assert.ok(epCsv.includes('Metodo'));
+
+  const envCsv = exportDevEnvVarsToCsv(DEV_ENV_VARS_REFERENCE);
+  assert.ok(envCsv.startsWith('\uFEFF'));
+  assert.ok(envCsv.includes('Variavel'));
+});
+

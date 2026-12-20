@@ -1,4 +1,5 @@
 import React, { useId, useRef, useState, useEffect, useCallback } from 'react';
+import type { AgentMascotReaction } from '../../../shared/agentMascots';
 
 export interface FaceTraits {
   shape: string;
@@ -282,6 +283,8 @@ export interface AgentFaceProps {
   showFeet?: boolean;
   hideGroundShadow?: boolean;
   locomotion?: AgentLocomotion;
+  reaction?: AgentMascotReaction;
+  reactionKey?: number;
   className?: string;
 }
 
@@ -297,6 +300,8 @@ export const AgentFace: React.FC<AgentFaceProps> = ({
   showFeet = false,
   hideGroundShadow = false,
   locomotion = 'idle',
+  reaction = 'none',
+  reactionKey = 0,
   className,
 }) => {
   const rawId = useId().replace(/:/g, '');
@@ -381,7 +386,13 @@ export const AgentFace: React.FC<AgentFaceProps> = ({
       data-state={status}
       data-feet={showFeet ? 'true' : 'false'}
       data-locomotion={locomotion}
-      style={{ '--face-phase': phase } as React.CSSProperties}
+      data-reaction={reaction}
+      style={
+        {
+          '--face-phase': phase,
+          overflow: reaction !== 'none' ? 'visible' : undefined,
+        } as React.CSSProperties
+      }
       aria-hidden="true"
       onPointerMove={interactive ? handlePointerMove : undefined}
       onPointerLeave={interactive ? handlePointerLeave : undefined}
@@ -406,7 +417,21 @@ export const AgentFace: React.FC<AgentFaceProps> = ({
           opacity={0.18}
         />
       )}
-      <g className="agent-face_boopg__rifIj">
+      {reaction === 'celebrate' && (
+        <circle
+          key={`halo-${reactionKey}`}
+          className="agent-face_celebrateHalo"
+          cx={60}
+          cy={62}
+          r={48}
+          fill="none"
+          stroke="#facc15"
+          strokeWidth={4}
+          strokeDasharray="10 8"
+          strokeLinecap="round"
+        />
+      )}
+      <g key={`boopg-${reaction}-${reactionKey}`} className="agent-face_boopg__rifIj">
         {showFeet && (
           <g className="agent-face_feet__wrap">
             <g className="agent-face_foot__left">
@@ -462,6 +487,50 @@ export const AgentFace: React.FC<AgentFaceProps> = ({
           </g>
         )}
         <g className="agent-face_float__JbbDt">
+          {/* Left cheering arm (visible during celebrate) */}
+          <g className="agent-face_cheerArmLeft">
+            <rect
+              x={10}
+              y={54}
+              width={20}
+              height={16}
+              rx={8}
+              transform="rotate(-24 20 62)"
+              fill={palette.base}
+              stroke="#0f172a"
+              strokeOpacity={0.22}
+              strokeWidth={1.6}
+            />
+            <ellipse cx={14} cy={56} rx={4.5} ry={3} transform="rotate(-24 14 56)" fill={palette.hi} opacity={0.65} />
+            <circle cx={20} cy={52} r={4.2} fill={palette.base} stroke="#0f172a" strokeOpacity={0.18} strokeWidth={1.2} />
+          </g>
+          {/* Right waving / cheering arm (visible during wave & celebrate) */}
+          <g className="agent-face_waveArm">
+            <rect
+              x={90}
+              y={54}
+              width={20}
+              height={16}
+              rx={8}
+              transform="rotate(24 100 62)"
+              fill={palette.base}
+              stroke="#0f172a"
+              strokeOpacity={0.22}
+              strokeWidth={1.6}
+            />
+            <ellipse cx={106} cy={56} rx={4.5} ry={3} transform="rotate(24 106 56)" fill={palette.hi} opacity={0.65} />
+            <circle cx={100} cy={52} r={4.2} fill={palette.base} stroke="#0f172a" strokeOpacity={0.18} strokeWidth={1.2} />
+            <g
+              className="agent-face_waveArcs"
+              fill="none"
+              stroke={palette.rim}
+              strokeWidth={2.2}
+              strokeLinecap="round"
+            >
+              <path d="M111 45 Q116 49 114 54" />
+              <path d="M116 41 Q122 47 119 55" />
+            </g>
+          </g>
           <g className="agent-face_bodyg__6ztoI">
             {renderBodyShape(traits.shape, `url(#${gradId})`)}
             {renderPattern(traits.pattern, clipId)}
@@ -526,7 +595,45 @@ export const AgentFace: React.FC<AgentFaceProps> = ({
               <line x1={37} y1={49} x2={51} y2={46} />
               <line x1={83} y1={49} x2={69} y2={46} />
             </g>
+            <g className="agent-face_wink">
+              {isCyclops ? (
+                <path
+                  className="agent-face_winkLid"
+                  d="M48 58 Q60 66 72 58"
+                  fill="none"
+                  stroke="#0f172a"
+                  strokeWidth={4}
+                  strokeLinecap="round"
+                />
+              ) : (
+                <>
+                  <ellipse cx={45} cy={59} rx={6.8} ry={7.8} fill="#fff" />
+                  <circle cx={46} cy={60} r={4.2} fill="#0f172a" />
+                  <circle cx={44.4} cy={57.8} r={1.8} fill="#fff" />
+                  <path
+                    className="agent-face_winkLid"
+                    d="M67 60 Q75 51 83 60"
+                    fill="none"
+                    stroke="#0f172a"
+                    strokeWidth={3.8}
+                    strokeLinecap="round"
+                  />
+                </>
+              )}
+              <path
+                className="agent-face_winkSparkle"
+                d="M90 42 L91.8 47.2 L97 49 L91.8 50.8 L90 56 L88.2 50.8 L83 49 L88.2 47.2 Z"
+                fill="#facc15"
+                stroke="#fff"
+                strokeWidth={0.9}
+              />
+            </g>
             <g className="agent-face_mouth__8__Vi">{renderMouth(traits.mouth)}</g>
+            <g className="agent-face_mouthCheer">
+              <path d="M46 72 Q60 72 74 72 Q73 88 60 88 Q47 88 46 72 Z" fill="#0f172a" />
+              <ellipse cx={60} cy={83.5} rx={7} ry={3.8} fill="#fb7185" />
+              <path d="M51 74 Q60 75.5 69 74" fill="none" stroke="#fff" strokeWidth={2} strokeLinecap="round" />
+            </g>
             <g className="agent-face_mouthWow__i8MgC">
               <ellipse cx={60} cy={78} rx={5} ry={6} fill="#0f172a" />
             </g>
@@ -563,6 +670,108 @@ export const AgentFace: React.FC<AgentFaceProps> = ({
           Z
         </text>
       </g>
+      {reaction === 'celebrate' && (
+        <g key={`confetti-${reactionKey}`} className="agent-face_confetti">
+          <rect
+            className="agent-face_confettiPiece"
+            x={26}
+            y={22}
+            width={7}
+            height={4}
+            rx={1.5}
+            fill="#f43f5e"
+            style={{ '--cx': '-18px', '--cy': '-22px', '--confetti-delay': '0ms' } as React.CSSProperties}
+          />
+          <circle
+            className="agent-face_confettiPiece"
+            cx={44}
+            cy={18}
+            r={3.5}
+            fill="#38bdf8"
+            style={{ '--cx': '-10px', '--cy': '-28px', '--confetti-delay': '40ms' } as React.CSSProperties}
+          />
+          <rect
+            className="agent-face_confettiPiece"
+            x={72}
+            y={16}
+            width={7}
+            height={4}
+            rx={1.5}
+            fill="#facc15"
+            style={{ '--cx': '14px', '--cy': '-26px', '--confetti-delay': '20ms' } as React.CSSProperties}
+          />
+          <circle
+            className="agent-face_confettiPiece"
+            cx={92}
+            cy={24}
+            r={3.5}
+            fill="#a78bfa"
+            style={{ '--cx': '22px', '--cy': '-18px', '--confetti-delay': '70ms' } as React.CSSProperties}
+          />
+          <path
+            className="agent-face_confettiPiece"
+            d="M18 38 L20 43 L25 45 L20 47 L18 52 L16 47 L11 45 L16 43 Z"
+            fill="#facc15"
+            style={{ '--cx': '-20px', '--cy': '-12px', '--confetti-delay': '60ms' } as React.CSSProperties}
+          />
+          <path
+            className="agent-face_confettiPiece"
+            d="M102 36 L104 41 L109 43 L104 45 L102 50 L100 45 L95 43 L100 41 Z"
+            fill="#34d399"
+            style={{ '--cx': '20px', '--cy': '-14px', '--confetti-delay': '90ms' } as React.CSSProperties}
+          />
+          <rect
+            className="agent-face_confettiPiece"
+            x={58}
+            y={12}
+            width={6}
+            height={6}
+            rx={1.5}
+            fill="#fb923c"
+            style={{ '--cx': '2px', '--cy': '-30px', '--confetti-delay': '10ms' } as React.CSSProperties}
+          />
+          <circle
+            className="agent-face_confettiPiece"
+            cx={12}
+            cy={60}
+            r={3}
+            fill="#f472b6"
+            style={{ '--cx': '-16px', '--cy': '-20px', '--confetti-delay': '110ms' } as React.CSSProperties}
+          />
+          <circle
+            className="agent-face_confettiPiece"
+            cx={108}
+            cy={58}
+            r={3}
+            fill="#38bdf8"
+            style={{ '--cx': '16px', '--cy': '-22px', '--confetti-delay': '100ms' } as React.CSSProperties}
+          />
+          {/* Floating conversion badge (+$) */}
+          <g className="agent-face_coinBadge">
+            <rect
+              x={38}
+              y={-2}
+              width={44}
+              height={18}
+              rx={9}
+              fill="#009966"
+              stroke="#fff"
+              strokeWidth={2}
+            />
+            <text
+              x={60}
+              y={11}
+              textAnchor="middle"
+              fill="#fff"
+              fontFamily="ui-sans-serif, system-ui, sans-serif"
+              fontSize={10}
+              fontWeight={800}
+            >
+              +1 venda
+            </text>
+          </g>
+        </g>
+      )}
     </svg>
   );
 };

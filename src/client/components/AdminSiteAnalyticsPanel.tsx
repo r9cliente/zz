@@ -59,6 +59,10 @@ const KNOWN_PUBLIC_PATHS = [
   '/contadores',
   '/imobiliarias',
   '/estetica',
+  '/consorcio',
+  '/nail-design',
+  '/barbeiro',
+  '/lash',
   '/ecommerce',
 ];
 

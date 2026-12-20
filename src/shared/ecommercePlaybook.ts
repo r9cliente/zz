@@ -8,6 +8,10 @@ export type PublicVerticalPath =
   | '/contadores'
   | '/imobiliarias'
   | '/estetica'
+  | '/consorcio'
+  | '/nail-design'
+  | '/barbeiro'
+  | '/lash'
   | '/ecommerce';
 
 export interface RegulatedVerticalLinkItem {
@@ -60,6 +64,34 @@ export const REGULATED_VERTICAL_DIRECTORY: RegulatedVerticalLinkItem[] = [
     shortLabel: 'Estética',
     councilTag: 'ANVISA · CFBM / CFF',
     tagline: 'Avaliação facial/corporal personalizada, pré-anamnese e retorno de manutenção.',
+  },
+  {
+    key: 'consorcio',
+    path: '/consorcio',
+    shortLabel: 'Consórcio',
+    councilTag: 'BACEN · Lei 11.795/08',
+    tagline: 'Simulação de cartas, qualificação de lance/FGTS e reuniões prontas no CRM.',
+  },
+  {
+    key: 'nail_design',
+    path: '/nail-design',
+    shortLabel: 'Nail Design',
+    councilTag: 'ANVISA · Biossegurança',
+    tagline: 'Agenda cheia sem largar a mesa, sinal PIX e manutenção de 21 dias.',
+  },
+  {
+    key: 'barbeiro',
+    path: '/barbeiro',
+    shortLabel: 'Barbeiro',
+    councilTag: 'Vigilância · Higiene',
+    tagline: 'Agendamento por barbeiro, combos corte+barba, clube mensal e retorno 15d.',
+  },
+  {
+    key: 'lash',
+    path: '/lash',
+    shortLabel: 'Lash Design',
+    councilTag: 'ANVISA · Pré-Anamnese',
+    tagline: 'Escolha de técnicas, pré-anamnese de alergia e retoque garantido 15–21d.',
   },
 ];
 
@@ -885,6 +917,10 @@ export function resolvePublicVerticalPath(pathname: string): PublicVerticalPath 
     '/contadores',
     '/imobiliarias',
     '/estetica',
+    '/consorcio',
+    '/nail-design',
+    '/barbeiro',
+    '/lash',
     '/ecommerce',
   ];
   return (valid.find((p) => p === clean) ?? null);

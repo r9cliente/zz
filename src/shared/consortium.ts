@@ -581,6 +581,95 @@ export function computeFunnelConversionStats(
   };
 }
 
+export interface FunnelLeadsFilterOptions {
+  query?: string;
+  category?: string;
+  aiMode?: 'todos' | 'ia_ativa' | 'humano';
+  onlyWithValue?: boolean;
+}
+
+export interface FunnelHealthInsight {
+  openPipelineBRL: number;
+  closedVolumeBRL: number;
+  avgClosedTicketBRL: number;
+  totalVolumeBRL: number;
+  activeStagesCount: number;
+}
+
+function normalizeFunnelSearch(text: string): string {
+  return text
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
+export function extractFunnelCategories(leads: Lead[]): string[] {
+  const seen = new Set<string>();
+  for (const lead of leads) {
+    const cat = lead.category?.trim();
+    if (cat) seen.add(cat);
+  }
+  return Array.from(seen).sort((a, b) => a.localeCompare(b, 'pt-BR'));
+}
+
+export function filterLeadsForFunnel(
+  leads: Lead[],
+  options: FunnelLeadsFilterOptions = {},
+): Lead[] {
+  const query = normalizeFunnelSearch(options.query ?? '');
+  const category = options.category?.trim() || 'todas';
+  const aiMode = options.aiMode ?? 'todos';
+  const onlyWithValue = Boolean(options.onlyWithValue);
+
+  return leads.filter((lead) => {
+    if (category !== 'todas' && lead.category !== category) return false;
+    if (aiMode === 'ia_ativa' && lead.aiPaused) return false;
+    if (aiMode === 'humano' && !lead.aiPaused) return false;
+    if (onlyWithValue && !(Number.isFinite(lead.creditAmount) && lead.creditAmount > 0)) {
+      return false;
+    }
+    if (!query) return true;
+    const haystack = normalizeFunnelSearch(
+      [
+        lead.name,
+        lead.phone,
+        lead.category,
+        lead.assignee ?? '',
+        lead.notes ?? '',
+        ...(lead.tags ?? []),
+      ].join(' '),
+    );
+    return haystack.includes(query);
+  });
+}
+
+export function computeFunnelHealthInsight(
+  summary: FunnelConversionSummary,
+): FunnelHealthInsight {
+  let openPipelineBRL = 0;
+  let closedVolumeBRL = 0;
+  let activeStagesCount = 0;
+
+  for (const point of summary.stages) {
+    if (point.currentCount > 0) activeStagesCount += 1;
+    if (point.stage === 'fechado') {
+      closedVolumeBRL += point.stageVolumeBRL;
+    } else {
+      openPipelineBRL += point.stageVolumeBRL;
+    }
+  }
+
+  return {
+    openPipelineBRL: roundCurrency(openPipelineBRL),
+    closedVolumeBRL: roundCurrency(closedVolumeBRL),
+    avgClosedTicketBRL:
+      summary.closedLeads > 0 ? roundCurrency(closedVolumeBRL / summary.closedLeads) : 0,
+    totalVolumeBRL: roundCurrency(openPipelineBRL + closedVolumeBRL),
+    activeStagesCount,
+  };
+}
+
 function escapeXml(text: string): string {
   return text
     .replace(/&/g, '&amp;')

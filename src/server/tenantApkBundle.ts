@@ -1,4 +1,5 @@
 import sharp from 'sharp';
+import QRCode from 'qrcode';
 import type { TenantRecord } from '../shared/tenants.js';
 import {
   buildAssetLinksEntries,
@@ -10,8 +11,22 @@ import {
   resolveDefaultTenantApkConfig,
   sanitizeApkSlug,
   type TenantAndroidAppConfig,
+  type TenantApkBuildRecord,
 } from '../shared/tenantApk.js';
 import { buildZipBuffer, type ZipEntryInput } from './zipBuilder.js';
+
+export async function renderTenantInstallQrSvg(installUrl: string): Promise<string> {
+  return QRCode.toString(installUrl, {
+    type: 'svg',
+    errorCorrectionLevel: 'M',
+    margin: 2,
+    width: 240,
+    color: {
+      dark: '#0f172a',
+      light: '#ffffff',
+    },
+  });
+}
 
 function escapeJavaString(value: string): string {
   return value
@@ -497,8 +512,25 @@ export interface BuiltTenantApkKit {
 export async function buildTenantApkKitZip(
   tenant: Pick<TenantRecord, 'id' | 'slug' | 'companyName' | 'androidAppConfig'>,
   baseUrl: string,
+  buildOverride?: Pick<
+    TenantApkBuildRecord,
+    'versionName' | 'versionCode' | 'packageId' | 'defaultSection' | 'channel' | 'releaseNotes'
+  >,
 ): Promise<BuiltTenantApkKit> {
-  const config = resolveDefaultTenantApkConfig(tenant, baseUrl);
+  const baseConfig = resolveDefaultTenantApkConfig(tenant, baseUrl);
+  const config: TenantAndroidAppConfig = buildOverride
+    ? {
+        ...baseConfig,
+        versionName: buildOverride.versionName,
+        versionCode: buildOverride.versionCode,
+        packageId: buildOverride.packageId,
+        defaultSection: buildOverride.defaultSection,
+      }
+    : baseConfig;
+  const effectiveTenant = {
+    ...tenant,
+    androidAppConfig: config,
+  };
   const safeSlug = sanitizeApkSlug(tenant.slug);
   const parsedServer = new URL(config.serverUrl);
   const startUrl = `${config.serverUrl}/app?tenant=${encodeURIComponent(safeSlug)}&section=${encodeURIComponent(config.defaultSection)}&source=apk`;
@@ -519,9 +551,9 @@ export async function buildTenantApkKitZip(
       renderTenantAppIconPng({ companyName: tenant.companyName, themeColor: config.themeColor, backgroundColor: config.backgroundColor, size: 512, maskable: true }),
     ]);
 
-  const webManifest = buildTenantWebManifest(tenant, config.serverUrl);
-  const twaManifest = buildTwaManifestJson(tenant, config.serverUrl);
-  const assetLinks = buildAssetLinksEntries([tenant], config.serverUrl);
+  const webManifest = buildTenantWebManifest(effectiveTenant, config.serverUrl);
+  const twaManifest = buildTwaManifestJson(effectiveTenant, config.serverUrl);
+  const assetLinks = buildAssetLinksEntries([effectiveTenant], config.serverUrl);
   const allowLocalCleartext =
     parsedServer.protocol === 'http:' &&
     (parsedServer.hostname === 'localhost' || parsedServer.hostname === '127.0.0.1');

@@ -1,4 +1,5 @@
 import type { TenantRecord } from './tenants.js';
+import { escapeIntegrationCsvCell } from './integrationsHardening.js';
 
 export type TenantApkDefaultSection = 'conversas' | 'dashboard_ia' | 'crm' | 'followup';
 
@@ -613,3 +614,418 @@ export function buildTenantAppIconSvg(options: {
   </g>
 </svg>`;
 }
+
+// ============================================================
+// Per-Tenant APK Builds & Release Registry Management
+// ============================================================
+
+export type ApkBuildChannel = 'producao' | 'beta' | 'interno';
+export type ApkBuildStatus = 'rascunho' | 'pronto_compilar' | 'publicado' | 'arquivado';
+
+export const ALLOWED_APK_CHANNELS: readonly ApkBuildChannel[] = ['producao', 'beta', 'interno'];
+export const ALLOWED_APK_STATUSES: readonly ApkBuildStatus[] = [
+  'rascunho',
+  'pronto_compilar',
+  'publicado',
+  'arquivado',
+];
+
+export const MAX_APK_BUILDS_PER_TENANT = 100;
+
+export interface TenantApkBuildRecord {
+  id: string;
+  tenantId: string;
+  versionName: string;
+  versionCode: number;
+  channel: ApkBuildChannel;
+  status: ApkBuildStatus;
+  packageId: string;
+  defaultSection: TenantApkDefaultSection;
+  releaseNotes: string;
+  externalApkUrl?: string;
+  sha256Checksum?: string;
+  fileSizeMb?: number;
+  downloadsCount: number;
+  createdAt: string;
+  updatedAt: string;
+  publishedAt?: string;
+  createdBy: string;
+}
+
+export interface ApkBuildsSummary {
+  totalBuilds: number;
+  publishedCount: number;
+  readyToBuildCount: number;
+  draftCount: number;
+  archivedCount: number;
+  totalDownloads: number;
+  latestPublished: TenantApkBuildRecord | null;
+}
+
+export interface ApkBuildFilterOptions {
+  query?: string;
+  status?: ApkBuildStatus | 'todos';
+  channel?: ApkBuildChannel | 'todos';
+}
+
+export function isValidHostedApkUrl(raw: string): boolean {
+  const trimmed = stripControlChars(raw);
+  if (!trimmed || trimmed.length > 500) return false;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.username || parsed.password) return false;
+    if (parsed.protocol === 'https:') return Boolean(parsed.hostname);
+    if (parsed.protocol === 'http:') {
+      const host = parsed.hostname.toLowerCase();
+      return host === 'localhost' || host === '127.0.0.1';
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+export function normalizeApkFileChecksum(raw: string): string | null {
+  const cleaned = stripControlChars(raw).toLowerCase().replace(/\s+/g, '').replace(/:/g, '');
+  if (!cleaned) return null;
+  return /^[0-9a-f]{64}$/.test(cleaned) ? cleaned : null;
+}
+
+export function suggestNextVersionCode(builds: TenantApkBuildRecord[], fallbackCode = 1): number {
+  const maxExisting = builds.reduce(
+    (max, b) => (Number.isInteger(b.versionCode) && b.versionCode > max ? b.versionCode : max),
+    0,
+  );
+  return Math.max(maxExisting + 1, fallbackCode >= 1 && maxExisting === 0 ? fallbackCode : maxExisting + 1);
+}
+
+export function suggestNextVersionName(builds: TenantApkBuildRecord[], fallbackName = '1.0.0'): string {
+  if (builds.length === 0) return VERSION_NAME_RE.test(fallbackName) ? fallbackName : '1.0.0';
+  const sorted = [...builds].sort((a, b) => b.versionCode - a.versionCode);
+  const latest = sorted[0]?.versionName ?? fallbackName;
+  const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(latest);
+  if (!match) return VERSION_NAME_RE.test(fallbackName) ? fallbackName : '1.0.0';
+  const major = Number(match[1]);
+  const minor = Number(match[2]);
+  const patch = Number(match[3]) + 1;
+  return `${major}.${minor}.${patch}`;
+}
+
+export type ValidateNewApkBuildResult =
+  | { ok: true; build: Omit<TenantApkBuildRecord, 'id' | 'downloadsCount' | 'createdAt' | 'updatedAt'> }
+  | { ok: false; error: string };
+
+export function validateNewApkBuildInput(
+  raw: unknown,
+  tenantId: string,
+  baseConfig: TenantAndroidAppConfig,
+  existingBuilds: TenantApkBuildRecord[],
+  createdBy = 'Equipe',
+): ValidateNewApkBuildResult {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { ok: false, error: 'Dados da nova build inválidos.' };
+  }
+  const input = raw as Record<string, unknown>;
+
+  const versionName =
+    typeof input.versionName === 'string' && input.versionName.trim()
+      ? stripControlChars(input.versionName)
+      : suggestNextVersionName(existingBuilds, baseConfig.versionName);
+  if (!VERSION_NAME_RE.test(versionName)) {
+    return { ok: false, error: 'Versão inválida. Use o formato semântico (ex.: 1.0.1).' };
+  }
+
+  const rawCode = input.versionCode !== undefined ? Number(input.versionCode) : suggestNextVersionCode(existingBuilds, baseConfig.versionCode);
+  if (!Number.isInteger(rawCode) || rawCode < 1 || rawCode > 999999) {
+    return { ok: false, error: 'Código da build deve ser um número inteiro entre 1 e 999999.' };
+  }
+  if (existingBuilds.some((b) => b.versionCode === rawCode)) {
+    return { ok: false, error: `Já existe uma build com o código #${rawCode} neste tenant.` };
+  }
+
+  const channel: ApkBuildChannel =
+    typeof input.channel === 'string' && ALLOWED_APK_CHANNELS.includes(input.channel as ApkBuildChannel)
+      ? (input.channel as ApkBuildChannel)
+      : 'producao';
+
+  const status: ApkBuildStatus =
+    typeof input.status === 'string' && ALLOWED_APK_STATUSES.includes(input.status as ApkBuildStatus)
+      ? (input.status as ApkBuildStatus)
+      : 'pronto_compilar';
+
+  const defaultSection: TenantApkDefaultSection =
+    typeof input.defaultSection === 'string' &&
+    ALLOWED_APK_SECTIONS.includes(input.defaultSection as TenantApkDefaultSection)
+      ? (input.defaultSection as TenantApkDefaultSection)
+      : baseConfig.defaultSection;
+
+  const packageId =
+    typeof input.packageId === 'string' && input.packageId.trim()
+      ? stripControlChars(input.packageId).toLowerCase()
+      : baseConfig.packageId;
+  if (!PACKAGE_ID_RE.test(packageId) || packageId.length > 80) {
+    return { ok: false, error: 'Identificador do pacote Android inválido.' };
+  }
+
+  const releaseNotes =
+    typeof input.releaseNotes === 'string' ? stripControlChars(input.releaseNotes).slice(0, 600) : '';
+
+  let externalApkUrl: string | undefined;
+  if (typeof input.externalApkUrl === 'string' && input.externalApkUrl.trim()) {
+    const cleanUrl = stripControlChars(input.externalApkUrl);
+    if (!isValidHostedApkUrl(cleanUrl)) {
+      return {
+        ok: false,
+        error: 'URL do arquivo .apk inválida. Informe um link HTTPS válido.',
+      };
+    }
+    externalApkUrl = cleanUrl;
+  }
+
+  let sha256Checksum: string | undefined;
+  if (typeof input.sha256Checksum === 'string' && input.sha256Checksum.trim()) {
+    const norm = normalizeApkFileChecksum(input.sha256Checksum);
+    if (!norm) {
+      return {
+        ok: false,
+        error: 'Checksum SHA-256 do .apk inválido. Use 64 caracteres hexadecimais.',
+      };
+    }
+    sha256Checksum = norm;
+  }
+
+  let fileSizeMb: number | undefined;
+  if (input.fileSizeMb !== undefined && input.fileSizeMb !== '' && input.fileSizeMb !== null) {
+    const num = Number(input.fileSizeMb);
+    if (!Number.isFinite(num) || num <= 0 || num > 500) {
+      return { ok: false, error: 'Tamanho do arquivo deve ficar entre 0.1 e 500 MB.' };
+    }
+    fileSizeMb = Math.round(num * 10) / 10;
+  }
+
+  const safeAuthor = stripControlChars(createdBy).slice(0, 64) || 'Equipe';
+
+  return {
+    ok: true,
+    build: {
+      tenantId,
+      versionName,
+      versionCode: rawCode,
+      channel,
+      status,
+      packageId,
+      defaultSection,
+      releaseNotes,
+      ...(externalApkUrl ? { externalApkUrl } : {}),
+      ...(sha256Checksum ? { sha256Checksum } : {}),
+      ...(fileSizeMb !== undefined ? { fileSizeMb } : {}),
+      ...(status === 'publicado' ? { publishedAt: new Date().toISOString() } : {}),
+      createdBy: safeAuthor,
+    },
+  };
+}
+
+export type ValidateApkBuildPatchResult =
+  | { ok: true; patch: Partial<TenantApkBuildRecord>; archivePreviousInChannel: boolean }
+  | { ok: false; error: string };
+
+export function validateApkBuildPatchInput(raw: unknown): ValidateApkBuildPatchResult {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { ok: false, error: 'Dados de atualização da build inválidos.' };
+  }
+  const input = raw as Record<string, unknown>;
+  const patch: Partial<TenantApkBuildRecord> = {};
+
+  if (input.channel !== undefined) {
+    if (
+      typeof input.channel !== 'string' ||
+      !ALLOWED_APK_CHANNELS.includes(input.channel as ApkBuildChannel)
+    ) {
+      return { ok: false, error: 'Canal inválido. Use producao, beta ou interno.' };
+    }
+    patch.channel = input.channel as ApkBuildChannel;
+  }
+
+  if (input.status !== undefined) {
+    if (
+      typeof input.status !== 'string' ||
+      !ALLOWED_APK_STATUSES.includes(input.status as ApkBuildStatus)
+    ) {
+      return { ok: false, error: 'Status inválido.' };
+    }
+    patch.status = input.status as ApkBuildStatus;
+  }
+
+  if (input.defaultSection !== undefined) {
+    if (
+      typeof input.defaultSection !== 'string' ||
+      !ALLOWED_APK_SECTIONS.includes(input.defaultSection as TenantApkDefaultSection)
+    ) {
+      return { ok: false, error: 'Tela inicial inválida.' };
+    }
+    patch.defaultSection = input.defaultSection as TenantApkDefaultSection;
+  }
+
+  if (input.releaseNotes !== undefined) {
+    if (typeof input.releaseNotes !== 'string') {
+      return { ok: false, error: 'Notas da versão inválidas.' };
+    }
+    patch.releaseNotes = stripControlChars(input.releaseNotes).slice(0, 600);
+  }
+
+  if (input.externalApkUrl !== undefined) {
+    if (typeof input.externalApkUrl !== 'string') {
+      return { ok: false, error: 'URL do arquivo .apk inválida.' };
+    }
+    const clean = stripControlChars(input.externalApkUrl);
+    if (!clean) {
+      patch.externalApkUrl = undefined;
+    } else if (!isValidHostedApkUrl(clean)) {
+      return { ok: false, error: 'URL do arquivo .apk inválida. Informe um link HTTPS válido.' };
+    } else {
+      patch.externalApkUrl = clean;
+    }
+  }
+
+  if (input.sha256Checksum !== undefined) {
+    if (typeof input.sha256Checksum !== 'string') {
+      return { ok: false, error: 'Checksum SHA-256 inválido.' };
+    }
+    const clean = stripControlChars(input.sha256Checksum);
+    if (!clean) {
+      patch.sha256Checksum = undefined;
+    } else {
+      const norm = normalizeApkFileChecksum(clean);
+      if (!norm) {
+        return {
+          ok: false,
+          error: 'Checksum SHA-256 inválido. Informe 64 caracteres hexadecimais.',
+        };
+      }
+      patch.sha256Checksum = norm;
+    }
+  }
+
+  if (input.fileSizeMb !== undefined) {
+    if (input.fileSizeMb === '' || input.fileSizeMb === null) {
+      patch.fileSizeMb = undefined;
+    } else {
+      const num = Number(input.fileSizeMb);
+      if (!Number.isFinite(num) || num <= 0 || num > 500) {
+        return { ok: false, error: 'Tamanho do arquivo deve ficar entre 0.1 e 500 MB.' };
+      }
+      patch.fileSizeMb = Math.round(num * 10) / 10;
+    }
+  }
+
+  return {
+    ok: true,
+    patch,
+    archivePreviousInChannel: Boolean(input.archivePreviousInChannel),
+  };
+}
+
+export function computeApkBuildsSummary(builds: TenantApkBuildRecord[]): ApkBuildsSummary {
+  let publishedCount = 0;
+  let readyToBuildCount = 0;
+  let draftCount = 0;
+  let archivedCount = 0;
+  let totalDownloads = 0;
+  let latestPublished: TenantApkBuildRecord | null = null;
+
+  for (const build of builds) {
+    totalDownloads += Number.isFinite(build.downloadsCount) ? build.downloadsCount : 0;
+    if (build.status === 'publicado') {
+      publishedCount += 1;
+      if (!latestPublished || build.versionCode > latestPublished.versionCode) {
+        latestPublished = build;
+      }
+    } else if (build.status === 'pronto_compilar') {
+      readyToBuildCount += 1;
+    } else if (build.status === 'rascunho') {
+      draftCount += 1;
+    } else if (build.status === 'arquivado') {
+      archivedCount += 1;
+    }
+  }
+
+  return {
+    totalBuilds: builds.length,
+    publishedCount,
+    readyToBuildCount,
+    draftCount,
+    archivedCount,
+    totalDownloads,
+    latestPublished,
+  };
+}
+
+export function filterApkBuilds(
+  builds: TenantApkBuildRecord[],
+  options: ApkBuildFilterOptions,
+): TenantApkBuildRecord[] {
+  const q = stripControlChars(options.query ?? '').toLowerCase();
+  return [...builds]
+    .sort((a, b) => b.versionCode - a.versionCode)
+    .filter((b) => {
+      if (options.status && options.status !== 'todos' && b.status !== options.status) return false;
+      if (options.channel && options.channel !== 'todos' && b.channel !== options.channel) {
+        return false;
+      }
+      if (!q) return true;
+      const haystack = `${b.versionName} #${b.versionCode} ${b.channel} ${b.status} ${b.packageId} ${b.releaseNotes} ${b.sha256Checksum ?? ''} ${b.createdBy}`.toLowerCase();
+      return haystack.includes(q);
+    });
+}
+
+export function exportApkBuildsToCsv(
+  builds: TenantApkBuildRecord[],
+  companyName: string,
+): string {
+  const header = [
+    'Empresa',
+    'Versão',
+    'Build',
+    'Canal',
+    'Status',
+    'Pacote',
+    'Tela Inicial',
+    'Tamanho (MB)',
+    'Downloads',
+    'URL APK',
+    'SHA-256',
+    'Notas da Versão',
+    'Criado em',
+    'Publicado em',
+    'Autor',
+  ]
+    .map((cell) => escapeIntegrationCsvCell(cell))
+    .join(',');
+
+  const rows = [...builds]
+    .sort((a, b) => b.versionCode - a.versionCode)
+    .map((b) =>
+      [
+        companyName,
+        b.versionName,
+        String(b.versionCode),
+        b.channel,
+        b.status,
+        b.packageId,
+        b.defaultSection,
+        b.fileSizeMb !== undefined ? b.fileSizeMb.toFixed(1) : '',
+        String(b.downloadsCount),
+        b.externalApkUrl ?? '',
+        b.sha256Checksum ?? '',
+        b.releaseNotes,
+        b.createdAt,
+        b.publishedAt ?? '',
+        b.createdBy,
+      ]
+        .map((cell) => escapeIntegrationCsvCell(cell))
+        .join(','),
+    );
+
+  return `\uFEFF${[header, ...rows].join('\r\n')}`;
+}
+

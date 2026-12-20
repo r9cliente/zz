@@ -342,3 +342,51 @@ export function randomizeMascotFaceTraits(
   };
 }
 
+export type AgentMascotReaction = 'none' | 'wink' | 'wave' | 'celebrate';
+
+export interface MascotReactionMeta {
+  id: Exclude<AgentMascotReaction, 'none'>;
+  label: string;
+  shortHint: string;
+  stageMessage: string;
+  durationMs: number;
+}
+
+export const MASCOT_REACTION_OPTIONS: ReadonlyArray<MascotReactionMeta> = [
+  {
+    id: 'wink',
+    label: 'Piscar',
+    shortHint: 'Piscadinha simpática',
+    stageMessage: 'Piscadinha enviada!',
+    durationMs: 1200,
+  },
+  {
+    id: 'wave',
+    label: 'Acenar',
+    shortHint: 'Dar oi ao cliente',
+    stageMessage: 'Oi! Como posso ajudar?',
+    durationMs: 1650,
+  },
+  {
+    id: 'celebrate',
+    label: 'Comemorar',
+    shortHint: 'Celebrar conversão',
+    stageMessage: 'Venda convertida!',
+    durationMs: 2000,
+  },
+];
+
+export function getMascotReactionMeta(
+  reaction?: AgentMascotReaction | string | null,
+): MascotReactionMeta | null {
+  if (!reaction || reaction === 'none') return null;
+  return MASCOT_REACTION_OPTIONS.find((item) => item.id === reaction) ?? null;
+}
+
+export function nextMascotReaction(
+  current: AgentMascotReaction,
+): Exclude<AgentMascotReaction, 'none'> {
+  const idx = MASCOT_REACTION_OPTIONS.findIndex((item) => item.id === current);
+  if (idx < 0) return MASCOT_REACTION_OPTIONS[0].id;
+  return MASCOT_REACTION_OPTIONS[(idx + 1) % MASCOT_REACTION_OPTIONS.length].id;
+}

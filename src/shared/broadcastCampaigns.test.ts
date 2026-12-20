@@ -1,10 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildCampaignDeliveryCsv,
+  buildCampaignsSummaryCsv,
+  buildDuplicateCampaignDraft,
   computeBroadcastSummary,
+  computeCampaignDeliveryRate,
   countLeadsByStage,
   createDefaultBroadcastCampaignsForNiche,
+  estimateCampaignDurationSec,
+  filterAndSortBroadcastCampaigns,
   filterLeadsForCampaign,
+  findUnknownCampaignTokens,
+  formatCampaignDurationLabel,
+  hasUnclosedCampaignBraces,
   isCampaignDueForDispatch,
   renderCampaignMessageForLead,
   validateBroadcastCampaignInput,
@@ -151,4 +160,110 @@ test('isCampaignDueForDispatch and computeBroadcastSummary evaluate schedule tim
   assert.equal(isCampaignDueForDispatch(seeded[0], pastDate), false);
   assert.equal(isCampaignDueForDispatch(seeded[0], futureDate), true);
   assert.equal(isCampaignDueForDispatch(seeded[2], futureDate), false);
+});
+
+test('validateBroadcastCampaignInput rejects impossible calendar dates and invalid timezones', () => {
+  const impossibleDate = validateBroadcastCampaignInput({
+    name: 'Campanha Teste',
+    targetStages: ['novo'],
+    messageTemplate: 'Olá {{primeiro_nome}}, temos novidades para você hoje!',
+    scheduledDateIso: '2026-02-31',
+    scheduledTimeSlot: '10:00',
+  });
+  assert.equal(impossibleDate.valid, false);
+
+  const badTz = validateBroadcastCampaignInput({
+    name: 'Campanha Teste',
+    targetStages: ['novo'],
+    messageTemplate: 'Olá {{primeiro_nome}}, temos novidades para você hoje!',
+    scheduledDateIso: '2026-12-20',
+    scheduledTimeSlot: '10:00',
+    timezone: 'Mars/Olympus_Mons',
+  });
+  assert.equal(badTz.valid, false);
+});
+
+test('token diagnostics, delivery metrics, and duration estimator behave accurately', () => {
+  assert.deepEqual(
+    findUnknownCampaignTokens('Oi {{primeiro_nome}}, veja {{foo}} e {{BAR}} e {{valor}}'),
+    ['{{foo}}', '{{BAR}}'],
+  );
+  assert.equal(hasUnclosedCampaignBraces('Oi {{primeiro_nome}}'), false);
+  assert.equal(hasUnclosedCampaignBraces('Oi {{primeiro_nome'), true);
+
+  assert.equal(computeCampaignDeliveryRate({ sentCount: 0, deliveredCount: 0 }), 0);
+  assert.equal(computeCampaignDeliveryRate({ sentCount: 4, deliveredCount: 3 }), 75);
+  assert.equal(computeCampaignDeliveryRate({ sentCount: 2, deliveredCount: 5 }), 100);
+
+  assert.equal(estimateCampaignDurationSec(0, 5), 0);
+  assert.equal(estimateCampaignDurationSec(1, 5), 0);
+  assert.equal(estimateCampaignDurationSec(5, 5), 20);
+  assert.equal(formatCampaignDurationLabel(0), 'Imediato');
+  assert.equal(formatCampaignDurationLabel(45), '~45s');
+  assert.equal(formatCampaignDurationLabel(125), '~2 min 5s');
+});
+
+test('filterAndSortBroadcastCampaigns filters by status/search and sorts properly', () => {
+  const niche = getNichePreset('consorcio');
+  const seeded = createDefaultBroadcastCampaignsForNiche(niche, 'Prime Consórcios');
+  const paused = { ...seeded[0], id: 'camp-paused', name: 'Campanha Pausada Especial', status: 'pausada' as const };
+  const canceled = { ...seeded[1], id: 'camp-canceled', name: 'Campanha Cancelada', status: 'cancelada' as const };
+  const all = [paused, canceled, seeded[2]];
+
+  const summary = computeBroadcastSummary(all, niche.seedLeads);
+  assert.equal(summary.pausedCount, 1);
+  assert.equal(summary.canceledCount, 1);
+  assert.equal(summary.completedCount, 1);
+  assert.equal(summary.deliveryRatePercent, 100);
+
+  assert.equal(filterAndSortBroadcastCampaigns(all, { status: 'pausada' }).length, 1);
+  assert.equal(filterAndSortBroadcastCampaigns(all, { status: 'cancelada' }).length, 1);
+  assert.equal(
+    filterAndSortBroadcastCampaigns(all, {
+      search: 'pausada especial',
+      stageLabels: niche.stageLabels,
+    }).length,
+    1,
+  );
+  const bySent = filterAndSortBroadcastCampaigns(all, { sortBy: 'sent_desc' });
+  assert.equal(bySent[0].id, seeded[2].id);
+});
+
+test('buildDuplicateCampaignDraft clones safely and CSV exports neutralize formula injection', () => {
+  const niche = getNichePreset('consorcio');
+  const seeded = createDefaultBroadcastCampaignsForNiche(niche, 'Prime Consórcios');
+  const draft = buildDuplicateCampaignDraft(
+    { ...seeded[0], name: 'Campanha Original (cópia)' },
+    '2027-01-10',
+  );
+  assert.equal(draft.name, 'Campanha Original (cópia)');
+  assert.equal(draft.scheduledDateIso, '2027-01-10');
+  assert.deepEqual(draft.targetStages, seeded[0].targetStages);
+
+  const dangerousCampaign = {
+    ...seeded[2],
+    name: '=HYPERLINK("https://evil.example")',
+    recipientLogs: [
+      {
+        leadId: 'l-inj',
+        leadName: '+CMD|" /C calc"!A0',
+        leadPhone: '+55 11 99999-0000',
+        stage: 'proposta' as const,
+        renderedMessage: '@SUM(1+1)\nLinha 2, "aspas"',
+        status: 'sent' as const,
+        whatsappDelivered: true,
+        sentAt: '2026-12-20T10:00:00Z',
+      },
+    ],
+  };
+
+  const deliveryCsv = buildCampaignDeliveryCsv(dangerousCampaign, niche);
+  assert.ok(deliveryCsv.startsWith('\uFEFF'));
+  assert.ok(deliveryCsv.includes("'=HYPERLINK"));
+  assert.ok(deliveryCsv.includes("'+CMD"));
+  assert.ok(deliveryCsv.includes("'@SUM(1+1)"));
+
+  const summaryCsv = buildCampaignsSummaryCsv([dangerousCampaign], niche);
+  assert.ok(summaryCsv.startsWith('\uFEFF'));
+  assert.ok(summaryCsv.includes("'=HYPERLINK"));
 });

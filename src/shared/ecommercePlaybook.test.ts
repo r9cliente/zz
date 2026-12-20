@@ -16,7 +16,7 @@ import {
   resolvePublicVerticalPath,
 } from './ecommercePlaybook';
 
-test('All 6 regulated professions have complete, domain-authentic playbooks with zero empty arrays', () => {
+test('All 10 specialized verticals have complete, domain-authentic playbooks with zero empty arrays', () => {
   const expectedKeys: ProfessionKey[] = [
     'advogados',
     'dentistas',
@@ -24,6 +24,10 @@ test('All 6 regulated professions have complete, domain-authentic playbooks with
     'contadores',
     'imobiliarias',
     'estetica',
+    'consorcio',
+    'nail_design',
+    'barbeiro',
+    'lash',
   ];
 
   assert.equal(REGULATED_VERTICAL_DIRECTORY.length, expectedKeys.length);
@@ -50,6 +54,10 @@ test('New regulated playbooks maintain strict council references without cross-d
   assert.match(PROFESSION_PLAYBOOKS.contadores.ethicsNote, /CFC|NBC PG 01|Contador/i);
   assert.match(PROFESSION_PLAYBOOKS.imobiliarias.ethicsNote, /CRECI|COFECI/i);
   assert.match(PROFESSION_PLAYBOOKS.estetica.ethicsNote, /ANVISA|Biomedicina|Estética/i);
+  assert.match(PROFESSION_PLAYBOOKS.consorcio.ethicsNote, /11\.795|Banco Central|ABAC/i);
+  assert.match(PROFESSION_PLAYBOOKS.nail_design.ethicsNote, /biossegurança|esterilização|vigilância/i);
+  assert.match(PROFESSION_PLAYBOOKS.barbeiro.ethicsNote, /higienização|tolerância|combos/i);
+  assert.match(PROFESSION_PLAYBOOKS.lash.ethicsNote, /sensibilidade ocular|pré-anamnese|biossegurança/i);
 
   // No medical/legal/dental leaks inside contadores or imobiliarias
   const contJson = JSON.stringify(PROFESSION_PLAYBOOKS.contadores);
@@ -185,6 +193,10 @@ test('resolvePublicVerticalPath resolves all regulated routes and /ecommerce cle
   assert.equal(resolvePublicVerticalPath('/contadores'), '/contadores');
   assert.equal(resolvePublicVerticalPath('/imobiliarias'), '/imobiliarias');
   assert.equal(resolvePublicVerticalPath('/estetica'), '/estetica');
+  assert.equal(resolvePublicVerticalPath('/consorcio'), '/consorcio');
+  assert.equal(resolvePublicVerticalPath('/nail-design/'), '/nail-design');
+  assert.equal(resolvePublicVerticalPath('/barbeiro'), '/barbeiro');
+  assert.equal(resolvePublicVerticalPath('/lash'), '/lash');
   assert.equal(resolvePublicVerticalPath('/ecommerce'), '/ecommerce');
   assert.equal(resolvePublicVerticalPath('/desconhecido'), null);
 });

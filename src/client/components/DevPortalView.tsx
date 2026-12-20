@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
-  BookOpen,
+  AlertTriangle,
   Blocks,
+  BookOpen,
   Check,
   Code2,
   Copy,
@@ -13,6 +14,7 @@ import {
   Plug,
   Plus,
   RefreshCw,
+  RotateCw,
   Search,
   Settings2,
   Trash2,
@@ -27,30 +29,46 @@ import {
   DEV_ENV_VARS_REFERENCE,
   DEV_IMPLEMENTATION_STEPS,
   DEV_TOKEN_SCOPE_CATALOG,
+  computeDevPortalSummary,
+  exportDevAddonsToCsv,
+  exportDevEndpointsToCsv,
+  exportDevEnvVarsToCsv,
+  exportDevTokensToCsv,
+  filterDevAddons,
   filterDevEndpoints,
+  filterDevTokens,
   generateAddonScaffold,
   generateApiCodeSnippet,
   normalizeAddonSlug,
   type AddonExtensionPoint,
+  type BulkDevAddonAction,
   type CodeSnippetLanguage,
   type DevAddonBlueprint,
   type DevAddonRecord,
+  type DevAddonStatusFilter,
   type DevApiDomain,
+  type DevApiTokenSummary,
   type DevEnvironmentMode,
   type DevPortalStatePayload,
+  type DevTokenEnvFilter,
   type DevTokenScope,
 } from '../../shared/devPortal';
+import { downloadCsvFile } from '../../shared/integrationsHardening';
 import {
+  bulkDeleteDevTokensApi,
+  bulkMutateDevAddonsApi,
   createDevAddonApi,
   createDevTokenApi,
   deleteDevAddonApi,
   deleteDevTokenApi,
   executeSafeGetEndpointApi,
   fetchDevPortalStateApi,
+  rotateDevAddonSecretApi,
   testDevAddonApi,
   updateDevAddonApi,
   updateDevPortalSettingsApi,
 } from '../api';
+import { safeCopyToClipboard } from '../utils/clipboard';
 
 interface DevPortalViewProps {
   tenantId: string;
@@ -59,6 +77,13 @@ interface DevPortalViewProps {
 
 type DevTabKey = 'settings' | 'addons' | 'api' | 'connections' | 'implementation';
 
+type PendingConfirm =
+  | { kind: 'revoke_token'; token: DevApiTokenSummary }
+  | { kind: 'bulk_revoke_tokens'; ids: string[] }
+  | { kind: 'delete_addon'; addon: DevAddonRecord }
+  | { kind: 'rotate_addon_secret'; addon: DevAddonRecord }
+  | { kind: 'bulk_addons'; action: BulkDevAddonAction; ids: string[] };
+
 const ENV_MODE_LABELS: Record<DevEnvironmentMode, string> = {
   sandbox: 'Sandbox (Desenvolvimento)',
   staging: 'Staging (Homologação)',
@@ -66,11 +91,11 @@ const ENV_MODE_LABELS: Record<DevEnvironmentMode, string> = {
 };
 
 const METHOD_COLOR_MAP: Record<string, string> = {
-  GET: 'text-emerald-700',
-  POST: 'text-sky-700',
-  PUT: 'text-amber-700',
-  PATCH: 'text-violet-700',
-  DELETE: 'text-rose-700',
+  GET: 'text-emerald-700 dark:text-emerald-400',
+  POST: 'text-sky-700 dark:text-sky-400',
+  PUT: 'text-amber-700 dark:text-amber-400',
+  PATCH: 'text-violet-700 dark:text-violet-400',
+  DELETE: 'text-rose-700 dark:text-rose-400',
 };
 
 const AUTH_LABEL_MAP: Record<string, string> = {
@@ -81,13 +106,32 @@ const AUTH_LABEL_MAP: Record<string, string> = {
   public: 'Público (sem autenticação)',
 };
 
+const TOKEN_ENV_FILTERS: Array<{ id: DevTokenEnvFilter; label: string }> = [
+  { id: 'all', label: 'Todos' },
+  { id: 'sandbox', label: 'Sandbox' },
+  { id: 'staging', label: 'Staging' },
+  { id: 'production', label: 'Produção' },
+];
+
+const ADDON_STATUS_FILTERS: Array<{ id: DevAddonStatusFilter; label: string }> = [
+  { id: 'all', label: 'Todos' },
+  { id: 'active', label: 'Ativos' },
+  { id: 'paused', label: 'Pausados' },
+  { id: 'failing', label: 'Com falha' },
+];
+
+const INPUT_CLASS =
+  'w-full px-3 py-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-600/30';
+
 export function DevPortalView({ tenantId, companyName }: DevPortalViewProps) {
   const [tab, setTab] = useState<DevTabKey>('settings');
   const [data, setData] = useState<DevPortalStatePayload | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [pendingConfirm, setPendingConfirm] = useState<PendingConfirm | null>(null);
 
   // Settings form state
   const [mode, setMode] = useState<DevEnvironmentMode>('sandbox');
@@ -101,7 +145,7 @@ export function DevPortalView({ tenantId, companyName }: DevPortalViewProps) {
   const [enableVerboseEventPayloads, setEnableVerboseEventPayloads] = useState(false);
   const [strictManifestValidation, setStrictManifestValidation] = useState(true);
 
-  // Token creator state
+  // Token creator & filter state
   const [tokenName, setTokenName] = useState('');
   const [tokenEnv, setTokenEnv] = useState<DevEnvironmentMode>('sandbox');
   const [tokenScopes, setTokenScopes] = useState<DevTokenScope[]>([
@@ -110,10 +154,14 @@ export function DevPortalView({ tenantId, companyName }: DevPortalViewProps) {
     'mascot:train',
   ]);
   const [createdTokenOnce, setCreatedTokenOnce] = useState<string | null>(null);
+  const [tokenSearch, setTokenSearch] = useState('');
+  const [tokenEnvFilter, setTokenEnvFilter] = useState<DevTokenEnvFilter>('all');
+  const [selectedTokenIds, setSelectedTokenIds] = useState<string[]>([]);
 
-  // Add-on creator state
+  // Add-on creator & filter state
   const [addonName, setAddonName] = useState('');
   const [addonSlug, setAddonSlug] = useState('');
+  const [addonSlugTouched, setAddonSlugTouched] = useState(false);
   const [addonVersion, setAddonVersion] = useState('1.0.0');
   const [addonDescription, setAddonDescription] = useState('');
   const [addonExtensionPoint, setAddonExtensionPoint] =
@@ -128,6 +176,9 @@ export function DevPortalView({ tenantId, companyName }: DevPortalViewProps) {
   } | null>(null);
   const [scaffoldAddon, setScaffoldAddon] = useState<DevAddonRecord | null>(null);
   const [scaffoldTab, setScaffoldTab] = useState<'handler' | 'manifest'>('handler');
+  const [addonSearch, setAddonSearch] = useState('');
+  const [addonStatusFilter, setAddonStatusFilter] = useState<DevAddonStatusFilter>('all');
+  const [selectedAddonIds, setSelectedAddonIds] = useState<string[]>([]);
 
   // API Reference state
   const [apiSearch, setApiSearch] = useState('');
@@ -144,6 +195,7 @@ export function DevPortalView({ tenantId, companyName }: DevPortalViewProps) {
 
   const hydrateFromPayload = useCallback((payload: DevPortalStatePayload) => {
     setData(payload);
+    setLoadError(null);
     setMode(payload.settings.mode);
     setPublicBaseUrl(payload.settings.publicBaseUrl);
     setWebhookSignatureHeader(payload.settings.webhookSignatureHeader);
@@ -158,14 +210,14 @@ export function DevPortalView({ tenantId, companyName }: DevPortalViewProps) {
 
   const loadState = useCallback(async () => {
     setLoading(true);
+    setLoadError(null);
     try {
       const payload = await fetchDevPortalStateApi();
       hydrateFromPayload(payload);
     } catch (err) {
-      setNotice({
-        tone: 'error',
-        text: err instanceof Error ? err.message : 'Falha ao carregar ambiente dev.',
-      });
+      const message = err instanceof Error ? err.message : 'Falha ao carregar ambiente dev.';
+      setLoadError(message);
+      setNotice({ tone: 'error', text: message });
     } finally {
       setLoading(false);
     }
@@ -175,15 +227,37 @@ export function DevPortalView({ tenantId, companyName }: DevPortalViewProps) {
     void loadState();
   }, [loadState, tenantId]);
 
+  useEffect(() => {
+    if (!data) return;
+    const validTok = new Set(data.tokens.map((t) => t.id));
+    setSelectedTokenIds((prev) => prev.filter((id) => validTok.has(id)));
+    const validAddon = new Set(data.addons.map((a) => a.id));
+    setSelectedAddonIds((prev) => prev.filter((id) => validAddon.has(id)));
+  }, [data]);
+
   const copyText = async (key: string, text: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopiedKey(key);
-      window.setTimeout(() => setCopiedKey((prev) => (prev === key ? null : prev)), 1800);
-    } catch {
-      setNotice({ tone: 'error', text: 'Não foi possível copiar automaticamente. Selecione o código.' });
+    const ok = await safeCopyToClipboard(text);
+    if (!ok) {
+      setNotice({
+        tone: 'error',
+        text: 'Não foi possível copiar automaticamente. Selecione o código e use Ctrl+C.',
+      });
+      return;
     }
+    setCopiedKey(key);
+    window.setTimeout(() => setCopiedKey((prev) => (prev === key ? null : prev)), 1800);
   };
+
+  const summary = useMemo(
+    () =>
+      computeDevPortalSummary({
+        tokens: data?.tokens ?? [],
+        addons: data?.addons ?? [],
+        endpointsCount: DEV_API_ENDPOINTS.length,
+        integrationsConfigured: data?.diagnostics.integrationsConfigured,
+      }),
+    [data],
+  );
 
   const effectiveBaseUrl = useMemo(() => {
     if (publicBaseUrl.trim()) return publicBaseUrl.trim().replace(/\/+$/, '');
@@ -191,23 +265,79 @@ export function DevPortalView({ tenantId, companyName }: DevPortalViewProps) {
     return 'https://app.suaempresa.com.br';
   }, [publicBaseUrl]);
 
+  const filteredTokens = useMemo(
+    () => filterDevTokens(data?.tokens ?? [], { search: tokenSearch, env: tokenEnvFilter }),
+    [data?.tokens, tokenSearch, tokenEnvFilter],
+  );
+
+  const visibleSelectedTokenIds = useMemo(() => {
+    const visibleSet = new Set(filteredTokens.map((t) => t.id));
+    return selectedTokenIds.filter((id) => visibleSet.has(id));
+  }, [filteredTokens, selectedTokenIds]);
+
+  const filteredAddons = useMemo(
+    () => filterDevAddons(data?.addons ?? [], { search: addonSearch, status: addonStatusFilter }),
+    [data?.addons, addonSearch, addonStatusFilter],
+  );
+
+  const visibleSelectedAddonIds = useMemo(() => {
+    const visibleSet = new Set(filteredAddons.map((a) => a.id));
+    return selectedAddonIds.filter((id) => visibleSet.has(id));
+  }, [filteredAddons, selectedAddonIds]);
+
   const filteredEndpoints = useMemo(
     () => filterDevEndpoints(DEV_API_ENDPOINTS, apiSearch, apiDomain),
     [apiSearch, apiDomain],
   );
 
+  // Return null when search yields zero matches so stale details aren't shown
   const selectedEndpoint = useMemo(() => {
-    return (
-      filteredEndpoints.find((ep) => ep.id === selectedEndpointId) ||
-      filteredEndpoints[0] ||
-      DEV_API_ENDPOINTS[0]
-    );
+    if (filteredEndpoints.length === 0) return null;
+    return filteredEndpoints.find((ep) => ep.id === selectedEndpointId) || filteredEndpoints[0];
   }, [filteredEndpoints, selectedEndpointId]);
 
-  const activeSnippet = useMemo(
-    () => generateApiCodeSnippet(selectedEndpoint, snippetLang, effectiveBaseUrl),
-    [selectedEndpoint, snippetLang, effectiveBaseUrl],
-  );
+  const activeSnippet = useMemo(() => {
+    if (!selectedEndpoint) return '';
+    return generateApiCodeSnippet(selectedEndpoint, snippetLang, effectiveBaseUrl);
+  }, [selectedEndpoint, snippetLang, effectiveBaseUrl]);
+
+  const toggleSelectToken = (id: string) => {
+    setSelectedTokenIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
+    );
+  };
+
+  const toggleSelectAllTokens = () => {
+    const allSelected =
+      filteredTokens.length > 0 && visibleSelectedTokenIds.length === filteredTokens.length;
+    if (allSelected) {
+      const visibleSet = new Set(filteredTokens.map((t) => t.id));
+      setSelectedTokenIds((prev) => prev.filter((id) => !visibleSet.has(id)));
+    } else {
+      setSelectedTokenIds(
+        Array.from(new Set([...selectedTokenIds, ...filteredTokens.map((t) => t.id)])),
+      );
+    }
+  };
+
+  const toggleSelectAddon = (id: string) => {
+    setSelectedAddonIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
+    );
+  };
+
+  const toggleSelectAllAddons = () => {
+    const allSelected =
+      filteredAddons.length > 0 && visibleSelectedAddonIds.length === filteredAddons.length;
+    if (allSelected) {
+      const visibleSet = new Set(filteredAddons.map((a) => a.id));
+      setSelectedAddonIds((prev) => prev.filter((id) => !visibleSet.has(id)));
+    } else {
+      setSelectedAddonIds(
+        Array.from(new Set([...selectedAddonIds, ...filteredAddons.map((a) => a.id)])),
+      );
+    }
+  };
 
   const handleSaveSettings = async (e: FormEvent) => {
     e.preventDefault();
@@ -271,23 +401,6 @@ export function DevPortalView({ tenantId, companyName }: DevPortalViewProps) {
     }
   };
 
-  const handleDeleteToken = async (id: string, name: string) => {
-    setBusyKey(`del_tok_${id}`);
-    setNotice(null);
-    try {
-      const res = await deleteDevTokenApi(id);
-      hydrateFromPayload(res);
-      setNotice({ tone: 'ok', text: `Chave "${name}" revogada com sucesso.` });
-    } catch (err) {
-      setNotice({
-        tone: 'error',
-        text: err instanceof Error ? err.message : 'Erro ao revogar chave dev.',
-      });
-    } finally {
-      setBusyKey(null);
-    }
-  };
-
   const handleCreateAddon = async (e: FormEvent) => {
     e.preventDefault();
     setBusyKey('create_addon');
@@ -315,6 +428,7 @@ export function DevPortalView({ tenantId, companyName }: DevPortalViewProps) {
       });
       setAddonName('');
       setAddonSlug('');
+      setAddonSlugTouched(false);
       setAddonDescription('');
       setAddonEndpointUrl('');
       setNotice({
@@ -385,24 +499,6 @@ export function DevPortalView({ tenantId, companyName }: DevPortalViewProps) {
     }
   };
 
-  const handleDeleteAddon = async (addon: DevAddonRecord) => {
-    setBusyKey(`del_addon_${addon.id}`);
-    setNotice(null);
-    try {
-      const res = await deleteDevAddonApi(addon.id);
-      hydrateFromPayload(res);
-      if (scaffoldAddon?.id === addon.id) setScaffoldAddon(null);
-      setNotice({ tone: 'ok', text: `Add-on "${addon.name}" removido.` });
-    } catch (err) {
-      setNotice({
-        tone: 'error',
-        text: err instanceof Error ? err.message : 'Erro ao remover Add-on.',
-      });
-    } finally {
-      setBusyKey(null);
-    }
-  };
-
   const handleTestAddon = async (addon: DevAddonRecord) => {
     setBusyKey(`test_addon_${addon.id}`);
     setNotice(null);
@@ -423,8 +519,70 @@ export function DevPortalView({ tenantId, companyName }: DevPortalViewProps) {
     }
   };
 
+  const handleExecuteConfirmedAction = async () => {
+    if (!pendingConfirm) return;
+    setBusyKey('confirm_action');
+    setNotice(null);
+    try {
+      if (pendingConfirm.kind === 'revoke_token') {
+        const res = await deleteDevTokenApi(pendingConfirm.token.id);
+        hydrateFromPayload(res);
+        setNotice({
+          tone: 'ok',
+          text: `Chave "${pendingConfirm.token.name}" revogada com sucesso.`,
+        });
+      } else if (pendingConfirm.kind === 'bulk_revoke_tokens') {
+        const res = await bulkDeleteDevTokensApi(pendingConfirm.ids);
+        hydrateFromPayload(res);
+        setSelectedTokenIds([]);
+        setNotice({
+          tone: 'ok',
+          text: `${res.affectedCount} chave(s) dev revogada(s) com sucesso.`,
+        });
+      } else if (pendingConfirm.kind === 'delete_addon') {
+        const res = await deleteDevAddonApi(pendingConfirm.addon.id);
+        hydrateFromPayload(res);
+        if (scaffoldAddon?.id === pendingConfirm.addon.id) setScaffoldAddon(null);
+        setNotice({ tone: 'ok', text: `Add-on "${pendingConfirm.addon.name}" removido.` });
+      } else if (pendingConfirm.kind === 'rotate_addon_secret') {
+        const res = await rotateDevAddonSecretApi(pendingConfirm.addon.id);
+        hydrateFromPayload(res);
+        setCreatedAddonSecretOnce({
+          addonName: res.addon.name,
+          secret: res.signingSecretOnce,
+        });
+        setNotice({
+          tone: 'ok',
+          text: `Segredo HMAC de "${res.addon.name}" rotacionado. Atualize o .env do servidor destino.`,
+        });
+      } else if (pendingConfirm.kind === 'bulk_addons') {
+        const res = await bulkMutateDevAddonsApi(pendingConfirm.ids, pendingConfirm.action);
+        hydrateFromPayload(res);
+        setSelectedAddonIds([]);
+        const label =
+          pendingConfirm.action === 'enable'
+            ? 'ativado(s)'
+            : pendingConfirm.action === 'disable'
+              ? 'pausado(s)'
+              : 'removido(s)';
+        setNotice({
+          tone: 'ok',
+          text: `${res.affectedCount} Add-on(s) ${label} com sucesso.`,
+        });
+      }
+      setPendingConfirm(null);
+    } catch (err) {
+      setNotice({
+        tone: 'error',
+        text: err instanceof Error ? err.message : 'Falha ao executar ação.',
+      });
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
   const handleRunSafeGet = async () => {
-    if (!selectedEndpoint.safeLiveTest) return;
+    if (!selectedEndpoint?.safeLiveTest) return;
     setBusyKey(`live_${selectedEndpoint.id}`);
     try {
       const result = await executeSafeGetEndpointApi(selectedEndpoint.path);
@@ -458,8 +616,39 @@ export function DevPortalView({ tenantId, companyName }: DevPortalViewProps) {
   if (loading && !data) {
     return (
       <div className="space-y-4">
-        <div className="h-32 rounded-xl border border-slate-200 bg-white animate-pulse" />
-        <div className="h-80 rounded-xl border border-slate-200 bg-white animate-pulse" />
+        <div className="h-36 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 animate-pulse" />
+        <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+          {Array.from({ length: 5 }).map((_, i) => (
+            <div
+              key={i}
+              className="h-20 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 animate-pulse"
+            />
+          ))}
+        </div>
+        <div className="h-80 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 animate-pulse" />
+      </div>
+    );
+  }
+
+  if (loadError && !data) {
+    return (
+      <div
+        role="alert"
+        className="rounded-xl border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 p-6 text-center space-y-3"
+      >
+        <AlertTriangle className="w-6 h-6 text-rose-600 dark:text-rose-400 mx-auto" />
+        <p className="text-sm font-semibold text-rose-900 dark:text-rose-200">
+          Não foi possível carregar o Portal do Desenvolvedor
+        </p>
+        <p className="text-xs text-rose-800 dark:text-rose-300">{loadError}</p>
+        <button
+          type="button"
+          onClick={() => void loadState()}
+          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-rose-700 hover:bg-rose-800 text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+        >
+          <RefreshCw className="w-3.5 h-3.5" />
+          Tentar novamente
+        </button>
       </div>
     );
   }
@@ -467,40 +656,46 @@ export function DevPortalView({ tenantId, companyName }: DevPortalViewProps) {
   return (
     <div className="space-y-6 pb-10">
       {/* Header Banner */}
-      <section className="bg-white border border-slate-200 rounded-xl p-6">
+      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 sm:p-6">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
           <div className="space-y-2 min-w-0">
-            <div className="text-xs font-medium text-slate-500">
+            <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
               <span>{companyName}</span>
               <span aria-hidden="true"> · </span>
-              <span>Portal de Engenharia, Conexões & Add-ons</span>
+              <span>Portal de Engenharia, Conexões &amp; Add-ons</span>
             </div>
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 text-balance">
-              Ambiente Dev, Documentação da API & SDK de Add-ons
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100 text-balance">
+              Ambiente Dev, Documentação da API &amp; SDK de Add-ons
             </h1>
-            <p className="text-sm text-slate-600 max-w-3xl leading-relaxed">
+            <p className="text-sm text-slate-600 dark:text-slate-300 max-w-3xl leading-relaxed">
               Configure o ambiente de desenvolvimento, emita chaves com escopo restrito, registre e
               teste Add-ons assinados com HMAC-SHA256 e consulte a documentação oficial de rotas,
               conexões MCP e arquitetura para novas implementações.
             </p>
             {data && (
-              <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 pt-1 text-xs text-slate-600 tabular-nums">
+              <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 pt-1 text-xs text-slate-600 dark:text-slate-400 tabular-nums">
                 <span>
                   Ambiente:{' '}
-                  <strong className="text-slate-900 font-semibold">
+                  <strong className="text-slate-900 dark:text-slate-100 font-semibold">
                     {ENV_MODE_LABELS[data.settings.mode]}
                   </strong>
                 </span>
                 <span>
-                  <strong className="text-slate-900 font-mono">{DEV_API_ENDPOINTS.length}</strong>{' '}
+                  <strong className="text-slate-900 dark:text-slate-100 font-mono">
+                    {DEV_API_ENDPOINTS.length}
+                  </strong>{' '}
                   rotas documentadas
                 </span>
                 <span>
-                  <strong className="text-slate-900 font-mono">{data.addons.length}</strong>{' '}
+                  <strong className="text-slate-900 dark:text-slate-100 font-mono">
+                    {data.addons.length}
+                  </strong>{' '}
                   add-ons registrados
                 </span>
                 <span>
-                  <strong className="text-slate-900 font-mono">{data.tokens.length}</strong>{' '}
+                  <strong className="text-slate-900 dark:text-slate-100 font-mono">
+                    {data.tokens.length}
+                  </strong>{' '}
                   chaves dev ativas
                 </span>
               </div>
@@ -511,9 +706,9 @@ export function DevPortalView({ tenantId, companyName }: DevPortalViewProps) {
             <a
               href="/api/dev-portal/openapi.json"
               download="zapsaaspro-openapi-3.1.json"
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold whitespace-nowrap"
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 text-xs font-semibold whitespace-nowrap"
             >
-              <Download className="w-4 h-4 text-slate-500" />
+              <Download className="w-4 h-4 text-slate-500 dark:text-slate-400" />
               <span>Baixar OpenAPI 3.1</span>
             </a>
             <button
@@ -531,7 +726,7 @@ export function DevPortalView({ tenantId, companyName }: DevPortalViewProps) {
         <div
           role="tablist"
           aria-label="Seções do ambiente dev"
-          className="flex flex-wrap items-center gap-1.5 mt-6 pt-4 border-t border-slate-100"
+          className="flex items-center gap-1.5 mt-6 pt-4 border-t border-slate-100 dark:border-slate-800 overflow-x-auto"
         >
           {(
             [
@@ -551,10 +746,10 @@ export function DevPortalView({ tenantId, companyName }: DevPortalViewProps) {
                 role="tab"
                 aria-selected={active}
                 onClick={() => setTab(item.key)}
-                className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                   active
-                    ? 'bg-slate-900 text-white'
-                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                    ? 'bg-slate-900 dark:bg-emerald-700 text-white'
+                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
                 <Icon className="w-3.5 h-3.5" />
@@ -565,13 +760,70 @@ export function DevPortalView({ tenantId, companyName }: DevPortalViewProps) {
         </div>
       </section>
 
+      {/* KPI Summary Strip */}
+      {data && (
+        <div className="grid grid-cols-2 md:grid-cols-5 gap-3" data-testid="dev-portal-summary-strip">
+          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-4 py-3">
+            <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Chaves Dev</p>
+            <p className="text-lg font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-0.5">
+              {summary.totalTokens}
+            </p>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums mt-0.5">
+              {summary.productionTokens} em produção
+            </p>
+          </div>
+          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-4 py-3">
+            <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Add-ons</p>
+            <p className="text-lg font-bold font-mono tabular-nums text-emerald-700 dark:text-emerald-400 mt-0.5">
+              {summary.activeAddons}
+            </p>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums mt-0.5">
+              {summary.pausedAddons} pausado(s) · {summary.totalAddons} total
+            </p>
+          </div>
+          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-4 py-3">
+            <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Saúde dos pings</p>
+            <p
+              className={`text-lg font-bold font-mono tabular-nums mt-0.5 ${
+                summary.failingAddons > 0
+                  ? 'text-amber-700 dark:text-amber-400'
+                  : 'text-slate-900 dark:text-slate-100'
+              }`}
+            >
+              {summary.healthyAddons} OK
+            </p>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums mt-0.5">
+              {summary.failingAddons} com falha
+            </p>
+          </div>
+          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-4 py-3">
+            <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Integrações</p>
+            <p className="text-lg font-bold font-mono tabular-nums text-sky-700 dark:text-sky-400 mt-0.5">
+              {summary.integrationsReadyCount}/{summary.integrationsTotalCount}
+            </p>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+              configuradas
+            </p>
+          </div>
+          <div className="col-span-2 md:col-span-1 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-4 py-3">
+            <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Rotas OpenAPI</p>
+            <p className="text-lg font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-0.5">
+              {summary.endpointsCount}
+            </p>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+              contrato v3.1.0
+            </p>
+          </div>
+        </div>
+      )}
+
       {notice && (
         <div
-          role="status"
+          role={notice.tone === 'error' ? 'alert' : 'status'}
           className={`flex items-center justify-between gap-3 px-4 py-3 rounded-xl border text-xs font-medium ${
             notice.tone === 'ok'
-              ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
-              : 'bg-rose-50 border-rose-200 text-rose-900'
+              ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200'
+              : 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800 text-rose-900 dark:text-rose-200'
           }`}
         >
           <span>{notice.text}</span>
@@ -579,10 +831,84 @@ export function DevPortalView({ tenantId, companyName }: DevPortalViewProps) {
             type="button"
             onClick={() => setNotice(null)}
             aria-label="Fechar aviso"
-            className="p-1 rounded hover:bg-black/5 cursor-pointer"
+            className="p-1 rounded hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer shrink-0"
           >
             <X className="w-3.5 h-3.5" />
           </button>
+        </div>
+      )}
+
+      {/* Explicit inline confirmation alertdialog */}
+      {pendingConfirm && (
+        <div
+          role="alertdialog"
+          aria-modal="false"
+          data-testid="dev-portal-inline-confirm"
+          className="rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 px-4 py-3 flex flex-wrap items-center justify-between gap-3"
+        >
+          <div className="flex items-start gap-2.5 min-w-0 text-xs text-amber-950 dark:text-amber-100">
+            <AlertTriangle className="w-4 h-4 text-amber-700 dark:text-amber-400 shrink-0 mt-0.5" />
+            <div>
+              {pendingConfirm.kind === 'revoke_token' && (
+                <>
+                  <strong className="font-semibold">Revogar chave "{pendingConfirm.token.name}"?</strong> Scripts e integrações usando este token deixarão de autenticar imediatamente.
+                </>
+              )}
+              {pendingConfirm.kind === 'bulk_revoke_tokens' && (
+                <>
+                  <strong className="font-semibold">
+                    Revogar {pendingConfirm.ids.length} chave(s) dev selecionada(s)?
+                  </strong>{' '}
+                  Esta ação não pode ser desfeita.
+                </>
+              )}
+              {pendingConfirm.kind === 'delete_addon' && (
+                <>
+                  <strong className="font-semibold">Remover Add-on "{pendingConfirm.addon.name}"?</strong> O endpoint deixará de receber eventos assinados.
+                </>
+              )}
+              {pendingConfirm.kind === 'rotate_addon_secret' && (
+                <>
+                  <strong className="font-semibold">
+                    Rotacionar segredo HMAC de "{pendingConfirm.addon.name}"?
+                  </strong>{' '}
+                  O segredo anterior será invalidado imediatamente.
+                </>
+              )}
+              {pendingConfirm.kind === 'bulk_addons' && (
+                <>
+                  <strong className="font-semibold">
+                    Confirmar ação em lote ({pendingConfirm.action === 'enable' ? 'Ativar' : pendingConfirm.action === 'disable' ? 'Pausar' : 'Remover'})
+                  </strong>{' '}
+                  para {pendingConfirm.ids.length} Add-on(s) selecionado(s).
+                  {pendingConfirm.action === 'delete' && ' Esta ação não pode ser desfeita.'}
+                </>
+              )}
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              disabled={busyKey === 'confirm_action'}
+              onClick={() => setPendingConfirm(null)}
+              className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold cursor-pointer whitespace-nowrap"
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              data-testid="dev-portal-inline-confirm-submit"
+              disabled={busyKey === 'confirm_action'}
+              onClick={() => void handleExecuteConfirmedAction()}
+              className={`px-3 py-1.5 rounded-lg text-white text-xs font-semibold cursor-pointer whitespace-nowrap disabled:opacity-60 ${
+                pendingConfirm.kind === 'bulk_addons' && pendingConfirm.action === 'enable'
+                  ? 'bg-emerald-700 hover:bg-emerald-800'
+                  : 'bg-rose-600 hover:bg-rose-700'
+              }`}
+            >
+              {busyKey === 'confirm_action' ? 'Executando...' : 'Confirmar'}
+            </button>
+          </div>
         </div>
       )}
 
@@ -594,13 +920,13 @@ export function DevPortalView({ tenantId, companyName }: DevPortalViewProps) {
           {/* Left: Environment & Feature Flags */}
           <form
             onSubmit={handleSaveSettings}
-            className="xl:col-span-7 bg-white border border-slate-200 rounded-xl p-6 space-y-5"
+            className="xl:col-span-7 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 sm:p-6 space-y-5"
           >
             <div>
-              <h2 className="text-base font-bold text-slate-900">
+              <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
                 Configurações do Ambiente de Desenvolvimento
               </h2>
-              <p className="text-xs text-slate-600 mt-0.5">
+              <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
                 Controle modo de operação, política de timeouts/retentativas, assinatura HMAC e
                 feature flags técnicas do workspace.
               </p>
@@ -608,13 +934,13 @@ export function DevPortalView({ tenantId, companyName }: DevPortalViewProps) {
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                   Modo do Ambiente
                 </label>
                 <select
                   value={mode}
                   onChange={(e) => setMode(e.target.value as DevEnvironmentMode)}
-                  className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 bg-white text-slate-900"
+                  className={INPUT_CLASS}
                 >
                   <option value="sandbox">Sandbox (Desenvolvimento)</option>
                   <option value="staging">Staging (Homologação)</option>
@@ -623,7 +949,7 @@ export function DevPortalView({ tenantId, companyName }: DevPortalViewProps) {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                   Header de Assinatura HMAC
                 </label>
                 <input
@@ -631,12 +957,12 @@ export function DevPortalView({ tenantId, companyName }: DevPortalViewProps) {
                   value={webhookSignatureHeader}
                   onChange={(e) => setWebhookSignatureHeader(e.target.value)}
                   placeholder="X-ZapSaaS-Signature"
-                  className="w-full px-3 py-2 text-xs font-mono rounded-lg border border-slate-300 text-slate-900"
+                  className={`${INPUT_CLASS} font-mono`}
                 />
               </div>
 
               <div className="md:col-span-2">
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                   URL Base Pública (usada em exemplos OpenAPI, webhooks e SDK)
                 </label>
                 <input
@@ -644,12 +970,12 @@ export function DevPortalView({ tenantId, companyName }: DevPortalViewProps) {
                   value={publicBaseUrl}
                   onChange={(e) => setPublicBaseUrl(e.target.value)}
                   placeholder="https://app.suaempresa.com.br"
-                  className="w-full px-3 py-2 text-xs font-mono rounded-lg border border-slate-300 text-slate-900"
+                  className={`${INPUT_CLASS} font-mono`}
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                   Timeout Padrão para Add-ons (ms)
                 </label>
                 <input
@@ -659,12 +985,12 @@ export function DevPortalView({ tenantId, companyName }: DevPortalViewProps) {
                   step={500}
                   value={defaultTimeoutMs}
                   onChange={(e) => setDefaultTimeoutMs(Number(e.target.value))}
-                  className="w-full px-3 py-2 text-xs font-mono tabular-nums rounded-lg border border-slate-300 text-slate-900"
+                  className={`${INPUT_CLASS} font-mono tabular-nums`}
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                   Máximo de Retentativas de Webhook
                 </label>
                 <input
@@ -673,13 +999,13 @@ export function DevPortalView({ tenantId, companyName }: DevPortalViewProps) {
                   max={10}
                   value={maxWebhookRetries}
                   onChange={(e) => setMaxWebhookRetries(Number(e.target.value))}
-                  className="w-full px-3 py-2 text-xs font-mono tabular-nums rounded-lg border border-slate-300 text-slate-900"
+                  className={`${INPUT_CLASS} font-mono tabular-nums`}
                 />
               </div>
             </div>
 
-            <div className="pt-4 border-t border-slate-100 space-y-2.5">
-              <h3 className="text-xs font-semibold text-slate-900">
+            <div className="pt-4 border-t border-slate-100 dark:border-slate-800 space-y-2.5">
+              <h3 className="text-xs font-semibold text-slate-900 dark:text-slate-100">
                 Feature Flags de Engenharia
               </h3>
               {(
@@ -718,17 +1044,21 @@ export function DevPortalView({ tenantId, companyName }: DevPortalViewProps) {
               ).map((flag) => (
                 <label
                   key={flag.title}
-                  className="flex items-start gap-3 p-3 rounded-lg border border-slate-200 hover:bg-slate-50 cursor-pointer"
+                  className="flex items-start gap-3 p-3 rounded-lg border border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/60 cursor-pointer"
                 >
                   <input
                     type="checkbox"
                     checked={flag.checked}
                     onChange={(e) => flag.set(e.target.checked)}
-                    className="mt-0.5 h-4 w-4 rounded border-slate-300 text-[#009966]"
+                    className="mt-0.5 h-4 w-4 rounded border-slate-300 dark:border-slate-600 text-[#009966]"
                   />
                   <div className="min-w-0">
-                    <div className="text-xs font-semibold text-slate-900">{flag.title}</div>
-                    <div className="text-[11px] text-slate-600">{flag.desc}</div>
+                    <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                      {flag.title}
+                    </div>
+                    <div className="text-[11px] text-slate-600 dark:text-slate-400">
+                      {flag.desc}
+                    </div>
                   </div>
                 </label>
               ))}
@@ -753,54 +1083,54 @@ export function DevPortalView({ tenantId, companyName }: DevPortalViewProps) {
           {/* Right: Runtime Diagnostics + Scoped Dev Keys */}
           <div className="xl:col-span-5 space-y-6">
             {/* Safe Runtime Diagnostics */}
-            <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
+            <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 sm:p-6 space-y-4">
               <div className="flex items-center justify-between gap-2">
                 <div>
-                  <h2 className="text-base font-bold text-slate-900">
+                  <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
                     Diagnóstico do Runtime
                   </h2>
-                  <p className="text-xs text-slate-600 mt-0.5">
+                  <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
                     Metadados técnicos seguros (nenhum segredo é exposto).
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={() => void loadState()}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer whitespace-nowrap"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer whitespace-nowrap"
                 >
-                  <RefreshCw className="w-3.5 h-3.5" />
+                  <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
                   <span>Atualizar</span>
                 </button>
               </div>
 
               <dl className="grid grid-cols-2 gap-3 text-xs pt-1 tabular-nums">
-                <div className="p-3 rounded-lg bg-slate-50 border border-slate-100">
-                  <dt className="text-[11px] text-slate-500">Runtime Node</dt>
-                  <dd className="font-mono font-semibold text-slate-900 mt-0.5">
+                <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-950/60 border border-slate-100 dark:border-slate-800">
+                  <dt className="text-[11px] text-slate-500 dark:text-slate-400">Runtime Node</dt>
+                  <dd className="font-mono font-semibold text-slate-900 dark:text-slate-100 mt-0.5">
                     {data.diagnostics.nodeVersion}
                   </dd>
                 </div>
-                <div className="p-3 rounded-lg bg-slate-50 border border-slate-100">
-                  <dt className="text-[11px] text-slate-500">Slug do Tenant</dt>
-                  <dd className="font-mono font-semibold text-slate-900 mt-0.5 truncate">
+                <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-950/60 border border-slate-100 dark:border-slate-800">
+                  <dt className="text-[11px] text-slate-500 dark:text-slate-400">Slug do Tenant</dt>
+                  <dd className="font-mono font-semibold text-slate-900 dark:text-slate-100 mt-0.5 truncate">
                     {data.diagnostics.activeTenantSlug}
                   </dd>
                 </div>
-                <div className="p-3 rounded-lg bg-slate-50 border border-slate-100">
-                  <dt className="text-[11px] text-slate-500">Endpoint MCP</dt>
-                  <dd className="font-mono font-semibold text-slate-900 mt-0.5">
+                <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-950/60 border border-slate-100 dark:border-slate-800">
+                  <dt className="text-[11px] text-slate-500 dark:text-slate-400">Endpoint MCP</dt>
+                  <dd className="font-mono font-semibold text-slate-900 dark:text-slate-100 mt-0.5">
                     {data.diagnostics.mcpEndpointPath}
                   </dd>
                 </div>
-                <div className="p-3 rounded-lg bg-slate-50 border border-slate-100">
-                  <dt className="text-[11px] text-slate-500">Contrato OpenAPI</dt>
-                  <dd className="font-mono font-semibold text-slate-900 mt-0.5">
+                <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-950/60 border border-slate-100 dark:border-slate-800">
+                  <dt className="text-[11px] text-slate-500 dark:text-slate-400">Contrato OpenAPI</dt>
+                  <dd className="font-mono font-semibold text-slate-900 dark:text-slate-100 mt-0.5">
                     v3.1.0
                   </dd>
                 </div>
               </dl>
 
-              <div className="pt-2 border-t border-slate-100 divide-y divide-slate-100 text-xs">
+              <div className="pt-2 border-t border-slate-100 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800 text-xs">
                 {(
                   [
                     ['Chave Gemini no servidor', data.diagnostics.integrationsConfigured.geminiApiKey],
@@ -812,10 +1142,12 @@ export function DevPortalView({ tenantId, companyName }: DevPortalViewProps) {
                   ] as const
                 ).map(([label, ready]) => (
                   <div key={label} className="flex items-center justify-between py-2">
-                    <span className="text-slate-700">{label}</span>
+                    <span className="text-slate-700 dark:text-slate-300">{label}</span>
                     <span
                       className={
-                        ready ? 'font-semibold text-emerald-700' : 'font-medium text-slate-500'
+                        ready
+                          ? 'font-semibold text-emerald-700 dark:text-emerald-400'
+                          : 'font-medium text-slate-500 dark:text-slate-400'
                       }
                     >
                       {ready ? 'Configurado' : 'Pendente'}
@@ -826,34 +1158,51 @@ export function DevPortalView({ tenantId, companyName }: DevPortalViewProps) {
             </section>
 
             {/* Scoped Dev API Keys */}
-            <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
-              <div>
-                <h2 className="text-base font-bold text-slate-900">
-                  Chaves de API para Desenvolvimento
-                </h2>
-                <p className="text-xs text-slate-600 mt-0.5">
-                  Emita chaves com escopo mínimo necessário. Armazenadas apenas em hash SHA-256 no
-                  servidor.
-                </p>
+            <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 sm:p-6 space-y-4">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
+                    Chaves de API para Desenvolvimento
+                  </h2>
+                  <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
+                    Emita chaves com escopo mínimo necessário. Armazenadas apenas em hash SHA-256.
+                  </p>
+                </div>
+                {data.tokens.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      downloadCsvFile('dev-tokens.csv', exportDevTokensToCsv(filteredTokens));
+                      setNotice({
+                        tone: 'ok',
+                        text: `Exportadas ${filteredTokens.length} chave(s) (prefixo mascarado) em CSV.`,
+                      });
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-[11px] font-semibold text-slate-700 dark:text-slate-200 cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    <Download className="w-3 h-3" />
+                    CSV
+                  </button>
+                )}
               </div>
 
               {createdTokenOnce && (
-                <div className="p-3.5 rounded-lg border border-emerald-200 bg-emerald-50 space-y-2">
+                <div className="p-3.5 rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 space-y-2">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-bold text-emerald-900">
+                    <span className="text-xs font-bold text-emerald-900 dark:text-emerald-200">
                       Token gerado — copie agora (exibição única)
                     </span>
                     <button
                       type="button"
                       onClick={() => setCreatedTokenOnce(null)}
                       aria-label="Fechar token"
-                      className="text-emerald-800 hover:text-emerald-950 cursor-pointer"
+                      className="text-emerald-800 dark:text-emerald-300 hover:text-emerald-950 dark:hover:text-white cursor-pointer"
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
                   </div>
                   <div className="flex items-center gap-2">
-                    <code className="flex-1 px-2.5 py-1.5 rounded bg-white border border-emerald-200 text-[11px] font-mono text-slate-900 break-all">
+                    <code className="flex-1 px-2.5 py-1.5 rounded bg-white dark:bg-slate-950 border border-emerald-200 dark:border-emerald-800 text-[11px] font-mono text-slate-900 dark:text-slate-100 break-all">
                       {createdTokenOnce}
                     </code>
                     <button
@@ -881,13 +1230,13 @@ export function DevPortalView({ tenantId, companyName }: DevPortalViewProps) {
                     onChange={(e) => setTokenName(e.target.value)}
                     placeholder="Nome (ex.: Integração ERP)"
                     aria-label="Nome da chave dev"
-                    className="sm:col-span-2 px-3 py-2 text-xs rounded-lg border border-slate-300 text-slate-900"
+                    className={`${INPUT_CLASS} sm:col-span-2`}
                   />
                   <select
                     value={tokenEnv}
                     onChange={(e) => setTokenEnv(e.target.value as DevEnvironmentMode)}
                     aria-label="Ambiente da chave dev"
-                    className="px-3 py-2 text-xs rounded-lg border border-slate-300 bg-white text-slate-900"
+                    className={INPUT_CLASS}
                   >
                     <option value="sandbox">Sandbox</option>
                     <option value="staging">Staging</option>
@@ -896,20 +1245,24 @@ export function DevPortalView({ tenantId, companyName }: DevPortalViewProps) {
                 </div>
 
                 <div className="space-y-1.5">
-                  <div className="text-[11px] font-semibold text-slate-700">Escopos permitidos</div>
+                  <div className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                    Escopos permitidos
+                  </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                     {DEV_TOKEN_SCOPE_CATALOG.map((item) => (
                       <label
                         key={item.scope}
-                        className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 cursor-pointer text-[11px]"
+                        className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800/60 cursor-pointer text-[11px]"
                       >
                         <input
                           type="checkbox"
                           checked={tokenScopes.includes(item.scope)}
                           onChange={() => handleToggleScope(item.scope)}
-                          className="h-3.5 w-3.5 rounded border-slate-300 text-[#009966]"
+                          className="h-3.5 w-3.5 rounded border-slate-300 dark:border-slate-600 text-[#009966]"
                         />
-                        <span className="font-mono text-slate-800 truncate">{item.scope}</span>
+                        <span className="font-mono text-slate-800 dark:text-slate-200 truncate">
+                          {item.scope}
+                        </span>
                       </label>
                     ))}
                   </div>
@@ -918,47 +1271,146 @@ export function DevPortalView({ tenantId, companyName }: DevPortalViewProps) {
                 <button
                   type="submit"
                   disabled={busyKey === 'create_token'}
-                  className="w-full inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+                  className="w-full inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg bg-slate-900 dark:bg-emerald-700 hover:bg-slate-800 dark:hover:bg-emerald-800 disabled:opacity-60 text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
                 >
                   <KeyRound className="w-3.5 h-3.5" />
                   <span>Gerar Chave Dev</span>
                 </button>
               </form>
 
-              <div className="pt-3 border-t border-slate-100 space-y-2">
+              <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2.5">
+                {data.tokens.length > 0 && (
+                  <div className="space-y-2">
+                    <div className="relative">
+                      <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <input
+                        type="search"
+                        value={tokenSearch}
+                        onChange={(e) => setTokenSearch(e.target.value)}
+                        placeholder="Buscar chave ou escopo..."
+                        aria-label="Buscar chaves dev"
+                        className="w-full pl-8 pr-3 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100"
+                      />
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap gap-1">
+                        {TOKEN_ENV_FILTERS.map((f) => (
+                          <button
+                            key={f.id}
+                            type="button"
+                            onClick={() => setTokenEnvFilter(f.id)}
+                            className={`px-2 py-1 rounded text-[11px] font-medium border cursor-pointer whitespace-nowrap ${
+                              tokenEnvFilter === f.id
+                                ? 'bg-slate-900 dark:bg-emerald-700 text-white border-slate-900 dark:border-emerald-700'
+                                : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
+                            }`}
+                          >
+                            {f.label}
+                          </button>
+                        ))}
+                      </div>
+                      {filteredTokens.length > 0 && (
+                        <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-600 dark:text-slate-300 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={
+                              filteredTokens.length > 0 &&
+                              visibleSelectedTokenIds.length === filteredTokens.length
+                            }
+                            onChange={toggleSelectAllTokens}
+                            className="rounded border-slate-300 dark:border-slate-600 accent-emerald-700"
+                          />
+                          Todas
+                        </label>
+                      )}
+                    </div>
+
+                    {visibleSelectedTokenIds.length > 0 && (
+                      <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/30 text-xs">
+                        <span className="font-medium text-rose-900 dark:text-rose-200 tabular-nums">
+                          {visibleSelectedTokenIds.length} selecionada(s)
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPendingConfirm({
+                              kind: 'bulk_revoke_tokens',
+                              ids: visibleSelectedTokenIds,
+                            })
+                          }
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-semibold cursor-pointer whitespace-nowrap"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                          Revogar em lote
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 {data.tokens.length === 0 ? (
-                  <p className="text-xs text-slate-500">
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
                     Nenhuma chave dev emitida ainda. Gere uma chave acima para autenticar scripts e
                     integrações externas.
                   </p>
-                ) : (
-                  data.tokens.map((tok) => (
-                    <div
-                      key={tok.id}
-                      className="flex items-center justify-between gap-3 py-2.5 px-3 rounded-lg border border-slate-200"
+                ) : filteredTokens.length === 0 ? (
+                  <div className="p-4 text-center rounded-lg border border-dashed border-slate-200 dark:border-slate-700 text-xs text-slate-500 dark:text-slate-400 space-y-1.5">
+                    <p>Nenhuma chave encontrada para os filtros atuais.</p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTokenSearch('');
+                        setTokenEnvFilter('all');
+                      }}
+                      className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer"
                     >
-                      <div className="min-w-0">
-                        <div className="text-xs font-semibold text-slate-900 truncate">
-                          {tok.name}
-                        </div>
-                        <div className="text-[11px] font-mono text-slate-600">
-                          {tok.prefix} · {tok.environment}
-                        </div>
-                        <div className="text-[11px] text-slate-500 truncate">
-                          Escopos: {tok.scopes.join(', ')}
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => void handleDeleteToken(tok.id, tok.name)}
-                        disabled={busyKey === `del_tok_${tok.id}`}
-                        aria-label={`Revogar chave ${tok.name}`}
-                        className="p-2 rounded-lg text-slate-500 hover:text-rose-700 hover:bg-rose-50 cursor-pointer shrink-0"
+                      Limpar filtros
+                    </button>
+                  </div>
+                ) : (
+                  filteredTokens.map((tok) => {
+                    const selected = selectedTokenIds.includes(tok.id);
+                    return (
+                      <div
+                        key={tok.id}
+                        className={`flex items-center justify-between gap-3 py-2.5 px-3 rounded-lg border ${
+                          selected
+                            ? 'border-emerald-400 dark:border-emerald-700 bg-emerald-50/40 dark:bg-emerald-950/20'
+                            : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950/40'
+                        }`}
                       >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </div>
-                  ))
+                        <div className="flex items-start gap-2.5 min-w-0">
+                          <input
+                            type="checkbox"
+                            checked={selected}
+                            onChange={() => toggleSelectToken(tok.id)}
+                            aria-label={`Selecionar chave ${tok.name}`}
+                            className="mt-1 rounded border-slate-300 dark:border-slate-600 accent-emerald-700 shrink-0"
+                          />
+                          <div className="min-w-0">
+                            <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
+                              {tok.name}
+                            </div>
+                            <div className="text-[11px] font-mono text-slate-600 dark:text-slate-400">
+                              {tok.prefix} · {tok.environment}
+                            </div>
+                            <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                              Escopos: {tok.scopes.join(', ')}
+                            </div>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setPendingConfirm({ kind: 'revoke_token', token: tok })}
+                          disabled={busyKey === 'confirm_action'}
+                          aria-label={`Revogar chave ${tok.name}`}
+                          className="p-2 rounded-lg text-slate-500 hover:text-rose-700 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer shrink-0"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    );
+                  })
                 )}
               </div>
             </section>
@@ -972,9 +1424,9 @@ export function DevPortalView({ tenantId, companyName }: DevPortalViewProps) {
       {tab === 'addons' && data && (
         <div className="space-y-6">
           {createdAddonSecretOnce && (
-            <div className="p-4 rounded-xl border border-emerald-200 bg-emerald-50 space-y-2">
+            <div className="p-4 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 space-y-2">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-bold text-emerald-900">
+                <span className="text-xs font-bold text-emerald-900 dark:text-emerald-200">
                   Segredo HMAC-SHA256 de "{createdAddonSecretOnce.addonName}" (salve no .env do seu
                   servidor — exibição única)
                 </span>
@@ -982,13 +1434,13 @@ export function DevPortalView({ tenantId, companyName }: DevPortalViewProps) {
                   type="button"
                   onClick={() => setCreatedAddonSecretOnce(null)}
                   aria-label="Fechar segredo"
-                  className="text-emerald-800 hover:text-emerald-950 cursor-pointer"
+                  className="text-emerald-800 dark:text-emerald-300 hover:text-emerald-950 dark:hover:text-white cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
               <div className="flex items-center gap-2">
-                <code className="flex-1 px-3 py-2 rounded-lg bg-white border border-emerald-200 text-xs font-mono text-slate-900 break-all">
+                <code className="flex-1 px-3 py-2 rounded-lg bg-white dark:bg-slate-950 border border-emerald-200 dark:border-emerald-800 text-xs font-mono text-slate-900 dark:text-slate-100 break-all">
                   {createdAddonSecretOnce.secret}
                 </code>
                 <button
@@ -1008,72 +1460,224 @@ export function DevPortalView({ tenantId, companyName }: DevPortalViewProps) {
           )}
 
           {/* Installed Add-ons Registry */}
-          <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 sm:p-6 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
-                <h2 className="text-base font-bold text-slate-900">
+                <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
                   Add-ons Instalados no Workspace
                 </h2>
-                <p className="text-xs text-slate-600 mt-0.5">
+                <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
                   Extensões HTTPS registradas para este tenant. Cada disparo inclui assinatura
                   HMAC-SHA256 e proteção contra endereços internos.
                 </p>
               </div>
-              <span className="text-xs text-slate-600 tabular-nums">
-                <strong className="font-mono text-slate-900">{data.addons.length}</strong> / 30
-                instalados
-              </span>
+              <div className="flex items-center gap-3 shrink-0">
+                <span className="text-xs text-slate-600 dark:text-slate-400 tabular-nums">
+                  <strong className="font-mono text-slate-900 dark:text-slate-100">
+                    {data.addons.length}
+                  </strong>{' '}
+                  / 30 instalados
+                </span>
+                {data.addons.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      downloadCsvFile('dev-addons.csv', exportDevAddonsToCsv(filteredAddons));
+                      setNotice({
+                        tone: 'ok',
+                        text: `Exportados ${filteredAddons.length} Add-on(s) em CSV seguro.`,
+                      });
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer whitespace-nowrap"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    Exportar CSV
+                  </button>
+                )}
+              </div>
             </div>
 
+            {data.addons.length > 0 && (
+              <div className="space-y-2.5">
+                <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                  <div className="relative flex-1 max-w-md">
+                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="search"
+                      value={addonSearch}
+                      onChange={(e) => setAddonSearch(e.target.value)}
+                      placeholder="Buscar nome, slug, evento ou URL..."
+                      aria-label="Buscar add-ons"
+                      className="w-full pl-8 pr-3 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100"
+                    />
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {ADDON_STATUS_FILTERS.map((f) => (
+                      <button
+                        key={f.id}
+                        type="button"
+                        onClick={() => setAddonStatusFilter(f.id)}
+                        className={`px-2.5 py-1 rounded-md text-[11px] font-medium border cursor-pointer whitespace-nowrap ${
+                          addonStatusFilter === f.id
+                            ? 'bg-slate-900 dark:bg-emerald-700 text-white border-slate-900 dark:border-emerald-700'
+                            : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
+                        }`}
+                      >
+                        {f.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {filteredAddons.length > 0 && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60">
+                    <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700 dark:text-slate-200 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={
+                          filteredAddons.length > 0 &&
+                          visibleSelectedAddonIds.length === filteredAddons.length
+                        }
+                        onChange={toggleSelectAllAddons}
+                        className="rounded border-slate-300 dark:border-slate-600 accent-emerald-700"
+                      />
+                      {visibleSelectedAddonIds.length > 0
+                        ? `${visibleSelectedAddonIds.length} selecionado(s)`
+                        : `Selecionar todos (${filteredAddons.length})`}
+                    </label>
+                    {visibleSelectedAddonIds.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPendingConfirm({
+                              kind: 'bulk_addons',
+                              action: 'enable',
+                              ids: visibleSelectedAddonIds,
+                            })
+                          }
+                          className="px-2.5 py-1 rounded text-[11px] font-semibold text-emerald-800 dark:text-emerald-200 bg-white dark:bg-slate-800 border border-emerald-300 dark:border-emerald-700 cursor-pointer whitespace-nowrap"
+                        >
+                          Ativar
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPendingConfirm({
+                              kind: 'bulk_addons',
+                              action: 'disable',
+                              ids: visibleSelectedAddonIds,
+                            })
+                          }
+                          className="px-2.5 py-1 rounded text-[11px] font-semibold text-amber-800 dark:text-amber-200 bg-white dark:bg-slate-800 border border-amber-300 dark:border-amber-700 cursor-pointer whitespace-nowrap"
+                        >
+                          Pausar
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPendingConfirm({
+                              kind: 'bulk_addons',
+                              action: 'delete',
+                              ids: visibleSelectedAddonIds,
+                            })
+                          }
+                          className="px-2.5 py-1 rounded text-[11px] font-semibold text-rose-700 dark:text-rose-300 bg-white dark:bg-slate-800 border border-rose-300 dark:border-rose-700 cursor-pointer whitespace-nowrap"
+                        >
+                          Remover
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
             {data.addons.length === 0 ? (
-              <div className="p-6 rounded-lg border border-dashed border-slate-300 text-center space-y-1.5">
-                <p className="text-sm font-semibold text-slate-800">
+              <div className="p-6 rounded-lg border border-dashed border-slate-300 dark:border-slate-700 text-center space-y-1.5">
+                <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">
                   Nenhum Add-on registrado neste workspace
                 </p>
-                <p className="text-xs text-slate-600">
+                <p className="text-xs text-slate-600 dark:text-slate-400">
                   Instale um dos blueprints prontos abaixo em 1 clique ou cadastre seu próprio
                   endpoint HTTPS customizado.
                 </p>
               </div>
+            ) : filteredAddons.length === 0 ? (
+              <div className="p-6 rounded-lg border border-dashed border-slate-300 dark:border-slate-700 text-center space-y-2">
+                <p className="text-xs text-slate-600 dark:text-slate-400">
+                  Nenhum Add-on corresponde aos filtros aplicados.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAddonSearch('');
+                    setAddonStatusFilter('all');
+                  }}
+                  className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer"
+                >
+                  Limpar filtros
+                </button>
+              </div>
             ) : (
-              <div className="divide-y divide-slate-100 border border-slate-200 rounded-lg">
-                {data.addons.map((addon) => {
+              <div className="divide-y divide-slate-100 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
+                {filteredAddons.map((addon) => {
                   const extMeta = ADDON_EXTENSION_POINT_CATALOG[addon.extensionPoint];
+                  const selected = selectedAddonIds.includes(addon.id);
                   return (
                     <div
                       key={addon.id}
-                      className="p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+                      className={`p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4 ${
+                        selected ? 'bg-emerald-50/40 dark:bg-emerald-950/20' : ''
+                      }`}
                     >
-                      <div className="space-y-1 min-w-0">
-                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                          <span className="text-sm font-bold text-slate-900">{addon.name}</span>
-                          <span className="text-xs font-mono text-slate-500">
-                            {addon.slug} · v{addon.version}
-                          </span>
-                          <span
-                            className={`text-xs font-semibold ${
-                              addon.enabled ? 'text-emerald-700' : 'text-slate-500'
-                            }`}
-                          >
-                            {addon.enabled ? 'Ativo' : 'Pausado'}
-                          </span>
-                        </div>
-                        <p className="text-xs text-slate-600">{addon.description}</p>
-                        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-500 font-mono">
-                          <span>Hook: {extMeta.shortLabel}</span>
-                          <span className="truncate max-w-md">{addon.endpointUrl}</span>
-                          <span>Timeout: {addon.timeoutMs}ms</span>
-                          <span>HMAC: {addon.signingSecretMasked}</span>
-                        </div>
-                        {addon.lastTest && (
-                          <div
-                            className={`text-[11px] pt-1 font-medium tabular-nums ${
-                              addon.lastTest.ok ? 'text-emerald-700' : 'text-amber-700'
-                            }`}
-                          >
-                            Último ping: {addon.lastTest.message}
+                      <div className="flex items-start gap-3 min-w-0">
+                        <input
+                          type="checkbox"
+                          checked={selected}
+                          onChange={() => toggleSelectAddon(addon.id)}
+                          aria-label={`Selecionar Add-on ${addon.name}`}
+                          className="mt-1 rounded border-slate-300 dark:border-slate-600 accent-emerald-700 shrink-0"
+                        />
+                        <div className="space-y-1 min-w-0">
+                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                            <span className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                              {addon.name}
+                            </span>
+                            <span className="text-xs font-mono text-slate-500 dark:text-slate-400">
+                              {addon.slug} · v{addon.version}
+                            </span>
+                            <span
+                              className={`text-xs font-semibold ${
+                                addon.enabled
+                                  ? 'text-emerald-700 dark:text-emerald-400'
+                                  : 'text-slate-500 dark:text-slate-400'
+                              }`}
+                            >
+                              {addon.enabled ? 'Ativo' : 'Pausado'}
+                            </span>
                           </div>
-                        )}
+                          <p className="text-xs text-slate-600 dark:text-slate-300">
+                            {addon.description}
+                          </p>
+                          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-500 dark:text-slate-400 font-mono">
+                            <span>Hook: {extMeta.shortLabel}</span>
+                            <span className="truncate max-w-md">{addon.endpointUrl}</span>
+                            <span className="tabular-nums">Timeout: {addon.timeoutMs}ms</span>
+                            <span>HMAC: {addon.signingSecretMasked}</span>
+                          </div>
+                          {addon.lastTest && (
+                            <div
+                              className={`text-[11px] pt-1 font-medium tabular-nums ${
+                                addon.lastTest.ok
+                                  ? 'text-emerald-700 dark:text-emerald-400'
+                                  : 'text-amber-700 dark:text-amber-400'
+                              }`}
+                            >
+                              Último ping: {addon.lastTest.message}
+                            </div>
+                          )}
+                        </div>
                       </div>
 
                       <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -1083,36 +1687,48 @@ export function DevPortalView({ tenantId, companyName }: DevPortalViewProps) {
                             setScaffoldAddon(addon);
                             setScaffoldTab('handler');
                           }}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-800 cursor-pointer whitespace-nowrap"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-semibold text-slate-800 dark:text-slate-200 cursor-pointer whitespace-nowrap"
                         >
-                          <FileCode2 className="w-3.5 h-3.5 text-slate-500" />
-                          <span>Código & Manifest</span>
+                          <FileCode2 className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
+                          <span>Código</span>
                         </button>
                         <button
                           type="button"
                           onClick={() => void handleTestAddon(addon)}
                           disabled={busyKey === `test_addon_${addon.id}`}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-800 cursor-pointer whitespace-nowrap"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-semibold text-slate-800 dark:text-slate-200 cursor-pointer whitespace-nowrap"
                         >
-                          <Play className="w-3.5 h-3.5 text-emerald-600" />
+                          <Play className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
                           <span>
                             {busyKey === `test_addon_${addon.id}` ? 'Testando...' : 'Testar Ping'}
                           </span>
                         </button>
                         <button
                           type="button"
+                          onClick={() =>
+                            setPendingConfirm({ kind: 'rotate_addon_secret', addon })
+                          }
+                          disabled={busyKey === 'confirm_action'}
+                          title="Rotacionar segredo HMAC"
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer whitespace-nowrap"
+                        >
+                          <RotateCw className="w-3.5 h-3.5" />
+                          <span>HMAC</span>
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => void handleToggleAddon(addon)}
                           disabled={busyKey === `tog_addon_${addon.id}`}
-                          className="px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer whitespace-nowrap"
+                          className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer whitespace-nowrap"
                         >
                           {addon.enabled ? 'Pausar' : 'Ativar'}
                         </button>
                         <button
                           type="button"
-                          onClick={() => void handleDeleteAddon(addon)}
-                          disabled={busyKey === `del_addon_${addon.id}`}
+                          onClick={() => setPendingConfirm({ kind: 'delete_addon', addon })}
+                          disabled={busyKey === 'confirm_action'}
                           aria-label={`Remover Add-on ${addon.name}`}
-                          className="p-2 rounded-lg text-slate-500 hover:text-rose-700 hover:bg-rose-50 cursor-pointer"
+                          className="p-2 rounded-lg text-slate-500 hover:text-rose-700 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>
@@ -1125,25 +1741,25 @@ export function DevPortalView({ tenantId, companyName }: DevPortalViewProps) {
 
             {/* Inline Code & Manifest Scaffold Drawer */}
             {scaffoldAddon && scaffoldData && (
-              <div className="pt-4 border-t border-slate-200 space-y-3">
+              <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
-                    <h3 className="text-sm font-bold text-slate-900">
+                    <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
                       Scaffold Pronto — {scaffoldAddon.name}
                     </h3>
-                    <p className="text-xs text-slate-600">
+                    <p className="text-xs text-slate-600 dark:text-slate-400">
                       Copie o servidor Express com validação HMAC-SHA256 ou o manifest JSON oficial.
                     </p>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <div className="inline-flex p-1 rounded-lg bg-slate-100">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="inline-flex p-1 rounded-lg bg-slate-100 dark:bg-slate-800">
                       <button
                         type="button"
                         onClick={() => setScaffoldTab('handler')}
                         className={`px-3 py-1 rounded-md text-xs font-semibold cursor-pointer ${
                           scaffoldTab === 'handler'
-                            ? 'bg-white text-slate-900 shadow-xs'
-                            : 'text-slate-600'
+                            ? 'bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 shadow-xs'
+                            : 'text-slate-600 dark:text-slate-400'
                         }`}
                       >
                         server-addon.ts
@@ -1153,8 +1769,8 @@ export function DevPortalView({ tenantId, companyName }: DevPortalViewProps) {
                         onClick={() => setScaffoldTab('manifest')}
                         className={`px-3 py-1 rounded-md text-xs font-semibold cursor-pointer ${
                           scaffoldTab === 'manifest'
-                            ? 'bg-white text-slate-900 shadow-xs'
-                            : 'text-slate-600'
+                            ? 'bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 shadow-xs'
+                            : 'text-slate-600 dark:text-slate-400'
                         }`}
                       >
                         addon.manifest.json
@@ -1170,7 +1786,7 @@ export function DevPortalView({ tenantId, companyName }: DevPortalViewProps) {
                             : scaffoldData.manifestJson,
                         )
                       }
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 dark:bg-emerald-700 hover:bg-slate-800 dark:hover:bg-emerald-800 text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
                     >
                       {copiedKey === 'scaffold_code' ? (
                         <Check className="w-3.5 h-3.5" />
@@ -1183,13 +1799,13 @@ export function DevPortalView({ tenantId, companyName }: DevPortalViewProps) {
                       type="button"
                       onClick={() => setScaffoldAddon(null)}
                       aria-label="Fechar scaffold"
-                      className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500 cursor-pointer"
+                      className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 cursor-pointer"
                     >
                       <X className="w-4 h-4" />
                     </button>
                   </div>
                 </div>
-                <pre className="p-4 rounded-lg bg-slate-950 text-slate-100 text-xs font-mono overflow-x-auto leading-relaxed">
+                <pre className="p-4 rounded-lg bg-slate-950 text-slate-100 text-xs font-mono overflow-x-auto leading-relaxed border border-slate-800">
                   <code>
                     {scaffoldTab === 'handler'
                       ? scaffoldData.handlerCode
@@ -1204,20 +1820,20 @@ export function DevPortalView({ tenantId, companyName }: DevPortalViewProps) {
           <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
             <form
               onSubmit={handleCreateAddon}
-              className="xl:col-span-6 bg-white border border-slate-200 rounded-xl p-6 space-y-4"
+              className="xl:col-span-6 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 sm:p-6 space-y-4"
             >
               <div>
-                <h2 className="text-base font-bold text-slate-900">
+                <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
                   Registrar Novo Add-on Customizado
                 </h2>
-                <p className="text-xs text-slate-600 mt-0.5">
+                <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
                   Conecte seu próprio microsserviço, função serverless ou automação n8n via HTTPS.
                 </p>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                     Nome do Add-on
                   </label>
                   <input
@@ -1226,35 +1842,38 @@ export function DevPortalView({ tenantId, companyName }: DevPortalViewProps) {
                     value={addonName}
                     onChange={(e) => {
                       setAddonName(e.target.value);
-                      if (!addonSlug) setAddonSlug(normalizeAddonSlug(e.target.value));
+                      if (!addonSlugTouched) setAddonSlug(normalizeAddonSlug(e.target.value));
                     }}
                     placeholder="Ex.: Integração Estoque Bling"
-                    className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 text-slate-900"
+                    className={INPUT_CLASS}
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                     Slug único
                   </label>
                   <input
                     type="text"
                     required
                     value={addonSlug}
-                    onChange={(e) => setAddonSlug(e.target.value)}
+                    onChange={(e) => {
+                      setAddonSlugTouched(true);
+                      setAddonSlug(e.target.value);
+                    }}
                     placeholder="integracao-estoque-bling"
-                    className="w-full px-3 py-2 text-xs font-mono rounded-lg border border-slate-300 text-slate-900"
+                    className={`${INPUT_CLASS} font-mono`}
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                     Ponto de Extensão
                   </label>
                   <select
                     value={addonExtensionPoint}
                     onChange={(e) => setAddonExtensionPoint(e.target.value as AddonExtensionPoint)}
-                    className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 bg-white text-slate-900"
+                    className={INPUT_CLASS}
                   >
                     {(Object.keys(ADDON_EXTENSION_POINT_CATALOG) as AddonExtensionPoint[]).map(
                       (key) => (
@@ -1268,7 +1887,7 @@ export function DevPortalView({ tenantId, companyName }: DevPortalViewProps) {
 
                 <div className="grid grid-cols-2 gap-2">
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                       Versão
                     </label>
                     <input
@@ -1276,11 +1895,11 @@ export function DevPortalView({ tenantId, companyName }: DevPortalViewProps) {
                       value={addonVersion}
                       onChange={(e) => setAddonVersion(e.target.value)}
                       placeholder="1.0.0"
-                      className="w-full px-3 py-2 text-xs font-mono rounded-lg border border-slate-300 text-slate-900"
+                      className={`${INPUT_CLASS} font-mono`}
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                       Timeout (ms)
                     </label>
                     <input
@@ -1289,22 +1908,26 @@ export function DevPortalView({ tenantId, companyName }: DevPortalViewProps) {
                       max={15000}
                       value={addonTimeoutMs}
                       onChange={(e) => setAddonTimeoutMs(Number(e.target.value))}
-                      className="w-full px-3 py-2 text-xs font-mono tabular-nums rounded-lg border border-slate-300 text-slate-900"
+                      className={`${INPUT_CLASS} font-mono tabular-nums`}
                     />
                   </div>
                 </div>
               </div>
 
-              <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 space-y-1 text-[11px]">
-                <div className="font-semibold text-slate-900">{extPointMeta.label}</div>
-                <div className="text-slate-600">{extPointMeta.triggerDescription}</div>
-                <div className="font-mono text-slate-700 break-all">
+              <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 space-y-1 text-[11px]">
+                <div className="font-semibold text-slate-900 dark:text-slate-100">
+                  {extPointMeta.label}
+                </div>
+                <div className="text-slate-600 dark:text-slate-400">
+                  {extPointMeta.triggerDescription}
+                </div>
+                <div className="font-mono text-slate-700 dark:text-slate-300 break-all">
                   Contrato de retorno: {extPointMeta.responseContract}
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                   Endpoint HTTPS do Add-on
                 </label>
                 <input
@@ -1313,12 +1936,12 @@ export function DevPortalView({ tenantId, companyName }: DevPortalViewProps) {
                   value={addonEndpointUrl}
                   onChange={(e) => setAddonEndpointUrl(e.target.value)}
                   placeholder="https://api.suaempresa.com.br/addons/meu-hook"
-                  className="w-full px-3 py-2 text-xs font-mono rounded-lg border border-slate-300 text-slate-900"
+                  className={`${INPUT_CLASS} font-mono`}
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                   Descrição técnica
                 </label>
                 <input
@@ -1327,12 +1950,12 @@ export function DevPortalView({ tenantId, companyName }: DevPortalViewProps) {
                   value={addonDescription}
                   onChange={(e) => setAddonDescription(e.target.value)}
                   placeholder="Ex.: Consulta saldo de estoque e prazo de entrega por SKU."
-                  className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 text-slate-900"
+                  className={INPUT_CLASS}
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                   Eventos assinados (separados por vírgula)
                 </label>
                 <input
@@ -1340,19 +1963,19 @@ export function DevPortalView({ tenantId, companyName }: DevPortalViewProps) {
                   value={addonEventsText}
                   onChange={(e) => setAddonEventsText(e.target.value)}
                   placeholder="lead.created, invoice.paid, catalog.stock_lookup"
-                  className="w-full px-3 py-2 text-xs font-mono rounded-lg border border-slate-300 text-slate-900"
+                  className={`${INPUT_CLASS} font-mono`}
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                   Configuração JSON (passada no manifest)
                 </label>
                 <textarea
                   rows={3}
                   value={addonConfigJson}
                   onChange={(e) => setAddonConfigJson(e.target.value)}
-                  className="w-full px-3 py-2 text-xs font-mono rounded-lg border border-slate-300 text-slate-900"
+                  className={`${INPUT_CLASS} font-mono`}
                 />
               </div>
 
@@ -1362,17 +1985,17 @@ export function DevPortalView({ tenantId, companyName }: DevPortalViewProps) {
                 className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#009966] hover:bg-[#007a52] disabled:opacity-60 text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
               >
                 <Plus className="w-4 h-4" />
-                <span>Registrar Add-on & Gerar Segredo HMAC</span>
+                <span>Registrar Add-on &amp; Gerar Segredo HMAC</span>
               </button>
             </form>
 
             {/* Starter Blueprints Catalog */}
-            <section className="xl:col-span-6 bg-white border border-slate-200 rounded-xl p-6 space-y-4">
+            <section className="xl:col-span-6 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 sm:p-6 space-y-4">
               <div>
-                <h2 className="text-base font-bold text-slate-900">
+                <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
                   Blueprints Prontos de Add-ons (1 Clique)
                 </h2>
-                <p className="text-xs text-slate-600 mt-0.5">
+                <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
                   Modelos oficiais com manifest, eventos e scaffold TypeScript prontos para
                   integrar ERPs, CRMs, n8n e novas tools MCP.
                 </p>
@@ -1384,23 +2007,26 @@ export function DevPortalView({ tenantId, companyName }: DevPortalViewProps) {
                   return (
                     <div
                       key={bp.id}
-                      className="p-4 rounded-lg border border-slate-200 space-y-2"
+                      className="p-4 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-950/40 space-y-2"
                     >
                       <div className="flex items-start justify-between gap-3">
                         <div className="min-w-0">
-                          <div className="text-[11px] font-medium text-slate-500">
-                            {bp.category} · {ADDON_EXTENSION_POINT_CATALOG[bp.extensionPoint].shortLabel}
+                          <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                            {bp.category} ·{' '}
+                            {ADDON_EXTENSION_POINT_CATALOG[bp.extensionPoint].shortLabel}
                           </div>
-                          <h3 className="text-sm font-bold text-slate-900">{bp.name}</h3>
+                          <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                            {bp.name}
+                          </h3>
                         </div>
                         <button
                           type="button"
                           disabled={alreadyInstalled || busyKey === `bp_${bp.id}`}
                           onClick={() => void handleInstallBlueprint(bp)}
-                          className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap cursor-pointer ${
+                          className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
                             alreadyInstalled
-                              ? 'bg-slate-100 text-slate-500 cursor-default'
-                              : 'bg-slate-900 hover:bg-slate-800 text-white'
+                              ? 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 cursor-default'
+                              : 'bg-slate-900 dark:bg-emerald-700 hover:bg-slate-800 dark:hover:bg-emerald-800 text-white'
                           }`}
                         >
                           {alreadyInstalled
@@ -1410,8 +2036,10 @@ export function DevPortalView({ tenantId, companyName }: DevPortalViewProps) {
                               : 'Instalar Blueprint'}
                         </button>
                       </div>
-                      <p className="text-xs text-slate-600 leading-relaxed">{bp.description}</p>
-                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-500">
+                      <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                        {bp.description}
+                      </p>
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-500 dark:text-slate-400">
                         {bp.highlights.map((h) => (
                           <span key={h}>{h}</span>
                         ))}
@@ -1430,25 +2058,47 @@ export function DevPortalView({ tenantId, companyName }: DevPortalViewProps) {
       {/* ================================================================= */}
       {tab === 'api' && (
         <div className="space-y-4">
-          <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+          <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-4">
             <div className="flex flex-col gap-3">
-              <div className="relative w-full max-w-md">
-                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                <input
-                  type="search"
-                  value={apiSearch}
-                  onChange={(e) => setApiSearch(e.target.value)}
-                  placeholder="Filtrar rotas (ex.: mascot, pix, mcp, addons, leads...)"
-                  className="w-full pl-9 pr-3 py-2 text-xs rounded-lg border border-slate-300 text-slate-900"
-                />
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="relative w-full max-w-md">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="search"
+                    value={apiSearch}
+                    onChange={(e) => setApiSearch(e.target.value)}
+                    placeholder="Filtrar rotas (ex.: mascot, pix, mcp, addons, leads...)"
+                    className="w-full pl-9 pr-3 py-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    downloadCsvFile(
+                      'zapsaaspro-rotas-api.csv',
+                      exportDevEndpointsToCsv(filteredEndpoints),
+                    );
+                    setNotice({
+                      tone: 'ok',
+                      text: `Exportadas ${filteredEndpoints.length} rota(s) em CSV seguro.`,
+                    });
+                  }}
+                  disabled={filteredEndpoints.length === 0}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  Exportar CSV
+                </button>
               </div>
 
-              <div className="inline-flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg self-start">
+              <div className="inline-flex flex-wrap items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-lg self-start">
                 <button
                   type="button"
                   onClick={() => setApiDomain('all')}
                   className={`px-2.5 py-1.5 rounded-md text-xs font-semibold cursor-pointer whitespace-nowrap ${
-                    apiDomain === 'all' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
+                    apiDomain === 'all'
+                      ? 'bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 shadow-xs'
+                      : 'text-slate-600 dark:text-slate-400'
                   }`}
                 >
                   Todas ({DEV_API_ENDPOINTS.length})
@@ -1459,7 +2109,9 @@ export function DevPortalView({ tenantId, companyName }: DevPortalViewProps) {
                     type="button"
                     onClick={() => setApiDomain(dom)}
                     className={`px-2.5 py-1.5 rounded-md text-xs font-semibold cursor-pointer whitespace-nowrap ${
-                      apiDomain === dom ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
+                      apiDomain === dom
+                        ? 'bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 shadow-xs'
+                        : 'text-slate-600 dark:text-slate-400'
                     }`}
                   >
                     {DEV_API_DOMAIN_LABELS[dom]}
@@ -1470,30 +2122,50 @@ export function DevPortalView({ tenantId, companyName }: DevPortalViewProps) {
 
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 pt-2">
               {/* Endpoint selector list */}
-              <div className="lg:col-span-5 border border-slate-200 rounded-lg divide-y divide-slate-100 max-h-[620px] overflow-y-auto">
+              <div className="lg:col-span-5 border border-slate-200 dark:border-slate-800 rounded-lg divide-y divide-slate-100 dark:divide-slate-800 max-h-[620px] overflow-y-auto">
                 {filteredEndpoints.length === 0 ? (
-                  <div className="p-6 text-xs text-slate-500 text-center">
-                    Nenhuma rota encontrada para "{apiSearch}".
+                  <div className="p-6 text-xs text-slate-500 dark:text-slate-400 text-center space-y-2">
+                    <p>Nenhuma rota encontrada para "{apiSearch}".</p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setApiSearch('');
+                        setApiDomain('all');
+                      }}
+                      className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer"
+                    >
+                      Limpar filtros
+                    </button>
                   </div>
                 ) : (
                   filteredEndpoints.map((ep) => {
-                    const active = selectedEndpoint.id === ep.id;
+                    const active = selectedEndpoint?.id === ep.id;
                     return (
                       <button
                         key={ep.id}
                         type="button"
                         onClick={() => setSelectedEndpointId(ep.id)}
                         className={`w-full text-left p-3.5 transition-colors cursor-pointer space-y-1 ${
-                          active ? 'bg-slate-50' : 'hover:bg-slate-50/70'
+                          active
+                            ? 'bg-emerald-50/60 dark:bg-emerald-950/30'
+                            : 'hover:bg-slate-50/70 dark:hover:bg-slate-800/50'
                         }`}
                       >
                         <div className="flex items-center gap-2 font-mono text-xs">
-                          <span className={`font-bold ${METHOD_COLOR_MAP[ep.method] || 'text-slate-700'}`}>
+                          <span
+                            className={`font-bold ${
+                              METHOD_COLOR_MAP[ep.method] || 'text-slate-700 dark:text-slate-300'
+                            }`}
+                          >
                             {ep.method}
                           </span>
-                          <span className="text-slate-900 font-semibold truncate">{ep.path}</span>
+                          <span className="text-slate-900 dark:text-slate-100 font-semibold truncate">
+                            {ep.path}
+                          </span>
                         </div>
-                        <div className="text-xs font-medium text-slate-700">{ep.title}</div>
+                        <div className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                          {ep.title}
+                        </div>
                       </button>
                     );
                   })
@@ -1501,125 +2173,147 @@ export function DevPortalView({ tenantId, companyName }: DevPortalViewProps) {
               </div>
 
               {/* Endpoint detail + Snippet + Live Safe GET Test */}
-              <div className="lg:col-span-7 border border-slate-200 rounded-lg p-5 space-y-4">
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div className="space-y-1 min-w-0">
-                    <div className="flex items-center gap-2 font-mono text-sm">
-                      <span
-                        className={`font-bold ${METHOD_COLOR_MAP[selectedEndpoint.method] || 'text-slate-700'}`}
-                      >
-                        {selectedEndpoint.method}
-                      </span>
-                      <span className="font-bold text-slate-900 break-all">
-                        {selectedEndpoint.path}
-                      </span>
-                    </div>
-                    <h3 className="text-base font-bold text-slate-900">
-                      {selectedEndpoint.title}
-                    </h3>
-                    <p className="text-xs text-slate-600 leading-relaxed">
-                      {selectedEndpoint.summary}
+              <div className="lg:col-span-7 border border-slate-200 dark:border-slate-800 rounded-lg p-5 space-y-4">
+                {!selectedEndpoint ? (
+                  <div className="p-10 text-center space-y-2">
+                    <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">
+                      Nenhuma rota selecionada
+                    </p>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      Ajuste a busca ou limpe o filtro de domínio para inspecionar exemplos de código e respostas JSON.
                     </p>
                   </div>
+                ) : (
+                  <>
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div className="space-y-1 min-w-0">
+                        <div className="flex items-center gap-2 font-mono text-sm">
+                          <span
+                            className={`font-bold ${
+                              METHOD_COLOR_MAP[selectedEndpoint.method] ||
+                              'text-slate-700 dark:text-slate-300'
+                            }`}
+                          >
+                            {selectedEndpoint.method}
+                          </span>
+                          <span className="font-bold text-slate-900 dark:text-slate-100 break-all">
+                            {selectedEndpoint.path}
+                          </span>
+                        </div>
+                        <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
+                          {selectedEndpoint.title}
+                        </h3>
+                        <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                          {selectedEndpoint.summary}
+                        </p>
+                      </div>
 
-                  {selectedEndpoint.safeLiveTest && (
-                    <button
-                      type="button"
-                      onClick={() => void handleRunSafeGet()}
-                      disabled={busyKey === `live_${selectedEndpoint.id}`}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#009966] hover:bg-[#007a52] text-white text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
-                    >
-                      <Play className="w-3.5 h-3.5" />
-                      <span>
-                        {busyKey === `live_${selectedEndpoint.id}`
-                          ? 'Executando...'
-                          : 'Testar GET ao vivo'}
-                      </span>
-                    </button>
-                  )}
-                </div>
-
-                <div className="text-xs text-slate-600 pt-2 border-t border-slate-100">
-                  Autenticação:{' '}
-                  <strong className="text-slate-900">
-                    {AUTH_LABEL_MAP[selectedEndpoint.auth] || selectedEndpoint.auth}
-                  </strong>
-                  {selectedEndpoint.notes && (
-                    <p className="text-xs text-slate-600 mt-1">{selectedEndpoint.notes}</p>
-                  )}
-                </div>
-
-                {/* Multi-language code snippet */}
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="inline-flex p-1 bg-slate-100 rounded-lg">
-                      {(
-                        [
-                          { id: 'curl', label: 'cURL' },
-                          { id: 'typescript', label: 'TypeScript' },
-                          { id: 'python', label: 'Python' },
-                        ] as const
-                      ).map((lang) => (
+                      {selectedEndpoint.safeLiveTest && (
                         <button
-                          key={lang.id}
                           type="button"
-                          onClick={() => setSnippetLang(lang.id)}
-                          className={`px-2.5 py-1 rounded-md text-xs font-semibold cursor-pointer ${
-                            snippetLang === lang.id
-                              ? 'bg-white text-slate-900 shadow-xs'
-                              : 'text-slate-600'
-                          }`}
+                          onClick={() => void handleRunSafeGet()}
+                          disabled={busyKey === `live_${selectedEndpoint.id}`}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#009966] hover:bg-[#007a52] text-white text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
                         >
-                          {lang.label}
+                          <Play className="w-3.5 h-3.5" />
+                          <span>
+                            {busyKey === `live_${selectedEndpoint.id}`
+                              ? 'Executando...'
+                              : 'Testar GET ao vivo'}
+                          </span>
                         </button>
-                      ))}
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => void copyText('api_snippet', activeSnippet)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-800 cursor-pointer whitespace-nowrap"
-                    >
-                      {copiedKey === 'api_snippet' ? (
-                        <Check className="w-3.5 h-3.5 text-emerald-600" />
-                      ) : (
-                        <Copy className="w-3.5 h-3.5" />
                       )}
-                      <span>{copiedKey === 'api_snippet' ? 'Copiado' : 'Copiar Exemplo'}</span>
-                    </button>
-                  </div>
-                  <pre className="p-4 rounded-lg bg-slate-950 text-slate-100 text-xs font-mono overflow-x-auto leading-relaxed">
-                    <code>{activeSnippet}</code>
-                  </pre>
-                </div>
-
-                {/* Live GET response output */}
-                {liveResponse && liveResponse.endpointId === selectedEndpoint.id && (
-                  <div className="space-y-1.5 pt-2 border-t border-slate-100">
-                    <div className="flex items-center justify-between text-xs tabular-nums">
-                      <span className="font-semibold text-slate-900">Resposta ao vivo</span>
-                      <span
-                        className={`font-mono font-semibold ${
-                          liveResponse.ok ? 'text-emerald-700' : 'text-rose-700'
-                        }`}
-                      >
-                        HTTP {liveResponse.status} · {liveResponse.latencyMs}ms
-                      </span>
                     </div>
-                    <pre className="p-3.5 rounded-lg bg-slate-950 text-emerald-200 text-[11px] font-mono overflow-x-auto max-h-64">
-                      <code>{liveResponse.bodyText}</code>
-                    </pre>
-                  </div>
-                )}
 
-                {/* Expected JSON Response Example */}
-                <div className="space-y-1.5 pt-2 border-t border-slate-100">
-                  <div className="text-xs font-semibold text-slate-900">
-                    Exemplo de Retorno JSON
-                  </div>
-                  <pre className="p-3.5 rounded-lg bg-slate-50 border border-slate-200 text-slate-800 text-[11px] font-mono overflow-x-auto">
-                    <code>{JSON.stringify(selectedEndpoint.responseExample, null, 2)}</code>
-                  </pre>
-                </div>
+                    <div className="text-xs text-slate-600 dark:text-slate-400 pt-2 border-t border-slate-100 dark:border-slate-800">
+                      Autenticação:{' '}
+                      <strong className="text-slate-900 dark:text-slate-100">
+                        {AUTH_LABEL_MAP[selectedEndpoint.auth] || selectedEndpoint.auth}
+                      </strong>
+                      {selectedEndpoint.notes && (
+                        <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">
+                          {selectedEndpoint.notes}
+                        </p>
+                      )}
+                    </div>
+
+                    {/* Multi-language code snippet */}
+                    <div className="space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="inline-flex p-1 bg-slate-100 dark:bg-slate-800 rounded-lg">
+                          {(
+                            [
+                              { id: 'curl', label: 'cURL' },
+                              { id: 'typescript', label: 'TypeScript' },
+                              { id: 'python', label: 'Python' },
+                            ] as const
+                          ).map((lang) => (
+                            <button
+                              key={lang.id}
+                              type="button"
+                              onClick={() => setSnippetLang(lang.id)}
+                              className={`px-2.5 py-1 rounded-md text-xs font-semibold cursor-pointer ${
+                                snippetLang === lang.id
+                                  ? 'bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 shadow-xs'
+                                  : 'text-slate-600 dark:text-slate-400'
+                              }`}
+                            >
+                              {lang.label}
+                            </button>
+                          ))}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => void copyText('api_snippet', activeSnippet)}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-semibold text-slate-800 dark:text-slate-200 cursor-pointer whitespace-nowrap"
+                        >
+                          {copiedKey === 'api_snippet' ? (
+                            <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                          ) : (
+                            <Copy className="w-3.5 h-3.5" />
+                          )}
+                          <span>{copiedKey === 'api_snippet' ? 'Copiado' : 'Copiar Exemplo'}</span>
+                        </button>
+                      </div>
+                      <pre className="p-4 rounded-lg bg-slate-950 text-slate-100 text-xs font-mono overflow-x-auto leading-relaxed border border-slate-800">
+                        <code>{activeSnippet}</code>
+                      </pre>
+                    </div>
+
+                    {/* Live GET response output */}
+                    {liveResponse && liveResponse.endpointId === selectedEndpoint.id && (
+                      <div className="space-y-1.5 pt-2 border-t border-slate-100 dark:border-slate-800">
+                        <div className="flex items-center justify-between text-xs tabular-nums">
+                          <span className="font-semibold text-slate-900 dark:text-slate-100">
+                            Resposta ao vivo
+                          </span>
+                          <span
+                            className={`font-mono font-semibold ${
+                              liveResponse.ok
+                                ? 'text-emerald-700 dark:text-emerald-400'
+                                : 'text-rose-700 dark:text-rose-400'
+                            }`}
+                          >
+                            HTTP {liveResponse.status} · {liveResponse.latencyMs}ms
+                          </span>
+                        </div>
+                        <pre className="p-3.5 rounded-lg bg-slate-950 text-emerald-200 text-[11px] font-mono overflow-x-auto max-h-64 border border-slate-800">
+                          <code>{liveResponse.bodyText}</code>
+                        </pre>
+                      </div>
+                    )}
+
+                    {/* Expected JSON Response Example */}
+                    <div className="space-y-1.5 pt-2 border-t border-slate-100 dark:border-slate-800">
+                      <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                        Exemplo de Retorno JSON
+                      </div>
+                      <pre className="p-3.5 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-800 dark:text-slate-200 text-[11px] font-mono overflow-x-auto">
+                        <code>{JSON.stringify(selectedEndpoint.responseExample, null, 2)}</code>
+                      </pre>
+                    </div>
+                  </>
+                )}
               </div>
             </div>
           </section>
@@ -1634,22 +2328,26 @@ export function DevPortalView({ tenantId, companyName }: DevPortalViewProps) {
           {DEV_CONNECTION_GUIDES.map((guide) => (
             <section
               key={guide.id}
-              className="bg-white border border-slate-200 rounded-xl p-6 space-y-4"
+              className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 sm:p-6 space-y-4"
             >
               <div className="flex flex-col md:flex-row md:items-start justify-between gap-3">
                 <div className="space-y-1">
-                  <h2 className="text-base font-bold text-slate-900">{guide.title}</h2>
-                  <p className="text-xs text-slate-600 max-w-3xl leading-relaxed">
+                  <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
+                    {guide.title}
+                  </h2>
+                  <p className="text-xs text-slate-600 dark:text-slate-300 max-w-3xl leading-relaxed">
                     {guide.summary}
                   </p>
                 </div>
-                <div className="text-xs text-slate-600 font-mono shrink-0">
+                <div className="text-xs text-slate-600 dark:text-slate-300 font-mono shrink-0">
                   <div>{guide.endpoint}</div>
-                  <div className="text-[11px] text-slate-500">{guide.authScheme}</div>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                    {guide.authScheme}
+                  </div>
                 </div>
               </div>
 
-              <ol className="space-y-1.5 text-xs text-slate-700 list-decimal list-inside">
+              <ol className="space-y-1.5 text-xs text-slate-700 dark:text-slate-300 list-decimal list-inside">
                 {guide.steps.map((step) => (
                   <li key={step} className="leading-relaxed">
                     {step}
@@ -1659,21 +2357,23 @@ export function DevPortalView({ tenantId, companyName }: DevPortalViewProps) {
 
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-slate-800">{guide.snippetTitle}</span>
+                  <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                    {guide.snippetTitle}
+                  </span>
                   <button
                     type="button"
                     onClick={() => void copyText(guide.id, guide.snippetCode)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer whitespace-nowrap"
+                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer whitespace-nowrap"
                   >
                     {copiedKey === guide.id ? (
-                      <Check className="w-3.5 h-3.5 text-emerald-600" />
+                      <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
                     ) : (
                       <Copy className="w-3.5 h-3.5" />
                     )}
                     <span>{copiedKey === guide.id ? 'Copiado' : 'Copiar'}</span>
                   </button>
                 </div>
-                <pre className="p-4 rounded-lg bg-slate-950 text-slate-100 text-xs font-mono overflow-x-auto leading-relaxed">
+                <pre className="p-4 rounded-lg bg-slate-950 text-slate-100 text-xs font-mono overflow-x-auto leading-relaxed border border-slate-800">
                   <code>{guide.snippetCode}</code>
                 </pre>
               </div>
@@ -1687,13 +2387,13 @@ export function DevPortalView({ tenantId, companyName }: DevPortalViewProps) {
       {/* ================================================================= */}
       {tab === 'implementation' && (
         <div className="space-y-6">
-          <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-5">
+          <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 sm:p-6 space-y-5">
             <div className="flex items-start justify-between gap-3">
               <div>
-                <h2 className="text-base font-bold text-slate-900">
+                <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
                   Padrão Oficial para Novas Implementações no Sistema
                 </h2>
-                <p className="text-xs text-slate-600 mt-0.5">
+                <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
                   Siga este roteiro em 5 passos para criar novos módulos, integrações, canais ou
                   telas mantendo isolamento multi-tenant, testes automatizados e tipagem estrita.
                 </p>
@@ -1705,15 +2405,19 @@ export function DevPortalView({ tenantId, companyName }: DevPortalViewProps) {
               {DEV_IMPLEMENTATION_STEPS.map((step) => (
                 <div
                   key={step.number}
-                  className="pt-4 border-t border-slate-100 first:pt-0 first:border-t-0 space-y-2.5"
+                  className="pt-4 border-t border-slate-100 dark:border-slate-800 first:pt-0 first:border-t-0 space-y-2.5"
                 >
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
-                    <h3 className="text-sm font-bold text-slate-900">
+                    <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
                       {step.number}. {step.title}
                     </h3>
-                    <span className="text-xs font-mono text-slate-500">{step.targetPath}</span>
+                    <span className="text-xs font-mono text-slate-500 dark:text-slate-400">
+                      {step.targetPath}
+                    </span>
                   </div>
-                  <p className="text-xs text-slate-600 leading-relaxed">{step.summary}</p>
+                  <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                    {step.summary}
+                  </p>
                   <div className="relative">
                     <button
                       type="button"
@@ -1727,7 +2431,7 @@ export function DevPortalView({ tenantId, companyName }: DevPortalViewProps) {
                       )}
                       <span>{copiedKey === `impl_${step.number}` ? 'Copiado' : 'Copiar'}</span>
                     </button>
-                    <pre className="p-4 pr-24 rounded-lg bg-slate-950 text-slate-100 text-xs font-mono overflow-x-auto leading-relaxed">
+                    <pre className="p-4 pr-24 rounded-lg bg-slate-950 text-slate-100 text-xs font-mono overflow-x-auto leading-relaxed border border-slate-800">
                       <code>{step.codeExample}</code>
                     </pre>
                   </div>
@@ -1737,38 +2441,59 @@ export function DevPortalView({ tenantId, companyName }: DevPortalViewProps) {
           </section>
 
           {/* Environment Variables Reference Table */}
-          <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
-            <div>
-              <h2 className="text-base font-bold text-slate-900">
-                Referência de Variáveis de Ambiente (.env)
-              </h2>
-              <p className="text-xs text-slate-600 mt-0.5">
-                Segredos privados permanecem sempre no servidor (process.env) e nunca devem usar
-                prefixo VITE_.
-              </p>
+          <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 sm:p-6 space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
+                  Referência de Variáveis de Ambiente (.env)
+                </h2>
+                <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
+                  Segredos privados permanecem sempre no servidor (process.env) e nunca devem usar
+                  prefixo VITE_.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  downloadCsvFile(
+                    'zapsaaspro-env-vars.csv',
+                    exportDevEnvVarsToCsv(DEV_ENV_VARS_REFERENCE),
+                  );
+                  setNotice({
+                    tone: 'ok',
+                    text: `Exportadas ${DEV_ENV_VARS_REFERENCE.length} variáveis de referência em CSV.`,
+                  });
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <Download className="w-3.5 h-3.5" />
+                Exportar CSV
+              </button>
             </div>
 
-            <div className="overflow-x-auto border border-slate-200 rounded-lg">
+            <div className="overflow-x-auto border border-slate-200 dark:border-slate-800 rounded-lg">
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
-                  <tr className="bg-slate-50 border-b border-slate-200 text-slate-600">
+                  <tr className="bg-slate-50 dark:bg-slate-950/60 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400">
                     <th className="py-2.5 px-3 font-semibold">Variável</th>
                     <th className="py-2.5 px-3 font-semibold">Escopo</th>
                     <th className="py-2.5 px-3 font-semibold">Finalidade</th>
                     <th className="py-2.5 px-3 font-semibold">Exemplo</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                   {DEV_ENV_VARS_REFERENCE.map((env) => (
-                    <tr key={env.key} className="hover:bg-slate-50/70">
-                      <td className="py-2.5 px-3 font-mono font-semibold text-slate-900 whitespace-nowrap">
+                    <tr key={env.key} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                      <td className="py-2.5 px-3 font-mono font-semibold text-slate-900 dark:text-slate-100 whitespace-nowrap">
                         {env.key}
                       </td>
-                      <td className="py-2.5 px-3 text-slate-600 whitespace-nowrap">
+                      <td className="py-2.5 px-3 text-slate-600 dark:text-slate-400 whitespace-nowrap">
                         {env.scope === 'server' ? 'Servidor (privado)' : 'Cliente (público)'}
                       </td>
-                      <td className="py-2.5 px-3 text-slate-700">{env.description}</td>
-                      <td className="py-2.5 px-3 font-mono text-slate-500 whitespace-nowrap">
+                      <td className="py-2.5 px-3 text-slate-700 dark:text-slate-300">
+                        {env.description}
+                      </td>
+                      <td className="py-2.5 px-3 font-mono text-slate-500 dark:text-slate-400 whitespace-nowrap">
                         {env.example}
                       </td>
                     </tr>

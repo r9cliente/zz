@@ -7,8 +7,11 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronRight,
+  Eye,
+  Landmark,
   Lock,
   Scale,
+  Scissors,
   ShieldCheck,
   Smile,
   Sparkles,
@@ -68,14 +71,22 @@ interface VerticalCopy {
     | '/medicos'
     | '/contadores'
     | '/imobiliarias'
-    | '/estetica';
+    | '/estetica'
+    | '/consorcio'
+    | '/nail-design'
+    | '/barbeiro'
+    | '/lash';
   heroSectionId:
     | 'advogados-hero'
     | 'dentistas-hero'
     | 'medicos-hero'
     | 'contadores-hero'
     | 'imobiliarias-hero'
-    | 'estetica-hero';
+    | 'estetica-hero'
+    | 'consorcio-hero'
+    | 'nail-design-hero'
+    | 'barbeiro-hero'
+    | 'lash-hero';
   nicheId: NicheId;
   badgeLabel: string;
   heroTitleStart: string;
@@ -106,6 +117,10 @@ const PROFESSION_HERO_ICONS: Record<NicheSalesProfession, typeof Scale> = {
   contadores: Calculator,
   imobiliarias: Building2,
   estetica: Sparkles,
+  consorcio: Landmark,
+  nail_design: Sparkles,
+  barbeiro: Scissors,
+  lash: Eye,
 };
 
 const VERTICAL_COPY: Record<NicheSalesProfession, VerticalCopy> = {
@@ -408,6 +423,206 @@ const VERTICAL_COPY: Record<NicheSalesProfession, VerticalCopy> = {
       },
     ],
     footerTagline: 'Automação elegante de WhatsApp com IA para Clínicas de Estética',
+  },
+  consorcio: {
+    pagePath: '/consorcio',
+    heroSectionId: 'consorcio-hero',
+    nicheId: 'consorcio',
+    badgeLabel: 'ZapSaaSPro Consórcio · Conformidade BACEN & Lei 11.795/08',
+    heroTitleStart: 'Mais cotas fechadas no',
+    heroHighlight: 'WhatsApp',
+    heroTitleEnd: 'enquanto você conduz assembleias',
+    heroSubtitle:
+      'Qualifique leads de imóvel, automóvel e pesados em segundos, explique lance livre, embutido e uso do FGTS com transparência e agende reuniões com compradores prontos no CRM.',
+    heroPrimaryCta: 'Ativar consultor de IA grátis',
+    heroPrimaryTrackId: 'cta-consorcio-criar-conta',
+    heroSecondaryNote:
+      '14 dias grátis · Comunicação aderente à Lei 11.795/08 · 3 agentes prontos',
+    signupEyebrow: 'Exclusivo para Corretoras e Consultores de Consórcio',
+    signupTitle: 'Ative seu vendedor de consórcio com IA no WhatsApp em 2 minutos',
+    signupSubtitle:
+      'Seu ambiente já nasce com roteiro de qualificação para imóvel, auto e pesados, explicação transparente de lances e follow-up pós-assembleia.',
+    companyFieldLabel: 'Nome da corretora ou assessoria',
+    companyPlaceholder: 'Ex: Horizonte Consórcios & Patrimônio',
+    ownerPlaceholder: 'Ex: Marcelo Vasconcelos',
+    emailPlaceholder: 'contato@suacorretoradeconsorcio.com.br',
+    submitLabel: 'Criar ambiente de consórcio agora',
+    pricingTitle: 'Planos para Operações e Corretoras de Consórcio',
+    pricingSubtitle:
+      'Comece grátis por 14 dias e escale conforme seu volume de anúncios, grupos e equipe comercial.',
+    faqs: [
+      {
+        question: 'A IA promete data de contemplação ou retorno garantido?',
+        answer:
+          'Não. Seguindo a Lei do Consórcio (11.795/2008) e as diretrizes do Banco Central e ABAC, a IA deixa claro que a contemplação ocorre por sorteio ou lance em assembleia, sem promessas indevidas.',
+      },
+      {
+        question: 'Ela consegue qualificar imóvel, carro e pesados separados?',
+        answer:
+          'Sim. A IA identifica a categoria, valor da carta, parcela confortável, disponibilidade de lance próprio/embutido ou FGTS e organiza tudo automaticamente no funil CRM.',
+      },
+      {
+        question: 'Como funciona o follow-up para quem não fechou na hora?',
+        answer:
+          'Você pode reativar automaticamente leads parados na abertura de novos grupos ou logo após cada assembleia, aumentando a conversão da carteira antiga.',
+      },
+      {
+        question: 'Meu time comercial pode assumir a negociação a qualquer momento?',
+        answer:
+          'Sim. Com 1 clique o consultor assume a conversa no Modo Manual com o resumo completo da simulação e do perfil financeiro do lead.',
+      },
+    ],
+    footerTagline: 'Automação de WhatsApp com IA e CRM para Vendas de Consórcio',
+  },
+  nail_design: {
+    pagePath: '/nail-design',
+    heroSectionId: 'nail-design-hero',
+    nicheId: 'estetica',
+    badgeLabel: 'ZapSaaSPro Nail Design · Agenda Cheia & Biossegurança',
+    heroTitleStart: 'Sua agenda de unhas lotada no',
+    heroHighlight: 'WhatsApp',
+    heroTitleEnd: 'sem largar a mesa',
+    heroSubtitle:
+      'Responda orçamentos de fibra, gel e blindagem em segundos, pergunte se há remoção, reserve horários com sinal via PIX e dispare lembretes de manutenção de 21 dias.',
+    heroPrimaryCta: 'Ativar agenda com IA grátis',
+    heroPrimaryTrackId: 'cta-nail-design-criar-conta',
+    heroSecondaryNote:
+      '14 dias grátis · Lembrete de manutenção 21d · Menos faltas e atrasos',
+    signupEyebrow: 'Exclusivo para Nail Designers & Studios de Alongamento',
+    signupTitle: 'Ative a secretária de WhatsApp IA do seu studio em 2 minutos',
+    signupSubtitle:
+      'Seu espaço já vem configurado com tabela de fibra, gel e blindagem, política de sinal via PIX, lista de espera e retorno automático de manutenção.',
+    companyFieldLabel: 'Nome do studio ou espaço',
+    companyPlaceholder: 'Ex: Studio Bellas Unhas & Fibra',
+    ownerPlaceholder: 'Ex: Amanda Ribeiro',
+    emailPlaceholder: 'contato@seustudionail.com.br',
+    submitLabel: 'Criar ambiente de nail design agora',
+    pricingTitle: 'Planos para Nail Designers & Studios',
+    pricingSubtitle:
+      'Comece grátis por 14 dias e mantenha sua agenda ocupada sem perder tempo no celular à noite.',
+    faqs: [
+      {
+        question: 'A IA pergunta se a cliente precisa remover outro alongamento?',
+        answer:
+          'Sim. Antes de fechar o horário, ela pergunta sobre alongamento antigo, unhas quebradas e formato desejado para evitar estouros na sua agenda.',
+      },
+      {
+        question: 'Posso cobrar sinal via PIX para segurar horários de sexta e sábado?',
+        answer:
+          'Com certeza. Você define o valor do sinal e a política de tolerância, e a IA envia as instruções automaticamente ao confirmar o horário.',
+      },
+      {
+        question: 'Ela lembra a cliente de voltar para a manutenção?',
+        answer:
+          'Sim. Ao completar 20 ou 21 dias da última sessão, a IA envia uma mensagem amigável oferecendo horários disponíveis na semana.',
+      },
+      {
+        question: 'Preciso parar de atender para responder dúvidas de nail art?',
+        answer:
+          'Não. A IA responde dúvidas frequentes e agenda o básico sozinha; se houver pedido personalizado, você assume no Modo Manual com 1 clique.',
+      },
+    ],
+    footerTagline: 'Agenda automática no WhatsApp com IA para Nail Designers',
+  },
+  barbeiro: {
+    pagePath: '/barbeiro',
+    heroSectionId: 'barbeiro-hero',
+    nicheId: 'estetica',
+    badgeLabel: 'ZapSaaSPro Barbearia · Agenda Rápida & Clube VIP',
+    heroTitleStart: 'Cadeiras sempre cheias pelo',
+    heroHighlight: 'WhatsApp',
+    heroTitleEnd: 'enquanto você atende',
+    heroSubtitle:
+      'Agende corte, barba e sobrancelha em segundos com o barbeiro preferido, ofereça combos automaticamente, venda assinaturas mensais e traga clientes de volta a cada 15 dias.',
+    heroPrimaryCta: 'Ativar IA da barbearia grátis',
+    heroPrimaryTrackId: 'cta-barbeiro-criar-conta',
+    heroSecondaryNote:
+      '14 dias grátis · Oferta de combos e Clube VIP · Confirmação anti-falta',
+    signupEyebrow: 'Exclusivo para Barbeiros & Barbearias Modernas',
+    signupTitle: 'Ative o agendamento por WhatsApp IA da sua barbearia em 2 minutos',
+    signupSubtitle:
+      'Seu ambiente já nasce pronto para agenda por barbeiro, combos corte + barba, Clube VIP mensal e confirmação automática de horários.',
+    companyFieldLabel: 'Nome da barbearia',
+    companyPlaceholder: 'Ex: Barbearia Navalha Nobre',
+    ownerPlaceholder: 'Ex: Bruno Carvalho',
+    emailPlaceholder: 'contato@suabarbearia.com.br',
+    submitLabel: 'Criar ambiente de barbearia agora',
+    pricingTitle: 'Planos para Barbeiros & Equipes de Barbearia',
+    pricingSubtitle:
+      'Comece grátis por 14 dias e escale conforme o número de cadeiras e assinantes do seu Clube VIP.',
+    faqs: [
+      {
+        question: 'O cliente consegue escolher o barbeiro de preferência?',
+        answer:
+          'Sim. A IA identifica o serviço desejado (corte, barba, degradê ou combo) e orienta o agendamento com o profissional escolhido.',
+      },
+      {
+        question: 'A IA ajuda a vender combo corte + barba e plano mensal?',
+        answer:
+          'Sim. Durante o agendamento ela sugere upgrades naturais e apresenta as vantagens do seu Clube VIP para aumentar seu faturamento recorrente.',
+      },
+      {
+        question: 'Como ela diminui os furos de sábado?',
+        answer:
+          'Lembretes automáticos confirmam a presença com antecedência; se alguém desmarcar, o horário é rapidamente oferecido para a fila de espera.',
+      },
+      {
+        question: 'Ela chama de volta quem não corta há mais de 15 dias?',
+        answer:
+          'Sim. Você define o ciclo ideal (15, 21 ou 30 dias) e a IA envia convites amigáveis preenchendo inclusive terça e quarta-feira.',
+      },
+    ],
+    footerTagline: 'Agenda rápida e Clube VIP no WhatsApp com IA para Barbearias',
+  },
+  lash: {
+    pagePath: '/lash',
+    heroSectionId: 'lash-hero',
+    nicheId: 'estetica',
+    badgeLabel: 'ZapSaaSPro Lash Design · Pré-Anamnese & Retoque',
+    heroTitleStart: 'Agenda e retoques no',
+    heroHighlight: 'WhatsApp',
+    heroTitleEnd: 'enquanto você isola os fios',
+    heroSubtitle:
+      'Explique técnicas como Fio a Fio, Volume Brasileiro e Egípcio, faça pré-anamnese de alergia e lentes antes da maca, envie pós-cuidados e garanta o retoque de 15 a 21 dias.',
+    heroPrimaryCta: 'Ativar assistente lash grátis',
+    heroPrimaryTrackId: 'cta-lash-criar-conta',
+    heroSecondaryNote:
+      '14 dias grátis · Pré-anamnese ocular automática · Retoque 15–21 dias',
+    signupEyebrow: 'Exclusivo para Lash Designers & Studios de Extensão',
+    signupTitle: 'Ative a assistente de WhatsApp IA do seu studio lash em 2 minutos',
+    signupSubtitle:
+      'Seu ambiente já vem configurado com consultoria de estilos, pré-anamnese de sensibilidade ocular, política de sinal e lembretes de retoque.',
+    companyFieldLabel: 'Nome do studio ou espaço lash',
+    companyPlaceholder: 'Ex: Atelier Olhar Sublime Lash',
+    ownerPlaceholder: 'Ex: Carolina Mendes',
+    emailPlaceholder: 'contato@seustudiolash.com.br',
+    submitLabel: 'Criar ambiente de lash design agora',
+    pricingTitle: 'Planos para Lash Designers & Studios',
+    pricingSubtitle:
+      'Comece grátis por 14 dias e mantenha alta retenção de clientes sem passar a noite respondendo mensagens.',
+    faqs: [
+      {
+        question: 'A IA faz pré-anamnese antes da cliente deitar na maca?',
+        answer:
+          'Sim. Ela pergunta sobre histórico de alergia a cola, uso de lentes de contato e envia o lembrete para comparecer com os cílios limpos e sem maquiagem.',
+      },
+      {
+        question: 'Ela explica a diferença entre Fio a Fio, Brasileiro e Egípcio?',
+        answer:
+          'Sim. Você informa sua tabela e estilos trabalhados e a IA ajuda cada nova cliente a escolher entre um efeito natural ou mais marcante.',
+      },
+      {
+        question: 'Como funcionam os lembretes de retoque de 15 a 21 dias?',
+        answer:
+          'Após o atendimento, a IA acompanha o prazo ideal e convida a cliente a agendar a manutenção antes que o trabalho vire uma nova aplicação.',
+      },
+      {
+        question: 'Ela também envia orientações de cuidados pós-procedimento?',
+        answer:
+          'Sim. Envia automaticamente recomendações de higienização, evitar vapor nas primeiras 24h e produtos livres de óleo para aumentar a durabilidade.',
+      },
+    ],
+    footerTagline: 'Pré-anamnese, agenda e retoque no WhatsApp com IA para Lash Designers',
   },
 };
 

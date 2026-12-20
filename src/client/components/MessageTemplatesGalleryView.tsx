@@ -38,7 +38,12 @@ import {
   type TemplateTone,
   type WhatsAppMessageTemplate,
 } from '../../shared/messageTemplates';
-import { exportTemplatesToCsv } from '../../shared/studioHardening';
+import {
+  computeTemplateOpsMetrics,
+  exportTemplatesToCsv,
+} from '../../shared/studioHardening';
+import { downloadCsvFile } from '../../shared/integrationsHardening';
+import { safeCopyToClipboard } from '../utils/clipboard';
 
 interface MessageTemplatesGalleryViewProps {
   activeNiche: Pick<NichePreset, 'id' | 'name' | 'sector' | 'tagline'>;
@@ -65,7 +70,7 @@ function renderWhatsAppFormattedText(text: string): ReactNode[] {
         {parts.map((part, partIdx) => {
           if (part.startsWith('*') && part.endsWith('*') && part.length > 2) {
             return (
-              <strong key={partIdx} className="font-semibold text-slate-950">
+              <strong key={partIdx} className="font-semibold text-slate-950 dark:text-white">
                 {part.slice(1, -1)}
               </strong>
             );
@@ -153,6 +158,13 @@ export function MessageTemplatesGalleryView({
     [tenantCustomTemplates],
   );
 
+  const metrics = useMemo(
+    () => computeTemplateOpsMetrics(tenantTemplates),
+    [tenantTemplates],
+  );
+  const hasFilters =
+    Boolean(search.trim()) || sourceFilter !== 'todos' || categoryFilter !== 'todas';
+
   const availableCategories = useMemo(() => {
     const present = new Set(tenantTemplates.map((t) => t.category));
     return nicheCategories.filter((cat) => present.has(cat));
@@ -239,11 +251,11 @@ export function MessageTemplatesGalleryView({
   const quickSuggestions = NICHE_AI_PROMPT_SUGGESTIONS[activeNiche.id] ?? [];
 
   const handleCopyText = async (text: string, id: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
+    const ok = await safeCopyToClipboard(text);
+    if (ok) {
       setCopiedId(id);
       setTimeout(() => setCopiedId((prev) => (prev === id ? null : prev)), 2000);
-    } catch {
+    } else {
       setFeedback({
         type: 'error',
         text: 'Não foi possível copiar automaticamente. Selecione o texto da prévia.',
@@ -429,15 +441,14 @@ export function MessageTemplatesGalleryView({
 
   const handleExportCsv = () => {
     const csv = exportTemplatesToCsv(filteredTemplates);
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `modelos-whatsapp-${activeNiche.id}-${new Date().toISOString().slice(0, 10)}.csv`;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    URL.revokeObjectURL(url);
+    downloadCsvFile(
+      `modelos-whatsapp-${activeNiche.id}-${new Date().toISOString().slice(0, 10)}.csv`,
+      csv,
+    );
+    setFeedback({
+      type: 'success',
+      text: `${filteredTemplates.length} modelo${filteredTemplates.length === 1 ? '' : 's'} exportado${filteredTemplates.length === 1 ? '' : 's'} em CSV seguro (protegido contra fórmulas).`,
+    });
   };
 
   return (
@@ -445,11 +456,11 @@ export function MessageTemplatesGalleryView({
       {/* Clean Contextual Header */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <div className="flex items-center gap-2 text-xs font-semibold text-emerald-700">
-            <Layers className="h-3.5 w-3.5 text-emerald-600" />
+          <div className="flex items-center gap-2 text-xs font-semibold text-emerald-700 dark:text-emerald-400">
+            <Layers className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
             <span>{activeNiche.name}</span>
-            <span className="text-slate-300">·</span>
-            <span className="font-medium text-slate-500">{companyName}</span>
+            <span className="text-slate-300 dark:text-slate-600">·</span>
+            <span className="font-medium text-slate-500 dark:text-slate-400">{companyName}</span>
           </div>
           <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
             Galeria de Modelos WhatsApp
@@ -467,12 +478,54 @@ export function MessageTemplatesGalleryView({
         <button
           type="button"
           onClick={draftMode === 'manual' ? () => setDraftMode('closed') : handleOpenManualCreator}
-          className="inline-flex items-center justify-center gap-2 self-start rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 shadow-xs transition hover:border-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800 sm:self-auto cursor-pointer"
+          className="inline-flex items-center justify-center gap-2 self-start rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 shadow-xs transition hover:border-slate-400 dark:hover:border-slate-600 hover:bg-slate-50 dark:hover:bg-slate-800 sm:self-auto cursor-pointer"
         >
           <PenLine className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400" />
           {draftMode === 'manual' ? 'Fechar editor manual' : 'Escrever manualmente'}
         </button>
       </div>
+
+      {/* Summary KPI Strip */}
+      <section
+        aria-label="Resumo dos modelos WhatsApp"
+        className="grid grid-cols-2 lg:grid-cols-4 gap-3"
+      >
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-4 py-3">
+          <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+            Total do setor
+          </p>
+          <p className="mt-1 text-lg font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100">
+            {metrics.total}
+            <span className="text-xs font-normal text-slate-500 dark:text-slate-400">
+              {' '}({metrics.categoriesCovered} cat.)
+            </span>
+          </p>
+        </div>
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-4 py-3">
+          <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+            Modelos prontos
+          </p>
+          <p className="mt-1 text-lg font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100">
+            {metrics.builtInCount}
+          </p>
+        </div>
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-4 py-3">
+          <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+            Meus personalizados
+          </p>
+          <p className="mt-1 text-lg font-bold font-mono tabular-nums text-sky-700 dark:text-sky-400">
+            {metrics.customCount}
+          </p>
+        </div>
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-4 py-3">
+          <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+            Gerados com IA
+          </p>
+          <p className="mt-1 text-lg font-bold font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
+            {metrics.aiCount}
+          </p>
+        </div>
+      </section>
 
       {/* Prominent, Effortless AI Template Creator */}
       <section className="rounded-2xl border border-emerald-200 dark:border-emerald-900/70 bg-gradient-to-br from-white via-white to-emerald-50/60 dark:from-slate-900 dark:via-slate-900 dark:to-emerald-950/30 p-5 shadow-xs">
@@ -507,13 +560,13 @@ export function MessageTemplatesGalleryView({
                   ? `Ex: ${quickSuggestions[0]}`
                   : 'Descreva em 1 frase a mensagem que você quer enviar no WhatsApp...'
               }
-              className="min-h-[78px] flex-1 resize-none rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm leading-snug text-slate-900 placeholder:text-slate-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 focus:outline-none lg:min-h-[58px]"
+              className="min-h-[78px] flex-1 resize-none rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2.5 text-sm leading-snug text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 focus:outline-none lg:min-h-[58px]"
             />
             <button
               type="button"
               disabled={aiGenerating || aiBrief.trim().length < 5}
               onClick={() => void handleGenerateWithAi()}
-              className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-emerald-600 px-5 py-3 text-sm font-semibold text-white shadow-xs transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:bg-emerald-600/45 lg:min-w-[205px]"
+              className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-emerald-600 px-5 py-3 text-sm font-semibold text-white shadow-xs transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:bg-emerald-600/45 lg:min-w-[205px] cursor-pointer"
             >
               {aiGenerating ? (
                 <>
@@ -530,19 +583,19 @@ export function MessageTemplatesGalleryView({
           </div>
 
           {/* Controls + 1-click Niche Suggestions */}
-          <div className="flex flex-col gap-3 border-t border-slate-200/80 pt-3 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex flex-col gap-3 border-t border-slate-200/80 dark:border-slate-800 pt-3 lg:flex-row lg:items-center lg:justify-between">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-[11px] font-semibold text-slate-500">Tom:</span>
-              <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100/80 p-0.5">
+              <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">Tom:</span>
+              <div className="inline-flex rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-100/80 dark:bg-slate-800 p-0.5">
                 {TONE_OPTIONS.map((tone) => (
                   <button
                     key={tone.id}
                     type="button"
                     onClick={() => setAiTone(tone.id)}
-                    className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition ${
+                    className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition cursor-pointer ${
                       aiTone === tone.id
-                        ? 'bg-white text-emerald-700 shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900'
+                        ? 'bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-400 shadow-xs'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                     }`}
                   >
                     {tone.label}
@@ -556,7 +609,7 @@ export function MessageTemplatesGalleryView({
                   setAiPreferredCategory(e.target.value as TemplateCategory | 'auto')
                 }
                 aria-label="Categoria preferida para o modelo"
-                className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-medium text-slate-700 focus:border-emerald-500 focus:outline-none"
+                className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-[11px] font-medium text-slate-700 dark:text-slate-200 focus:border-emerald-500 focus:outline-none"
               >
                 <option value="auto">Categoria: IA escolhe</option>
                 {nicheCategories.map((cat) => (
@@ -569,14 +622,14 @@ export function MessageTemplatesGalleryView({
 
             {quickSuggestions.length > 0 && (
               <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-[11px] font-medium text-slate-500">Ideias rápidas:</span>
+                <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Ideias rápidas:</span>
                 {quickSuggestions.map((suggestion, idx) => (
                   <button
                     key={idx}
                     type="button"
                     disabled={aiGenerating}
                     onClick={() => setAiBrief(suggestion)}
-                    className="max-w-[260px] truncate rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 transition hover:border-emerald-400 hover:bg-emerald-50/70 hover:text-emerald-800 disabled:opacity-50"
+                    className="max-w-[260px] truncate rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/80 px-2.5 py-1 text-[11px] font-medium text-slate-700 dark:text-slate-200 transition hover:border-emerald-400 dark:hover:border-emerald-600 hover:bg-emerald-50/70 dark:hover:bg-emerald-950/50 hover:text-emerald-800 dark:hover:text-emerald-300 disabled:opacity-50 cursor-pointer"
                     title={suggestion}
                   >
                     {suggestion}
@@ -587,24 +640,37 @@ export function MessageTemplatesGalleryView({
           </div>
 
           {creatorError && (
-            <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-700">
-              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
-              <span>{creatorError}</span>
+            <div
+              role="alert"
+              className="flex items-start justify-between gap-2 rounded-xl border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/50 px-3.5 py-2.5 text-xs text-rose-700 dark:text-rose-200"
+            >
+              <div className="flex items-start gap-2">
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400" />
+                <span>{creatorError}</span>
+              </div>
+              <button
+                type="button"
+                aria-label="Fechar erro"
+                onClick={() => setCreatorError(null)}
+                className="rounded p-0.5 text-rose-500 hover:text-rose-800 dark:hover:text-rose-200 cursor-pointer"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
             </div>
           )}
 
           {/* Review & Save Draft Drawer (AI Generated or Manual) */}
           {draftMode !== 'closed' && (
-            <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50/90 p-4">
+            <div className="mt-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/90 dark:bg-slate-900/90 p-4">
               <div className="mb-3 flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <span className="text-xs font-bold text-slate-900">
+                  <span className="text-xs font-bold text-slate-900 dark:text-slate-100">
                     {draftMode === 'ai_review'
                       ? 'Rascunho gerado pela IA — revise e salve'
                       : 'Criar modelo manual'}
                   </span>
                   {draftMode === 'ai_review' && (
-                    <span className="rounded bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-800">
+                    <span className="rounded bg-emerald-100 dark:bg-emerald-950 px-2 py-0.5 text-[10px] font-semibold text-emerald-800 dark:text-emerald-300">
                       {TEMPLATE_TONE_LABELS[aiTone]}
                     </span>
                   )}
@@ -612,7 +678,7 @@ export function MessageTemplatesGalleryView({
                 <button
                   type="button"
                   onClick={() => setDraftMode('closed')}
-                  className="rounded-lg p-1 text-slate-400 hover:bg-slate-200 hover:text-slate-700"
+                  className="rounded-lg p-1 text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-800 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
                   aria-label="Fechar rascunho"
                 >
                   <X className="h-4 w-4" />
@@ -623,7 +689,7 @@ export function MessageTemplatesGalleryView({
                 <div className="space-y-3 lg:col-span-7">
                   <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                     <div>
-                      <label className="mb-1 block text-[11px] font-semibold text-slate-600">
+                      <label className="mb-1 block text-[11px] font-semibold text-slate-600 dark:text-slate-400">
                         Título do modelo
                       </label>
                       <input
@@ -631,17 +697,17 @@ export function MessageTemplatesGalleryView({
                         value={draftTitle}
                         onChange={(e) => setDraftTitle(e.target.value)}
                         placeholder="Ex: Aprovação na Concessionária"
-                        className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-emerald-500 focus:outline-none"
+                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:border-emerald-500 focus:outline-none"
                       />
                     </div>
                     <div>
-                      <label className="mb-1 block text-[11px] font-semibold text-slate-600">
+                      <label className="mb-1 block text-[11px] font-semibold text-slate-600 dark:text-slate-400">
                         Categoria
                       </label>
                       <select
                         value={draftCategory}
                         onChange={(e) => setDraftCategory(e.target.value as TemplateCategory)}
-                        className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-emerald-500 focus:outline-none"
+                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-emerald-500 focus:outline-none"
                       >
                         {nicheCategories.map((cat) => (
                           <option key={cat} value={cat}>
@@ -653,7 +719,7 @@ export function MessageTemplatesGalleryView({
                   </div>
 
                   <div>
-                    <label className="mb-1 block text-[11px] font-semibold text-slate-600">
+                    <label className="mb-1 block text-[11px] font-semibold text-slate-600 dark:text-slate-400">
                       Quando usar (dica rápida)
                     </label>
                     <input
@@ -661,16 +727,16 @@ export function MessageTemplatesGalleryView({
                       value={draftTiming}
                       onChange={(e) => setDraftTiming(e.target.value)}
                       placeholder="Ex: Assim que o parecer de acesso for liberado"
-                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-emerald-500 focus:outline-none"
+                      className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:border-emerald-500 focus:outline-none"
                     />
                   </div>
 
                   <div>
                     <div className="mb-1 flex items-center justify-between">
-                      <label className="text-[11px] font-semibold text-slate-600">
+                      <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-400">
                         Texto da mensagem (use {'{{variavel}}'} para campos dinâmicos)
                       </label>
-                      <span className="text-[10px] font-medium text-slate-500">
+                      <span className="text-[10px] font-medium text-slate-500 dark:text-slate-400">
                         {detectedDraftVars.length} campo(s) detectado(s)
                       </span>
                     </div>
@@ -678,7 +744,7 @@ export function MessageTemplatesGalleryView({
                       rows={6}
                       value={draftBody}
                       onChange={(e) => setDraftBody(e.target.value)}
-                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-xs leading-relaxed text-slate-900 focus:border-emerald-500 focus:outline-none"
+                      className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2.5 text-xs leading-relaxed text-slate-900 dark:text-slate-100 focus:border-emerald-500 focus:outline-none"
                     />
                   </div>
                 </div>
@@ -709,13 +775,13 @@ export function MessageTemplatesGalleryView({
                     )}
                   </div>
 
-                  <div className="mt-4 flex flex-wrap items-center justify-end gap-2 border-t border-slate-300/60 pt-3">
+                  <div className="mt-4 flex flex-wrap items-center justify-end gap-2 border-t border-slate-300/60 dark:border-slate-800 pt-3">
                     {draftMode === 'ai_review' && aiBrief.trim().length >= 5 && (
                       <button
                         type="button"
                         disabled={aiGenerating}
                         onClick={() => void handleGenerateWithAi()}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-50"
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 transition hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-50 cursor-pointer"
                       >
                         <RefreshCw className={`h-3.5 w-3.5 ${aiGenerating ? 'animate-spin' : ''}`} />
                         Gerar outra
@@ -725,7 +791,7 @@ export function MessageTemplatesGalleryView({
                       type="button"
                       disabled={savingDraft}
                       onClick={() => void handleSaveDraftTemplate()}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-emerald-700 disabled:opacity-50"
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
                     >
                       {savingDraft ? (
                         <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -745,10 +811,11 @@ export function MessageTemplatesGalleryView({
       {/* Global Feedback Banner */}
       {feedback && (
         <div
+          role={feedback.type === 'error' ? 'alert' : 'status'}
           className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 text-xs font-medium ${
             feedback.type === 'success'
-              ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-              : 'border-rose-200 bg-rose-50 text-rose-800'
+              ? 'border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-200'
+              : 'border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 text-rose-800 dark:text-rose-200'
           }`}
         >
           <span>{feedback.text}</span>
@@ -757,7 +824,7 @@ export function MessageTemplatesGalleryView({
               <button
                 type="button"
                 onClick={() => onOpenLeadConversation(feedback.leadId!)}
-                className="rounded-lg border border-emerald-300 bg-white px-2.5 py-1 font-semibold text-emerald-700 hover:bg-emerald-50"
+                className="rounded-lg border border-emerald-300 dark:border-emerald-700 bg-white dark:bg-slate-900 px-2.5 py-1 font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/60 cursor-pointer"
               >
                 Abrir conversa
               </button>
@@ -765,7 +832,7 @@ export function MessageTemplatesGalleryView({
             <button
               type="button"
               onClick={() => setFeedback(null)}
-              className="rounded p-0.5 text-slate-400 hover:text-slate-700"
+              className="rounded p-0.5 text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-100 cursor-pointer"
               aria-label="Dispensar aviso"
             >
               <X className="h-3.5 w-3.5" />
@@ -879,10 +946,10 @@ export function MessageTemplatesGalleryView({
           <button
             type="button"
             onClick={() => setCategoryFilter('todas')}
-            className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+            className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
               categoryFilter === 'todas'
-                ? 'bg-slate-900 text-white'
-                : 'border border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:text-slate-900'
+                ? 'bg-slate-900 dark:bg-emerald-600 text-white'
+                : 'border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:border-slate-300 dark:hover:border-slate-600 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
             Todas
@@ -895,10 +962,10 @@ export function MessageTemplatesGalleryView({
                 key={cat}
                 type="button"
                 onClick={() => setCategoryFilter(cat)}
-                className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
                   categoryFilter === cat
-                    ? 'bg-slate-900 text-white'
-                    : 'border border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:text-slate-900'
+                    ? 'bg-slate-900 dark:bg-emerald-600 text-white'
+                    : 'border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:border-slate-300 dark:hover:border-slate-600 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
                 {TEMPLATE_CATEGORY_LABELS[cat]}{' '}
@@ -914,27 +981,42 @@ export function MessageTemplatesGalleryView({
         {/* Left: Scannable Tenant-Only Gallery */}
         <div className="xl:col-span-7">
           {filteredTemplates.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center">
-              <FileText className="mx-auto h-9 w-9 text-slate-400" />
-              <p className="mt-3 text-sm font-semibold text-slate-900">
+            <div className="rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 p-10 text-center">
+              <FileText className="mx-auto h-9 w-9 text-slate-400 dark:text-slate-500" />
+              <p className="mt-3 text-sm font-semibold text-slate-900 dark:text-slate-100">
                 {sourceFilter === 'custom'
                   ? 'Você ainda não criou modelos personalizados'
                   : 'Nenhum modelo encontrado para esse filtro'}
               </p>
-              <p className="mt-1 text-xs text-slate-500">
+              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
                 {sourceFilter === 'custom'
                   ? 'Digite uma frase no criador com IA acima e salve seu primeiro modelo exclusivo.'
                   : 'Limpe a busca ou crie um modelo sob medida com a IA acima.'}
               </p>
-              {sourceFilter === 'custom' && (
-                <button
-                  type="button"
-                  onClick={() => setSourceFilter('todos')}
-                  className="mt-4 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                >
-                  Ver modelos prontos de {activeNiche.name}
-                </button>
-              )}
+              <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+                {hasFilters && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearch('');
+                      setSourceFilter('todos');
+                      setCategoryFilter('todas');
+                    }}
+                    className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 cursor-pointer"
+                  >
+                    Limpar filtros
+                  </button>
+                )}
+                {sourceFilter === 'custom' && (
+                  <button
+                    type="button"
+                    onClick={() => setSourceFilter('todos')}
+                    className="rounded-lg border border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/50 px-3 py-1.5 text-xs font-semibold text-emerald-800 dark:text-emerald-200 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 cursor-pointer"
+                  >
+                    Ver modelos prontos de {activeNiche.name}
+                  </button>
+                )}
+              </div>
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
@@ -989,16 +1071,22 @@ export function MessageTemplatesGalleryView({
 
                           {tpl.isCustom &&
                             (confirmDeleteId === tpl.id ? (
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  void handleDeleteCustomTemplate(tpl.id);
-                                }}
-                                className="rounded-md bg-rose-700 px-1.5 py-0.5 text-[10px] font-semibold text-white hover:bg-rose-800 cursor-pointer"
-                              >
-                                Confirmar
-                              </button>
+                              <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteId(null)}
+                                  className="rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-1.5 py-0.5 text-[10px] font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 cursor-pointer"
+                                >
+                                  Não
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => void handleDeleteCustomTemplate(tpl.id)}
+                                  className="rounded-md bg-rose-700 px-1.5 py-0.5 text-[10px] font-semibold text-white hover:bg-rose-800 cursor-pointer"
+                                >
+                                  Confirmar
+                                </button>
+                              </div>
                             ) : (
                               <button
                                 type="button"
@@ -1029,16 +1117,16 @@ export function MessageTemplatesGalleryView({
                       </p>
                     </div>
 
-                    <div className="mt-3 flex items-center justify-between border-t border-slate-100 pt-2.5 text-[11px]">
-                      <span className="text-slate-500">
+                    <div className="mt-3 flex items-center justify-between border-t border-slate-100 dark:border-slate-800 pt-2.5 text-[11px]">
+                      <span className="text-slate-500 dark:text-slate-400">
                         {tpl.variables.length} campo{tpl.variables.length === 1 ? '' : 's'} dinâmico
                         {tpl.variables.length === 1 ? '' : 's'}
                       </span>
                       <span
                         className={`font-semibold ${
                           isSelected
-                            ? 'text-emerald-700'
-                            : 'text-slate-500 group-hover:text-emerald-700'
+                            ? 'text-emerald-700 dark:text-emerald-400'
+                            : 'text-slate-500 dark:text-slate-400 group-hover:text-emerald-700 dark:group-hover:text-emerald-400'
                         }`}
                       >
                         {isSelected ? 'Selecionado' : 'Usar →'}
@@ -1086,15 +1174,15 @@ export function MessageTemplatesGalleryView({
 
               {/* Lead selector */}
               <div>
-                <label className="mb-1.5 flex items-center gap-1.5 text-[11px] font-semibold text-slate-700">
-                  <User className="h-3.5 w-3.5 text-emerald-600" />
+                <label className="mb-1.5 flex items-center gap-1.5 text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                  <User className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
                   Destinatário (preenche nome automaticamente)
                 </label>
                 {leads.length > 0 ? (
                   <select
                     value={selectedLead?.id ?? ''}
                     onChange={(e) => setSelectedLeadId(e.target.value)}
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-900 focus:border-emerald-500 focus:bg-white focus:outline-none"
+                    className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs font-medium text-slate-900 dark:text-slate-100 focus:border-emerald-500 focus:bg-white dark:focus:bg-slate-900 focus:outline-none"
                   >
                     {leads.map((lead) => (
                       <option key={lead.id} value={lead.id}>
@@ -1103,7 +1191,7 @@ export function MessageTemplatesGalleryView({
                     ))}
                   </select>
                 ) : (
-                  <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-500">
+                  <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs text-slate-500 dark:text-slate-400">
                     Nenhum contato cadastrado — preencha os campos e copie o texto pronto.
                   </div>
                 )}
@@ -1113,14 +1201,14 @@ export function MessageTemplatesGalleryView({
               {selectedTemplate.variables.length > 0 && (
                 <div>
                   <div className="mb-2 flex items-center justify-between">
-                    <span className="text-[11px] font-semibold text-slate-700">
+                    <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
                       Preencher campos
                     </span>
                     {manualOverride !== null && (
                       <button
                         type="button"
                         onClick={() => setManualOverride(null)}
-                        className="text-[11px] font-semibold text-emerald-700 hover:underline"
+                        className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer"
                       >
                         Voltar para campos automáticos
                       </button>
@@ -1129,7 +1217,7 @@ export function MessageTemplatesGalleryView({
                   <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                     {selectedTemplate.variables.map((v) => (
                       <div key={v.key}>
-                        <label className="mb-1 block text-[10px] font-semibold text-slate-500">
+                        <label className="mb-1 block text-[10px] font-semibold text-slate-500 dark:text-slate-400">
                           {v.label}
                         </label>
                         <input
@@ -1143,7 +1231,7 @@ export function MessageTemplatesGalleryView({
                             }));
                           }}
                           placeholder={v.example}
-                          className="w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-emerald-500 focus:bg-white focus:outline-none"
+                          className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:border-emerald-500 focus:bg-white dark:focus:bg-slate-900 focus:outline-none"
                         />
                       </div>
                     ))}
@@ -1154,8 +1242,8 @@ export function MessageTemplatesGalleryView({
               {/* Authentic WhatsApp Bubble Preview or Free Edit */}
               <div>
                 <div className="mb-1.5 flex items-center justify-between">
-                  <span className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-700">
-                    <MessageSquare className="h-3.5 w-3.5 text-emerald-600" />
+                  <span className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                    <MessageSquare className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
                     Prévia no WhatsApp
                   </span>
                   <button
@@ -1163,7 +1251,7 @@ export function MessageTemplatesGalleryView({
                     onClick={() =>
                       setManualOverride(manualOverride === null ? renderedText : null)
                     }
-                    className="text-[11px] font-semibold text-slate-500 transition hover:text-emerald-700"
+                    className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 transition hover:text-emerald-700 dark:hover:text-emerald-400 cursor-pointer"
                   >
                     {manualOverride === null ? 'Editar texto livre' : 'Ver prévia WhatsApp'}
                   </button>
@@ -1174,7 +1262,7 @@ export function MessageTemplatesGalleryView({
                     rows={8}
                     value={manualOverride}
                     onChange={(e) => setManualOverride(e.target.value)}
-                    className="w-full rounded-xl border border-emerald-400 bg-white p-3 text-xs leading-relaxed text-slate-900 focus:border-emerald-500 focus:outline-none"
+                    className="w-full rounded-xl border border-emerald-400 dark:border-emerald-600 bg-white dark:bg-slate-950 p-3 text-xs leading-relaxed text-slate-900 dark:text-slate-100 focus:border-emerald-500 focus:outline-none"
                   />
                 ) : (
                   <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-[#efeae2] dark:bg-slate-950 p-3.5">
@@ -1195,7 +1283,7 @@ export function MessageTemplatesGalleryView({
                   type="button"
                   disabled={sending || !selectedLead}
                   onClick={() => void handleSendToSelectedLead()}
-                  className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-semibold text-white shadow-xs transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
+                  className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-semibold text-white shadow-xs transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
                 >
                   {sending ? (
                     <Loader2 className="h-4 w-4 animate-spin" />
@@ -1211,7 +1299,7 @@ export function MessageTemplatesGalleryView({
                 <button
                   type="button"
                   onClick={() => void handleCopyText(renderedText, selectedTemplate.id)}
-                  className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-semibold text-slate-700 transition hover:border-slate-300 hover:bg-slate-50"
+                  className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-4 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 transition hover:border-slate-300 dark:hover:border-slate-600 hover:bg-slate-50 dark:hover:bg-slate-700 cursor-pointer"
                 >
                   <Copy className="h-3.5 w-3.5" />
                   Copiar texto
@@ -1219,7 +1307,7 @@ export function MessageTemplatesGalleryView({
               </div>
             </div>
           ) : (
-            <div className="rounded-2xl border border-slate-200 bg-white p-6 text-center text-xs text-slate-500">
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 text-center text-xs text-slate-500 dark:text-slate-400">
               Selecione um modelo à esquerda ou crie um novo com IA acima.
             </div>
           )}

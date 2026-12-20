@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  computeTemplateOpsMetrics,
   exportTemplatesToCsv,
   filterMascotCommands,
   filterMascotObjections,
@@ -133,3 +134,52 @@ test('exportTemplatesToCsv escapes formula injection payloads', () => {
   assert.ok(csv.includes("'=SUM(A1:A2)"));
   assert.ok(csv.includes("'@cmd Olá {{cliente}}"));
 });
+
+test('computeTemplateOpsMetrics counts built-in, custom, AI, and categories accurately', () => {
+  const metrics = computeTemplateOpsMetrics([
+    {
+      id: 'b1',
+      title: 'Boas vindas',
+      audience: 'ecommerce',
+      category: 'boas_vindas',
+      ethicsNote: '',
+      timingHint: '',
+      recommendedUse: '',
+      body: 'Olá',
+      variables: [],
+    },
+    {
+      id: 'c1',
+      title: 'Follow up manual',
+      audience: 'ecommerce',
+      category: 'acompanhamento',
+      ethicsNote: '',
+      timingHint: '',
+      recommendedUse: '',
+      body: 'Oi',
+      variables: [],
+      isCustom: true,
+    },
+    {
+      id: 'a1',
+      title: 'Follow up IA',
+      audience: 'ecommerce',
+      category: 'acompanhamento',
+      ethicsNote: '',
+      timingHint: '',
+      recommendedUse: '',
+      body: 'Olá!',
+      variables: [],
+      isCustom: true,
+      aiGenerated: true,
+    },
+  ]);
+  assert.deepEqual(metrics, {
+    total: 3,
+    builtInCount: 1,
+    customCount: 2,
+    aiCount: 1,
+    categoriesCovered: 2,
+  });
+});
+

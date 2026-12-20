@@ -230,3 +230,36 @@ export function exportTemplatesToCsv(templates: readonly WhatsAppMessageTemplate
   );
   return `\uFEFF${[headers.join(','), ...rows].join('\n')}`;
 }
+
+export interface TemplateOpsMetrics {
+  total: number;
+  builtInCount: number;
+  customCount: number;
+  aiCount: number;
+  categoriesCovered: number;
+}
+
+export function computeTemplateOpsMetrics(
+  templates: readonly WhatsAppMessageTemplate[],
+): TemplateOpsMetrics {
+  let customCount = 0;
+  let aiCount = 0;
+  const categories = new Set<string>();
+
+  for (const tpl of templates) {
+    categories.add(tpl.category);
+    if (tpl.isCustom) {
+      customCount += 1;
+      if (tpl.aiGenerated) aiCount += 1;
+    }
+  }
+
+  return {
+    total: templates.length,
+    builtInCount: templates.length - customCount,
+    customCount,
+    aiCount,
+    categoriesCovered: categories.size,
+  };
+}
+

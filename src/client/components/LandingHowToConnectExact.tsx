@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Bot,
   Check,
@@ -11,6 +11,12 @@ import {
   Wifi,
   Zap,
 } from 'lucide-react';
+import {
+  computeConnectAnchorY,
+  computeScrollStepSync,
+  computeScrollToStepTop,
+  hasScrollSyncChanged,
+} from '../../shared/scrollSync';
 import { QrMatrix } from './QrMatrix';
 
 interface LandingHowToConnectExactProps {
@@ -63,58 +69,116 @@ const STEPS: StepItem[] = [
   },
 ];
 
+const LG_BREAKPOINT_PX = 1024;
+
 export function LandingHowToConnectExact({
   onStartNow,
   onGoToPricing,
 }: LandingHowToConnectExactProps) {
   const [activeStep, setActiveStep] = useState<number>(1);
   const [lineProgress, setLineProgress] = useState<number[]>([0, 0, 0, 0]);
-  const stepRefs = useRef<Array<HTMLLIElement | null>>([]);
+  const cardRefs = useRef<Array<HTMLDivElement | null>>([]);
+  const stickyPreviewRef = useRef<HTMLDivElement | null>(null);
   const manualLockUntilRef = useRef<number>(0);
+  const activeStepRef = useRef<number>(1);
+  const lineProgressRef = useRef<number[]>([0, 0, 0, 0]);
+  const rafIdRef = useRef<number | null>(null);
 
-  useEffect(() => {
-    const updateOnScroll = () => {
-      if (Date.now() < manualLockUntilRef.current) return;
-      const vh = window.innerHeight || 900;
-      const anchorY = vh * 0.42;
-
-      let bestStep = 1;
-      let bestDist = Number.POSITIVE_INFINITY;
-      const nextProgress: number[] = [0, 0, 0, 0];
-
-      stepRefs.current.forEach((el, idx) => {
-        if (!el) return;
-        const rect = el.getBoundingClientRect();
-        const center = rect.top + Math.min(rect.height * 0.35, 110);
-        const dist = Math.abs(center - anchorY);
-        if (dist < bestDist) {
-          bestDist = dist;
-          bestStep = idx + 1;
-        }
-        if (idx < 4) {
-          const span = Math.max(120, rect.height);
-          const raw = (anchorY - rect.top) / span;
-          nextProgress[idx] = Math.max(0, Math.min(1, raw));
-        }
-      });
-
-      setActiveStep(bestStep);
-      setLineProgress(nextProgress);
-    };
-
-    updateOnScroll();
-    window.addEventListener('scroll', updateOnScroll, { passive: true });
-    window.addEventListener('resize', updateOnScroll, { passive: true });
-    return () => {
-      window.removeEventListener('scroll', updateOnScroll);
-      window.removeEventListener('resize', updateOnScroll);
-    };
+  const measureAnchorY = useCallback((): number => {
+    const vh = window.visualViewport?.height || window.innerHeight || 900;
+    const isMobileLayout = window.innerWidth < LG_BREAKPOINT_PX;
+    const stickyBottom =
+      isMobileLayout && stickyPreviewRef.current
+        ? stickyPreviewRef.current.getBoundingClientRect().bottom
+        : 0;
+    return computeConnectAnchorY({
+      viewportHeight: vh,
+      isMobileLayout,
+      stickyBottom,
+      desktopAnchorRatio: 0.42,
+    });
   }, []);
 
+  useEffect(() => {
+    const runSync = () => {
+      rafIdRef.current = null;
+      if (Date.now() < manualLockUntilRef.current) return;
+
+      const vh = window.visualViewport?.height || window.innerHeight || 900;
+      const anchorY = measureAnchorY();
+      const metrics = cardRefs.current
+        .filter((el): el is HTMLDivElement => el !== null)
+        .map((el) => {
+          const rect = el.getBoundingClientRect();
+          return { top: rect.top, height: rect.height };
+        });
+
+      if (metrics.length === 0) return;
+
+      const next = computeScrollStepSync(metrics, anchorY, vh);
+      if (
+        hasScrollSyncChanged(
+          activeStepRef.current,
+          lineProgressRef.current,
+          next.activeStep,
+          next.lineProgress,
+        )
+      ) {
+        activeStepRef.current = next.activeStep;
+        lineProgressRef.current = next.lineProgress;
+        setActiveStep(next.activeStep);
+        setLineProgress(next.lineProgress);
+      }
+    };
+
+    const scheduleSync = () => {
+      if (rafIdRef.current !== null) return;
+      rafIdRef.current = window.requestAnimationFrame(runSync);
+    };
+
+    const releaseManualLock = () => {
+      manualLockUntilRef.current = 0;
+      scheduleSync();
+    };
+
+    runSync();
+    window.addEventListener('scroll', scheduleSync, { passive: true });
+    window.addEventListener('resize', scheduleSync, { passive: true });
+    window.addEventListener('wheel', releaseManualLock, { passive: true });
+    window.addEventListener('touchstart', releaseManualLock, { passive: true });
+    window.visualViewport?.addEventListener('resize', scheduleSync, { passive: true });
+
+    return () => {
+      if (rafIdRef.current !== null) {
+        window.cancelAnimationFrame(rafIdRef.current);
+      }
+      window.removeEventListener('scroll', scheduleSync);
+      window.removeEventListener('resize', scheduleSync);
+      window.removeEventListener('wheel', releaseManualLock);
+      window.removeEventListener('touchstart', releaseManualLock);
+      window.visualViewport?.removeEventListener('resize', scheduleSync);
+    };
+  }, [measureAnchorY]);
+
   const handleSelectStep = (stepNumber: number) => {
-    manualLockUntilRef.current = Date.now() + 700;
+    const nextProgress = [0, 1, 2, 3].map((idx) => (idx < stepNumber - 1 ? 1 : 0));
+    manualLockUntilRef.current = Date.now() + 850;
+    activeStepRef.current = stepNumber;
+    lineProgressRef.current = nextProgress;
     setActiveStep(stepNumber);
-    setLineProgress([0, 1, 2, 3].map((idx) => (idx < stepNumber - 1 ? 1 : 0)));
+    setLineProgress(nextProgress);
+
+    const cardEl = cardRefs.current[stepNumber - 1];
+    if (cardEl && typeof window !== 'undefined') {
+      const anchorY = measureAnchorY();
+      const targetTop = computeScrollToStepTop({
+        currentScrollY: window.scrollY,
+        cardTop: cardEl.getBoundingClientRect().top,
+        anchorY,
+        offsetPx: 14,
+      });
+      window.scrollTo({ top: targetTop, behavior: 'smooth' });
+    }
   };
 
   const currentStep = STEPS.find((s) => s.step === activeStep) ?? STEPS[0];
@@ -148,9 +212,6 @@ export function LandingHowToConnectExact({
               return (
                 <li
                   key={item.step}
-                  ref={(el) => {
-                    stepRefs.current[idx] = el;
-                  }}
                   className={`relative ${isLast ? '' : 'min-h-[30vh] pb-6 lg:min-h-[34vh]'}`}
                 >
                   {!isLast && (
@@ -166,6 +227,9 @@ export function LandingHowToConnectExact({
                   )}
 
                   <div
+                    ref={(el) => {
+                      cardRefs.current[idx] = el;
+                    }}
                     className={`rounded-2xl border px-4 py-4 transition-[opacity,background-color,box-shadow,border-color] duration-300 ${
                       isActive
                         ? 'border-slate-200/90 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-[0_10px_30px_rgba(15,23,42,0.06)] opacity-100'
@@ -204,7 +268,10 @@ export function LandingHowToConnectExact({
           </ol>
 
           {/* Right Column: Sticky macOS Window with 5 Cross-Fading Dark Screens */}
-          <div className="sticky top-[68px] z-10 order-first -mx-4 bg-[#f8fafc] dark:bg-slate-950 px-4 pb-2 pt-3 sm:-mx-6 sm:px-6 lg:order-none lg:top-[max(6rem,calc(50vh_-_18rem))] lg:mx-0 lg:self-start lg:bg-transparent lg:dark:bg-transparent lg:p-0">
+          <div
+            ref={stickyPreviewRef}
+            className="sticky top-[64px] z-10 order-first -mx-4 bg-[#f8fafc] dark:bg-slate-950 px-4 pb-2 pt-3 sm:-mx-6 sm:px-6 lg:order-none lg:top-[max(6rem,calc(50vh_-_18rem))] lg:mx-0 lg:self-start lg:bg-transparent lg:dark:bg-transparent lg:p-0"
+          >
             <figure
               id="zp-connect-shot"
               className="overflow-hidden rounded-2xl border border-slate-200/90 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-[0_24px_60px_rgba(15,23,42,0.12)]"
@@ -229,7 +296,7 @@ export function LandingHowToConnectExact({
                 </span>
               </div>
 
-              {/* Aspect 2000/1546 Dark Product Viewport matching ozapgpt.com.br */}
+              {/* Aspect 2000/1546 Dark Product Viewport */}
               <div
                 className="relative overflow-hidden bg-[#0b1220] text-white select-none"
                 style={{ aspectRatio: '2000 / 1546' }}
@@ -498,7 +565,7 @@ export function LandingHowToConnectExact({
           </div>
         </div>
 
-        {/* Exact #api-oficial Subsection matching ozapgpt.com.br */}
+        {/* Exact #api-oficial Subsection */}
         <div
           id="api-oficial"
           className="mt-16 scroll-mt-[84px] border-t border-slate-200 dark:border-slate-800 pt-12 md:mt-20"
@@ -575,7 +642,7 @@ export function LandingHowToConnectExact({
           </div>
         </div>
 
-        {/* Exact Bottom Pill CTAs matching ozapgpt.com.br */}
+        {/* Exact Bottom Pill CTAs */}
         <div className="mt-12 flex flex-col gap-3.5 sm:flex-row sm:flex-wrap sm:items-center">
           <button
             type="button"

@@ -6,10 +6,13 @@ import {
   Check,
   CheckCircle2,
   ChevronRight,
+  Eye,
+  Landmark,
   Lock,
   MessageCircle,
   Play,
   Scale,
+  Scissors,
   Send,
   ShieldCheck,
   ShoppingBag,
@@ -90,6 +93,10 @@ const REGULATED_DIRECTORY_ICONS: Record<ProfessionKey, typeof Scale> = {
   contadores: Calculator,
   imobiliarias: Building2,
   estetica: Sparkles,
+  consorcio: Landmark,
+  nail_design: Sparkles,
+  barbeiro: Scissors,
+  lash: Eye,
 };
 
 const HERO_HIGHLIGHTS = [
@@ -1252,6 +1259,50 @@ export function LandingPage({
               className="hover:text-slate-900 dark:hover:text-white transition-colors"
             >
               Estética
+            </a>
+            <a
+              href="/consorcio"
+              data-track-id="footer-link-consorcio"
+              onClick={(e) => {
+                e.preventDefault();
+                onNavigatePage('/consorcio');
+              }}
+              className="hover:text-slate-900 dark:hover:text-white transition-colors"
+            >
+              Consórcio
+            </a>
+            <a
+              href="/nail-design"
+              data-track-id="footer-link-nail-design"
+              onClick={(e) => {
+                e.preventDefault();
+                onNavigatePage('/nail-design');
+              }}
+              className="hover:text-slate-900 dark:hover:text-white transition-colors"
+            >
+              Nail Design
+            </a>
+            <a
+              href="/barbeiro"
+              data-track-id="footer-link-barbeiro"
+              onClick={(e) => {
+                e.preventDefault();
+                onNavigatePage('/barbeiro');
+              }}
+              className="hover:text-slate-900 dark:hover:text-white transition-colors"
+            >
+              Barbeiro
+            </a>
+            <a
+              href="/lash"
+              data-track-id="footer-link-lash"
+              onClick={(e) => {
+                e.preventDefault();
+                onNavigatePage('/lash');
+              }}
+              className="hover:text-slate-900 dark:hover:text-white transition-colors"
+            >
+              Lash Design
             </a>
             <a
               href="/ecommerce"

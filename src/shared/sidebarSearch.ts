@@ -69,6 +69,7 @@ export const SIDEBAR_NAV_KEYWORDS: Record<string, string[]> = {
   simulador: ['proposta', 'card', 'simulacao', 'orcamento', 'parcela', 'credito', 'valor', 'consorcio'],
   faturas: ['pix', 'boleto', 'cobranca', 'venda', 'vendas', 'pagamento', 'valor', 'fatura', 'receita'],
   nichos: ['segmento', 'nicho', 'template', 'ambiente', 'ramo', 'setor'],
+  apps_android: ['apk', 'android', 'app', 'celular', 'mobile', 'build', 'builds', 'versao', 'colaboradores', 'pwa', 'qrcode'],
   admin: ['super admin', 'licenca', 'tenants', 'env', 'vps', 'mrr', 'afiliados'],
 };
 

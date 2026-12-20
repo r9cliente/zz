@@ -77,6 +77,7 @@ import type {
   ExternalStockItemSnapshot,
   ExternalStockLookupResult,
 } from '../shared/externalStockApi';
+import type { BulkBackorderAction } from '../shared/integrationsHardening';
 import type {
   TenantKnowledgeBase,
   TenantKnowledgeInput,
@@ -128,6 +129,11 @@ import type {
   AgentCreatorProvisionMeta,
   SuperAdminTenantNotification,
 } from '../shared/adminNotifications';
+import type {
+  AgentCreatorActivationMode,
+  CreatorToolCategoryId,
+  SynthesizeAgentResult,
+} from '../shared/agentCreator';
 
 export interface NicheCatalogItem extends Omit<NichePreset, 'seedLeads' | 'seedInvoices'> {
   seedLeadCount: number;
@@ -312,7 +318,7 @@ export async function updateTenantKnowledgeApi(
   tenantId: string,
   profile: TenantKnowledgeInput,
 ): Promise<{ knowledgeBase: TenantKnowledgeBase; tenant: TenantRecord; state: AppStateResponse }> {
-  const res = await authFetch(`/api/tenants/${tenantId}/knowledge`, {
+  const res = await authFetch(`/api/tenants/${encodeURIComponent(tenantId)}/knowledge`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ profile }),
@@ -324,12 +330,42 @@ export async function scanTenantKnowledgeApi(
   tenantId: string,
   profile?: TenantKnowledgeInput,
 ): Promise<{ knowledgeBase: TenantKnowledgeBase; tenant: TenantRecord; state: AppStateResponse }> {
-  const res = await authFetch(`/api/tenants/${tenantId}/knowledge/scan`, {
+  const res = await authFetch(`/api/tenants/${encodeURIComponent(tenantId)}/knowledge/scan`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(profile ? { profile } : {}),
   });
   return parseJson<{ knowledgeBase: TenantKnowledgeBase; tenant: TenantRecord; state: AppStateResponse }>(res);
+}
+
+export async function deleteTenantKnowledgeSourceApi(
+  tenantId: string,
+  sourceId: string,
+): Promise<{
+  removedCount: number;
+  knowledgeBase: TenantKnowledgeBase;
+  tenant: TenantRecord;
+  state: AppStateResponse;
+}> {
+  const res = await authFetch(
+    `/api/tenants/${encodeURIComponent(tenantId)}/knowledge/sources/${encodeURIComponent(sourceId)}`,
+    { method: 'DELETE' },
+  );
+  return parseJson(res);
+}
+
+export async function clearTenantKnowledgeSourcesApi(
+  tenantId: string,
+): Promise<{
+  removedCount: number;
+  knowledgeBase: TenantKnowledgeBase;
+  tenant: TenantRecord;
+  state: AppStateResponse;
+}> {
+  const res = await authFetch(`/api/tenants/${encodeURIComponent(tenantId)}/knowledge/sources`, {
+    method: 'DELETE',
+  });
+  return parseJson(res);
 }
 
 export async function activateTenantApi(
@@ -1413,6 +1449,36 @@ export async function updatePlatformConfigApi(
   return parseJson(res);
 }
 
+export interface QuickCreateAgentPayload {
+  agentName: string;
+  role: string;
+  promptText: string;
+  websiteUrl?: string;
+  instagramHandle?: string;
+  mascotId?: string;
+  chipOverrides?: Partial<Record<CreatorToolCategoryId, string>>;
+  selectedOptionByCategory?: Partial<Record<CreatorToolCategoryId, string>>;
+  connectMercadoPago?: boolean;
+  connectGoogleCalendar?: boolean;
+  connectCompanySources?: boolean;
+  activationMode?: AgentCreatorActivationMode;
+}
+
+export async function quickCreateAgentApi(
+  payload: QuickCreateAgentPayload,
+): Promise<{
+  result: SynthesizeAgentResult;
+  platformConfig: TenantPlatformConfig;
+  state: AppStateResponse;
+}> {
+  const res = await authFetch('/api/agent-studio/quick-create', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson(res);
+}
+
 export interface CustomLeadFieldWritePayload {
   label: string;
   key?: string;
@@ -2413,6 +2479,24 @@ export async function decideBackorderRequestApi(
       body: JSON.stringify(payload),
     },
   );
+  return parseJson(res);
+}
+
+export async function bulkDecideBackordersApi(payload: {
+  ids: string[];
+  action: BulkBackorderAction;
+  managerNote?: string;
+}): Promise<{
+  affectedCount: number;
+  action: BulkBackorderAction;
+  externalStock: ExternalStockConnectorConfig;
+  state: AppStateResponse;
+}> {
+  const res = await authFetch('/api/integrations/external-stock/backorders/bulk', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
   return parseJson(res);
 }
 
@@ -3457,6 +3541,48 @@ export async function testDevAddonApi(
   return parseJson(res);
 }
 
+export async function bulkDeleteDevTokensApi(
+  ids: string[],
+): Promise<import('../shared/devPortal').DevPortalStatePayload & { affectedCount: number }> {
+  const res = await authFetch('/api/dev-portal/tokens/bulk', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ids, action: 'revoke' }),
+  });
+  return parseJson(res);
+}
+
+export async function bulkMutateDevAddonsApi(
+  ids: string[],
+  action: import('../shared/devPortal').BulkDevAddonAction,
+): Promise<
+  import('../shared/devPortal').DevPortalStatePayload & {
+    affectedCount: number;
+    action: import('../shared/devPortal').BulkDevAddonAction;
+  }
+> {
+  const res = await authFetch('/api/dev-portal/addons/bulk', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ids, action }),
+  });
+  return parseJson(res);
+}
+
+export async function rotateDevAddonSecretApi(
+  id: string,
+): Promise<
+  import('../shared/devPortal').DevPortalStatePayload & {
+    addon: import('../shared/devPortal').DevAddonRecord;
+    signingSecretOnce: string;
+  }
+> {
+  const res = await authFetch(`/api/dev-portal/addons/${encodeURIComponent(id)}/rotate-secret`, {
+    method: 'POST',
+  });
+  return parseJson(res);
+}
+
 export async function executeSafeGetEndpointApi(
   path: string,
 ): Promise<{ status: number; ok: boolean; latencyMs: number; body: unknown }> {
@@ -3504,8 +3630,10 @@ export async function saveTenantApkConfigApi(
 export async function downloadTenantApkKitZip(
   tenantId: string,
   fallbackFilename: string,
+  buildId?: string,
 ): Promise<{ filename: string; packageId: string; version: string }> {
-  const res = await authFetch(`/api/tenants/${encodeURIComponent(tenantId)}/android-apk-kit.zip`);
+  const qs = buildId ? `?buildId=${encodeURIComponent(buildId)}` : '';
+  const res = await authFetch(`/api/tenants/${encodeURIComponent(tenantId)}/android-apk-kit.zip${qs}`);
   if (!res.ok) {
     let errMsg = `Erro ao gerar kit APK Android (HTTP ${res.status})`;
     try {
@@ -3528,6 +3656,107 @@ export async function downloadTenantApkKitZip(
   anchor.remove();
   setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
   return { filename: fallbackFilename, packageId, version };
+}
+
+export interface TenantApkBuildsResponse {
+  builds: import('../shared/tenantApk').TenantApkBuildRecord[];
+  summary: import('../shared/tenantApk').ApkBuildsSummary;
+  metadata: import('../shared/tenantApk').TenantAndroidAppMetadata;
+}
+
+export async function fetchTenantApkBuildsApi(
+  tenantId: string,
+): Promise<TenantApkBuildsResponse> {
+  const res = await authFetch(`/api/tenants/${encodeURIComponent(tenantId)}/apk/builds`);
+  return (await parseJson(res)) as TenantApkBuildsResponse;
+}
+
+export async function createTenantApkBuildApi(
+  tenantId: string,
+  payload: {
+    versionName: string;
+    versionCode: number;
+    channel: import('../shared/tenantApk').ApkBuildChannel;
+    status: import('../shared/tenantApk').ApkBuildStatus;
+    defaultSection: import('../shared/tenantApk').TenantApkDefaultSection;
+    packageId?: string;
+    releaseNotes?: string;
+    externalApkUrl?: string;
+    sha256Checksum?: string;
+    fileSizeMb?: number | string;
+  },
+): Promise<{
+  ok: boolean;
+  build: import('../shared/tenantApk').TenantApkBuildRecord;
+  builds: import('../shared/tenantApk').TenantApkBuildRecord[];
+  summary: import('../shared/tenantApk').ApkBuildsSummary;
+}> {
+  const res = await authFetch(`/api/tenants/${encodeURIComponent(tenantId)}/apk/builds`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson(res);
+}
+
+export async function updateTenantApkBuildApi(
+  tenantId: string,
+  buildId: string,
+  patch: Partial<{
+    channel: import('../shared/tenantApk').ApkBuildChannel;
+    status: import('../shared/tenantApk').ApkBuildStatus;
+    defaultSection: import('../shared/tenantApk').TenantApkDefaultSection;
+    releaseNotes: string;
+    externalApkUrl: string;
+    sha256Checksum: string;
+    fileSizeMb: number | string;
+    archivePreviousInChannel: boolean;
+  }>,
+): Promise<{
+  ok: boolean;
+  build: import('../shared/tenantApk').TenantApkBuildRecord;
+  builds: import('../shared/tenantApk').TenantApkBuildRecord[];
+  summary: import('../shared/tenantApk').ApkBuildsSummary;
+}> {
+  const res = await authFetch(
+    `/api/tenants/${encodeURIComponent(tenantId)}/apk/builds/${encodeURIComponent(buildId)}`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(patch),
+    },
+  );
+  return parseJson(res);
+}
+
+export async function deleteTenantApkBuildApi(
+  tenantId: string,
+  buildId: string,
+): Promise<{
+  ok: boolean;
+  builds: import('../shared/tenantApk').TenantApkBuildRecord[];
+  summary: import('../shared/tenantApk').ApkBuildsSummary;
+}> {
+  const res = await authFetch(
+    `/api/tenants/${encodeURIComponent(tenantId)}/apk/builds/${encodeURIComponent(buildId)}`,
+    { method: 'DELETE' },
+  );
+  return parseJson(res);
+}
+
+export async function trackTenantApkBuildDownloadApi(
+  tenantId: string,
+  buildId: string,
+): Promise<{
+  ok: boolean;
+  build: import('../shared/tenantApk').TenantApkBuildRecord;
+  summary: import('../shared/tenantApk').ApkBuildsSummary;
+}> {
+  const res = await authFetch(
+    `/api/tenants/${encodeURIComponent(tenantId)}/apk/builds/${encodeURIComponent(buildId)}/track-download`,
+    { method: 'POST' },
+  );
+  return parseJson(res);
 }
 
 export async function downloadTenantAssetLinksApi(

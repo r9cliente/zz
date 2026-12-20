@@ -55,6 +55,8 @@ import {
   MascotTeamCluster,
 } from './BrandMascots';
 
+import type { QuickCreateAgentPayload } from '../api';
+
 interface AgentStudioViewProps {
   companyName: string;
   nicheId?: string;
@@ -67,6 +69,9 @@ interface AgentStudioViewProps {
   onSavePlatformConfig: (
     patch: Partial<TenantPlatformConfig> & { systemPrompt?: string },
   ) => Promise<void>;
+  onQuickCreateAgent?: (
+    payload: QuickCreateAgentPayload,
+  ) => Promise<{ result: SynthesizeAgentResult; platformConfig: TenantPlatformConfig }>;
   onTestAgent: (payload: { message: string; systemPrompt?: string }) => Promise<AgentSandboxResult>;
   onAutoGenerateTeam: () => Promise<void>;
 }
@@ -154,6 +159,7 @@ export function AgentStudioView({
   systemPrompt,
   platformConfig,
   onSavePlatformConfig,
+  onQuickCreateAgent,
   onTestAgent,
   onAutoGenerateTeam,
 }: AgentStudioViewProps) {
@@ -306,21 +312,30 @@ export function AgentStudioView({
       aiRuntime: result.platformConfigPatch.aiRuntime || draftConfig.aiRuntime,
       calendar: result.platformConfigPatch.calendar || draftConfig.calendar,
     };
-    setDraftPrompt(result.systemPrompt);
-    setDraftConfig(updatedConfig);
-    setDirty(false);
 
-    await onSavePlatformConfig({
-      systemPrompt: result.systemPrompt,
-      aiRuntime: updatedConfig.aiRuntime,
-      agentTeam: updatedConfig.agentTeam,
-      calendar: updatedConfig.calendar,
-    });
-
-    setFeedback({
-      type: 'ok',
-      text: `Agente "${result.newAgentMember.name}" criado, conectado às fontes da empresa e ativado em menos de 2 minutos!`,
-    });
+    try {
+      await onSavePlatformConfig({
+        systemPrompt: result.newAgentMember.isEntryAgent ? result.systemPrompt : undefined,
+        aiRuntime: updatedConfig.aiRuntime,
+        agentTeam: updatedConfig.agentTeam,
+        calendar: updatedConfig.calendar,
+      });
+      if (result.newAgentMember.isEntryAgent) {
+        setDraftPrompt(result.systemPrompt);
+      }
+      setDraftConfig(updatedConfig);
+      setDirty(false);
+      setFeedback({
+        type: 'ok',
+        text: `Agente "${result.newAgentMember.name}" criado, conectado às fontes da empresa e ativado em menos de 2 minutos!`,
+      });
+    } catch (err) {
+      setFeedback({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Falha ao ativar o agente no servidor.',
+      });
+      throw err;
+    }
   };
 
   const handleSendSandbox = async (presetText?: string) => {
@@ -661,6 +676,34 @@ export function AgentStudioView({
           onActivateAgent={async (result) => {
             await handleActivateQuickAgent(result);
           }}
+          onQuickCreateAgent={
+            onQuickCreateAgent
+              ? async (payload) => {
+                  try {
+                    const response = await onQuickCreateAgent(payload);
+                    if (response.result.newAgentMember.isEntryAgent) {
+                      setDraftPrompt(response.result.systemPrompt);
+                    }
+                    setDraftConfig(response.platformConfig);
+                    setDirty(false);
+                    setFeedback({
+                      type: 'ok',
+                      text: `Agente "${response.result.newAgentMember.name}" criado e ativado com sucesso!`,
+                    });
+                    return response.result;
+                  } catch (err) {
+                    setFeedback({
+                      type: 'err',
+                      text:
+                        err instanceof Error
+                          ? err.message
+                          : 'Falha ao criar o agente no servidor.',
+                    });
+                    throw err;
+                  }
+                }
+              : undefined
+          }
           onOpenLiveTest={(msg) => {
             if (msg) {
               void handleSendSandbox(msg);
@@ -2277,14 +2320,34 @@ export function AgentStudioView({
                 <div className="min-w-0">
                   <p className="text-sm font-bold text-slate-900 leading-tight">Testar</p>
                   <p
-                    className="mt-0.5 flex items-center gap-1.5 text-[11px] text-slate-500 truncate"
+                    className={`mt-0.5 flex items-center gap-1.5 text-[11px] truncate ${
+                      mascotMood === 'alert'
+                        ? 'text-red-600 font-medium'
+                        : mascotMood === 'happy'
+                          ? 'text-emerald-700 font-medium'
+                          : 'text-slate-500'
+                    }`}
                     data-testid="mascot-mood-label"
                   >
-                    <span className="inline-block h-2 w-2 rounded-full border-2 border-[#00bc7d] shrink-0" />
+                    <span
+                      className={`inline-block h-2 w-2 rounded-full shrink-0 ${
+                        mascotMood === 'alert'
+                          ? 'bg-red-500'
+                          : mascotMood === 'happy'
+                            ? 'bg-[#00bc7d]'
+                            : mascotMood === 'thinking'
+                              ? 'bg-amber-400 animate-pulse'
+                              : 'border-2 border-[#00bc7d]'
+                      }`}
+                    />
                     <span className="truncate">
                       {mascotMood === 'thinking'
                         ? 'Digitando resposta...'
-                        : 'Responde na hora, sem o ritmo da conversa'}
+                        : mascotMood === 'alert'
+                          ? 'Intervenção humana acionada (IA pausada)'
+                          : mascotMood === 'happy'
+                            ? 'Pronto para avançar a venda'
+                            : 'Responde na hora, sem o ritmo da conversa'}
                     </span>
                   </p>
                 </div>
@@ -2292,7 +2355,10 @@ export function AgentStudioView({
               {sandboxMessages.length > 0 && (
                 <button
                   type="button"
-                  onClick={() => setSandboxMessages([])}
+                  onClick={() => {
+                    setSandboxMessages([]);
+                    setMascotMood('speaking');
+                  }}
                   className="text-[11px] font-medium text-slate-400 hover:text-slate-700 cursor-pointer shrink-0"
                 >
                   Limpar

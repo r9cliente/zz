@@ -4,6 +4,7 @@ import {
   ArrowUp,
   BookOpen,
   Check,
+  Copy,
   Download,
   ExternalLink,
   Eye,
@@ -27,12 +28,14 @@ import {
   type TenantAiKeyPublic,
 } from '../../shared/aiProviders';
 import {
+  computeApiKeyOpsMetrics,
   downloadCsvFile,
   exportAiKeysToCsv,
   filterTenantAiKeys,
   type BulkIntegrationAction,
 } from '../../shared/integrationsHardening';
 import type { TenantRecord } from '../../shared/tenants';
+import { safeCopyToClipboard } from '../utils/clipboard';
 import { GuidedConfigModal, type GuidedModalStep } from './GuidedConfigModal';
 
 interface TenantApiKeysViewProps {
@@ -123,6 +126,8 @@ export function TenantApiKeysView({
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'todos' | 'ativas' | 'pausadas'>('todos');
   const [providerFilter, setProviderFilter] = useState<string>('todos');
+  const [roleFilter, setRoleFilter] = useState<string>('todos');
+  const [copiedModelKeyId, setCopiedModelKeyId] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [bulkBusy, setBulkBusy] = useState(false);
   const [pendingConfirm, setPendingConfirm] = useState<
@@ -158,8 +163,9 @@ export function TenantApiKeysView({
         search: searchQuery,
         status: statusFilter,
         provider: providerFilter,
+        role: roleFilter,
       }),
-    [tenantKeys, searchQuery, statusFilter, providerFilter],
+    [tenantKeys, searchQuery, statusFilter, providerFilter, roleFilter],
   );
 
   const filteredIdSet = useMemo(() => new Set(filteredKeys.map((k) => k.id)), [filteredKeys]);
@@ -333,7 +339,25 @@ export function TenantApiKeysView({
     }
   };
 
-  const activeCount = tenantKeys.filter((k) => k.enabled).length;
+  const metrics = useMemo(() => computeApiKeyOpsMetrics(tenantKeys), [tenantKeys]);
+  const hasFilters =
+    Boolean(searchQuery.trim()) ||
+    statusFilter !== 'todos' ||
+    providerFilter !== 'todos' ||
+    roleFilter !== 'todos';
+
+  const handleCopyModel = async (key: TenantAiKeyPublic) => {
+    const ok = await safeCopyToClipboard(key.model);
+    if (ok) {
+      setCopiedModelKeyId(key.id);
+      setTimeout(
+        () => setCopiedModelKeyId((prev) => (prev === key.id ? null : prev)),
+        1600,
+      );
+    } else {
+      setErrorMsg('Não foi possível copiar o identificador do modelo automaticamente.');
+    }
+  };
 
   return (
     <div className="space-y-5">
@@ -392,6 +416,54 @@ export function TenantApiKeysView({
         </div>
       </section>
 
+      {/* Summary KPI Strip */}
+      <section
+        aria-label="Resumo operacional de chaves de API"
+        className="grid grid-cols-2 lg:grid-cols-4 gap-3"
+      >
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-3">
+          <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+            Chaves ativas
+          </p>
+          <p className="mt-1 text-lg font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100">
+            {metrics.activeKeys}
+            <span className="text-xs font-normal text-slate-500 dark:text-slate-400">
+              {' '}/ {metrics.totalKeys}
+            </span>
+          </p>
+        </div>
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-3">
+          <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+            Provedores conectados
+          </p>
+          <p className="mt-1 text-lg font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100">
+            {metrics.uniqueProviders}
+          </p>
+        </div>
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-3">
+          <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+            Testadas com sucesso
+          </p>
+          <p className="mt-1 text-lg font-bold font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
+            {metrics.testedOkCount}
+          </p>
+        </div>
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-3">
+          <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+            Falhas no último teste
+          </p>
+          <p
+            className={`mt-1 text-lg font-bold font-mono tabular-nums ${
+              metrics.testedErrorCount > 0
+                ? 'text-red-700 dark:text-red-400'
+                : 'text-slate-500 dark:text-slate-400'
+            }`}
+          >
+            {metrics.testedErrorCount}
+          </p>
+        </div>
+      </section>
+
       {feedback && (
         <div
           role="status"
@@ -426,7 +498,7 @@ export function TenantApiKeysView({
             <button
               type="button"
               onClick={() => setPendingConfirm(null)}
-              className="px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 rounded-md hover:bg-slate-50 cursor-pointer"
+              className="px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 rounded-md hover:bg-slate-50 dark:hover:bg-slate-700 cursor-pointer"
             >
               Cancelar
             </button>
@@ -458,8 +530,8 @@ export function TenantApiKeysView({
             </p>
           </div>
           <span className="text-xs font-mono tabular-nums text-slate-600 dark:text-slate-300">
-            {activeCount} ativa{activeCount === 1 ? '' : 's'} · {tenantKeys.length} cadastrada
-            {tenantKeys.length === 1 ? '' : 's'}
+            {metrics.activeKeys} ativa{metrics.activeKeys === 1 ? '' : 's'} · {metrics.totalKeys}{' '}
+            cadastrada{metrics.totalKeys === 1 ? '' : 's'}
           </span>
         </div>
 
@@ -513,6 +585,19 @@ export function TenantApiKeysView({
                   </option>
                 ))}
               </select>
+              <select
+                aria-label="Filtrar por função"
+                value={roleFilter}
+                onChange={(e) => setRoleFilter(e.target.value)}
+                className="px-2.5 py-1.5 text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
+              >
+                <option value="todos">Todas as funções</option>
+                {(Object.keys(AI_KEY_ROLE_LABELS) as AiKeyRole[]).map((r) => (
+                  <option key={r} value={r}>
+                    {AI_KEY_ROLE_LABELS[r]}
+                  </option>
+                ))}
+              </select>
             </div>
 
             <div className="relative">
@@ -541,7 +626,7 @@ export function TenantApiKeysView({
                 onClick={() =>
                   setPendingConfirm({ kind: 'bulk', action: 'enable', ids: visibleSelectedIds })
                 }
-                className="px-2.5 py-1 font-medium text-emerald-800 dark:text-emerald-200 bg-white dark:bg-slate-800 border border-emerald-300 dark:border-emerald-700 rounded-md hover:bg-emerald-50 cursor-pointer"
+                className="px-2.5 py-1 font-medium text-emerald-800 dark:text-emerald-200 bg-white dark:bg-slate-800 border border-emerald-300 dark:border-emerald-700 rounded-md hover:bg-emerald-50 dark:hover:bg-emerald-950/60 cursor-pointer"
               >
                 Ativar selecionadas
               </button>
@@ -551,7 +636,7 @@ export function TenantApiKeysView({
                 onClick={() =>
                   setPendingConfirm({ kind: 'bulk', action: 'disable', ids: visibleSelectedIds })
                 }
-                className="px-2.5 py-1 font-medium text-amber-800 dark:text-amber-200 bg-white dark:bg-slate-800 border border-amber-300 dark:border-amber-700 rounded-md hover:bg-amber-50 cursor-pointer"
+                className="px-2.5 py-1 font-medium text-amber-800 dark:text-amber-200 bg-white dark:bg-slate-800 border border-amber-300 dark:border-amber-700 rounded-md hover:bg-amber-50 dark:hover:bg-amber-950/60 cursor-pointer"
               >
                 Pausar selecionadas
               </button>
@@ -561,7 +646,7 @@ export function TenantApiKeysView({
                 onClick={() =>
                   setPendingConfirm({ kind: 'bulk', action: 'delete', ids: visibleSelectedIds })
                 }
-                className="px-2.5 py-1 font-medium text-red-700 dark:text-red-300 bg-white dark:bg-slate-800 border border-red-300 dark:border-red-700 rounded-md hover:bg-red-50 cursor-pointer"
+                className="px-2.5 py-1 font-medium text-red-700 dark:text-red-300 bg-white dark:bg-slate-800 border border-red-300 dark:border-red-700 rounded-md hover:bg-red-50 dark:hover:bg-red-950/60 cursor-pointer"
               >
                 Excluir selecionadas
               </button>
@@ -594,8 +679,22 @@ export function TenantApiKeysView({
             </div>
           </div>
         ) : filteredKeys.length === 0 ? (
-          <div className="p-8 text-center text-xs text-slate-500 dark:text-slate-400">
-            Nenhuma chave encontrada para os filtros aplicados.
+          <div className="p-8 text-center space-y-2.5 text-xs text-slate-500 dark:text-slate-400">
+            <p>Nenhuma chave encontrada para os filtros aplicados.</p>
+            {hasFilters && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchQuery('');
+                  setStatusFilter('todos');
+                  setProviderFilter('todos');
+                  setRoleFilter('todos');
+                }}
+                className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-md cursor-pointer"
+              >
+                Limpar filtros
+              </button>
+            )}
           </div>
         ) : (
           <ul className="divide-y divide-slate-200 dark:divide-slate-800">
@@ -687,8 +786,21 @@ export function TenantApiKeysView({
                           {spec?.name ?? key.providerId}
                         </span>
                         <span aria-hidden="true">·</span>
-                        <span className="font-mono text-slate-700 dark:text-slate-300">
+                        <span className="inline-flex items-center gap-1 font-mono text-slate-700 dark:text-slate-300">
                           {key.model}
+                          <button
+                            type="button"
+                            aria-label={`Copiar modelo ${key.model}`}
+                            title="Copiar ID do modelo"
+                            onClick={() => void handleCopyModel(key)}
+                            className="p-0.5 text-slate-400 hover:text-emerald-700 dark:hover:text-emerald-400 cursor-pointer"
+                          >
+                            {copiedModelKeyId === key.id ? (
+                              <Check className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
+                            ) : (
+                              <Copy className="w-3 h-3" />
+                            )}
+                          </button>
                         </span>
                         <span aria-hidden="true">·</span>
                         <span className="font-mono text-slate-600 dark:text-slate-300">
@@ -795,8 +907,9 @@ export function TenantApiKeysView({
         onStepChange={setModalStep}
         size="lg"
         footerStatus={
-          <span className="text-xs text-slate-500">
-            Provedor selecionado: <strong className="text-slate-800">{selectedSpec.name}</strong>
+          <span className="text-xs text-slate-500 dark:text-slate-400">
+            Provedor selecionado:{' '}
+            <strong className="text-slate-800 dark:text-slate-100">{selectedSpec.name}</strong>
           </span>
         }
         primaryAction={
@@ -811,6 +924,15 @@ export function TenantApiKeysView({
           </button>
         }
       >
+        {errorMsg && modalStep === 0 && (
+          <p
+            role="alert"
+            className="mb-3 text-xs text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-800 rounded-md px-3 py-2"
+          >
+            {errorMsg}
+          </p>
+        )}
+
         {modalStep === 0 && (
           <div className="space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
@@ -832,18 +954,20 @@ export function TenantApiKeysView({
                     onClick={() => handleSelectProvider(spec.id)}
                     className={`text-left p-3 rounded-lg border transition-colors cursor-pointer ${
                       selected
-                        ? 'border-emerald-700 ring-1 ring-emerald-700 bg-emerald-50/30'
-                        : 'border-slate-200 hover:border-slate-300 bg-white'
+                        ? 'border-emerald-700 dark:border-emerald-500 ring-1 ring-emerald-700 dark:ring-emerald-500 bg-emerald-50/30 dark:bg-emerald-950/40'
+                        : 'border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600 bg-white dark:bg-slate-800/70'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-1">
-                      <span className="text-xs font-semibold text-slate-900 truncate">
+                      <span className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
                         {spec.name}
                       </span>
-                      {selected && <Check className="w-3.5 h-3.5 text-emerald-700 shrink-0" />}
+                      {selected && (
+                        <Check className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400 shrink-0" />
+                      )}
                     </div>
-                    <p className="mt-1 text-[11px] text-slate-500">{caps}</p>
-                    <p className="mt-1 text-[11px] font-mono text-slate-400 truncate">
+                    <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">{caps}</p>
+                    <p className="mt-1 text-[11px] font-mono text-slate-400 dark:text-slate-500 truncate">
                       {spec.defaultModel}
                     </p>
                   </button>
@@ -851,11 +975,11 @@ export function TenantApiKeysView({
               })}
             </div>
 
-            <div className="bg-slate-50 border border-slate-200 rounded-lg p-4 space-y-2.5">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-slate-200">
+            <div className="bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-lg p-4 space-y-2.5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-slate-200 dark:border-slate-700">
                 <div className="flex items-center gap-2 min-w-0">
-                  <BookOpen className="w-4 h-4 text-emerald-700 shrink-0" />
-                  <h4 className="text-xs font-semibold text-slate-900 truncate">
+                  <BookOpen className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0" />
+                  <h4 className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
                     Como obter sua chave — {selectedSpec.name}
                   </h4>
                 </div>
@@ -864,7 +988,7 @@ export function TenantApiKeysView({
                     href={selectedSpec.consoleUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-800 hover:underline whitespace-nowrap shrink-0"
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-800 dark:text-emerald-400 hover:underline whitespace-nowrap shrink-0"
                   >
                     Abrir {selectedSpec.consoleName}
                     <ExternalLink className="w-3.5 h-3.5" />
@@ -872,10 +996,10 @@ export function TenantApiKeysView({
                 )}
               </div>
 
-              <ol className="space-y-1.5 text-xs text-slate-700">
+              <ol className="space-y-1.5 text-xs text-slate-700 dark:text-slate-300">
                 {selectedSpec.setupSteps.map((step, index) => (
                   <li key={`${selectedSpec.id}-step-${index}`} className="flex items-start gap-2">
-                    <span className="font-mono tabular-nums font-semibold text-emerald-800 shrink-0">
+                    <span className="font-mono tabular-nums font-semibold text-emerald-800 dark:text-emerald-400 shrink-0">
                       {index + 1}.
                     </span>
                     <span className="leading-relaxed">{step}</span>
@@ -883,8 +1007,9 @@ export function TenantApiKeysView({
                 ))}
               </ol>
 
-              <p className="pt-2 border-t border-slate-200 text-[11px] text-slate-600">
-                <strong className="text-slate-800">Nota:</strong> {selectedSpec.billingNote}
+              <p className="pt-2 border-t border-slate-200 dark:border-slate-700 text-[11px] text-slate-600 dark:text-slate-400">
+                <strong className="text-slate-800 dark:text-slate-200">Nota:</strong>{' '}
+                {selectedSpec.billingNote}
               </p>
             </div>
           </div>
@@ -894,7 +1019,10 @@ export function TenantApiKeysView({
           <form onSubmit={handleSubmit} className="space-y-4" noValidate>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <div className="space-y-1.5">
-                <label htmlFor="aikey-label" className="block text-xs font-medium text-slate-700">
+                <label
+                  htmlFor="aikey-label"
+                  className="block text-xs font-medium text-slate-700 dark:text-slate-300"
+                >
                   Apelido da chave
                 </label>
                 <input
@@ -903,19 +1031,22 @@ export function TenantApiKeysView({
                   value={label}
                   onChange={(e) => setLabel(e.target.value)}
                   placeholder={`Ex: ${selectedSpec.name} Principal`}
-                  className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                 />
               </div>
 
               <div className="space-y-1.5">
-                <label htmlFor="aikey-role" className="block text-xs font-medium text-slate-700">
+                <label
+                  htmlFor="aikey-role"
+                  className="block text-xs font-medium text-slate-700 dark:text-slate-300"
+                >
                   Uso preferencial
                 </label>
                 <select
                   id="aikey-role"
                   value={role}
                   onChange={(e) => setRole(e.target.value as AiKeyRole)}
-                  className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg text-slate-900"
+                  className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
                 >
                   {(Object.keys(AI_KEY_ROLE_LABELS) as AiKeyRole[]).map((r) => (
                     <option key={r} value={r}>
@@ -927,7 +1058,10 @@ export function TenantApiKeysView({
             </div>
 
             <div className="space-y-1.5">
-              <label htmlFor="aikey-secret" className="block text-xs font-medium text-slate-700">
+              <label
+                htmlFor="aikey-secret"
+                className="block text-xs font-medium text-slate-700 dark:text-slate-300"
+              >
                 Chave de API ({selectedSpec.keyPrefixHint})
               </label>
               <div className="relative">
@@ -943,13 +1077,13 @@ export function TenantApiKeysView({
                       ? 'Cole sua chave Bearer do endpoint...'
                       : `Cole sua chave ${selectedSpec.keyPrefixHint}`
                   }
-                  className="w-full pl-3 pr-10 py-2 text-sm font-mono bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  className="w-full pl-3 pr-10 py-2 text-sm font-mono bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                 />
                 <button
                   type="button"
                   aria-label={showKey ? 'Ocultar chave de API' : 'Mostrar chave de API'}
                   onClick={() => setShowKey((v) => !v)}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
                 >
                   {showKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
@@ -958,13 +1092,16 @@ export function TenantApiKeysView({
 
             <div className="space-y-1.5">
               <div className="flex items-center justify-between">
-                <label htmlFor="aikey-model" className="block text-xs font-medium text-slate-700">
+                <label
+                  htmlFor="aikey-model"
+                  className="block text-xs font-medium text-slate-700 dark:text-slate-300"
+                >
                   Modelo de IA
                 </label>
                 <button
                   type="button"
                   onClick={() => setCustomModelMode((v) => !v)}
-                  className="text-[11px] text-emerald-700 hover:underline cursor-pointer"
+                  className="text-[11px] text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer"
                 >
                   {customModelMode ? 'Usar lista sugerida' : 'Digitar outro modelo'}
                 </button>
@@ -976,14 +1113,14 @@ export function TenantApiKeysView({
                   value={model}
                   onChange={(e) => setModel(e.target.value)}
                   placeholder="id-do-modelo"
-                  className="w-full px-3 py-2 text-xs font-mono bg-white border border-slate-300 rounded-lg text-slate-900"
+                  className="w-full px-3 py-2 text-xs font-mono bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500"
                 />
               ) : (
                 <select
                   id="aikey-model"
                   value={model}
                   onChange={(e) => setModel(e.target.value)}
-                  className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg text-slate-900"
+                  className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
                 >
                   {selectedSpec.suggestedModels.map((m) => (
                     <option key={m} value={m}>
@@ -996,7 +1133,10 @@ export function TenantApiKeysView({
 
             {selectedSpec.requiresBaseUrl && (
               <div className="space-y-1.5">
-                <label htmlFor="aikey-baseurl" className="block text-xs font-medium text-slate-700">
+                <label
+                  htmlFor="aikey-baseurl"
+                  className="block text-xs font-medium text-slate-700 dark:text-slate-300"
+                >
                   URL Base do Endpoint (HTTPS)
                 </label>
                 <input
@@ -1006,17 +1146,17 @@ export function TenantApiKeysView({
                   value={baseUrl}
                   onChange={(e) => setBaseUrl(e.target.value)}
                   placeholder="https://api.together.xyz/v1"
-                  className="w-full px-3 py-2 text-xs font-mono bg-white border border-slate-300 rounded-lg text-slate-900"
+                  className="w-full px-3 py-2 text-xs font-mono bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500"
                 />
               </div>
             )}
 
-            <label className="inline-flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+            <label className="inline-flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
               <input
                 type="checkbox"
                 checked={isDefault}
                 onChange={(e) => setIsDefault(e.target.checked)}
-                className="w-4 h-4 rounded border-slate-300 text-emerald-700 focus:ring-emerald-600"
+                className="w-4 h-4 rounded border-slate-300 dark:border-slate-600 text-emerald-700 focus:ring-emerald-600"
               />
               Definir como chave principal deste tenant
             </label>
@@ -1024,14 +1164,14 @@ export function TenantApiKeysView({
             {errorMsg && (
               <p
                 role="alert"
-                className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-md px-3 py-2"
+                className="text-xs text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-800 rounded-md px-3 py-2"
               >
                 {errorMsg}
               </p>
             )}
 
-            <p className="text-[11px] text-slate-500 flex items-start gap-1.5 pt-2 border-t border-slate-200">
-              <ShieldCheck className="w-3.5 h-3.5 text-emerald-700 shrink-0 mt-0.5" />
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 flex items-start gap-1.5 pt-2 border-t border-slate-200 dark:border-slate-800">
+              <ShieldCheck className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400 shrink-0 mt-0.5" />
               <span>
                 Chaves protegidas com criptografia no servidor — nunca exibidas em texto puro após salvas.
                 {!vaultPersistent && ' Modo de cofre temporário ativo nesta instância.'}

@@ -670,3 +670,142 @@ export function buildTenantIntelligencePromptBlock(
 
   return lines.join('\n');
 }
+
+// --- Source Filtering, Summary KPIs & Removal Resynthesis Helpers ---
+
+export type KnowledgeSourceStatusFilter = 'todas' | ScannedSourceStatus;
+
+function normalizeKbSearch(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
+export function filterKnowledgeSources(
+  sources: ScannedKnowledgeSource[],
+  options: { query?: string; status?: KnowledgeSourceStatusFilter } = {},
+): ScannedKnowledgeSource[] {
+  const status = options.status ?? 'todas';
+  const query = normalizeKbSearch(options.query ?? '');
+
+  return sources.filter((src) => {
+    if (status !== 'todas' && src.status !== status) return false;
+    if (!query) return true;
+    const haystack = normalizeKbSearch(
+      [
+        src.label,
+        src.url,
+        src.title ?? '',
+        src.description ?? '',
+        src.sourceType,
+        src.error ?? '',
+        ...src.headings,
+        ...src.keywords,
+      ].join(' '),
+    );
+    return haystack.includes(query);
+  });
+}
+
+export interface KnowledgeSummaryMetrics {
+  profileCompletenessPercent: number;
+  totalSources: number;
+  scannedOkCount: number;
+  partialCount: number;
+  errorCount: number;
+  socialChannelsCount: number;
+  referenceUrlsCount: number;
+  keywordsCount: number;
+  guidelinesCount: number;
+  hasOperationalBriefing: boolean;
+}
+
+export function computeKnowledgeSummaryMetrics(
+  kb: TenantKnowledgeBase | undefined,
+  profileOverride?: Partial<TenantCompanyProfile>,
+): KnowledgeSummaryMetrics {
+  const profile = profileOverride ?? kb?.profile;
+  const sources = kb?.sources ?? [];
+
+  const socialChannelsCount = profile?.socialLinks
+    ? Object.values(profile.socialLinks).filter((v) => typeof v === 'string' && v.trim().length > 0).length
+    : 0;
+  const referenceUrlsCount = profile?.referenceUrls?.filter((u) => u.trim().length > 0).length ?? 0;
+
+  let completeness = 0;
+  if (profile?.cityRegion?.trim()) completeness += 12;
+  if (profile?.businessHours?.trim()) completeness += 10;
+  if (profile?.productsServicesSummary?.trim()) completeness += 20;
+  if (profile?.differentials?.trim()) completeness += 18;
+  if (profile?.websiteUrl?.trim()) completeness += 20;
+  if (socialChannelsCount > 0) completeness += 10;
+  if (referenceUrlsCount > 0) completeness += 10;
+
+  const scannedOkCount = sources.filter((s) => s.status === 'varrido').length;
+  const partialCount = sources.filter((s) => s.status === 'parcial').length;
+  const errorCount = sources.filter((s) => s.status === 'erro').length;
+
+  return {
+    profileCompletenessPercent: Math.min(100, completeness),
+    totalSources: sources.length,
+    scannedOkCount,
+    partialCount,
+    errorCount,
+    socialChannelsCount,
+    referenceUrlsCount,
+    keywordsCount: kb?.extractedKeywords?.length ?? 0,
+    guidelinesCount: kb?.leadHandlingGuidelines?.length ?? 0,
+    hasOperationalBriefing: Boolean(kb?.operationalBriefing?.trim()),
+  };
+}
+
+export function removeKnowledgeSourceAndResynthesize(params: {
+  companyName: string;
+  nicheName: string;
+  knowledgeBase: TenantKnowledgeBase;
+  sourceId?: string;
+  clearAll?: boolean;
+}): {
+  removedCount: number;
+  knowledgeBase: TenantKnowledgeBase;
+} {
+  const { companyName, nicheName, knowledgeBase, sourceId, clearAll } = params;
+  const nextSources = clearAll
+    ? []
+    : knowledgeBase.sources.filter((src) => src.id !== sourceId);
+  const removedCount = knowledgeBase.sources.length - nextSources.length;
+
+  const dossier = synthesizeTenantOperationalDossier({
+    companyName,
+    nicheName,
+    profile: knowledgeBase.profile,
+    sources: nextSources,
+  });
+
+  const nextScanStatus: TenantKnowledgeBase['scanStatus'] =
+    nextSources.length === 0
+      ? 'nao_varrido'
+      : nextSources.some((s) => s.status === 'erro' || s.status === 'parcial')
+        ? 'parcial'
+        : 'concluido';
+
+  return {
+    removedCount,
+    knowledgeBase: {
+      ...knowledgeBase,
+      sources: nextSources,
+      operationalBriefing: dossier.operationalBriefing,
+      leadHandlingGuidelines: dossier.leadHandlingGuidelines,
+      extractedKeywords: dossier.extractedKeywords,
+      scanStatus: nextScanStatus,
+      lastScanSummary:
+        clearAll && removedCount > 0
+          ? `${removedCount} fonte(s) varrida(s) removida(s) manualmente.`
+          : removedCount > 0
+            ? `Fonte removida manualmente. Restam ${nextSources.length} fonte(s) ativa(s).`
+            : knowledgeBase.lastScanSummary,
+    },
+  };
+}

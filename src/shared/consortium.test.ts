@@ -330,4 +330,73 @@ test('computes real-time CRM funnel conversion rates, step drop-offs, and bottle
   }
 });
 
+test('filters funnel leads by query, category, AI mode, and value and computes funnel health insight', async () => {
+  const {
+    computeFunnelConversionStats,
+    computeFunnelHealthInsight,
+    extractFunnelCategories,
+    filterLeadsForFunnel,
+  } = await import('./consortium');
 
+  const leads: Lead[] = [
+    {
+      id: 'F1',
+      name: 'João Silva',
+      phone: '11999991111',
+      category: 'Imóvel',
+      creditAmount: 250000,
+      termMonths: 180,
+      stage: 'proposta',
+      aiPaused: false,
+      assignee: 'Maria',
+      tags: ['quente', 'FGTS'],
+      lastInteraction: 'Agora',
+      notes: 'Solicitou simulação',
+      messages: [],
+    },
+    {
+      id: 'F2',
+      name: 'Carla Mendes',
+      phone: '11999992222',
+      category: 'Automóvel',
+      creditAmount: 0,
+      termMonths: 72,
+      stage: 'novo',
+      aiPaused: true,
+      assignee: 'Pedro',
+      lastInteraction: 'Agora',
+      notes: 'Atendimento humano',
+      messages: [],
+    },
+    {
+      id: 'F3',
+      name: 'Rafael Costa',
+      phone: '11999993333',
+      category: 'Imóvel',
+      creditAmount: 400000,
+      termMonths: 180,
+      stage: 'fechado',
+      aiPaused: false,
+      assignee: 'Maria',
+      lastInteraction: 'Agora',
+      notes: 'Fechou contrato',
+      messages: [],
+    },
+  ];
+
+  assert.deepEqual(extractFunnelCategories(leads), ['Automóvel', 'Imóvel']);
+  assert.equal(filterLeadsForFunnel(leads, { query: 'joao' }).length, 1);
+  assert.equal(filterLeadsForFunnel(leads, { query: 'fgts' }).length, 1);
+  assert.equal(filterLeadsForFunnel(leads, { category: 'Imóvel' }).length, 2);
+  assert.equal(filterLeadsForFunnel(leads, { aiMode: 'ia_ativa' }).length, 2);
+  assert.equal(filterLeadsForFunnel(leads, { aiMode: 'humano' }).length, 1);
+  assert.equal(filterLeadsForFunnel(leads, { onlyWithValue: true }).length, 2);
+
+  const summary = computeFunnelConversionStats(leads);
+  const health = computeFunnelHealthInsight(summary);
+  assert.equal(health.openPipelineBRL, 250000);
+  assert.equal(health.closedVolumeBRL, 400000);
+  assert.equal(health.avgClosedTicketBRL, 400000);
+  assert.equal(health.totalVolumeBRL, 650000);
+  assert.equal(health.activeStagesCount, 3);
+});

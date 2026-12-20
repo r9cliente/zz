@@ -228,6 +228,218 @@
   100% { transform: scale(1); }
 }
 
+/* Interactive Mascot Reactions: wink, wave, celebrate */
+.agent-face_face__VtBD_ .agent-face_wink,
+.agent-face_face__VtBD_ .agent-face_mouthCheer,
+.agent-face_face__VtBD_ .agent-face_waveArm,
+.agent-face_face__VtBD_ .agent-face_cheerArmLeft,
+.agent-face_face__VtBD_ .agent-face_confetti,
+.agent-face_face__VtBD_ .agent-face_winkSparkle,
+.agent-face_face__VtBD_ .agent-face_celebrateHalo {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* 1. Piscar (wink) */
+.agent-face_face__VtBD_[data-reaction="wink"] .agent-face_lid__rQwwp,
+.agent-face_face__VtBD_[data-reaction="wink"] .agent-face_shades__NYDWK,
+.agent-face_face__VtBD_[data-reaction="wink"] .agent-face_closed__74Zzw,
+.agent-face_face__VtBD_[data-reaction="wink"] .agent-face_happy__sCDOg,
+.agent-face_face__VtBD_[data-reaction="wink"] .agent-face_typing__iSAb2,
+.agent-face_face__VtBD_[data-reaction="wink"] .agent-face_zz__UUNuq {
+  opacity: 0;
+}
+.agent-face_face__VtBD_[data-reaction="wink"] .agent-face_wink {
+  opacity: 1;
+}
+.agent-face_face__VtBD_[data-reaction="wink"] .agent-face_winkLid {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: agent-face_wink-snap 1.15s cubic-bezier(0.22, 1, 0.36, 1) 1;
+}
+.agent-face_face__VtBD_[data-reaction="wink"] .agent-face_winkSparkle {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: agent-face_sparkle-pop 1.15s ease-out 1 both;
+}
+.agent-face_face__VtBD_[data-reaction="wink"] .agent-face_boopg__rifIj {
+  animation: agent-face_wink-tilt 1.15s cubic-bezier(0.3, 1.4, 0.5, 1) 1;
+}
+
+/* 2. Acenar (wave) */
+.agent-face_face__VtBD_[data-reaction="wave"] .agent-face_lid__rQwwp,
+.agent-face_face__VtBD_[data-reaction="wave"] .agent-face_closed__74Zzw,
+.agent-face_face__VtBD_[data-reaction="wave"] .agent-face_mouth__8__Vi,
+.agent-face_face__VtBD_[data-reaction="wave"] .agent-face_typing__iSAb2,
+.agent-face_face__VtBD_[data-reaction="wave"] .agent-face_zz__UUNuq {
+  opacity: 0;
+}
+.agent-face_face__VtBD_[data-reaction="wave"] .agent-face_happy__sCDOg,
+.agent-face_face__VtBD_[data-reaction="wave"] .agent-face_mouthCheer,
+.agent-face_face__VtBD_[data-reaction="wave"] .agent-face_waveArm {
+  opacity: 1;
+}
+.agent-face_face__VtBD_[data-reaction="wave"] .agent-face_waveArm {
+  transform-box: view-box;
+  transform-origin: 92px 72px;
+  animation: agent-face_arm-wave 1.55s ease-in-out 1 both;
+}
+.agent-face_face__VtBD_[data-reaction="wave"] .agent-face_waveArcs {
+  animation: agent-face_wave-arcs 1.55s ease-in-out 1 both;
+}
+.agent-face_face__VtBD_[data-reaction="wave"] .agent-face_boopg__rifIj {
+  animation: agent-face_wave-sway 1.55s ease-in-out 1;
+}
+
+/* 3. Comemorar conversões (celebrate) */
+.agent-face_face__VtBD_[data-reaction="celebrate"] .agent-face_lid__rQwwp,
+.agent-face_face__VtBD_[data-reaction="celebrate"] .agent-face_closed__74Zzw,
+.agent-face_face__VtBD_[data-reaction="celebrate"] .agent-face_mouth__8__Vi,
+.agent-face_face__VtBD_[data-reaction="celebrate"] .agent-face_typing__iSAb2,
+.agent-face_face__VtBD_[data-reaction="celebrate"] .agent-face_zz__UUNuq {
+  opacity: 0;
+}
+.agent-face_face__VtBD_[data-reaction="celebrate"] .agent-face_happy__sCDOg,
+.agent-face_face__VtBD_[data-reaction="celebrate"] .agent-face_mouthCheer,
+.agent-face_face__VtBD_[data-reaction="celebrate"] .agent-face_waveArm,
+.agent-face_face__VtBD_[data-reaction="celebrate"] .agent-face_cheerArmLeft,
+.agent-face_face__VtBD_[data-reaction="celebrate"] .agent-face_confetti,
+.agent-face_face__VtBD_[data-reaction="celebrate"] .agent-face_celebrateHalo {
+  opacity: 1;
+}
+.agent-face_face__VtBD_[data-reaction="celebrate"] .agent-face_waveArcs {
+  opacity: 0;
+}
+.agent-face_face__VtBD_[data-reaction="celebrate"] .agent-face_boopg__rifIj {
+  animation: agent-face_celebrate-jump 1.9s cubic-bezier(0.28, 1.45, 0.45, 1) 1;
+}
+.agent-face_face__VtBD_[data-reaction="celebrate"] .agent-face_waveArm {
+  transform-box: view-box;
+  transform-origin: 92px 72px;
+  animation: agent-face_celebrate-arm-r 0.48s ease-in-out 4 alternate;
+}
+.agent-face_face__VtBD_[data-reaction="celebrate"] .agent-face_cheerArmLeft {
+  transform-box: view-box;
+  transform-origin: 28px 72px;
+  animation: agent-face_celebrate-arm-l 0.48s ease-in-out 4 alternate;
+}
+.agent-face_face__VtBD_[data-reaction="celebrate"][data-locomotion] .agent-face_foot__left {
+  animation: agent-face_celebrate-foot-l 0.48s ease-in-out 4 alternate;
+}
+.agent-face_face__VtBD_[data-reaction="celebrate"][data-locomotion] .agent-face_foot__right {
+  animation: agent-face_celebrate-foot-r 0.48s ease-in-out 4 alternate;
+}
+.agent-face_face__VtBD_[data-reaction="celebrate"] .agent-face_celebrateHalo {
+  transform-box: view-box;
+  transform-origin: 60px 62px;
+  animation: agent-face_halo-pulse 1.9s ease-out 1 both;
+}
+.agent-face_face__VtBD_[data-reaction="celebrate"] .agent-face_confettiPiece {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: agent-face_confetti-burst 1.9s cubic-bezier(0.16, 0.84, 0.32, 1) 1 both;
+  animation-delay: var(--confetti-delay, 0ms);
+}
+.agent-face_face__VtBD_[data-reaction="celebrate"] .agent-face_coinBadge {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: agent-face_coin-rise 1.9s cubic-bezier(0.2, 0.9, 0.3, 1) 1 both;
+}
+
+@keyframes agent-face_wink-snap {
+  0%, 100% { transform: scaleY(1); }
+  18%, 74% { transform: scaleY(0.86) scaleX(1.08); }
+}
+@keyframes agent-face_wink-tilt {
+  0%, 100% { transform: rotate(0deg) translateY(0px) scale(1); }
+  22% { transform: rotate(-6deg) translateY(-4px) scale(1.04, 0.97); }
+  62% { transform: rotate(-4deg) translateY(-2px) scale(1.02); }
+  82% { transform: rotate(2deg) translateY(0px) scale(1); }
+}
+@keyframes agent-face_sparkle-pop {
+  0% { opacity: 0; transform: scale(0.15) rotate(-35deg); }
+  24% { opacity: 1; transform: scale(1.22) rotate(12deg); }
+  58% { opacity: 1; transform: scale(0.95) rotate(0deg); }
+  82% { opacity: 0.7; transform: scale(1.08) rotate(18deg); }
+  100% { opacity: 0; transform: scale(0.2) rotate(40deg); }
+}
+@keyframes agent-face_arm-wave {
+  0% { transform: rotate(26deg) scale(0.88); opacity: 0; }
+  12% { transform: rotate(-20deg) scale(1); opacity: 1; }
+  26% { transform: rotate(18deg) scale(1); opacity: 1; }
+  40% { transform: rotate(-24deg) scale(1); opacity: 1; }
+  54% { transform: rotate(18deg) scale(1); opacity: 1; }
+  68% { transform: rotate(-22deg) scale(1); opacity: 1; }
+  84% { transform: rotate(12deg) scale(1); opacity: 1; }
+  100% { transform: rotate(28deg) scale(0.86); opacity: 0; }
+}
+@keyframes agent-face_wave-arcs {
+  0%, 100% { opacity: 0; }
+  20%, 72% { opacity: 0.85; }
+}
+@keyframes agent-face_wave-sway {
+  0%, 100% { transform: rotate(0deg) translateY(0px); }
+  22% { transform: rotate(-5deg) translateY(-3px); }
+  46% { transform: rotate(4deg) translateY(-4px); }
+  70% { transform: rotate(-4deg) translateY(-2px); }
+}
+@keyframes agent-face_celebrate-jump {
+  0%   { transform: translateY(0px) scale(1, 1) rotate(0deg); }
+  10%  { transform: translateY(4px) scale(1.1, 0.88) rotate(0deg); }
+  26%  { transform: translateY(-18px) scale(0.94, 1.09) rotate(-4deg); }
+  42%  { transform: translateY(3px) scale(1.1, 0.9) rotate(2deg); }
+  58%  { transform: translateY(-22px) scale(0.92, 1.11) rotate(5deg); }
+  74%  { transform: translateY(3px) scale(1.08, 0.92) rotate(-2deg); }
+  86%  { transform: translateY(-6px) scale(0.98, 1.03) rotate(0deg); }
+  100% { transform: translateY(0px) scale(1, 1) rotate(0deg); }
+}
+@keyframes agent-face_celebrate-arm-r {
+  0%   { transform: rotate(-34deg) translateY(-3px); }
+  100% { transform: rotate(-56deg) translateY(-7px); }
+}
+@keyframes agent-face_celebrate-arm-l {
+  0%   { transform: rotate(34deg) translateY(-3px); }
+  100% { transform: rotate(56deg) translateY(-7px); }
+}
+@keyframes agent-face_celebrate-foot-l {
+  0%   { transform: translate(-2px, 0px) rotate(12deg); }
+  100% { transform: translate(-5px, -7px) rotate(24deg); }
+}
+@keyframes agent-face_celebrate-foot-r {
+  0%   { transform: translate(5px, -7px) rotate(-24deg); }
+  100% { transform: translate(2px, 0px) rotate(-12deg); }
+}
+@keyframes agent-face_halo-pulse {
+  0%   { opacity: 0; transform: scale(0.6); }
+  20%  { opacity: 0.65; transform: scale(1.08); }
+  55%  { opacity: 0.35; transform: scale(1.24); }
+  100% { opacity: 0; transform: scale(1.38); }
+}
+@keyframes agent-face_confetti-burst {
+  0% {
+    opacity: 0;
+    transform: translate(0px, 14px) scale(0.3) rotate(0deg);
+  }
+  16% {
+    opacity: 1;
+    transform: translate(var(--cx, 0px), var(--cy, -26px)) scale(1.08) rotate(140deg);
+  }
+  70% {
+    opacity: 1;
+    transform: translate(calc(var(--cx, 0px) * 1.25), calc(var(--cy, -26px) + 18px)) scale(1) rotate(320deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(calc(var(--cx, 0px) * 1.38), calc(var(--cy, -26px) + 40px)) scale(0.65) rotate(480deg);
+  }
+}
+@keyframes agent-face_coin-rise {
+  0%   { opacity: 0; transform: translateY(10px) scale(0.45); }
+  18%  { opacity: 1; transform: translateY(-10px) scale(1.1); }
+  68%  { opacity: 1; transform: translateY(-20px) scale(1); }
+  100% { opacity: 0; transform: translateY(-30px) scale(0.8); }
+}
+
 /* Grounded mascot feet (pezinhos) & locomotion poses */
 .agent-face_face__VtBD_[data-feet="true"] .agent-face_float__JbbDt {
   animation: agent-face_grounded-breathe 2.8s ease-in-out infinite;
@@ -875,6 +1087,13 @@ html.dark .app-card-lift:active {
   .agent-face_face__VtBD_[data-locomotion="running"] .agent-face_foot__left,
   .agent-face_face__VtBD_[data-locomotion="running"] .agent-face_foot__right,
   .agent-face_face__VtBD_[data-locomotion="running"] .agent-face_float__JbbDt,
+  .agent-face_face__VtBD_[data-reaction] .agent-face_boopg__rifIj,
+  .agent-face_face__VtBD_[data-reaction] .agent-face_waveArm,
+  .agent-face_face__VtBD_[data-reaction] .agent-face_cheerArmLeft,
+  .agent-face_face__VtBD_[data-reaction] .agent-face_confettiPiece,
+  .agent-face_face__VtBD_[data-reaction] .agent-face_coinBadge,
+  .agent-face_face__VtBD_[data-reaction] .agent-face_winkSparkle,
+  .agent-face_face__VtBD_[data-reaction] .agent-face_celebrateHalo,
   .crm-msg-enter-incoming,
   .crm-msg-enter-outgoing,
   .crm-msg-enter-internal,

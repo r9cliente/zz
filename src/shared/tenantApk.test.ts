@@ -8,9 +8,17 @@ import {
   buildTenantAppIconSvg,
   buildTenantWebManifest,
   buildTwaManifestJson,
+  computeApkBuildsSummary,
+  exportApkBuildsToCsv,
+  filterApkBuilds,
   normalizeSha256Fingerprint,
   resolveDefaultTenantApkConfig,
+  suggestNextVersionCode,
+  suggestNextVersionName,
+  validateApkBuildPatchInput,
+  validateNewApkBuildInput,
   validateTenantApkConfigPatch,
+  type TenantApkBuildRecord,
 } from './tenantApk.js';
 
 const sampleTenant = {
@@ -122,3 +130,102 @@ test('buildTenantAppIconSvg escapes XML special characters cleanly', () => {
   assert.ok(svg.includes('<svg'));
   assert.ok(svg.includes('translate(256 256) scale(0.76)'));
 });
+
+test('APK build registry validates creation, blocks duplicates/unsafe URLs, filters, summarizes and exports safe CSV', () => {
+  const baseCfg = resolveDefaultTenantApkConfig(sampleTenant, 'https://app.zapsaaspro.com.br');
+  const first: TenantApkBuildRecord = {
+    id: 'apk-1',
+    tenantId: sampleTenant.id,
+    versionName: '1.0.0',
+    versionCode: 1,
+    channel: 'producao',
+    status: 'publicado',
+    packageId: baseCfg.packageId,
+    defaultSection: 'conversas',
+    releaseNotes: '=cmd|"/C calc"!A0 Versão inicial',
+    downloadsCount: 5,
+    createdAt: '2026-12-01T10:00:00.000Z',
+    updatedAt: '2026-12-01T10:00:00.000Z',
+    publishedAt: '2026-12-01T12:00:00.000Z',
+    createdBy: 'Admin',
+  };
+
+  assert.equal(suggestNextVersionCode([first]), 2);
+  assert.equal(suggestNextVersionName([first]), '1.0.1');
+
+  // Rejects duplicate versionCode
+  assert.equal(
+    validateNewApkBuildInput({ versionName: '1.0.1', versionCode: 1 }, sampleTenant.id, baseCfg, [first]).ok,
+    false,
+  );
+  // Rejects unsafe non-HTTPS URL
+  assert.equal(
+    validateNewApkBuildInput(
+      { versionName: '1.0.1', versionCode: 2, externalApkUrl: 'javascript:alert(1)' },
+      sampleTenant.id,
+      baseCfg,
+      [first],
+    ).ok,
+    false,
+  );
+  // Accepts valid build with checksum and file size
+  const validChecksum = 'ab'.repeat(32);
+  const created = validateNewApkBuildInput(
+    {
+      versionName: '1.0.1',
+      versionCode: 2,
+      channel: 'beta',
+      status: 'pronto_compilar',
+      externalApkUrl: 'https://github.com/org/repo/releases/download/v1.0.1/app.apk',
+      sha256Checksum: validChecksum,
+      fileSizeMb: 12.46,
+      releaseNotes: 'Correção de áudio',
+    },
+    sampleTenant.id,
+    baseCfg,
+    [first],
+    'Maria',
+  );
+  assert.equal(created.ok, true);
+  if (!created.ok) return;
+  assert.equal(created.build.fileSizeMb, 12.5);
+  assert.equal(created.build.sha256Checksum, validChecksum);
+
+  const second: TenantApkBuildRecord = {
+    id: 'apk-2',
+    ...created.build,
+    downloadsCount: 3,
+    createdAt: '2026-12-02T10:00:00.000Z',
+    updatedAt: '2026-12-02T10:00:00.000Z',
+  };
+
+  // Patch validation
+  const patchOk = validateApkBuildPatchInput({
+    status: 'publicado',
+    archivePreviousInChannel: true,
+    fileSizeMb: '',
+  });
+  assert.equal(patchOk.ok, true);
+  if (patchOk.ok) {
+    assert.equal(patchOk.archivePreviousInChannel, true);
+    assert.equal(patchOk.patch.fileSizeMb, undefined);
+  }
+  assert.equal(validateApkBuildPatchInput({ sha256Checksum: 'invalid' }).ok, false);
+
+  const summary = computeApkBuildsSummary([first, second]);
+  assert.equal(summary.totalBuilds, 2);
+  assert.equal(summary.publishedCount, 1);
+  assert.equal(summary.readyToBuildCount, 1);
+  assert.equal(summary.totalDownloads, 8);
+  assert.equal(summary.latestPublished?.id, 'apk-1');
+
+  assert.equal(filterApkBuilds([first, second], { channel: 'beta' }).length, 1);
+  assert.equal(filterApkBuilds([first, second], { query: 'áudio' }).length, 1);
+
+  const csv = exportApkBuildsToCsv([first, second], '=Clínica Sorriso');
+  assert.ok(csv.startsWith('\uFEFF'));
+  // Formula-neutralized leading '=' cells
+  assert.ok(!csv.includes(',=cmd'));
+  assert.ok(csv.includes("'=cmd") || csv.includes('"\'=cmd'));
+});
+

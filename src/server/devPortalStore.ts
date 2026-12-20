@@ -356,6 +356,67 @@ export function deleteTenantDevAddon(tenantId: string, addonId: string): boolean
   return false;
 }
 
+export function bulkDeleteTenantDevTokens(tenantId: string, ids: readonly string[]): number {
+  const bucket = getOrCreateTenantBucket(tenantId);
+  const idSet = new Set(ids);
+  const before = bucket.tokens.length;
+  bucket.tokens = bucket.tokens.filter((t) => !idSet.has(t.id));
+  const affected = before - bucket.tokens.length;
+  if (affected > 0) saveStore();
+  return affected;
+}
+
+export function bulkMutateTenantDevAddons(
+  tenantId: string,
+  ids: readonly string[],
+  action: 'enable' | 'disable' | 'delete',
+): number {
+  const bucket = getOrCreateTenantBucket(tenantId);
+  const idSet = new Set(ids);
+  let affected = 0;
+  const now = new Date().toISOString();
+
+  if (action === 'delete') {
+    const before = bucket.addons.length;
+    bucket.addons = bucket.addons.filter((a) => !idSet.has(a.id));
+    affected = before - bucket.addons.length;
+  } else {
+    const nextEnabled = action === 'enable';
+    for (const addon of bucket.addons) {
+      if (!idSet.has(addon.id)) continue;
+      addon.enabled = nextEnabled;
+      addon.updatedAt = now;
+      affected += 1;
+    }
+  }
+
+  if (affected > 0) saveStore();
+  return affected;
+}
+
+export function rotateTenantDevAddonSecret(
+  tenantId: string,
+  addonId: string,
+): { ok: true; addon: DevAddonRecord; signingSecretOnce: string } | { ok: false; error: string } {
+  const bucket = getOrCreateTenantBucket(tenantId);
+  const addon = bucket.addons.find((a) => a.id === addonId);
+  if (!addon) {
+    return { ok: false, error: 'Add-on não encontrado.' };
+  }
+  const signingSecret = `zsp_whsec_${crypto.randomBytes(20).toString('hex')}`;
+  addon.hasSigningSecret = true;
+  addon.signingSecretMasked = maskSecret(signingSecret);
+  addon.signingSecretHash = crypto.createHash('sha256').update(signingSecret).digest('hex');
+  addon.signingSecretCipher = wrapSecret(signingSecret);
+  addon.updatedAt = new Date().toISOString();
+  saveStore();
+  return {
+    ok: true,
+    addon: toPublicAddon(addon),
+    signingSecretOnce: signingSecret,
+  };
+}
+
 export async function testTenantDevAddonEndpoint(
   tenantId: string,
   addonId: string,

@@ -103,6 +103,8 @@ import {
   updateSupabaseConfigApi,
   updateTenantAiKeyApi,
   updateTenantKnowledgeApi,
+  deleteTenantKnowledgeSourceApi,
+  clearTenantKnowledgeSourcesApi,
   bulkUpdateSelectedTenantsLicenseApi,
   updateTenantLicenseApi,
   addTrainingQaApi,
@@ -121,11 +123,13 @@ import {
   testAgentSandboxApi,
   updateBroadcastCampaignApi,
   updatePlatformConfigApi,
+  quickCreateAgentApi,
   updateTenantWebhookApi,
   saveExternalStockConfigApi,
   scanExternalStorefrontApi,
   lookupExternalStockApi,
   createBackorderRequestApi,
+  bulkDecideBackordersApi,
   decideBackorderRequestApi,
   updateWhatsAppBotModeApi,
   testBotCommanderCommandApi,
@@ -209,12 +213,14 @@ import { NicheSalesPage, type NicheSalesProfession } from './components/NicheSal
 import { EcommerceSalesPage } from './components/EcommerceSalesPage';
 import { TenantSignupPage } from './components/TenantSignupPage';
 import { applyRouteSeoMeta } from '../shared/growthSeoHardening';
+import { applyRouteJsonLd } from '../shared/llmDiscovery';
 import { NewLeadModal } from './components/NewLeadModal';
 import { QrMatrix } from './components/QrMatrix';
 import { ThemeToggleButton } from './components/ThemeProvider';
 import { ProductionGlobalStatusBar } from './components/ProductionGlobalStatusBar';
 import { AppErrorBoundary } from './components/AppErrorBoundary';
 import { TenantAndroidApkModal } from './components/TenantAndroidApkModal';
+import { TenantApkManagerView } from './components/TenantApkManagerView';
 import { OfflineIndicator } from './components/PWAInstallPrompt';
 import { getSectionMotionPreset } from '../shared/theme';
 import type { PublicVerticalPath } from '../shared/ecommercePlaybook';
@@ -237,6 +243,7 @@ type SectionKey =
   | 'webhooks'
   | 'dev_portal'
   | 'configuracoes'
+  | 'apps_android'
   | 'admin';
 
 type AppSurface =
@@ -248,6 +255,10 @@ type AppSurface =
   | 'niche_contadores'
   | 'niche_imobiliarias'
   | 'niche_estetica'
+  | 'niche_consorcio'
+  | 'niche_nail_design'
+  | 'niche_barbeiro'
+  | 'niche_lash'
   | 'niche_ecommerce'
   | 'signup'
   | 'login'
@@ -260,6 +271,10 @@ const REGULATED_SURFACE_TO_PROFESSION: Partial<Record<AppSurface, NicheSalesProf
   niche_contadores: 'contadores',
   niche_imobiliarias: 'imobiliarias',
   niche_estetica: 'estetica',
+  niche_consorcio: 'consorcio',
+  niche_nail_design: 'nail_design',
+  niche_barbeiro: 'barbeiro',
+  niche_lash: 'lash',
 };
 
 const REF_STORAGE_KEY = 'zapsaas_partner_ref';
@@ -291,6 +306,7 @@ const NAV_ITEMS: Array<{
   { key: 'simulador', label: 'Propostas e Cards', icon: Calculator, group: 'operacao' },
   { key: 'faturas', label: 'Faturas e PIX', icon: FileText, group: 'operacao' },
   { key: 'nichos', label: 'Ambientes (Nichos)', icon: Layers, group: 'gestao' },
+  { key: 'apps_android', label: 'Apps Android (.apk)', icon: Smartphone, group: 'gestao' },
   { key: 'admin', label: 'Super Admin IA', icon: ShieldCheck, group: 'gestao' },
 ];
 
@@ -348,6 +364,18 @@ function getInitialRoute(): { surface: AppSurface; section: SectionKey } {
   if (path === '/estetica' || path.startsWith('/estetica/')) {
     return { surface: 'niche_estetica', section: 'dashboard_ia' };
   }
+  if (path === '/consorcio' || path.startsWith('/consorcio/')) {
+    return { surface: 'niche_consorcio', section: 'dashboard_ia' };
+  }
+  if (path === '/nail-design' || path.startsWith('/nail-design/')) {
+    return { surface: 'niche_nail_design', section: 'dashboard_ia' };
+  }
+  if (path === '/barbeiro' || path.startsWith('/barbeiro/')) {
+    return { surface: 'niche_barbeiro', section: 'dashboard_ia' };
+  }
+  if (path === '/lash' || path.startsWith('/lash/')) {
+    return { surface: 'niche_lash', section: 'dashboard_ia' };
+  }
   if (path === '/ecommerce' || path.startsWith('/ecommerce/')) {
     return { surface: 'niche_ecommerce', section: 'dashboard_ia' };
   }
@@ -386,6 +414,9 @@ function getInitialRoute(): { surface: AppSurface; section: SectionKey } {
   }
   if (path.startsWith('/dev') || path.startsWith('/docs')) {
     return { surface: 'workspace', section: 'dev_portal' };
+  }
+  if (path.startsWith('/apps-android') || path.startsWith('/apk')) {
+    return { surface: 'workspace', section: 'apps_android' };
   }
   if (path.startsWith('/app') || params.get('autostart') === '1') {
     const requestedSection = params.get('section')?.trim();
@@ -622,6 +653,7 @@ export function App() {
   useEffect(() => {
     if (typeof window === 'undefined') return;
     applyRouteSeoMeta(window.location.pathname);
+    applyRouteJsonLd(window.location.pathname);
   }, [surface, section]);
 
   const navigateSurface = (nextSurface: AppSurface, nextSection?: SectionKey) => {
@@ -649,11 +681,19 @@ export function App() {
                           ? '/imobiliarias'
                           : nextSurface === 'niche_estetica'
                             ? '/estetica'
-                            : nextSurface === 'niche_ecommerce'
-                              ? '/ecommerce'
-                              : (nextSection ?? section) === 'admin'
-                                ? '/admin'
-                                : '/app';
+                            : nextSurface === 'niche_consorcio'
+                              ? '/consorcio'
+                              : nextSurface === 'niche_nail_design'
+                                ? '/nail-design'
+                                : nextSurface === 'niche_barbeiro'
+                                  ? '/barbeiro'
+                                  : nextSurface === 'niche_lash'
+                                    ? '/lash'
+                                    : nextSurface === 'niche_ecommerce'
+                                      ? '/ecommerce'
+                                      : (nextSection ?? section) === 'admin'
+                                        ? '/admin'
+                                        : '/app';
       if (window.location.pathname !== targetPath) {
         window.history.pushState({}, '', targetPath);
       }
@@ -668,6 +708,10 @@ export function App() {
     else if (path === '/contadores') navigateSurface('niche_contadores');
     else if (path === '/imobiliarias') navigateSurface('niche_imobiliarias');
     else if (path === '/estetica') navigateSurface('niche_estetica');
+    else if (path === '/consorcio') navigateSurface('niche_consorcio');
+    else if (path === '/nail-design') navigateSurface('niche_nail_design');
+    else if (path === '/barbeiro') navigateSurface('niche_barbeiro');
+    else if (path === '/lash') navigateSurface('niche_lash');
     else if (path === '/ecommerce') navigateSurface('niche_ecommerce');
     else navigateSurface('landing');
   };
@@ -888,6 +932,10 @@ export function App() {
     surface === 'niche_contadores' ||
     surface === 'niche_imobiliarias' ||
     surface === 'niche_estetica' ||
+    surface === 'niche_consorcio' ||
+    surface === 'niche_nail_design' ||
+    surface === 'niche_barbeiro' ||
+    surface === 'niche_lash' ||
     surface === 'niche_ecommerce' ||
     surface === 'sales_agent_creator' ||
     surface === 'signup' ||
@@ -1043,9 +1091,11 @@ export function App() {
                           ? '/chaves'
                           : target === 'webhooks'
                             ? '/webhooks'
-                            : target === 'dev_portal'
-                              ? '/dev'
-                              : '/app';
+                        : target === 'dev_portal'
+                          ? '/dev'
+                          : target === 'apps_android'
+                            ? '/apps-android'
+                            : '/app';
       if (window.location.pathname !== nextUrl) {
         window.history.pushState({}, '', nextUrl);
       }
@@ -1352,9 +1402,9 @@ export function App() {
                   <button
                     type="button"
                     data-testid="sidebar-open-apk-btn"
-                    onClick={() => setApkModalOpen(true)}
-                    title="App Android (.apk)"
-                    aria-label="App Android (.apk)"
+                    onClick={() => navigateSection('apps_android')}
+                    title="Apps Android (.apk)"
+                    aria-label="Apps Android (.apk)"
                     className="inline-flex h-9 w-9 items-center justify-center text-emerald-800 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 rounded-lg transition-all duration-200 hover:-translate-y-0.5 cursor-pointer"
                   >
                     <Smartphone className="w-4 h-4 shrink-0" />
@@ -1440,11 +1490,11 @@ export function App() {
                   <button
                     type="button"
                     data-testid="sidebar-open-apk-btn"
-                    onClick={() => setApkModalOpen(true)}
+                    onClick={() => navigateSection('apps_android')}
                     className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-emerald-800 dark:text-emerald-200 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 rounded-lg transition-colors cursor-pointer"
                   >
                     <Smartphone className="w-3.5 h-3.5 shrink-0" />
-                    App Android (.apk)
+                    Gerenciar APKs (.apk)
                   </button>
                 </div>
               )}
@@ -2052,6 +2102,11 @@ export function App() {
                     const res = await updatePlatformConfigApi(patch);
                     setState(res.state);
                   }}
+                  onQuickCreateAgent={async (payload) => {
+                    const res = await quickCreateAgentApi(payload);
+                    setState(res.state);
+                    return { result: res.result, platformConfig: res.platformConfig };
+                  }}
                   onTestAgent={async (payload) => testAgentSandboxApi(payload)}
                   onAutoGenerateTeam={async () => {
                     const res = await autoGenerateAgentTeamApi();
@@ -2118,6 +2173,11 @@ export function App() {
                     const res = await decideBackorderRequestApi(backorderId, payload);
                     setState(res.state);
                     return res.backorder;
+                  }}
+                  onBulkBackordersRequest={async (payload) => {
+                    const res = await bulkDecideBackordersApi(payload);
+                    setState(res.state);
+                    return res.affectedCount;
                   }}
                 />
               )}
@@ -2465,6 +2525,14 @@ export function App() {
                 />
               )}
 
+              {section === 'apps_android' && (
+                <TenantApkManagerView
+                  activeTenant={state.activeTenant}
+                  tenants={state.tenants}
+                  isSuperAdmin={isSuperAdmin}
+                />
+              )}
+
               {section === 'chaves' && (
                 <TenantApiKeysView
                   tenants={state.tenants}
@@ -2615,6 +2683,14 @@ export function App() {
                     const res = await scanTenantKnowledgeApi(tenantId, profile);
                     setState(res.state);
                     return res.knowledgeBase;
+                  }}
+                  onDeleteTenantKnowledgeSource={async (tenantId, sourceId) => {
+                    const res = await deleteTenantKnowledgeSourceApi(tenantId, sourceId);
+                    setState(res.state);
+                  }}
+                  onClearTenantKnowledgeSources={async (tenantId) => {
+                    const res = await clearTenantKnowledgeSourcesApi(tenantId);
+                    setState(res.state);
                   }}
                   onPreviewTts={async (payload) => previewTtsVoiceApi(payload)}
                   onOpenApiKeys={() => setSection('chaves')}
