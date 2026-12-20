@@ -5,10 +5,14 @@ import {
   CREATOR_TOOL_CATEGORIES,
   MAX_AGENT_TEAM_SIZE,
   computeAgentCreatorSummary,
+  deriveSimpleModeAgentMeta,
   detectPromptTools,
   filterCreatorPresets,
+  formatCatalogChipItems,
   normalizeCreatorInstagramHandle,
   normalizeCreatorWebsiteUrl,
+  parseCatalogChipItems,
+  replaceChipLabelInPrompt,
   segmentPromptWithToolChips,
   synthesizeAgentFromCreator,
   validateAgentCreatorInput,
@@ -232,5 +236,34 @@ describe('agentCreator pure logic', () => {
     assert.equal(metrics.hasUniqueMascot, true);
     assert.equal(metrics.teamLimitReached, false);
     assert.ok(metrics.hasEntryAgent);
+  });
+
+  it('parses, formats, and replaces inline catalog chip items accurately for Simple Mode', () => {
+    const parsed = parseCatalogChipItems('P 30, M 50 e G 70');
+    assert.deepEqual(
+      parsed.map((i) => ({ name: i.name, price: i.price })),
+      [
+        { name: 'P', price: '30' },
+        { name: 'M', price: '50' },
+        { name: 'G', price: '70' },
+      ]
+    );
+
+    const formatted = formatCatalogChipItems([
+      { id: '1', name: 'P', price: '35' },
+      { id: '2', name: 'M', price: '55' },
+      { id: '3', name: 'GG', price: '85' },
+    ]);
+    assert.equal(formatted, 'P 35, M 55 e GG 85');
+
+    const updatedPrompt = replaceChipLabelInPrompt(
+      'Ofereça P 30, M 50 e G 70 no WhatsApp.',
+      'P 30, M 50 e G 70',
+      formatted
+    );
+    assert.equal(updatedPrompt, 'Ofereça P 35, M 55 e GG 85 no WhatsApp.');
+
+    const meta = deriveSimpleModeAgentMeta('Atendimento para minha pizzaria com delivery', 'Bella Pizza');
+    assert.match(meta.agentName, /Pizzaria/i);
   });
 });

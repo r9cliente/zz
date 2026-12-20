@@ -285,14 +285,21 @@ export function LandingMainDemoVideos({ onStartNow }: MainDemoProps) {
               <p className="text-xs text-slate-500 dark:text-slate-400">
                 Defina o papel, conecte as fontes da empresa e ative em menos de 2 minutos
               </p>
-              <div className="pt-1">
+              <div className="pt-1 flex flex-wrap items-center justify-center gap-2">
+                <a
+                  href="/agente?mode=simple"
+                  data-testid="landing-open-simple-mode-link"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition shadow-xs"
+                >
+                  <span>Abrir Modo Simples (igual ao vídeo)</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </a>
                 <a
                   href="/agente"
                   data-testid="landing-open-agent-creator-link"
                   className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-emerald-50 dark:bg-emerald-500/15 hover:bg-emerald-100 dark:hover:bg-emerald-500/25 border border-emerald-200 dark:border-emerald-500/30 text-emerald-800 dark:text-emerald-300 text-xs font-semibold transition"
                 >
-                  <span>Abrir Criador de Agente no Painel (&lt; 2 min)</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
+                  <span>Abrir Estúdio Completo</span>
                 </a>
               </div>
             </div>

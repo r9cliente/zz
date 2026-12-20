@@ -1067,3 +1067,113 @@ export function computeAgentCreatorSummary(params: {
     teamLimitReached: params.agentTeam.length >= MAX_AGENT_TEAM_SIZE,
   };
 }
+
+export interface SimpleCatalogItem {
+  id: string;
+  name: string;
+  price: string;
+}
+
+/**
+ * Parses compact catalog phrases like "P 30, M 50 e G 70" into editable Name/Price rows
+ * matching Frame 8 of online-demo.mp4.
+ */
+export function parseCatalogChipItems(chipLabel: string): SimpleCatalogItem[] {
+  const cleaned = chipLabel.trim();
+  if (!cleaned) {
+    return [
+      { id: 'item-1', name: 'P', price: '30' },
+      { id: 'item-2', name: 'M', price: '50' },
+      { id: 'item-3', name: 'G', price: '70' },
+    ];
+  }
+
+  const parts = cleaned
+    .split(/\s*(?:,|;|\be\b)\s*/i)
+    .map((p) => p.trim())
+    .filter(Boolean);
+
+  const items: SimpleCatalogItem[] = [];
+  parts.forEach((part, idx) => {
+    const priceMatch = part.match(/^(.*?)\s*(?:R\$\s*)?(\d+(?:[.,]\d{1,2})?)\s*$/i);
+    if (priceMatch && priceMatch[1].trim()) {
+      items.push({
+        id: `item-${idx + 1}`,
+        name: priceMatch[1].trim(),
+        price: priceMatch[2].replace(',', '.'),
+      });
+    } else {
+      items.push({
+        id: `item-${idx + 1}`,
+        name: part,
+        price: '',
+      });
+    }
+  });
+
+  return items.length > 0
+    ? items
+    : [{ id: 'item-1', name: cleaned, price: '' }];
+}
+
+export function formatCatalogChipItems(items: SimpleCatalogItem[]): string {
+  const valid = items
+    .map((item) => ({
+      name: item.name.trim(),
+      price: item.price.trim().replace(/^R\$\s*/i, ''),
+    }))
+    .filter((item) => item.name.length > 0);
+
+  if (valid.length === 0) return '';
+
+  const formatted = valid.map((item) => (item.price ? `${item.name} ${item.price}` : item.name));
+  if (formatted.length === 1) return formatted[0];
+  if (formatted.length === 2) return `${formatted[0]} e ${formatted[1]}`;
+  return `${formatted.slice(0, -1).join(', ')} e ${formatted[formatted.length - 1]}`;
+}
+
+export function replaceChipLabelInPrompt(
+  promptText: string,
+  oldLabel: string,
+  newLabel: string
+): string {
+  const next = newLabel.trim();
+  if (!oldLabel || !next) return promptText;
+  const idx = promptText.toLowerCase().indexOf(oldLabel.toLowerCase());
+  if (idx === -1) return promptText;
+  return promptText.slice(0, idx) + next + promptText.slice(idx + oldLabel.length);
+}
+
+export function deriveSimpleModeAgentMeta(
+  promptText: string,
+  companyName: string,
+  selectedPreset?: CreatorNichePreset | null
+): { agentName: string; role: string } {
+  if (selectedPreset) {
+    return {
+      agentName: selectedPreset.agentName,
+      role: selectedPreset.role,
+    };
+  }
+  const lower = promptText.toLowerCase();
+  const matched = CREATOR_NICHE_PRESETS.find((preset) => {
+    if (lower.includes(preset.label.toLowerCase())) return true;
+    if (preset.id === 'restaurante' && /pizz|lanch|hamburg|delivery|card[aá]pio/.test(lower)) return true;
+    if (preset.id === 'consultorio' && /cl[ií]nica|dent|m[eé]dic|odonto|paciente/.test(lower)) return true;
+    if (preset.id === 'barbearia' && /barb|corte|sal[aã]o|cabelo/.test(lower)) return true;
+    if (preset.id === 'imobiliaria' && /im[oó]v|apart|casa|alug/.test(lower)) return true;
+    if (preset.id === 'advocacia' && /advog|jur[ií]d|processo|direito/.test(lower)) return true;
+    return false;
+  });
+
+  if (matched) {
+    return { agentName: matched.agentName, role: matched.role };
+  }
+
+  const cleanCompany = companyName.trim() || 'Minha Empresa';
+  return {
+    agentName: `Assistente ${cleanCompany}`,
+    role: 'Atendimento Inteligente no WhatsApp',
+  };
+}
+

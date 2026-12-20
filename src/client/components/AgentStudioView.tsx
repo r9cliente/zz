@@ -26,6 +26,7 @@ import {
   Upload,
   UserCheck,
   Users,
+  Wand2,
 } from 'lucide-react';
 import {
   FUNNEL_COLOR_PALETTE,
@@ -48,6 +49,7 @@ import {
   resolveAgentMascot,
 } from '../../shared/agentMascots';
 import { AgentQuickCreator } from './AgentQuickCreator';
+import { AgentSimpleMode } from './AgentSimpleMode';
 import { AgentMascotCustomizerModal } from './AgentMascotCustomizerModal';
 import {
   AgentMascot,
@@ -76,7 +78,7 @@ interface AgentStudioViewProps {
   onAutoGenerateTeam: () => Promise<void>;
 }
 
-type StudioMode = 'quick_creator' | 'agent_cards' | 'advanced_editor';
+type StudioMode = 'simple_mode' | 'quick_creator' | 'agent_cards' | 'advanced_editor';
 type StudioTab = 'rhythm' | 'prompt_models' | 'team' | 'funnel' | 'handoff' | 'filters_groups';
 
 type ConversationPaceId =
@@ -163,7 +165,16 @@ export function AgentStudioView({
   onTestAgent,
   onAutoGenerateTeam,
 }: AgentStudioViewProps) {
-  const [studioMode, setStudioMode] = useState<StudioMode>('advanced_editor');
+  const [studioMode, setStudioMode] = useState<StudioMode>(() => {
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      const modeParam = params.get('mode');
+      if (modeParam === 'simple' || modeParam === 'simple-mode') return 'simple_mode';
+      if (modeParam === 'quick') return 'quick_creator';
+      if (modeParam === 'cards') return 'agent_cards';
+    }
+    return 'advanced_editor';
+  });
   const [activeTab, setActiveTab] = useState<StudioTab>('rhythm');
   const [settingsSearch, setSettingsSearch] = useState('');
   const [draftPrompt, setDraftPrompt] = useState(systemPrompt);
@@ -607,6 +618,19 @@ export function AgentStudioView({
             </button>
             <button
               type="button"
+              data-testid="studio-mode-simple"
+              onClick={() => setStudioMode('simple_mode')}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
+                studioMode === 'simple_mode'
+                  ? 'bg-emerald-600 text-white shadow-xs'
+                  : 'text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              <Wand2 className="w-3.5 h-3.5" />
+              <span>Modo Simples</span>
+            </button>
+            <button
+              type="button"
               data-testid="studio-mode-quick-creator"
               onClick={() => setStudioMode('quick_creator')}
               className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
@@ -661,6 +685,57 @@ export function AgentStudioView({
           )}
           <span>{feedback.text}</span>
         </div>
+      )}
+
+      {/* MODE 0: Simple Mode (exact frame-by-frame flow from online-demo.mp4) */}
+      {studioMode === 'simple_mode' && (
+        <AgentSimpleMode
+          companyName={companyName}
+          nicheId={nicheId}
+          whatsappConnected={whatsappConnected}
+          whatsappQrDataUrl={whatsappQrDataUrl}
+          platformConfig={draftConfig}
+          onActivateAgent={async (result) => {
+            await handleActivateQuickAgent(result);
+          }}
+          onQuickCreateAgent={
+            onQuickCreateAgent
+              ? async (payload) => {
+                  try {
+                    const response = await onQuickCreateAgent(payload);
+                    if (response.result.newAgentMember.isEntryAgent) {
+                      setDraftPrompt(response.result.systemPrompt);
+                    }
+                    setDraftConfig(response.platformConfig);
+                    setDirty(false);
+                    setFeedback({
+                      type: 'ok',
+                      text: `Agente "${response.result.newAgentMember.name}" criado e ativado no Modo Simples!`,
+                    });
+                    return response.result;
+                  } catch (err) {
+                    setFeedback({
+                      type: 'err',
+                      text:
+                        err instanceof Error
+                          ? err.message
+                          : 'Falha ao criar o agente no servidor.',
+                    });
+                    throw err;
+                  }
+                }
+              : undefined
+          }
+          onSwitchToAdvanced={() => setStudioMode('quick_creator')}
+          onSwitchToCardsView={() => setStudioMode('agent_cards')}
+          onOpenLiveTest={(msg) => {
+            if (msg) {
+              void handleSendSandbox(msg);
+            }
+            const sandboxEl = document.getElementById('live-agent-sandbox');
+            sandboxEl?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }}
+        />
       )}
 
       {/* MODE 1: Conversational Agent Creator (< 2 min) from online-demo.mp4 */}
