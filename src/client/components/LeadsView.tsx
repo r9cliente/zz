@@ -1145,13 +1145,13 @@ export function LeadsView({
                                   </p>
                                 )}
 
-                                <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-1">
+                                <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-1">
                                   <div className="flex items-center gap-1 min-w-0">
                                     <button
                                       type="button"
                                       onClick={() => setSelectedLeadId(lead.id)}
                                       aria-label={`Abrir ficha CRM de ${lead.name}`}
-                                      className="inline-flex items-center gap-1 px-1.5 py-1 text-[11px] font-medium text-slate-700 bg-slate-50 border border-slate-200 rounded hover:bg-slate-100 whitespace-nowrap cursor-pointer"
+                                      className="inline-flex items-center gap-1 px-1.5 py-1 text-[11px] font-medium text-slate-700 dark:text-slate-200 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded hover:bg-slate-100 dark:hover:bg-slate-700 whitespace-nowrap cursor-pointer"
                                     >
                                       <SlidersHorizontal className="w-3 h-3 shrink-0" />
                                       Ficha
@@ -1160,7 +1160,7 @@ export function LeadsView({
                                       type="button"
                                       onClick={() => onSelectConversation(lead.id)}
                                       aria-label={`Abrir chat de ${lead.name}`}
-                                      className="inline-flex items-center gap-1 px-1.5 py-1 text-[11px] font-medium text-emerald-700 bg-white border border-slate-200 rounded hover:bg-emerald-50 whitespace-nowrap cursor-pointer"
+                                      className="inline-flex items-center gap-1 px-1.5 py-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-300 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded hover:bg-emerald-50 dark:hover:bg-emerald-950/50 whitespace-nowrap cursor-pointer"
                                     >
                                       <MessageSquare className="w-3 h-3 shrink-0" />
                                       Chat
@@ -1173,7 +1173,7 @@ export function LeadsView({
                                       disabled={!prevStage || busyId === lead.id}
                                       onClick={() => prevStage && void handleStage(lead.id, prevStage)}
                                       aria-label={`Mover ${lead.name} para etapa anterior`}
-                                      className="p-1 text-slate-500 hover:text-slate-900 disabled:opacity-30 rounded border border-slate-200 bg-white cursor-pointer disabled:cursor-not-allowed"
+                                      className="p-1 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white disabled:opacity-30 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 cursor-pointer disabled:cursor-not-allowed"
                                     >
                                       <ChevronLeft className="w-3 h-3" />
                                     </button>
@@ -1182,7 +1182,7 @@ export function LeadsView({
                                       disabled={!nextStage || busyId === lead.id}
                                       onClick={() => nextStage && void handleStage(lead.id, nextStage)}
                                       aria-label={`Avançar ${lead.name} para próxima etapa`}
-                                      className="p-1 text-slate-500 hover:text-emerald-700 disabled:opacity-30 rounded border border-slate-200 bg-white cursor-pointer disabled:cursor-not-allowed"
+                                      className="p-1 text-slate-500 dark:text-slate-400 hover:text-emerald-700 dark:hover:text-emerald-400 disabled:opacity-30 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 cursor-pointer disabled:cursor-not-allowed"
                                     >
                                       <ChevronRight className="w-3 h-3" />
                                     </button>
@@ -1201,10 +1201,10 @@ export function LeadsView({
           )
         ) : filteredLeads.length === 0 ? (
           <div className="p-12 text-center space-y-3">
-            <p className="text-sm font-medium text-slate-900">
+            <p className="text-sm font-medium text-slate-900 dark:text-slate-100">
               Nenhum contato encontrado para os filtros aplicados.
             </p>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-slate-500 dark:text-slate-400">
               Conecte seu WhatsApp via Baileys para capturar leads automaticamente ou cadastre um novo contato.
             </p>
             <div className="pt-2 flex items-center justify-center gap-3">

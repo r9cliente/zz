@@ -657,34 +657,34 @@ export function WhatsAppSettingsView({
                 return (
                   <div
                     key={session.id}
-                    className="border border-slate-200 rounded-lg p-4 flex flex-col sm:flex-row gap-4 justify-between"
+                    className="border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 rounded-lg p-4 flex flex-col sm:flex-row gap-4 justify-between"
                   >
                     <div className="space-y-3 flex-1 min-w-0">
                       <div>
                         <div className="flex items-center justify-between gap-2">
-                          <h3 className="text-sm font-semibold text-slate-900">{session.name}</h3>
+                          <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">{session.name}</h3>
                           {isPrimaryBotSession && (
-                            <span className="text-[11px] font-semibold text-emerald-700">
+                            <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
                               Conta principal do bot
                             </span>
                           )}
                         </div>
-                        <p className="text-xs text-slate-500 font-mono tabular-nums">
+                        <p className="text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">
                           {session.connectedPhone || session.phone || 'Número aguardando pareamento'} · Motor Baileys
                         </p>
                       </div>
 
-                      <div className="text-xs space-y-1">
+                      <div className="text-xs space-y-1 text-slate-700 dark:text-slate-300">
                         <p>
                           Status: <span className={`font-semibold ${meta.tone}`}>{meta.label}</span>
                         </p>
-                        <p className="text-slate-500 font-mono tabular-nums">
+                        <p className="text-slate-500 dark:text-slate-400 font-mono tabular-nums">
                           Mensagens hoje: {session.messagesToday} · {session.lastSync}
                         </p>
                       </div>
 
-                      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 text-xs">
-                        <div className="flex items-center gap-1 p-0.5 bg-slate-100 rounded-md">
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800 text-xs">
+                        <div className="flex items-center gap-1 p-0.5 bg-slate-100 dark:bg-slate-800 rounded-md">
                           <button
                             type="button"
                             disabled={isBusy}
@@ -698,8 +698,8 @@ export function WhatsAppSettingsView({
                             }
                             className={`px-2.5 py-1 text-[11px] font-medium rounded transition-colors cursor-pointer ${
                               session.accountType === 'business'
-                                ? 'bg-white text-emerald-800 shadow-2xs'
-                                : 'text-slate-600 hover:text-slate-900'
+                                ? 'bg-white dark:bg-slate-950 text-emerald-800 dark:text-emerald-300 shadow-2xs'
+                                : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                             }`}
                           >
                             WhatsApp Business
@@ -717,8 +717,8 @@ export function WhatsAppSettingsView({
                             }
                             className={`px-2.5 py-1 text-[11px] font-medium rounded transition-colors cursor-pointer ${
                               session.accountType !== 'business'
-                                ? 'bg-white text-slate-900 shadow-2xs'
-                                : 'text-slate-600 hover:text-slate-900'
+                                ? 'bg-white dark:bg-slate-950 text-slate-900 dark:text-white shadow-2xs'
+                                : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                             }`}
                           >
                             Conta Pessoal
@@ -732,7 +732,7 @@ export function WhatsAppSettingsView({
                               closeModal();
                               onOpenCatalog();
                             }}
-                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 hover:text-emerald-800 hover:underline cursor-pointer whitespace-nowrap"
+                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 hover:text-emerald-800 dark:hover:text-emerald-300 hover:underline cursor-pointer whitespace-nowrap"
                           >
                             <ShoppingBag className="w-3.5 h-3.5" />
                             Catálogo &amp; Ranking →
@@ -741,18 +741,18 @@ export function WhatsAppSettingsView({
                       </div>
 
                       {session.pairingCode && (
-                        <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-md">
-                          <p className="text-xs text-emerald-800 font-medium">
+                        <div className="p-3 bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 rounded-md">
+                          <p className="text-xs text-emerald-800 dark:text-emerald-200 font-medium">
                             Código de pareamento WhatsApp (Aparelhos conectados → Conectar com número):
                           </p>
-                          <p className="mt-1 text-xl font-bold font-mono tracking-widest text-emerald-900">
+                          <p className="mt-1 text-xl font-bold font-mono tracking-widest text-emerald-900 dark:text-emerald-100">
                             {session.pairingCode}
                           </p>
                         </div>
                       )}
 
                       {session.lastError && (
-                        <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-md px-3 py-2">
+                        <p className="text-xs text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-800 rounded-md px-3 py-2">
                           {session.lastError}
                         </p>
                       )}
@@ -803,7 +803,7 @@ export function WhatsAppSettingsView({
                       </div>
 
                       {session.status !== 'conectado' && (
-                        <div className="pt-2 border-t border-slate-100 flex flex-col gap-2">
+                        <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex flex-col gap-2">
                           <label htmlFor={`pair-${session.id}`} className="sr-only">
                             Número com DDI+DDD para código de pareamento
                           </label>
@@ -819,7 +819,7 @@ export function WhatsAppSettingsView({
                                 }))
                               }
                               placeholder="5511999998888"
-                              className="flex-1 min-w-[140px] px-2.5 py-1.5 text-xs font-mono border border-slate-300 rounded-md text-slate-900"
+                              className="flex-1 min-w-[140px] px-2.5 py-1.5 text-xs font-mono bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100"
                             />
                             <button
                               type="button"
@@ -827,7 +827,7 @@ export function WhatsAppSettingsView({
                               onClick={() =>
                                 void handleSessionAction(session.id, 'connect', pairingPhone.trim())
                               }
-                              className="inline-flex items-center justify-center gap-1 px-3 py-1.5 text-xs font-medium text-slate-800 bg-slate-100 hover:bg-slate-200 rounded-md whitespace-nowrap disabled:opacity-50 cursor-pointer"
+                              className="inline-flex items-center justify-center gap-1 px-3 py-1.5 text-xs font-medium text-slate-800 dark:text-slate-100 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-md whitespace-nowrap disabled:opacity-50 cursor-pointer"
                             >
                               <KeyRound className="w-3.5 h-3.5" />
                               Código 8 dígitos
@@ -842,9 +842,9 @@ export function WhatsAppSettingsView({
                         <img
                           src={session.qrDataUrl}
                           alt={`QR Code oficial WhatsApp Baileys para ${session.name}`}
-                          className="w-40 h-40 rounded-lg border border-slate-200 bg-white p-1"
+                          className="w-40 h-40 rounded-lg border border-slate-200 dark:border-slate-700 bg-white p-1"
                         />
-                        <span className="text-xs text-slate-500">Escaneie no WhatsApp</span>
+                        <span className="text-xs text-slate-500 dark:text-slate-400">Escaneie no WhatsApp</span>
                       </div>
                     )}
                   </div>
@@ -900,10 +900,10 @@ export function WhatsAppSettingsView({
           <div className="space-y-4">
             <form
               onSubmit={(e) => void handleAddSession(e)}
-              className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end p-4 bg-slate-50 border border-slate-200 rounded-lg"
+              className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end p-4 bg-slate-50 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-700 rounded-lg"
             >
               <div className="sm:col-span-5 space-y-1">
-                <label htmlFor="sess-name" className="block text-xs font-medium text-slate-700">
+                <label htmlFor="sess-name" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
                   Nome da nova sessão WhatsApp
                 </label>
                 <input
@@ -912,11 +912,11 @@ export function WhatsAppSettingsView({
                   value={newName}
                   onChange={(e) => setNewName(e.target.value)}
                   placeholder="Ex: Comercial Filial SP"
-                  className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                 />
               </div>
               <div className="sm:col-span-5 space-y-1">
-                <label htmlFor="sess-phone" className="block text-xs font-medium text-slate-700">
+                <label htmlFor="sess-phone" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
                   Número de referência (opcional)
                 </label>
                 <input
@@ -925,7 +925,7 @@ export function WhatsAppSettingsView({
                   value={newPhone}
                   onChange={(e) => setNewPhone(e.target.value)}
                   placeholder="+55 11 99999-0000"
-                  className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                 />
               </div>
               <div className="sm:col-span-2">
@@ -1063,7 +1063,7 @@ export function WhatsAppSettingsView({
           <div className="space-y-4">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div className="space-y-1.5">
-                <label htmlFor="set-company" className="block text-xs font-medium text-slate-700">
+                <label htmlFor="set-company" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
                   Nome da empresa (exibido nos cards PNG)
                 </label>
                 <input
@@ -1074,12 +1074,12 @@ export function WhatsAppSettingsView({
                     setCompanyName(e.target.value);
                     setSettingsSaved(false);
                   }}
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                 />
               </div>
 
               <div className="space-y-1.5">
-                <label htmlFor="set-niche" className="block text-xs font-medium text-slate-700">
+                <label htmlFor="set-niche" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
                   Descrição do nicho ativo
                 </label>
                 <input
@@ -1090,13 +1090,13 @@ export function WhatsAppSettingsView({
                     setBotNiche(e.target.value);
                     setSettingsSaved(false);
                   }}
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                 />
               </div>
             </div>
 
             <div className="space-y-1.5">
-              <label htmlFor="set-model" className="block text-xs font-medium text-slate-700">
+              <label htmlFor="set-model" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
                 Modelo Gemini (Texto + Visão de imagens)
               </label>
               <select
@@ -1106,7 +1106,7 @@ export function WhatsAppSettingsView({
                   setGeminiModel(e.target.value);
                   setSettingsSaved(false);
                 }}
-                className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-600"
               >
                 <option value="gemini-4-hydrogen">gemini-4-hydrogen (Recomendado multimodal)</option>
                 <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite (Alta escala)</option>
@@ -1114,7 +1114,7 @@ export function WhatsAppSettingsView({
             </div>
 
             <div className="space-y-1.5">
-              <label htmlFor="set-prompt" className="block text-xs font-medium text-slate-700">
+              <label htmlFor="set-prompt" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
                 Instruções do sistema (Prompt do assistente)
               </label>
               <textarea
@@ -1125,7 +1125,7 @@ export function WhatsAppSettingsView({
                   setSystemPrompt(e.target.value);
                   setSettingsSaved(false);
                 }}
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-600"
               />
             </div>
           </div>
@@ -1135,7 +1135,7 @@ export function WhatsAppSettingsView({
           <div className="space-y-5">
             <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
               <div className="flex-1 space-y-1.5">
-                <label htmlFor="set-voice" className="block text-xs font-medium text-slate-700">
+                <label htmlFor="set-voice" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
                   Voz para envio de áudios PTT (Gemini TTS)
                 </label>
                 <select
@@ -1145,7 +1145,7 @@ export function WhatsAppSettingsView({
                     setTtsVoice(e.target.value as TtsVoiceName);
                     setSettingsSaved(false);
                   }}
-                  className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                 >
                   <option value="Kore">Kore (Feminina clara e consultiva)</option>
                   <option value="Puck">Puck (Masculina dinâmica)</option>
@@ -1153,13 +1153,13 @@ export function WhatsAppSettingsView({
                   <option value="Fenrir">Fenrir (Masculina grave)</option>
                 </select>
               </div>
-              <span className="text-xs font-mono tabular-nums text-slate-600 whitespace-nowrap pb-2">
+              <span className="text-xs font-mono tabular-nums text-slate-600 dark:text-slate-400 whitespace-nowrap pb-2">
                 {ttsVoice} · {toneLabel} · {ttsSpeed.toFixed(2)}x
               </span>
             </div>
 
             <div className="space-y-2">
-              <span className="block text-xs font-medium text-slate-700">Tom de voz da IA</span>
+              <span className="block text-xs font-medium text-slate-700 dark:text-slate-300">Tom de voz da IA</span>
               <div
                 role="group"
                 aria-label="Selecionar tom de voz da IA"
@@ -1178,21 +1178,21 @@ export function WhatsAppSettingsView({
                       }}
                       className={`text-left p-3 rounded-lg border transition-colors cursor-pointer ${
                         selected
-                          ? 'border-emerald-700 ring-1 ring-emerald-700 bg-emerald-50/30'
-                          : 'border-slate-200 bg-white hover:border-slate-300'
+                          ? 'border-emerald-600 ring-1 ring-emerald-600 bg-emerald-50/40 dark:bg-emerald-950/50'
+                          : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-slate-300 dark:hover:border-slate-600'
                       }`}
                     >
                       <div className="flex items-center justify-between gap-1">
                         <span
                           className={`text-xs font-semibold ${
-                            selected ? 'text-emerald-800' : 'text-slate-900'
+                            selected ? 'text-emerald-800 dark:text-emerald-300' : 'text-slate-900 dark:text-slate-100'
                           }`}
                         >
                           {spec.label}
                         </span>
-                        {selected && <Check className="w-3.5 h-3.5 text-emerald-700 shrink-0" />}
+                        {selected && <Check className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400 shrink-0" />}
                       </div>
-                      <p className="mt-1 text-[11px] leading-snug text-slate-500">
+                      <p className="mt-1 text-[11px] leading-snug text-slate-500 dark:text-slate-400">
                         {spec.shortDescription}
                       </p>
                     </button>
@@ -1204,10 +1204,10 @@ export function WhatsAppSettingsView({
             <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-end pt-1">
               <div className="md:col-span-7 space-y-2">
                 <div className="flex items-center justify-between gap-2">
-                  <label htmlFor="set-tts-speed" className="text-xs font-medium text-slate-700">
+                  <label htmlFor="set-tts-speed" className="text-xs font-medium text-slate-700 dark:text-slate-300">
                     Velocidade de fala
                   </label>
-                  <span className="text-xs font-mono tabular-nums font-semibold text-emerald-800">
+                  <span className="text-xs font-mono tabular-nums font-semibold text-emerald-800 dark:text-emerald-400">
                     {ttsSpeed.toFixed(2)}x · {describeTtsSpeed(ttsSpeed)}
                   </span>
                 </div>
@@ -1224,7 +1224,7 @@ export function WhatsAppSettingsView({
                   }}
                   className="w-full accent-emerald-700 cursor-pointer"
                 />
-                <div className="flex items-center justify-between text-[11px] font-mono tabular-nums text-slate-500">
+                <div className="flex items-center justify-between text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
                   <span>0.75x Pausado</span>
                   <span>1.00x Natural</span>
                   <span>1.50x Rápido</span>
@@ -1232,7 +1232,7 @@ export function WhatsAppSettingsView({
               </div>
 
               <div className="md:col-span-5 space-y-2">
-                <span className="block text-xs font-medium text-slate-700">Atalhos rápidos</span>
+                <span className="block text-xs font-medium text-slate-700 dark:text-slate-300">Atalhos rápidos</span>
                 <div
                   role="group"
                   aria-label="Atalhos rápidos de velocidade da voz"
@@ -1252,7 +1252,7 @@ export function WhatsAppSettingsView({
                         className={`px-2 py-2 text-xs font-mono tabular-nums font-medium rounded-md border transition-colors cursor-pointer ${
                           active
                             ? 'border-emerald-700 bg-emerald-700 text-white'
-                            : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
+                            : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
                         }`}
                       >
                         {preset.toFixed(2)}x
@@ -1263,14 +1263,14 @@ export function WhatsAppSettingsView({
               </div>
             </div>
 
-            <div className="pt-3 border-t border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="pt-3 border-t border-slate-200 dark:border-slate-700 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <button
                 type="button"
                 disabled={previewLoading}
                 onClick={() => void handlePreviewVoice()}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-800 bg-white border border-slate-300 rounded-md hover:bg-slate-100 disabled:opacity-60 whitespace-nowrap cursor-pointer self-start"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-800 dark:text-slate-100 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-md hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-60 whitespace-nowrap cursor-pointer self-start"
               >
-                <Volume2 className="w-3.5 h-3.5 text-emerald-700" />
+                <Volume2 className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
                 {previewLoading ? 'Gerando amostra...' : 'Testar voz configurada'}
               </button>
 
@@ -1287,7 +1287,7 @@ export function WhatsAppSettingsView({
             {previewError && (
               <div
                 role="alert"
-                className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-md px-3 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                className="text-xs text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-800 rounded-md px-3 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
               >
                 <span>{previewError}</span>
                 {onOpenApiKeys && (
@@ -1297,7 +1297,7 @@ export function WhatsAppSettingsView({
                       closeModal();
                       onOpenApiKeys();
                     }}
-                    className="text-xs font-semibold text-red-800 underline hover:text-red-900 whitespace-nowrap self-start sm:self-auto cursor-pointer"
+                    className="text-xs font-semibold text-red-800 dark:text-red-200 underline hover:text-red-900 dark:hover:text-white whitespace-nowrap self-start sm:self-auto cursor-pointer"
                   >
                     Ir para Chaves de API
                   </button>
@@ -1311,7 +1311,7 @@ export function WhatsAppSettingsView({
           <div className="space-y-5">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div className="space-y-1.5">
-                <label htmlFor="set-url" className="block text-xs font-medium text-slate-700">
+                <label htmlFor="set-url" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
                   URL pública do servidor (faturas e webhooks)
                 </label>
                 <input
@@ -1322,12 +1322,12 @@ export function WhatsAppSettingsView({
                     setPublicBaseUrl(e.target.value);
                     setSettingsSaved(false);
                   }}
-                  className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  className="w-full px-3 py-2 text-sm font-mono bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                 />
               </div>
 
               <div className="space-y-1.5">
-                <label htmlFor="set-followup" className="block text-xs font-medium text-slate-700">
+                <label htmlFor="set-followup" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
                   Follow-up automático (horas sem resposta)
                 </label>
                 <input
@@ -1340,14 +1340,14 @@ export function WhatsAppSettingsView({
                     setAutoFollowUpHours(Number(e.target.value));
                     setSettingsSaved(false);
                   }}
-                  className="w-full px-3 py-2 text-sm font-mono tabular-nums border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                 />
               </div>
             </div>
 
-            <div className="space-y-3 pt-2 border-t border-slate-200">
-              <p className="text-xs font-semibold text-slate-800">Comportamento no atendimento</p>
-              <label className="flex items-center gap-2.5 text-sm text-slate-700 cursor-pointer">
+            <div className="space-y-3 pt-2 border-t border-slate-200 dark:border-slate-700">
+              <p className="text-xs font-semibold text-slate-800 dark:text-slate-200">Comportamento no atendimento</p>
+              <label className="flex items-center gap-2.5 text-sm text-slate-700 dark:text-slate-300 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={replyAudioWithAudio}
@@ -1355,12 +1355,12 @@ export function WhatsAppSettingsView({
                     setReplyAudioWithAudio(e.target.checked);
                     setSettingsSaved(false);
                   }}
-                  className="w-4 h-4 rounded border-slate-300 text-emerald-700 focus:ring-emerald-600"
+                  className="w-4 h-4 rounded border-slate-300 dark:border-slate-600 text-emerald-700 focus:ring-emerald-600"
                 />
                 Responder automaticamente em áudio (PTT) quando o cliente enviar mensagem de voz
               </label>
 
-              <label className="flex items-center gap-2.5 text-sm text-slate-700 cursor-pointer">
+              <label className="flex items-center gap-2.5 text-sm text-slate-700 dark:text-slate-300 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={simulateTyping}
@@ -1368,12 +1368,12 @@ export function WhatsAppSettingsView({
                     setSimulateTyping(e.target.checked);
                     setSettingsSaved(false);
                   }}
-                  className="w-4 h-4 rounded border-slate-300 text-emerald-700 focus:ring-emerald-600"
+                  className="w-4 h-4 rounded border-slate-300 dark:border-slate-600 text-emerald-700 focus:ring-emerald-600"
                 />
                 Simular status &ldquo;digitando...&rdquo; e &ldquo;gravando áudio...&rdquo; no WhatsApp
               </label>
 
-              <label className="flex items-center gap-2.5 text-sm text-slate-700 cursor-pointer">
+              <label className="flex items-center gap-2.5 text-sm text-slate-700 dark:text-slate-300 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={ignoreGroups}
@@ -1381,7 +1381,7 @@ export function WhatsAppSettingsView({
                     setIgnoreGroups(e.target.checked);
                     setSettingsSaved(false);
                   }}
-                  className="w-4 h-4 rounded border-slate-300 text-emerald-700 focus:ring-emerald-600"
+                  className="w-4 h-4 rounded border-slate-300 dark:border-slate-600 text-emerald-700 focus:ring-emerald-600"
                 />
                 Ignorar mensagens recebidas em grupos do WhatsApp (@g.us)
               </label>

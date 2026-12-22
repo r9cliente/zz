@@ -1,0 +1,49 @@
+{
+  "version": 1,
+  "tenants": {
+    "tenant-loja-bot-principal-teste-0852": {
+      "channels": [
+        {
+          "id": "ch-tenant-loja-bot-principal-teste-0852-geral",
+          "tenantId": "tenant-loja-bot-principal-teste-0852",
+          "kind": "geral",
+          "name": "geral",
+          "topic": "Avisos e alinhamento interno da equipe Loja Bot Principal Teste",
+          "memberIds": [
+            "owner-tenant-loja-bot-principal-teste-0852"
+          ],
+          "createdBy": "owner-tenant-loja-bot-principal-teste-0852",
+          "createdAt": "2026-12-22T00:51:07.873Z"
+        },
+        {
+          "id": "ch-tenant-loja-bot-principal-teste-0852-comercial",
+          "tenantId": "tenant-loja-bot-principal-teste-0852",
+          "kind": "canal",
+          "name": "comercial",
+          "topic": "Passagem de bastão, objeções e fechamento de leads",
+          "memberIds": [
+            "owner-tenant-loja-bot-principal-teste-0852"
+          ],
+          "createdBy": "owner-tenant-loja-bot-principal-teste-0852",
+          "createdAt": "2026-12-22T00:51:07.873Z"
+        }
+      ],
+      "members": [
+        {
+          "id": "owner-tenant-loja-bot-principal-teste-0852",
+          "tenantId": "tenant-loja-bot-principal-teste-0852",
+          "name": "Marcos Silva",
+          "role": "Gestor",
+          "email": "marcos.bot.1797170999505@exemplo.com",
+          "isOwner": true,
+          "status": "online",
+          "createdAt": "2026-12-22T00:51:07.873Z"
+        }
+      ],
+      "messages": [],
+      "lastReadByChannel": {
+        "ch-tenant-loja-bot-principal-teste-0852-geral": "2026-12-22T00:53:07.602Z"
+      }
+    }
+  }
+}

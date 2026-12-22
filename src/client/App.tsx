@@ -1811,7 +1811,13 @@ export function App() {
 
         <ProductionGlobalStatusBar isSuperAdmin={isSuperAdmin} />
 
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto space-y-5">
+        <main
+          className={
+            section === 'conversas'
+              ? 'flex-1 min-h-0 p-2 sm:p-3 max-w-none w-full flex flex-col gap-2 overflow-x-hidden'
+              : 'flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto space-y-5'
+          }
+        >
           <AppErrorBoundary key={section} sectionLabel={section}>
           {/* Welcome banner for newly provisioned tenant */}
           {welcomeTenant && (
@@ -2276,6 +2282,8 @@ export function App() {
 
               {section === 'conversas' && (
                 <ConversationsView
+                  tenantId={state.activeTenant.id}
+                  companyName={state.activeTenant.companyName}
                   activeNiche={state.activeNiche}
                   leads={state.leads}
                   invoices={state.invoices}

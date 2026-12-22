@@ -837,6 +837,43 @@ export function FollowUpView({
                       </button>
                     ))}
                   </div>
+
+                  {/* Live WhatsApp Bubble Preview */}
+                  {(() => {
+                    const sampleLead =
+                      leads.find((l) => l.stage === activeRuleStage) ?? leads[0] ?? null;
+                    const sampleName = sampleLead?.name || 'Cliente Exemplo';
+                    const sampleValue = sampleLead
+                      ? sampleLead.creditAmount.toLocaleString('pt-BR', {
+                          style: 'currency',
+                          currency: 'BRL',
+                        })
+                      : 'R$ 2.500,00';
+                    const sampleCategory = sampleLead
+                      ? categoryLabels[sampleLead.category] ?? sampleLead.category
+                      : 'Atendimento';
+                    const previewText = (activeRule.template || '')
+                      .replace(/\{\{nome\}\}/gi, sampleName)
+                      .replace(/\{\{valor\}\}/gi, sampleValue)
+                      .replace(/\{\{categoria\}\}/gi, sampleCategory)
+                      .replace(/\{\{etapa\}\}/gi, stageLabels[activeRuleStage] ?? activeRuleStage)
+                      .replace(/\{\{empresa\}\}/gi, companyName);
+                    return (
+                      <div className="pt-2 border-t border-slate-200/70 dark:border-slate-700/70 space-y-1">
+                        <span className="text-[10px] font-medium text-slate-500 dark:text-slate-400">
+                          Prévia WhatsApp · {sampleName}
+                        </span>
+                        <div className="rounded-lg rounded-tr-none bg-[#D9FDD3] dark:bg-[#005C4B] text-slate-900 dark:text-[#E9EDEF] px-2.5 py-1.5 text-[11.5px] leading-relaxed shadow-xs">
+                          <p className="whitespace-pre-wrap break-words">
+                            {previewText || 'Escreva uma mensagem acima para visualizar.'}
+                          </p>
+                          <p className="text-right text-[9.5px] font-mono tabular-nums text-slate-500 dark:text-[#99BEB7] mt-0.5">
+                            agora ✓✓
+                          </p>
+                        </div>
+                      </div>
+                    );
+                  })()}
                 </div>
               </div>
 

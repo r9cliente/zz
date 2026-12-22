@@ -186,6 +186,24 @@ import {
   updateTenantDevAddon,
   updateTenantDevSettings,
 } from './server/devPortalStore.js';
+import {
+  addTeamChatMember,
+  createOrGetTeamChatChannel,
+  deleteTeamChatMessage,
+  emitTeamChatNudge,
+  getTenantTeamChatSnapshot,
+  markTeamChatChannelRead,
+  removeTeamChatMember,
+  sendTeamChatMessage,
+  subscribeTenantTeamChat,
+  updateTeamChatMemberStatus,
+} from './server/teamChatStore.js';
+import {
+  validateAddTeamMemberInput,
+  validateCreateTeamChannelInput,
+  validateMemberStatusInput,
+  validateSendTeamMessageInput,
+} from './shared/teamChat.js';
 import type {
   AgentCreatorProvisionMeta,
   TenantAuthMethod,
@@ -1111,6 +1129,285 @@ export async function createApp() {
       leadId: lead.id,
       activityLog: Array.isArray(lead.activityLog) ? lead.activityLog : [],
     });
+  });
+
+  // ===== Internal Collaborator Chat (Tenant-Scoped + Live SSE) =====
+  app.get('/api/team-chat', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'team_chat_read', 120, 60_000)) {
+      res.status(429).json({ error: 'Muitas consultas ao chat interno. Aguarde alguns segundos.' });
+      return;
+    }
+    const tenant = getActiveTenant();
+    const snapshot = getTenantTeamChatSnapshot({
+      id: tenant.id,
+      companyName: tenant.companyName,
+      ownerName: tenant.ownerName,
+      ownerEmail: tenant.ownerEmail,
+    });
+    res.json(snapshot);
+  });
+
+  app.get('/api/team-chat/stream', (req: Request, res: Response) => {
+    const tenant = getActiveTenant();
+    res.setHeader('Content-Type', 'text/event-stream');
+    res.setHeader('Cache-Control', 'no-cache');
+    res.setHeader('Connection', 'keep-alive');
+    res.flushHeaders?.();
+
+    const initial = getTenantTeamChatSnapshot({
+      id: tenant.id,
+      companyName: tenant.companyName,
+      ownerName: tenant.ownerName,
+      ownerEmail: tenant.ownerEmail,
+    });
+    res.write(`data: ${JSON.stringify({ type: 'snapshot', tenantId: tenant.id, snapshot: initial })}\n\n`);
+
+    const unsubscribe = subscribeTenantTeamChat(tenant.id, (event) => {
+      res.write(`data: ${JSON.stringify(event)}\n\n`);
+    });
+    const keepAlive = setInterval(() => {
+      res.write(': keepalive\n\n');
+    }, 20000);
+
+    req.on('close', () => {
+      clearInterval(keepAlive);
+      unsubscribe();
+    });
+  });
+
+  app.post('/api/team-chat/members', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'team_chat_member', 30, 60_000)) {
+      res.status(429).json({ error: 'Muitos cadastros em sequência. Aguarde alguns segundos.' });
+      return;
+    }
+    const validation = validateAddTeamMemberInput((req.body ?? {}) as Record<string, unknown>);
+    if (!validation.ok) {
+      res.status(400).json({ error: validation.error });
+      return;
+    }
+    const tenant = getActiveTenant();
+    const result = addTeamChatMember(
+      {
+        id: tenant.id,
+        companyName: tenant.companyName,
+        ownerName: tenant.ownerName,
+        ownerEmail: tenant.ownerEmail,
+      },
+      validation.value,
+    );
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    res.status(201).json({ member: result.member });
+  });
+
+  app.delete('/api/team-chat/members/:memberId', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'team_chat_member_del', 30, 60_000)) {
+      res.status(429).json({ error: 'Muitas ações em sequência. Aguarde alguns segundos.' });
+      return;
+    }
+    const tenant = getActiveTenant();
+    const result = removeTeamChatMember(
+      {
+        id: tenant.id,
+        companyName: tenant.companyName,
+        ownerName: tenant.ownerName,
+        ownerEmail: tenant.ownerEmail,
+      },
+      String(req.params.memberId || '').trim(),
+    );
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    res.json({ ok: true });
+  });
+
+  app.post('/api/team-chat/channels', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'team_chat_channel', 30, 60_000)) {
+      res.status(429).json({ error: 'Muitas criações de canal. Aguarde alguns segundos.' });
+      return;
+    }
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const validation = validateCreateTeamChannelInput(body);
+    if (!validation.ok) {
+      res.status(400).json({ error: validation.error });
+      return;
+    }
+    const tenant = getActiveTenant();
+    const actorMemberId =
+      typeof body.actorMemberId === 'string' && body.actorMemberId.trim()
+        ? body.actorMemberId.trim().slice(0, 80)
+        : `owner-${tenant.id}`;
+    const result = createOrGetTeamChatChannel(
+      {
+        id: tenant.id,
+        companyName: tenant.companyName,
+        ownerName: tenant.ownerName,
+        ownerEmail: tenant.ownerEmail,
+      },
+      {
+        ...validation.value,
+        actorMemberId,
+      },
+    );
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    res.status(result.created ? 201 : 200).json({ channel: result.channel, created: result.created });
+  });
+
+  app.post('/api/team-chat/channels/:channelId/messages', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'team_chat_msg', 90, 60_000)) {
+      res.status(429).json({ error: 'Muitas mensagens seguidas. Aguarde alguns segundos.' });
+      return;
+    }
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const validation = validateSendTeamMessageInput({
+      text: body.text,
+      authorId: body.authorId,
+      authorName: body.authorName || resolveActorName(req),
+      authorRole: body.authorRole,
+      linkedLeadId: body.linkedLeadId,
+      clientMessageId: body.clientMessageId,
+    });
+    if (!validation.ok) {
+      res.status(400).json({ error: validation.error });
+      return;
+    }
+
+    const tenant = getActiveTenant();
+    let verifiedLeadId: string | undefined;
+    let verifiedLeadName: string | undefined;
+    if (validation.value.linkedLeadId) {
+      const matchedLead = store.leads.find((l) => l.id === validation.value.linkedLeadId);
+      if (matchedLead) {
+        verifiedLeadId = matchedLead.id;
+        verifiedLeadName = matchedLead.name;
+      }
+    }
+
+    const result = sendTeamChatMessage(
+      {
+        id: tenant.id,
+        companyName: tenant.companyName,
+        ownerName: tenant.ownerName,
+        ownerEmail: tenant.ownerEmail,
+      },
+      String(req.params.channelId || '').trim(),
+      {
+        ...validation.value,
+        linkedLeadId: verifiedLeadId,
+        linkedLeadName: verifiedLeadName,
+      },
+    );
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    res.status(result.deduplicated ? 200 : 201).json({
+      message: result.message,
+      channel: result.channel,
+      deduplicated: result.deduplicated,
+    });
+  });
+
+  app.delete('/api/team-chat/channels/:channelId/messages/:messageId', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'team_chat_msg_del', 60, 60_000)) {
+      res.status(429).json({ error: 'Muitas ações em sequência. Aguarde alguns segundos.' });
+      return;
+    }
+    const tenant = getActiveTenant();
+    const result = deleteTeamChatMessage(
+      {
+        id: tenant.id,
+        companyName: tenant.companyName,
+        ownerName: tenant.ownerName,
+        ownerEmail: tenant.ownerEmail,
+      },
+      String(req.params.channelId || '').trim(),
+      String(req.params.messageId || '').trim(),
+    );
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    res.json({ ok: true });
+  });
+
+  app.patch('/api/team-chat/members/:memberId/status', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'team_chat_status', 60, 60_000)) {
+      res.status(429).json({ error: 'Muitas alterações de status seguidas. Aguarde alguns segundos.' });
+      return;
+    }
+    const validation = validateMemberStatusInput((req.body ?? {}) as Record<string, unknown>);
+    if (!validation.ok) {
+      res.status(400).json({ error: validation.error });
+      return;
+    }
+    const tenant = getActiveTenant();
+    const result = updateTeamChatMemberStatus(
+      {
+        id: tenant.id,
+        companyName: tenant.companyName,
+        ownerName: tenant.ownerName,
+        ownerEmail: tenant.ownerEmail,
+      },
+      String(req.params.memberId || '').trim(),
+      validation.value,
+    );
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    res.json({ member: result.member });
+  });
+
+  app.post('/api/team-chat/channels/:channelId/nudge', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'team_chat_nudge', 20, 60_000)) {
+      res.status(429).json({ error: 'Calma! Aguarde alguns segundos antes de chamar atenção novamente.' });
+      return;
+    }
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const rawFrom = typeof body.fromName === 'string' && body.fromName.trim()
+      ? body.fromName.trim().slice(0, 60)
+      : resolveActorName(req);
+    const tenant = getActiveTenant();
+    const result = emitTeamChatNudge(
+      {
+        id: tenant.id,
+        companyName: tenant.companyName,
+        ownerName: tenant.ownerName,
+        ownerEmail: tenant.ownerEmail,
+      },
+      String(req.params.channelId || '').trim(),
+      rawFrom,
+    );
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    res.json({ ok: true, at: result.at });
+  });
+
+  app.post('/api/team-chat/channels/:channelId/read', (req: Request, res: Response) => {
+    const tenant = getActiveTenant();
+    const result = markTeamChatChannelRead(
+      {
+        id: tenant.id,
+        companyName: tenant.companyName,
+        ownerName: tenant.ownerName,
+        ownerEmail: tenant.ownerEmail,
+      },
+      String(req.params.channelId || '').trim(),
+    );
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    res.json({ ok: true, readAt: result.readAt });
   });
 
   app.post('/api/leads/bulk', (req: Request, res: Response) => {

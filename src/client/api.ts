@@ -3812,6 +3812,130 @@ export async function downloadTenantAssetLinksApi(
   setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
 }
 
+// ===== Internal Collaborator Chat API (Tenant-Scoped) =====
+export async function fetchTeamChatSnapshotApi(): Promise<
+  import('../shared/teamChat').TenantTeamChatSnapshot
+> {
+  const res = await authFetch('/api/team-chat');
+  return parseJson(res);
+}
+
+export async function addTeamChatMemberApi(payload: {
+  name: string;
+  role: string;
+  email?: string;
+}): Promise<{ member: import('../shared/teamChat').TeamChatMember }> {
+  const res = await authFetch('/api/team-chat/members', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson(res);
+}
+
+export async function removeTeamChatMemberApi(memberId: string): Promise<{ ok: boolean }> {
+  const res = await authFetch(`/api/team-chat/members/${encodeURIComponent(memberId)}`, {
+    method: 'DELETE',
+  });
+  return parseJson(res);
+}
+
+export async function createOrGetTeamChatChannelApi(payload: {
+  kind: 'canal' | 'dm';
+  name?: string;
+  topic?: string;
+  actorMemberId?: string;
+  targetMemberId?: string;
+}): Promise<{ channel: import('../shared/teamChat').TeamChatChannel; created: boolean }> {
+  const res = await authFetch('/api/team-chat/channels', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson(res);
+}
+
+export async function sendTeamChatMessageApi(
+  channelId: string,
+  payload: {
+    text: string;
+    authorId?: string;
+    authorName?: string;
+    authorRole?: string;
+    linkedLeadId?: string;
+    clientMessageId?: string;
+  },
+): Promise<{
+  message: import('../shared/teamChat').TeamChatMessage;
+  channel: import('../shared/teamChat').TeamChatChannel;
+  deduplicated: boolean;
+}> {
+  const res = await authFetch(
+    `/api/team-chat/channels/${encodeURIComponent(channelId)}/messages`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    },
+  );
+  return parseJson(res);
+}
+
+export async function deleteTeamChatMessageApi(
+  channelId: string,
+  messageId: string,
+): Promise<{ ok: boolean }> {
+  const res = await authFetch(
+    `/api/team-chat/channels/${encodeURIComponent(channelId)}/messages/${encodeURIComponent(messageId)}`,
+    { method: 'DELETE' },
+  );
+  return parseJson(res);
+}
+
+export async function markTeamChatChannelReadApi(
+  channelId: string,
+): Promise<{ ok: boolean; readAt: string }> {
+  const res = await authFetch(
+    `/api/team-chat/channels/${encodeURIComponent(channelId)}/read`,
+    { method: 'POST' },
+  );
+  return parseJson(res);
+}
+
+export async function updateTeamChatMemberStatusApi(
+  memberId: string,
+  payload: {
+    status: import('../shared/teamChat').TeamChatMemberStatus;
+    statusText: string;
+  },
+): Promise<{ member: import('../shared/teamChat').TeamChatMember }> {
+  const res = await authFetch(
+    `/api/team-chat/members/${encodeURIComponent(memberId)}/status`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    },
+  );
+  return parseJson(res);
+}
+
+export async function sendTeamChatNudgeApi(
+  channelId: string,
+  payload?: { fromName?: string },
+): Promise<{ ok: boolean; at: string }> {
+  const res = await authFetch(
+    `/api/team-chat/channels/${encodeURIComponent(channelId)}/nudge`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload ?? {}),
+    },
+  );
+  return parseJson(res);
+}
+
+
 
 
 

@@ -1495,3 +1495,24 @@ html.dark .app-card-lift:active {
     stroke: #1e293b;
   }
 }
+
+/* Classic MSN-style "Chamar atenção" subtle horizontal shake (respects reduced motion) */
+@keyframes msn-nudge-keyframes {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  12% { transform: translate3d(-5px, 1px, 0); }
+  25% { transform: translate3d(5px, -1px, 0); }
+  38% { transform: translate3d(-4px, 0, 0); }
+  52% { transform: translate3d(4px, 1px, 0); }
+  66% { transform: translate3d(-2px, -1px, 0); }
+  80% { transform: translate3d(2px, 0, 0); }
+}
+
+.msn-nudge-shake {
+  animation: msn-nudge-keyframes 520ms cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .msn-nudge-shake {
+    animation: none;
+  }
+}
