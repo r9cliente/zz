@@ -2,9 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Invoice } from './consortium.js';
 import {
+  buildPixWebhookLogsCsv,
   buildSamplePixWebhookPayload,
   computePixWebhookSummary,
   evaluatePixReconciliation,
+  filterPixWebhookLogs,
   maskPixWebhookSecret,
   matchInvoiceForPixPayment,
   normalizeInboundPixPayload,
@@ -219,3 +221,41 @@ test('computePixWebhookSummary aggregates confirmed volume and event counters', 
   assert.equal(summary.rejectedCount, 1);
   assert.equal(summary.lastConfirmedAt, '2026-12-10T10:00:00Z');
 });
+
+test('filterPixWebhookLogs and buildPixWebhookLogsCsv filter accurately and neutralize CSV formulas', () => {
+  const logs: PixWebhookLogRecord[] = [
+    {
+      id: 'l1',
+      receivedAt: '2026-12-10T10:00:00Z',
+      provider: 'efi',
+      status: 'confirmed',
+      invoiceId: 'FAT-2026-085',
+      endToEndId: 'E2E-ALPHA-1',
+      amountBRL: 1490,
+      payerName: 'José Alencar',
+      simulated: true,
+      message: 'Confirmado via Efí',
+    },
+    {
+      id: 'l2',
+      receivedAt: '2026-12-10T10:05:00Z',
+      provider: 'asaas',
+      status: 'amount_mismatch',
+      invoiceId: 'FAT-2026-090',
+      endToEndId: 'E2E-BETA-2',
+      amountBRL: 100,
+      payerName: '=CMD()',
+      message: 'Valor divergente',
+    },
+  ];
+
+  assert.equal(filterPixWebhookLogs(logs, { search: 'jose alencar' }).length, 1);
+  assert.equal(filterPixWebhookLogs(logs, { statusFilter: 'alertas' }).length, 1);
+  assert.equal(filterPixWebhookLogs(logs, { statusFilter: 'confirmados', search: 'alpha' }).length, 1);
+
+  const csv = buildPixWebhookLogsCsv(logs);
+  assert.ok(csv.startsWith('\uFEFF'));
+  assert.ok(csv.includes("'=CMD()"));
+  assert.ok(csv.includes('FAT-2026-085'));
+});
+

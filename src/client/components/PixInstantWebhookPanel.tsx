@@ -1,19 +1,27 @@
 import { useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   Check,
   ChevronDown,
   ChevronUp,
   Code2,
   Copy,
+  Download,
   KeyRound,
   RefreshCw,
+  Search,
   Send,
   ShieldCheck,
+  Trash2,
+  X,
   Zap,
 } from 'lucide-react';
 import { formatBRL, type Invoice } from '../../shared/consortium';
 import {
+  buildPixWebhookLogsCsv,
   buildSamplePixWebhookPayload,
+  filterPixWebhookLogs,
+  type PixLogStatusFilter,
   type PixWebhookConfig,
   type PixWebhookEventStatus,
   type PixWebhookLogRecord,
@@ -21,6 +29,7 @@ import {
   type PixWebhookProviderSpec,
   type PixWebhookSummary,
 } from '../../shared/pixWebhook';
+import { safeCopyToClipboard } from '../utils/clipboard';
 
 interface PixInstantWebhookPanelProps {
   tenantSlug: string;
@@ -53,6 +62,7 @@ interface PixInstantWebhookPanelProps {
     reason?: string;
     signedHeaderPreview?: string;
   }>;
+  onClearLogs?: (mode: 'simulated' | 'all') => Promise<{ clearedCount: number }>;
 }
 
 const LOG_STATUS_META: Record<PixWebhookEventStatus, { label: string; colorClass: string }> = {
@@ -64,7 +74,7 @@ const LOG_STATUS_META: Record<PixWebhookEventStatus, { label: string; colorClass
   ignored: { label: 'Ignorado', colorClass: 'text-slate-500 dark:text-slate-400' },
 };
 
-type PixLogFilter = 'todos' | 'confirmados' | 'idempotentes' | 'alertas';
+type PixLogFilter = PixLogStatusFilter;
 
 function formatShortIsoTime(iso: string): string {
   const date = new Date(iso);
@@ -89,6 +99,7 @@ export function PixInstantWebhookPanel({
   onUpdateConfig,
   onRotateSecret,
   onSimulateWebhook,
+  onClearLogs,
 }: PixInstantWebhookPanelProps) {
   const origin =
     typeof window !== 'undefined' && window.location.origin
@@ -109,25 +120,19 @@ export function PixInstantWebhookPanel({
   const [customSecretInput, setCustomSecretInput] = useState('');
   const [showPayloadDocs, setShowPayloadDocs] = useState(false);
   const [logFilter, setLogFilter] = useState<PixLogFilter>('todos');
+  const [logSearch, setLogSearch] = useState('');
+  const [showAllLogs, setShowAllLogs] = useState(false);
+  const [pendingClearMode, setPendingClearMode] = useState<'simulated' | 'all' | null>(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ kind: 'success' | 'error'; text: string } | null>(
     null,
   );
 
-  const filteredLogs = useMemo(() => {
-    return logs.filter((log) => {
-      if (logFilter === 'confirmados') return log.status === 'confirmed';
-      if (logFilter === 'idempotentes') return log.status === 'idempotent';
-      if (logFilter === 'alertas') {
-        return (
-          log.status === 'rejected_signature' ||
-          log.status === 'amount_mismatch' ||
-          log.status === 'not_found'
-        );
-      }
-      return true;
-    });
-  }, [logs, logFilter]);
+  const filteredLogs = useMemo(
+    () => filterPixWebhookLogs(logs, { search: logSearch, statusFilter: logFilter }),
+    [logs, logSearch, logFilter],
+  );
+  const simulatedCount = useMemo(() => logs.filter((l) => l.simulated).length, [logs]);
 
   const activeProvider =
     providers.find((p) => p.id === config.provider) ?? providers[0];
@@ -176,30 +181,7 @@ export function PixInstantWebhookPanel({
   }, [activeProvider, config.provider, sampleInvoice, webhookUrl]);
 
   const copyText = async (key: string, value: string) => {
-    let copied = false;
-    try {
-      if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(value);
-        copied = true;
-      }
-    } catch {
-      copied = false;
-    }
-    if (!copied) {
-      try {
-        const ta = document.createElement('textarea');
-        ta.value = value;
-        ta.setAttribute('readonly', '');
-        ta.style.position = 'fixed';
-        ta.style.opacity = '0';
-        document.body.appendChild(ta);
-        ta.select();
-        copied = document.execCommand('copy');
-        ta.remove();
-      } catch {
-        copied = false;
-      }
-    }
+    const copied = await safeCopyToClipboard(value);
     if (copied) {
       setCopiedField(key);
       setTimeout(() => setCopiedField((prev) => (prev === key ? null : prev)), 2000);
@@ -208,6 +190,51 @@ export function PixInstantWebhookPanel({
         kind: 'error',
         text: 'Não foi possível copiar automaticamente. Selecione o texto manualmente.',
       });
+    }
+  };
+
+  const handleExportLogsCsv = () => {
+    try {
+      const csv = buildPixWebhookLogsCsv(filteredLogs);
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `webhook-pix-logs-${new Date().toISOString().slice(0, 10)}.csv`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+      setFeedback({
+        kind: 'success',
+        text: `CSV exportado com segurança (${filteredLogs.length} evento(s)).`,
+      });
+    } catch {
+      setFeedback({ kind: 'error', text: 'Não foi possível exportar o CSV neste navegador.' });
+    }
+  };
+
+  const handleConfirmClearLogs = async (mode: 'simulated' | 'all') => {
+    if (!onClearLogs) return;
+    setBusyAction('clear-logs');
+    setFeedback(null);
+    setPendingClearMode(null);
+    try {
+      const res = await onClearLogs(mode);
+      setFeedback({
+        kind: 'success',
+        text:
+          res.clearedCount > 0
+            ? `${res.clearedCount} registro(s) de log removido(s). A proteção contra duplicidade E2E continua ativa.`
+            : 'Nenhum registro correspondente para limpar.',
+      });
+    } catch (err) {
+      setFeedback({
+        kind: 'error',
+        text: err instanceof Error ? err.message : 'Erro ao limpar logs de webhook PIX.',
+      });
+    } finally {
+      setBusyAction(null);
     }
   };
 
@@ -719,7 +746,7 @@ export function PixInstantWebhookPanel({
 
         {/* Recent PIX Webhook Events Log */}
         <div className="border-t border-slate-200 dark:border-slate-800 pt-5 space-y-3">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
             <div>
               <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
                 Eventos recentes de confirmação PIX
@@ -731,37 +758,138 @@ export function PixInstantWebhookPanel({
             </div>
 
             {logs.length > 0 && (
-              <div
-                role="tablist"
-                aria-label="Filtrar eventos de webhook PIX"
-                className="inline-flex flex-wrap items-center gap-1 p-0.5 rounded-md bg-slate-100 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700"
-              >
-                {(
-                  [
-                    { id: 'todos', label: 'Todos' },
-                    { id: 'confirmados', label: 'Confirmados' },
-                    { id: 'idempotentes', label: 'Idempotentes' },
-                    { id: 'alertas', label: 'Alertas' },
-                  ] as const
-                ).map((tab) => (
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleExportLogsCsv}
+                  disabled={filteredLogs.length === 0}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-md hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-50 cursor-pointer"
+                >
+                  <Download className="w-3 h-3" />
+                  Exportar CSV
+                </button>
+                {onClearLogs && simulatedCount > 0 && (
                   <button
-                    key={tab.id}
                     type="button"
-                    role="tab"
-                    aria-selected={logFilter === tab.id}
-                    onClick={() => setLogFilter(tab.id)}
-                    className={`px-2 py-1 text-[11px] font-medium rounded cursor-pointer transition-colors ${
-                      logFilter === tab.id
-                        ? 'bg-white dark:bg-slate-950 text-slate-900 dark:text-white shadow-xs'
-                        : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
-                    }`}
+                    disabled={busyAction === 'clear-logs'}
+                    onClick={() => setPendingClearMode('simulated')}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-md hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-50 cursor-pointer"
                   >
-                    {tab.label}
+                    <Trash2 className="w-3 h-3" />
+                    Limpar testes ({simulatedCount})
                   </button>
-                ))}
+                )}
+                {onClearLogs && (
+                  <button
+                    type="button"
+                    disabled={busyAction === 'clear-logs'}
+                    onClick={() => setPendingClearMode('all')}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] font-medium text-red-700 dark:text-red-300 bg-red-50/70 dark:bg-red-950/40 border border-red-200 dark:border-red-900 rounded-md hover:bg-red-100 dark:hover:bg-red-900/50 disabled:opacity-50 cursor-pointer"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                    Limpar logs
+                  </button>
+                )}
               </div>
             )}
           </div>
+
+          {pendingClearMode && (
+            <div
+              role="alertdialog"
+              aria-label="Confirmar limpeza de logs PIX"
+              className="rounded-lg border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/50 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
+            >
+              <div className="flex items-start gap-2 text-amber-900 dark:text-amber-100">
+                <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-semibold">
+                    {pendingClearMode === 'all'
+                      ? `Limpar todos os ${logs.length} eventos de webhook PIX?`
+                      : `Remover apenas os ${simulatedCount} eventos simulados de teste?`}
+                  </p>
+                  <p className="text-[11px] text-amber-800 dark:text-amber-200/90 mt-0.5">
+                    Os IDs End-to-End já liquidados permanecem protegidos no servidor contra pagamentos duplicados.
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setPendingClearMode(null)}
+                  className="px-3 py-1.5 rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 font-medium cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  disabled={busyAction === 'clear-logs'}
+                  onClick={() => void handleConfirmClearLogs(pendingClearMode)}
+                  className="px-3 py-1.5 rounded-md bg-red-600 hover:bg-red-700 text-white font-semibold disabled:opacity-50 cursor-pointer"
+                >
+                  Confirmar limpeza
+                </button>
+              </div>
+            </div>
+          )}
+
+          {logs.length > 0 && (
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              <div className="relative flex-1 max-w-xs">
+                <Search className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="search"
+                  value={logSearch}
+                  onChange={(e) => setLogSearch(e.target.value)}
+                  placeholder="Buscar fatura, E2E ID ou pagador..."
+                  aria-label="Buscar eventos de webhook PIX"
+                  className="w-full pl-8 pr-3 py-1.5 bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500"
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {logSearch.trim() && (
+                  <button
+                    type="button"
+                    onClick={() => setLogSearch('')}
+                    className="inline-flex items-center gap-1 text-[11px] text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                  >
+                    <X className="w-3 h-3" />
+                    Limpar
+                  </button>
+                )}
+                <div
+                  role="tablist"
+                  aria-label="Filtrar eventos de webhook PIX"
+                  className="inline-flex flex-wrap items-center gap-1 p-0.5 rounded-md bg-slate-100 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700"
+                >
+                  {(
+                    [
+                      { id: 'todos', label: 'Todos' },
+                      { id: 'confirmados', label: 'Confirmados' },
+                      { id: 'idempotentes', label: 'Idempotentes' },
+                      { id: 'alertas', label: 'Alertas' },
+                    ] as const
+                  ).map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={logFilter === tab.id}
+                      onClick={() => setLogFilter(tab.id)}
+                      className={`px-2 py-1 text-[11px] font-medium rounded cursor-pointer transition-colors ${
+                        logFilter === tab.id
+                          ? 'bg-white dark:bg-slate-950 text-slate-900 dark:text-white shadow-xs'
+                          : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
 
           {logs.length === 0 ? (
             <p className="text-xs text-slate-500 dark:text-slate-400 py-4 text-center border border-dashed border-slate-200 dark:border-slate-700 rounded-md">
@@ -785,7 +913,7 @@ export function PixInstantWebhookPanel({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200 dark:divide-slate-800 text-xs">
-                  {filteredLogs.slice(0, 12).map((log) => {
+                  {(showAllLogs ? filteredLogs : filteredLogs.slice(0, 12)).map((log) => {
                     const meta = LOG_STATUS_META[log.status];
                     return (
                       <tr
@@ -806,8 +934,21 @@ export function PixInstantWebhookPanel({
                         <td className="py-2.5 px-3 font-mono tabular-nums text-slate-700 dark:text-slate-200">
                           <div>{log.invoiceId ?? '—'}</div>
                           {log.endToEndId && (
-                            <div className="text-[11px] text-slate-400 dark:text-slate-500 truncate max-w-[200px]">
-                              {log.endToEndId}
+                            <div className="flex items-center gap-1.5 text-[11px] text-slate-400 dark:text-slate-500">
+                              <span className="truncate max-w-[180px]">{log.endToEndId}</span>
+                              <button
+                                type="button"
+                                title="Copiar E2E ID"
+                                aria-label={`Copiar E2E ID ${log.endToEndId}`}
+                                onClick={() => void copyText(`e2e-${log.id}`, log.endToEndId!)}
+                                className="hover:text-emerald-700 dark:hover:text-emerald-400 cursor-pointer shrink-0"
+                              >
+                                {copiedField === `e2e-${log.id}` ? (
+                                  <Check className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
+                                ) : (
+                                  <Copy className="w-3 h-3" />
+                                )}
+                              </button>
                             </div>
                           )}
                         </td>
@@ -830,6 +971,20 @@ export function PixInstantWebhookPanel({
                   })}
                 </tbody>
               </table>
+            </div>
+          )}
+
+          {filteredLogs.length > 12 && (
+            <div className="text-center pt-1">
+              <button
+                type="button"
+                onClick={() => setShowAllLogs((v) => !v)}
+                className="text-xs font-medium text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer"
+              >
+                {showAllLogs
+                  ? 'Mostrar apenas os 12 mais recentes'
+                  : `Mostrar todos os ${filteredLogs.length} eventos`}
+              </button>
             </div>
           )}
         </div>

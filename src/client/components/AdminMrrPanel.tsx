@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Bar,
   BarChart,
@@ -10,15 +10,21 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { Plus, Receipt, TrendingUp } from 'lucide-react';
+import { Check, Copy, Download, Plus, Receipt, Search, TrendingUp, X } from 'lucide-react';
 import { formatBRL } from '../../shared/consortium';
 import { PLAN_SPECS, type PlanId, type TenantRecord } from '../../shared/tenants';
-import type {
-  BillingGatewayId,
-  BillingTransactionRecord,
-  MrrAnalyticsSummary,
-  PartnerAffiliateRecord,
+import {
+  calculateCommissionForPayment,
+  computeFilteredTransactionsSummary,
+  filterBillingTransactions,
+  type BillingGatewayId,
+  type BillingTransactionRecord,
+  type MrrAnalyticsSummary,
+  type PartnerAffiliateRecord,
+  type TransactionStatus,
 } from '../../shared/billing';
+import { buildBillingTransactionsCsv } from '../../shared/adminTools';
+import { safeCopyToClipboard } from '../utils/clipboard';
 import { useTheme } from './ThemeProvider';
 
 interface AdminMrrPanelProps {
@@ -68,6 +74,83 @@ export function AdminMrrPanel({
   const [note, setNote] = useState('');
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+  const [txSearch, setTxSearch] = useState('');
+  const [txStatusFilter, setTxStatusFilter] = useState<'todos' | TransactionStatus>('todos');
+  const [txGatewayFilter, setTxGatewayFilter] = useState<'todos' | BillingGatewayId>('todos');
+  const [showAllTx, setShowAllTx] = useState(false);
+  const [copiedTxRef, setCopiedTxRef] = useState<string | null>(null);
+
+  const filteredTransactions = useMemo(
+    () =>
+      filterBillingTransactions(transactions, {
+        search: txSearch,
+        status: txStatusFilter,
+        gateway: txGatewayFilter,
+      }),
+    [transactions, txSearch, txStatusFilter, txGatewayFilter],
+  );
+  const filteredSummary = useMemo(
+    () => computeFilteredTransactionsSummary(filteredTransactions),
+    [filteredTransactions],
+  );
+  const hasActiveTxFilters =
+    txSearch.trim().length > 0 || txStatusFilter !== 'todos' || txGatewayFilter !== 'todos';
+
+  const selectedTenantObj = useMemo(
+    () => tenants.find((t) => t.id === tenantId) ?? null,
+    [tenants, tenantId],
+  );
+  const effectivePreviewPartner = useMemo(() => {
+    if (partnerId) return partners.find((p) => p.id === partnerId) ?? null;
+    if (selectedTenantObj?.partnerCode) {
+      return (
+        partners.find(
+          (p) => p.referralCode.toUpperCase() === selectedTenantObj.partnerCode?.toUpperCase(),
+        ) ?? null
+      );
+    }
+    return null;
+  }, [partnerId, partners, selectedTenantObj]);
+  const livePaymentBreakdown = useMemo(
+    () =>
+      calculateCommissionForPayment({
+        grossAmountBRL: Number.isFinite(Number(amountBRL)) ? Math.max(0, Number(amountBRL)) : 0,
+        gateway,
+        partner: effectivePreviewPartner,
+      }),
+    [amountBRL, gateway, effectivePreviewPartner],
+  );
+
+  const handleExportCsv = () => {
+    try {
+      const csv = buildBillingTransactionsCsv(filteredTransactions);
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `faturamento-mrr-${new Date().toISOString().slice(0, 10)}.csv`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+      setFeedback({
+        kind: 'ok',
+        text: `CSV exportado com segurança (${filteredTransactions.length} transação(ões)).`,
+      });
+    } catch {
+      setFeedback({ kind: 'err', text: 'Não foi possível exportar o CSV neste navegador.' });
+    }
+  };
+
+  const handleCopyRef = async (txId: string, ref: string) => {
+    const ok = await safeCopyToClipboard(ref);
+    if (!ok) {
+      setFeedback({ kind: 'err', text: 'Não foi possível copiar a referência automaticamente.' });
+      return;
+    }
+    setCopiedTxRef(txId);
+    window.setTimeout(() => setCopiedTxRef((curr) => (curr === txId ? null : curr)), 1600);
+  };
 
   useEffect(() => {
     if (tenants.length === 0) {
@@ -367,14 +450,25 @@ export function AdminMrrPanel({
             </p>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setShowRecordForm((v) => !v)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-md cursor-pointer"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            Registrar Pagamento / Renovação
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handleExportCsv}
+              disabled={filteredTransactions.length === 0}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-md disabled:opacity-50 cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" />
+              Exportar CSV
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowRecordForm((v) => !v)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-md cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              Registrar Pagamento / Renovação
+            </button>
+          </div>
         </div>
 
         {showRecordForm && (
@@ -478,6 +572,25 @@ export function AdminMrrPanel({
               />
             </div>
 
+            <div className="sm:col-span-2 lg:col-span-3 rounded-md border border-slate-200 dark:border-slate-700/80 bg-white dark:bg-slate-900/70 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+              <span className="text-slate-600 dark:text-slate-300">
+                Prévia de liquidação ({GATEWAY_LABEL[gateway]}): taxa{' '}
+                <strong className="font-mono text-slate-900 dark:text-slate-100">
+                  -{formatBRL(livePaymentBreakdown.gatewayFeeBRL)}
+                </strong>
+                {' · '}comissão{' '}
+                <strong className="font-mono text-slate-900 dark:text-slate-100">
+                  -{formatBRL(livePaymentBreakdown.commissionAmountBRL)}
+                </strong>
+                {effectivePreviewPartner
+                  ? ` (${effectivePreviewPartner.referralCode}${effectivePreviewPartner.status !== 'ativo' ? ' · pausado' : ` · ${effectivePreviewPartner.commissionRatePercent}%`})`
+                  : ''}
+              </span>
+              <span className="font-mono font-semibold text-emerald-700 dark:text-emerald-400">
+                Líquido estimado: {formatBRL(livePaymentBreakdown.netAmountBRL)}
+              </span>
+            </div>
+
             <div className="sm:col-span-2 lg:col-span-3 flex flex-wrap items-center justify-between gap-3 pt-1">
               <input
                 type="text"
@@ -506,6 +619,70 @@ export function AdminMrrPanel({
           </form>
         )}
 
+        {/* Filter & Search Toolbar */}
+        <div className="px-5 py-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 flex flex-col lg:flex-row lg:items-center justify-between gap-3 text-xs">
+          <div className="flex flex-wrap items-center gap-2 flex-1">
+            <div className="relative flex-1 min-w-[200px] max-w-xs">
+              <Search className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="search"
+                value={txSearch}
+                onChange={(e) => setTxSearch(e.target.value)}
+                placeholder="Buscar empresa, referência ou parceiro..."
+                aria-label="Buscar transações de faturamento"
+                className="w-full pl-8 pr-3 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-md text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500"
+              />
+            </div>
+
+            <select
+              value={txStatusFilter}
+              onChange={(e) => setTxStatusFilter(e.target.value as 'todos' | TransactionStatus)}
+              aria-label="Filtrar por status da transação"
+              className="px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-md text-xs text-slate-800 dark:text-slate-100"
+            >
+              <option value="todos">Todos status</option>
+              <option value="pago">Pago</option>
+              <option value="pendente">Pendente</option>
+              <option value="falhou">Falhou</option>
+              <option value="estornado">Estornado</option>
+            </select>
+
+            <select
+              value={txGatewayFilter}
+              onChange={(e) => setTxGatewayFilter(e.target.value as 'todos' | BillingGatewayId)}
+              aria-label="Filtrar por gateway"
+              className="px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-md text-xs text-slate-800 dark:text-slate-100"
+            >
+              <option value="todos">Todos gateways</option>
+              <option value="stripe">Stripe</option>
+              <option value="mercadopago">Mercado Pago</option>
+              <option value="manual_pix">PIX Manual</option>
+            </select>
+
+            {hasActiveTxFilters && (
+              <button
+                type="button"
+                onClick={() => {
+                  setTxSearch('');
+                  setTxStatusFilter('todos');
+                  setTxGatewayFilter('todos');
+                }}
+                className="inline-flex items-center gap-1 px-2 py-1.5 text-[11px] font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+              >
+                <X className="w-3 h-3" />
+                Limpar filtros
+              </button>
+            )}
+          </div>
+
+          <div className="text-[11px] font-mono tabular-nums text-slate-600 dark:text-slate-300">
+            {filteredSummary.count} reg. · Bruto {formatBRL(filteredSummary.grossBRL)} · Líquido{' '}
+            <strong className="text-emerald-700 dark:text-emerald-400">
+              {formatBRL(filteredSummary.netBRL)}
+            </strong>
+          </div>
+        </div>
+
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
@@ -520,19 +697,36 @@ export function AdminMrrPanel({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              {transactions.length === 0 ? (
+              {filteredTransactions.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="py-8 text-center text-slate-400 dark:text-slate-500">
-                    Nenhuma cobrança recorrente registrada ainda.
+                    {transactions.length === 0
+                      ? 'Nenhuma cobrança recorrente registrada ainda.'
+                      : 'Nenhuma transação encontrada para os filtros aplicados.'}
                   </td>
                 </tr>
               ) : (
-                transactions.slice(0, 20).map((tx) => (
+                (showAllTx ? filteredTransactions : filteredTransactions.slice(0, 20)).map((tx) => (
                   <tr key={tx.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
                     <td className="py-3 px-4 font-mono tabular-nums text-slate-600 dark:text-slate-300 whitespace-nowrap">
                       <div>{new Date(tx.occurredAt).toLocaleDateString('pt-BR')}</div>
-                      <div className="text-[11px] text-slate-400 dark:text-slate-500 truncate max-w-[140px]">
-                        {tx.externalRef}
+                      <div className="flex items-center gap-1.5 text-[11px] text-slate-400 dark:text-slate-500">
+                        <span className="truncate max-w-[130px]">{tx.externalRef}</span>
+                        {tx.externalRef && (
+                          <button
+                            type="button"
+                            title="Copiar referência"
+                            aria-label={`Copiar referência ${tx.externalRef}`}
+                            onClick={() => void handleCopyRef(tx.id, tx.externalRef)}
+                            className="hover:text-emerald-700 dark:hover:text-emerald-400 cursor-pointer shrink-0"
+                          >
+                            {copiedTxRef === tx.id ? (
+                              <Check className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
+                            ) : (
+                              <Copy className="w-3 h-3" />
+                            )}
+                          </button>
+                        )}
                       </div>
                     </td>
                     <td className="py-3 px-4">
@@ -567,6 +761,19 @@ export function AdminMrrPanel({
             </tbody>
           </table>
         </div>
+        {filteredTransactions.length > 20 && (
+          <div className="px-5 py-3 border-t border-slate-200 dark:border-slate-800 flex items-center justify-center">
+            <button
+              type="button"
+              onClick={() => setShowAllTx((v) => !v)}
+              className="text-xs font-medium text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer"
+            >
+              {showAllTx
+                ? 'Mostrar apenas as 20 mais recentes'
+                : `Mostrar todas as ${filteredTransactions.length} transações`}
+            </button>
+          </div>
+        )}
       </section>
     </div>
   );

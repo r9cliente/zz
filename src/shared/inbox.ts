@@ -668,3 +668,70 @@ export function computeInboxSummaryMetrics(leads: readonly Lead[]): InboxSummary
     pipelineBRL: Math.round(pipelineBRL * 100) / 100,
   };
 }
+
+/**
+ * Computes up to 2 uppercase initials for a lead avatar (e.g. "Larissa Gomes" -> "LG").
+ */
+export function getLeadInitials(name: string): string {
+  const parts = name
+    .trim()
+    .split(/\s+/)
+    .filter((p) => p.length > 0 && /[A-Za-zÀ-ÿ0-9]/.test(p));
+  if (parts.length === 0) return 'C';
+  if (parts.length === 1) {
+    return parts[0].slice(0, 2).toUpperCase();
+  }
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
+
+/**
+ * Deterministic palette index (0..5) for lead avatar tinting.
+ */
+export function getLeadAvatarToneIndex(seed: string): number {
+  let hash = 0;
+  for (let i = 0; i < seed.length; i += 1) {
+    hash = (hash * 31 + seed.charCodeAt(i)) >>> 0;
+  }
+  return hash % 6;
+}
+
+/**
+ * Builds a strictly sanitized https://wa.me/ URL using only phone digits (8..15 digits).
+ * Returns null if the phone number is invalid.
+ */
+export function buildWhatsAppWebUrl(phone: string, prefillText?: string): string | null {
+  const digits = phone.replace(/\D/g, '');
+  if (digits.length < 8 || digits.length > 15) return null;
+  const base = `https://wa.me/${digits}`;
+  const cleanText = (prefillText ?? '').trim().slice(0, 500);
+  if (!cleanText) return base;
+  return `${base}?text=${encodeURIComponent(cleanText)}`;
+}
+
+/**
+ * Returns true when two adjacent non-note messages belong to the same sender,
+ * allowing cleaner grouped chat bubble spacing and suppressing repeated headers.
+ */
+export function isConsecutiveSameSender(
+  prev: { sender: 'cliente' | 'ia' | 'corretor'; isInternalNote?: boolean; timestamp?: string } | null | undefined,
+  curr: { sender: 'cliente' | 'ia' | 'corretor'; isInternalNote?: boolean; timestamp?: string },
+): boolean {
+  if (!prev) return false;
+  if (prev.isInternalNote || curr.isInternalNote) return false;
+  return prev.sender === curr.sender;
+}
+
+/**
+ * Formats BRL compactly for tight queue metric summaries (e.g. R$ 5,7 mil or R$ 1,2 mi).
+ */
+export function formatCompactBRL(value: number): string {
+  const safe = Number.isFinite(value) ? value : 0;
+  if (Math.abs(safe) >= 1_000_000) {
+    return `R$ ${(safe / 1_000_000).toFixed(1).replace('.', ',')} mi`;
+  }
+  if (Math.abs(safe) >= 100_000) {
+    return `R$ ${Math.round(safe / 1_000)} mil`;
+  }
+  return formatBRL(safe).replace(/,00$/, '');
+}
+

@@ -43,6 +43,7 @@ import {
 } from '../shared/webhooks.js';
 import {
   calculateCommissionForPayment,
+  evaluateCommissionTransition,
   type BillingGatewayId,
   type BillingTransactionRecord,
   type CommissionRecord,
@@ -2210,6 +2211,41 @@ export function updateCommissionStatus(
   return target;
 }
 
+export function bulkUpdateCommissionStatus(
+  commissionIds: readonly string[],
+  nextStatus: CommissionStatus,
+  force = false,
+): { updatedCount: number; skippedCount: number; commissions: CommissionRecord[] } {
+  const idSet = new Set(commissionIds);
+  const nowIso = new Date().toISOString();
+  let updatedCount = 0;
+  let skippedCount = 0;
+  const touched: CommissionRecord[] = [];
+
+  for (const comm of store.commissions) {
+    if (!idSet.has(comm.id)) continue;
+    const check = evaluateCommissionTransition(comm.status, nextStatus, force);
+    if (!check.allowed || comm.status === nextStatus) {
+      skippedCount += 1;
+      continue;
+    }
+    comm.status = nextStatus;
+    if (nextStatus === 'paga') {
+      comm.paidAt = nowIso;
+    } else if (force) {
+      delete comm.paidAt;
+    }
+    touched.push(comm);
+    updatedCount += 1;
+  }
+
+  if (updatedCount > 0) {
+    persistTenantsState();
+    notifyStoreChanged();
+  }
+  return { updatedCount, skippedCount, commissions: touched };
+}
+
 export function getWhatsAppBusinessStatus(): {
   isBusinessAccount: boolean;
   source: 'live_baileys' | 'configured_session' | 'none';
@@ -2628,6 +2664,23 @@ export function getTenantPixWebhookLogs(tenantId: string): PixWebhookLogRecord[]
     tenant.pixWebhookLogs = [];
   }
   return tenant.pixWebhookLogs;
+}
+
+export function clearTenantPixWebhookLogs(
+  tenantId: string,
+  mode: 'simulated' | 'all' = 'simulated',
+): { clearedCount: number; logs: PixWebhookLogRecord[] } {
+  const tenant = store.tenants.find((t) => t.id === tenantId) ?? getActiveTenant();
+  const current = Array.isArray(tenant.pixWebhookLogs) ? tenant.pixWebhookLogs : [];
+  const next = mode === 'all' ? [] : current.filter((entry) => !entry.simulated);
+  const clearedCount = current.length - next.length;
+  tenant.pixWebhookLogs = next;
+  // Intentionally keep tenant.processedPixEndToEndIds intact for replay protection.
+  if (clearedCount > 0) {
+    persistTenantsState();
+    notifyStoreChanged();
+  }
+  return { clearedCount, logs: next };
 }
 
 export function getTenantProcessedPixEndToEndIds(tenantId: string): Set<string> {

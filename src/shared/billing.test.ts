@@ -1,13 +1,22 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildCommissionsCsv,
+  buildPartnersCsv,
   calculateCommissionForPayment,
+  computeFilteredTransactionsSummary,
   computeMrrAnalytics,
   estimateGatewayFeeBRL,
+  evaluateCommissionTransition,
   evaluateTenantQuotaGate,
+  filterBillingTransactions,
+  filterCommissions,
+  filterPartners,
+  validateBulkCommissionActionInput,
   validateNewPartnerInput,
   type BillingTransactionRecord,
   type CommissionRecord,
+  type PartnerAffiliateRecord,
 } from './billing.js';
 import type { TenantRecord } from './tenants.js';
 
@@ -204,3 +213,116 @@ test('validateNewPartnerInput enforces referral code, email, PIX key and 1-60% r
     assert.equal(ok.data.email, 'parceiro@escala.com.br');
   }
 });
+
+test('filterBillingTransactions and computeFilteredTransactionsSummary filter by accent-insensitive search, status, and gateway', () => {
+  const txs: BillingTransactionRecord[] = [
+    {
+      id: 'tx-1',
+      tenantId: 't1',
+      companyName: 'Clínica São Lucas',
+      planId: 'pro',
+      gateway: 'stripe',
+      status: 'pago',
+      grossAmountBRL: 497,
+      gatewayFeeBRL: 20.22,
+      commissionAmountBRL: 99.4,
+      netAmountBRL: 377.38,
+      partnerName: 'Agência Escala',
+      externalRef: 'pi_abc',
+      billingCycleDays: 30,
+      occurredAt: '2026-12-05T10:00:00Z',
+    },
+    {
+      id: 'tx-2',
+      tenantId: 't2',
+      companyName: 'Padaria Central',
+      planId: 'starter',
+      gateway: 'manual_pix',
+      status: 'pendente',
+      grossAmountBRL: 197,
+      gatewayFeeBRL: 0,
+      commissionAmountBRL: 0,
+      netAmountBRL: 197,
+      externalRef: 'pix_xyz',
+      billingCycleDays: 30,
+      occurredAt: '2026-12-06T10:00:00Z',
+    },
+  ];
+
+  const bySearch = filterBillingTransactions(txs, { search: 'sao lucas' });
+  assert.equal(bySearch.length, 1);
+  assert.equal(bySearch[0].id, 'tx-1');
+
+  const byGw = filterBillingTransactions(txs, { gateway: 'manual_pix', status: 'pendente' });
+  assert.equal(byGw.length, 1);
+  assert.equal(byGw[0].id, 'tx-2');
+
+  const summary = computeFilteredTransactionsSummary(txs);
+  assert.equal(summary.count, 2);
+  assert.equal(summary.paidCount, 1);
+  assert.equal(summary.pendingCount, 1);
+  assert.equal(summary.grossBRL, 497);
+  assert.equal(summary.netBRL, 377.38);
+});
+
+test('evaluateCommissionTransition, validateBulkCommissionActionInput, filters, and CSV formula protection work accurately', () => {
+  assert.equal(evaluateCommissionTransition('pendente', 'aprovada').allowed, true);
+  assert.equal(evaluateCommissionTransition('paga', 'pendente').allowed, false);
+  assert.equal(evaluateCommissionTransition('paga', 'pendente', true).allowed, true);
+  assert.equal(evaluateCommissionTransition('cancelada', 'paga').allowed, false);
+
+  assert.equal(validateBulkCommissionActionInput({ action: 'invalid', commissionIds: ['c1'] }).valid, false);
+  assert.equal(validateBulkCommissionActionInput({ action: 'approve', commissionIds: [] }).valid, false);
+  const validBulk = validateBulkCommissionActionInput({
+    action: 'mark_paid',
+    commissionIds: ['c1', 'c1', ' c2 '],
+  });
+  assert.equal(validBulk.valid, true);
+  if (validBulk.valid) {
+    assert.deepEqual(validBulk.data.commissionIds, ['c1', 'c2']);
+    assert.equal(validBulk.data.nextStatus, 'paga');
+  }
+
+  const partners: PartnerAffiliateRecord[] = [
+    {
+      id: 'p1',
+      name: '=HYPERLINK("http://evil")',
+      email: 'ag@escala.com',
+      referralCode: 'ESCALA20',
+      commissionRatePercent: 20,
+      pixKey: '+5511999990000',
+      status: 'ativo',
+      createdAt: '2026-12-01T10:00:00Z',
+    },
+  ];
+  const comms: CommissionRecord[] = [
+    {
+      id: 'c1',
+      partnerId: 'p1',
+      partnerName: 'Agência Escala',
+      referralCode: 'ESCALA20',
+      transactionId: 'tx-1',
+      tenantId: 't1',
+      companyName: '=SUM(A1:A2)',
+      baseAmountBRL: 497,
+      ratePercent: 20,
+      commissionAmountBRL: 99.4,
+      status: 'paga',
+      createdAt: '2026-12-05T10:00:00Z',
+      paidAt: '2026-12-06T10:00:00Z',
+    },
+  ];
+
+  assert.equal(filterPartners(partners, { search: 'escala20', status: 'ativo' }).length, 1);
+  assert.equal(filterCommissions(comms, { search: 'agencia escala', status: 'paga' }).length, 1);
+
+  const commCsv = buildCommissionsCsv(comms);
+  assert.ok(commCsv.startsWith('\uFEFF'));
+  assert.ok(commCsv.includes("'=SUM(A1:A2)"));
+
+  const partnerCsv = buildPartnersCsv(partners, comms);
+  assert.ok(partnerCsv.startsWith('\uFEFF'));
+  assert.ok(partnerCsv.includes("'=HYPERLINK"));
+  assert.ok(partnerCsv.includes('99.40'));
+});
+

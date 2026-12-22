@@ -581,6 +581,19 @@ export async function updateCommissionStatusApi(
   return parseJson<{ commission: CommissionRecord; state: AppStateResponse }>(res);
 }
 
+export async function bulkUpdateCommissionsApi(payload: {
+  commissionIds: string[];
+  action: 'approve' | 'mark_paid' | 'cancel';
+  force?: boolean;
+}): Promise<{ updatedCount: number; skippedCount: number; state: AppStateResponse }> {
+  const res = await authFetch('/api/admin/commissions/bulk', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson<{ updatedCount: number; skippedCount: number; state: AppStateResponse }>(res);
+}
+
 export async function updateSupabaseConfigApi(patch: {
   projectUrl?: string;
   autoSyncTenants?: boolean;
@@ -1434,6 +1447,20 @@ export async function simulatePixWebhookApi(payload: {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
+  });
+  return parseJson(res);
+}
+
+export async function clearPixWebhookLogsApi(
+  mode: 'simulated' | 'all' = 'simulated',
+): Promise<{
+  clearedCount: number;
+  logs: PixWebhookLogRecord[];
+  summary: PixWebhookSummary;
+  state: AppStateResponse;
+}> {
+  const res = await authFetch(`/api/pix/webhook/logs?mode=${encodeURIComponent(mode)}`, {
+    method: 'DELETE',
   });
   return parseJson(res);
 }

@@ -52,6 +52,7 @@ import {
 import type {
   BillingGatewayId,
   BillingTransactionRecord,
+  BulkCommissionAction,
   CommissionRecord,
   CommissionStatus,
   ExternalGatewayId,
@@ -61,6 +62,7 @@ import type {
   PartnerStatus,
 } from '../../shared/billing';
 import type { SupabasePublicConfig } from '../../shared/tenantInstaller';
+import { safeCopyToClipboard } from '../utils/clipboard';
 import { AdminMrrPanel } from './AdminMrrPanel';
 import { AdminGatewaysPanel } from './AdminGatewaysPanel';
 import { AdminCommissionsPanel } from './AdminCommissionsPanel';
@@ -220,9 +222,24 @@ interface AdminLicensesViewProps {
     commissionRatePercent: number;
     pixKey: string;
   }) => Promise<void>;
+  onUpdatePartner?: (
+    partnerId: string,
+    patch: Partial<{
+      name: string;
+      email: string;
+      commissionRatePercent: number;
+      pixKey: string;
+      status: PartnerStatus;
+    }>,
+  ) => Promise<void>;
   onUpdatePartnerStatus: (partnerId: string, status: PartnerStatus) => Promise<void>;
   onDeletePartner: (partnerId: string) => Promise<void>;
   onUpdateCommissionStatus: (commissionId: string, status: CommissionStatus) => Promise<void>;
+  onBulkUpdateCommissions?: (payload: {
+    commissionIds: string[];
+    action: BulkCommissionAction;
+    force?: boolean;
+  }) => Promise<{ updatedCount: number; skippedCount: number }>;
   onSaveSupabaseConfig: (patch: {
     projectUrl?: string;
     autoSyncTenants?: boolean;
@@ -448,31 +465,6 @@ function formatRelativeTime(iso: string): string {
   return `há ${Math.round(diffHours / 24)}d`;
 }
 
-async function safeCopyToClipboard(text: string): Promise<boolean> {
-  try {
-    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-      await navigator.clipboard.writeText(text);
-      return true;
-    }
-  } catch {
-    // Fallback below
-  }
-  try {
-    const textarea = document.createElement('textarea');
-    textarea.value = text;
-    textarea.setAttribute('readonly', 'true');
-    textarea.style.position = 'fixed';
-    textarea.style.opacity = '0';
-    document.body.appendChild(textarea);
-    textarea.select();
-    const ok = document.execCommand('copy');
-    document.body.removeChild(textarea);
-    return ok;
-  } catch {
-    return false;
-  }
-}
-
 export function AdminLicensesView({
   tenants,
   activeTenantId,
@@ -508,9 +500,11 @@ export function AdminLicensesView({
   onSaveGateway,
   onCreateCheckout,
   onAddPartner,
+  onUpdatePartner,
   onUpdatePartnerStatus,
   onDeletePartner,
   onUpdateCommissionStatus,
+  onBulkUpdateCommissions,
   onSaveSupabaseConfig,
   onTestSupabase,
   onDownloadInstallerExe,
@@ -1378,9 +1372,11 @@ export function AdminLicensesView({
           partners={partners}
           commissions={commissions}
           onAddPartner={onAddPartner}
+          onUpdatePartner={onUpdatePartner}
           onUpdatePartnerStatus={onUpdatePartnerStatus}
           onDeletePartner={onDeletePartner}
           onUpdateCommissionStatus={onUpdateCommissionStatus}
+          onBulkUpdateCommissions={onBulkUpdateCommissions}
         />
       )}
 

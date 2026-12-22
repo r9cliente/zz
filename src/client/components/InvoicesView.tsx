@@ -39,6 +39,7 @@ import type {
 import { ApiError } from '../api';
 import { QrMatrix } from './QrMatrix';
 import { PixInstantWebhookPanel } from './PixInstantWebhookPanel';
+import { safeCopyToClipboard } from '../utils/clipboard';
 
 interface InvoicesViewProps {
   invoices: Invoice[];
@@ -105,6 +106,7 @@ interface InvoicesViewProps {
     reason?: string;
     signedHeaderPreview?: string;
   }>;
+  onClearPixWebhookLogs?: (mode: 'simulated' | 'all') => Promise<{ clearedCount: number }>;
 }
 
 const STATUS_META: Record<InvoiceStatus, { label: string; colorClass: string }> = {
@@ -131,31 +133,6 @@ function getEndOfMonthDueDateYmd(): string {
   return formatCurrentIsoDateYMD(lastDay);
 }
 
-async function safeCopyToClipboard(text: string): Promise<boolean> {
-  try {
-    if (navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(text);
-      return true;
-    }
-  } catch {
-    // Fallback below
-  }
-  try {
-    const ta = document.createElement('textarea');
-    ta.value = text;
-    ta.setAttribute('readonly', '');
-    ta.style.position = 'fixed';
-    ta.style.opacity = '0';
-    document.body.appendChild(ta);
-    ta.select();
-    const ok = document.execCommand('copy');
-    ta.remove();
-    return ok;
-  } catch {
-    return false;
-  }
-}
-
 export function InvoicesView({
   invoices,
   leads,
@@ -174,6 +151,7 @@ export function InvoicesView({
   onUpdatePixWebhookConfig,
   onRotatePixWebhookSecret,
   onSimulatePixWebhook,
+  onClearPixWebhookLogs,
 }: InvoicesViewProps) {
   const [customerName, setCustomerName] = useState(leads[0]?.name ?? '');
   const [description, setDescription] = useState('Pedido / Contratação — Pagamento PIX');
@@ -1580,6 +1558,7 @@ export function InvoicesView({
         onUpdateConfig={onUpdatePixWebhookConfig}
         onRotateSecret={onRotatePixWebhookSecret}
         onSimulateWebhook={onSimulatePixWebhook}
+        onClearLogs={onClearPixWebhookLogs}
       />
 
       {/* Edit Invoice Modal */}

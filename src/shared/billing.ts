@@ -493,3 +493,283 @@ export function validateNewPartnerInput(input: {
     },
   };
 }
+
+function escapeBillingCsvCell(raw: unknown): string {
+  let str = String(raw ?? '').replace(/\r?\n/g, ' ').trim();
+  if (/^[=+\-@\t\r]/.test(str)) {
+    str = `'${str}`;
+  }
+  if (/[",;\n\r]/.test(str)) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}
+
+function normalizeBillingSearch(raw: string): string {
+  return raw
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
+export interface BillingTransactionFilterOptions {
+  search?: string;
+  status?: 'todos' | TransactionStatus;
+  gateway?: 'todos' | BillingGatewayId;
+}
+
+export function filterBillingTransactions(
+  transactions: readonly BillingTransactionRecord[],
+  options: BillingTransactionFilterOptions = {},
+): BillingTransactionRecord[] {
+  const q = normalizeBillingSearch(options.search ?? '');
+  const status = options.status ?? 'todos';
+  const gateway = options.gateway ?? 'todos';
+
+  return transactions.filter((tx) => {
+    if (status !== 'todos' && tx.status !== status) return false;
+    if (gateway !== 'todos' && tx.gateway !== gateway) return false;
+    if (!q) return true;
+    const haystack = normalizeBillingSearch(
+      [
+        tx.id,
+        tx.companyName,
+        tx.externalRef,
+        tx.planId,
+        tx.partnerName ?? '',
+        tx.note ?? '',
+      ].join(' '),
+    );
+    return haystack.includes(q);
+  });
+}
+
+export interface FilteredTransactionsSummary {
+  count: number;
+  grossBRL: number;
+  feesBRL: number;
+  commissionsBRL: number;
+  netBRL: number;
+  paidCount: number;
+  pendingCount: number;
+}
+
+export function computeFilteredTransactionsSummary(
+  transactions: readonly BillingTransactionRecord[],
+): FilteredTransactionsSummary {
+  let grossBRL = 0;
+  let feesBRL = 0;
+  let commissionsBRL = 0;
+  let netBRL = 0;
+  let paidCount = 0;
+  let pendingCount = 0;
+
+  for (const tx of transactions) {
+    if (tx.status === 'pago') {
+      paidCount += 1;
+      grossBRL += tx.grossAmountBRL;
+      feesBRL += tx.gatewayFeeBRL;
+      commissionsBRL += tx.commissionAmountBRL;
+      netBRL += tx.netAmountBRL;
+    } else if (tx.status === 'pendente') {
+      pendingCount += 1;
+    }
+  }
+
+  return {
+    count: transactions.length,
+    grossBRL: roundCurrency(grossBRL),
+    feesBRL: roundCurrency(feesBRL),
+    commissionsBRL: roundCurrency(commissionsBRL),
+    netBRL: roundCurrency(netBRL),
+    paidCount,
+    pendingCount,
+  };
+}
+
+export function filterCommissions(
+  commissions: readonly CommissionRecord[],
+  options: { search?: string; status?: 'todas' | CommissionStatus } = {},
+): CommissionRecord[] {
+  const q = normalizeBillingSearch(options.search ?? '');
+  const status = options.status ?? 'todas';
+
+  return commissions.filter((comm) => {
+    if (status !== 'todas' && comm.status !== status) return false;
+    if (!q) return true;
+    const haystack = normalizeBillingSearch(
+      [comm.partnerName, comm.referralCode, comm.companyName, comm.transactionId].join(' '),
+    );
+    return haystack.includes(q);
+  });
+}
+
+export function filterPartners(
+  partners: readonly PartnerAffiliateRecord[],
+  options: { search?: string; status?: 'todos' | PartnerStatus } = {},
+): PartnerAffiliateRecord[] {
+  const q = normalizeBillingSearch(options.search ?? '');
+  const status = options.status ?? 'todos';
+
+  return partners.filter((p) => {
+    if (status !== 'todos' && p.status !== status) return false;
+    if (!q) return true;
+    const haystack = normalizeBillingSearch(
+      [p.name, p.email, p.referralCode, p.pixKey].join(' '),
+    );
+    return haystack.includes(q);
+  });
+}
+
+export function evaluateCommissionTransition(
+  current: CommissionStatus,
+  next: CommissionStatus,
+  force = false,
+): { allowed: true } | { allowed: false; reason: string } {
+  if (current === next) return { allowed: true };
+  if (force) return { allowed: true };
+  if (current === 'paga' && next !== 'paga') {
+    return {
+      allowed: false,
+      reason: 'Esta comissão já foi paga. Confirme a ação forçada se precisar alterar o status.',
+    };
+  }
+  if (current === 'cancelada' && next === 'paga') {
+    return {
+      allowed: false,
+      reason: 'Não é possível pagar diretamente uma comissão cancelada. Reabra como pendente ou aprove primeiro.',
+    };
+  }
+  return { allowed: true };
+}
+
+export type BulkCommissionAction = 'approve' | 'mark_paid' | 'cancel';
+export const MAX_BULK_COMMISSION_IDS = 100;
+
+export function bulkActionToCommissionStatus(action: BulkCommissionAction): CommissionStatus {
+  if (action === 'approve') return 'aprovada';
+  if (action === 'mark_paid') return 'paga';
+  return 'cancelada';
+}
+
+export function validateBulkCommissionActionInput(
+  raw: unknown,
+):
+  | { valid: true; data: { commissionIds: string[]; action: BulkCommissionAction; nextStatus: CommissionStatus; force: boolean } }
+  | { valid: false; error: string } {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { valid: false, error: 'Dados da ação em lote de comissões inválidos.' };
+  }
+  const body = raw as Record<string, unknown>;
+  const action = String(body.action ?? '') as BulkCommissionAction;
+  if (action !== 'approve' && action !== 'mark_paid' && action !== 'cancel') {
+    return { valid: false, error: 'Ação em lote inválida. Use approve, mark_paid ou cancel.' };
+  }
+  if (!Array.isArray(body.commissionIds) || body.commissionIds.length === 0) {
+    return { valid: false, error: 'Selecione pelo menos uma comissão.' };
+  }
+  const uniqueIds = Array.from(
+    new Set(
+      body.commissionIds
+        .filter((v): v is string => typeof v === 'string')
+        .map((v) => v.trim())
+        .filter((v) => v.length > 0 && v.length <= 100),
+    ),
+  );
+  if (uniqueIds.length === 0) {
+    return { valid: false, error: 'Nenhum ID de comissão válido foi informado.' };
+  }
+  if (uniqueIds.length > MAX_BULK_COMMISSION_IDS) {
+    return {
+      valid: false,
+      error: `Execute ações em lote para no máximo ${MAX_BULK_COMMISSION_IDS} comissões por vez.`,
+    };
+  }
+  return {
+    valid: true,
+    data: {
+      commissionIds: uniqueIds,
+      action,
+      nextStatus: bulkActionToCommissionStatus(action),
+      force: Boolean(body.force),
+    },
+  };
+}
+
+export function buildCommissionsCsv(commissions: readonly CommissionRecord[]): string {
+  const headers = [
+    'ID',
+    'Data',
+    'Parceiro',
+    'Codigo',
+    'TenantOrigem',
+    'TransacaoID',
+    'BaseBRL',
+    'TaxaPercent',
+    'ComissaoBRL',
+    'Status',
+    'PagoEm',
+  ];
+  const rows = commissions.map((c) =>
+    [
+      c.id,
+      c.createdAt,
+      c.partnerName,
+      c.referralCode,
+      c.companyName,
+      c.transactionId,
+      c.baseAmountBRL.toFixed(2),
+      c.ratePercent,
+      c.commissionAmountBRL.toFixed(2),
+      c.status,
+      c.paidAt ?? '',
+    ]
+      .map(escapeBillingCsvCell)
+      .join(','),
+  );
+  return `\uFEFF${headers.join(',')}\r\n${rows.join('\r\n')}\r\n`;
+}
+
+export function buildPartnersCsv(
+  partners: readonly PartnerAffiliateRecord[],
+  commissions: readonly CommissionRecord[],
+): string {
+  const headers = [
+    'ID',
+    'Nome',
+    'Email',
+    'CodigoIndicacao',
+    'TaxaPercent',
+    'ChavePIX',
+    'Status',
+    'TotalGeradoBRL',
+    'TotalPagoBRL',
+    'CriadoEm',
+  ];
+  const rows = partners.map((p) => {
+    let generated = 0;
+    let paid = 0;
+    for (const c of commissions) {
+      if (c.partnerId !== p.id) continue;
+      if (c.status !== 'cancelada') generated += c.commissionAmountBRL;
+      if (c.status === 'paga') paid += c.commissionAmountBRL;
+    }
+    return [
+      p.id,
+      p.name,
+      p.email,
+      p.referralCode,
+      p.commissionRatePercent,
+      p.pixKey,
+      p.status,
+      roundCurrency(generated).toFixed(2),
+      roundCurrency(paid).toFixed(2),
+      p.createdAt,
+    ]
+      .map(escapeBillingCsvCell)
+      .join(',');
+  });
+  return `\uFEFF${headers.join(',')}\r\n${rows.join('\r\n')}\r\n`;
+}
+

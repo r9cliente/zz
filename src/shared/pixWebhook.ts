@@ -599,3 +599,92 @@ export function computePixWebhookSummary(logs: PixWebhookLogRecord[]): PixWebhoo
     lastConfirmedAt,
   };
 }
+
+export type PixLogStatusFilter = 'todos' | 'confirmados' | 'idempotentes' | 'alertas';
+
+export function filterPixWebhookLogs(
+  logs: readonly PixWebhookLogRecord[],
+  options: { search?: string; statusFilter?: PixLogStatusFilter } = {},
+): PixWebhookLogRecord[] {
+  const q = (options.search ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+  const statusFilter = options.statusFilter ?? 'todos';
+
+  return logs.filter((log) => {
+    if (statusFilter === 'confirmados' && log.status !== 'confirmed') return false;
+    if (statusFilter === 'idempotentes' && log.status !== 'idempotent') return false;
+    if (
+      statusFilter === 'alertas' &&
+      log.status !== 'rejected_signature' &&
+      log.status !== 'amount_mismatch' &&
+      log.status !== 'not_found'
+    ) {
+      return false;
+    }
+    if (!q) return true;
+    const haystack = [
+      log.invoiceId ?? '',
+      log.txid ?? '',
+      log.endToEndId ?? '',
+      log.payerName ?? '',
+      log.provider,
+      log.message,
+    ]
+      .join(' ')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase();
+    return haystack.includes(q);
+  });
+}
+
+function escapePixCsvCell(raw: unknown): string {
+  let str = String(raw ?? '').replace(/\r?\n/g, ' ').trim();
+  if (/^[=+\-@\t\r]/.test(str)) {
+    str = `'${str}`;
+  }
+  if (/[",;\n\r]/.test(str)) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}
+
+export function buildPixWebhookLogsCsv(logs: readonly PixWebhookLogRecord[]): string {
+  const headers = [
+    'ID',
+    'RecebidoEm',
+    'Provedor',
+    'Status',
+    'Fatura',
+    'TXID',
+    'EndToEndId',
+    'ValorBRL',
+    'Pagador',
+    'Simulado',
+    'ReciboWhatsApp',
+    'Mensagem',
+  ];
+  const rows = logs.map((log) =>
+    [
+      log.id,
+      log.receivedAt,
+      log.provider,
+      log.status,
+      log.invoiceId ?? '',
+      log.txid ?? '',
+      log.endToEndId ?? '',
+      log.amountBRL !== undefined ? log.amountBRL.toFixed(2) : '',
+      log.payerName ?? '',
+      log.simulated ? 'Sim' : 'Nao',
+      log.whatsappReceiptSent === undefined ? '' : log.whatsappReceiptSent ? 'Sim' : 'Nao',
+      log.message,
+    ]
+      .map(escapePixCsvCell)
+      .join(','),
+  );
+  return `\uFEFF${headers.join(',')}\r\n${rows.join('\r\n')}\r\n`;
+}
+

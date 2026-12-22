@@ -83,6 +83,7 @@ import {
   sendLeadMessage,
   sendTenantHeartbeatApi,
   simulatePixWebhookApi,
+  clearPixWebhookLogsApi,
   syncBusinessCatalogApi,
   testSupabaseConnectionApi,
   testTenantAiKeyApi,
@@ -90,6 +91,7 @@ import {
   updateCatalogConfigApi,
   updateCatalogItemApi,
   updateCommissionStatusApi,
+  bulkUpdateCommissionsApi,
   updateGatewayConfigApi,
   updateInvoiceStatus,
   updateInvoiceApi,
@@ -2509,6 +2511,11 @@ export function App() {
                       signedHeaderPreview: res.signedHeaderPreview,
                     };
                   }}
+                  onClearPixWebhookLogs={async (mode) => {
+                    const res = await clearPixWebhookLogsApi(mode);
+                    setState(res.state);
+                    return { clearedCount: res.clearedCount };
+                  }}
                 />
               )}
 
@@ -2840,6 +2847,10 @@ export function App() {
                         const res = await addPartnerApi(payload);
                         setState(res.state);
                       }}
+                      onUpdatePartner={async (partnerId, patch) => {
+                        const res = await updatePartnerApi(partnerId, patch);
+                        setState(res.state);
+                      }}
                       onUpdatePartnerStatus={async (partnerId, status) => {
                         const res = await updatePartnerApi(partnerId, { status });
                         setState(res.state);
@@ -2851,6 +2862,14 @@ export function App() {
                       onUpdateCommissionStatus={async (commissionId, status) => {
                         const res = await updateCommissionStatusApi(commissionId, status);
                         setState(res.state);
+                      }}
+                      onBulkUpdateCommissions={async (payload) => {
+                        const res = await bulkUpdateCommissionsApi(payload);
+                        setState(res.state);
+                        return {
+                          updatedCount: res.updatedCount,
+                          skippedCount: res.skippedCount,
+                        };
                       }}
                       onSaveSupabaseConfig={async (patch) => {
                         const res = await updateSupabaseConfigApi(patch);

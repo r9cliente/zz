@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import type { Lead } from './consortium.js';
 import {
   buildFallbackCopilotResult,
+  buildWhatsAppWebUrl,
   COLLABORATOR_SNIPPETS,
   composeMessageWithQuote,
   computeFollowUpPresetIso,
@@ -15,10 +16,14 @@ import {
   exportTeamOpsMetricsToCsv,
   filterInboxLeads,
   filterThreadMessages,
+  formatCompactBRL,
   formatConversationTranscript,
   formatQuotedReplyPreview,
+  getLeadAvatarToneIndex,
+  getLeadInitials,
   getMessageEntranceVariant,
   interpolateCollaboratorTemplate,
+  isConsecutiveSameSender,
   isLeadWaitingReply,
   isThreadNearBottom,
   matchSlashCommands,
@@ -385,4 +390,42 @@ test('computeInboxSummaryMetrics aggregates counts and pipeline BRL accurately',
     pipelineBRL: 590000,
   });
 });
+
+test('getLeadInitials, getLeadAvatarToneIndex, buildWhatsAppWebUrl, isConsecutiveSameSender, and formatCompactBRL work accurately', () => {
+  assert.equal(getLeadInitials('Larissa Gomes'), 'LG');
+  assert.equal(getLeadInitials('João Pedro da Silva'), 'JS');
+  assert.equal(getLeadInitials('Marina'), 'MA');
+  assert.equal(getLeadInitials('   '), 'C');
+
+  const toneA = getLeadAvatarToneIndex('lead-1');
+  const toneB = getLeadAvatarToneIndex('lead-1');
+  assert.equal(toneA, toneB);
+  assert.ok(toneA >= 0 && toneA < 6);
+
+  assert.equal(buildWhatsAppWebUrl('+55 (11) 96610-3320'), 'https://wa.me/5511966103320');
+  assert.equal(
+    buildWhatsAppWebUrl('+55 11 96610-3320', 'Olá!'),
+    'https://wa.me/5511966103320?text=Ol%C3%A1!',
+  );
+  assert.equal(buildWhatsAppWebUrl('12345'), null);
+  assert.equal(buildWhatsAppWebUrl('javascript:alert(1)'), null);
+
+  assert.equal(
+    isConsecutiveSameSender({ sender: 'cliente' }, { sender: 'cliente' }),
+    true,
+  );
+  assert.equal(
+    isConsecutiveSameSender({ sender: 'cliente' }, { sender: 'ia' }),
+    false,
+  );
+  assert.equal(
+    isConsecutiveSameSender({ sender: 'corretor', isInternalNote: true }, { sender: 'corretor' }),
+    false,
+  );
+
+  assert.equal(formatCompactBRL(5690).replace(/\s+/g, ' '), 'R$ 5.690');
+  assert.equal(formatCompactBRL(590000), 'R$ 590 mil');
+  assert.equal(formatCompactBRL(1_500_000), 'R$ 1,5 mi');
+});
+
 

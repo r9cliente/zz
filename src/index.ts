@@ -238,6 +238,8 @@ import {
   updateTenantCatalogConfig,
   updateTenantCatalogItem,
   updateTenantKnowledgeBase,
+  bulkUpdateCommissionStatus,
+  clearTenantPixWebhookLogs,
   deleteTenantWorkspaceData,
   getTenantPixWebhookConfig,
   getTenantPixWebhookLogs,
@@ -481,7 +483,9 @@ import {
 } from './shared/tenants.js';
 import {
   computeMrrAnalytics,
+  evaluateCommissionTransition,
   evaluateTenantQuotaGate,
+  validateBulkCommissionActionInput,
   validateNewPartnerInput,
   type BillingGatewayId,
   type CommissionStatus,
@@ -2671,6 +2675,11 @@ export async function createApp() {
       customSecret = candidate;
     }
 
+    if (body.provider !== undefined && !isValidPixWebhookProvider(body.provider)) {
+      res.status(400).json({ error: 'Provedor PIX inválido.' });
+      return;
+    }
+
     const result = updateTenantPixWebhookConfig(store.activeTenantId, {
       enabled: typeof body.enabled === 'boolean' ? body.enabled : undefined,
       provider: isValidPixWebhookProvider(body.provider) ? body.provider : undefined,
@@ -2690,6 +2699,25 @@ export async function createApp() {
     res.json({
       config: result.config,
       rotatedSecret: result.rotatedSecret,
+      state: buildStatePayload({ isSuperAdmin: Boolean(req.authUser?.isSuperAdmin) }),
+    });
+  });
+
+  app.delete('/api/pix/webhook/logs', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'pix_webhook_clear_logs', 10, 60_000)) {
+      res.status(429).json({ error: 'Muitas limpezas de log PIX seguidas. Aguarde um minuto.' });
+      return;
+    }
+    const modeRaw = typeof req.query.mode === 'string' ? req.query.mode.trim() : 'simulated';
+    if (modeRaw !== 'simulated' && modeRaw !== 'all') {
+      res.status(400).json({ error: 'Parâmetro mode inválido. Use simulated ou all.' });
+      return;
+    }
+    const cleared = clearTenantPixWebhookLogs(store.activeTenantId, modeRaw);
+    res.json({
+      clearedCount: cleared.clearedCount,
+      logs: cleared.logs,
+      summary: computePixWebhookSummary(cleared.logs),
       state: buildStatePayload({ isSuperAdmin: Boolean(req.authUser?.isSuperAdmin) }),
     });
   });
@@ -5300,12 +5328,29 @@ export async function createApp() {
   });
 
   app.put('/api/admin/billing/gateways/:id', requireSuperAdmin, (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'admin_gateway_cfg', 20, 60_000)) {
+      res.status(429).json({ error: 'Muitas alterações de gateway em sequência. Aguarde um minuto.' });
+      return;
+    }
     const gatewayId = (Array.isArray(req.params.id) ? req.params.id[0] : req.params.id) as string;
     if (gatewayId !== 'stripe' && gatewayId !== 'mercadopago') {
       res.status(400).json({ error: 'Gateway inválido. Utilize stripe ou mercadopago.' });
       return;
     }
-    const body = req.body as Record<string, unknown>;
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    let cleanPriceIds: Partial<Record<Exclude<PlanId, 'trial'>, string>> | undefined;
+    if (body.planPriceIds && typeof body.planPriceIds === 'object' && !Array.isArray(body.planPriceIds)) {
+      const rawPrices = body.planPriceIds as Record<string, unknown>;
+      cleanPriceIds = {};
+      for (const pid of ['starter', 'pro', 'enterprise'] as const) {
+        if (typeof rawPrices[pid] === 'string') {
+          cleanPriceIds[pid] = rawPrices[pid]
+            .replace(/[\x00-\x1F\x7F]/g, '')
+            .trim()
+            .slice(0, 80);
+        }
+      }
+    }
     const updated = updateGatewayConfig(gatewayId as ExternalGatewayId, {
       enabled: typeof body.enabled === 'boolean' ? body.enabled : undefined,
       mode: body.mode === 'live' || body.mode === 'test' ? body.mode : undefined,
@@ -5314,10 +5359,7 @@ export async function createApp() {
       acceptBoleto: typeof body.acceptBoleto === 'boolean' ? body.acceptBoleto : undefined,
       autoRenewLicenses:
         typeof body.autoRenewLicenses === 'boolean' ? body.autoRenewLicenses : undefined,
-      planPriceIds:
-        body.planPriceIds && typeof body.planPriceIds === 'object'
-          ? (body.planPriceIds as Partial<Record<Exclude<PlanId, 'trial'>, string>>)
-          : undefined,
+      planPriceIds: cleanPriceIds,
     });
     res.json({ gateway: updated, state: buildStatePayload({ isSuperAdmin: true }) });
   });
@@ -5472,12 +5514,52 @@ export async function createApp() {
     res.json({ deleted: true, state: buildStatePayload({ isSuperAdmin: true }) });
   });
 
+  app.post('/api/admin/commissions/bulk', requireSuperAdmin, (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'admin_commissions_mut', 30, 60_000)) {
+      res.status(429).json({ error: 'Muitas alterações de comissões em sequência. Aguarde um minuto.' });
+      return;
+    }
+    const check = validateBulkCommissionActionInput(req.body);
+    if (!check.valid) {
+      res.status(400).json({ error: check.error });
+      return;
+    }
+    const result = bulkUpdateCommissionStatus(
+      check.data.commissionIds,
+      check.data.nextStatus,
+      check.data.force,
+    );
+    res.json({
+      updatedCount: result.updatedCount,
+      skippedCount: result.skippedCount,
+      state: buildStatePayload({ isSuperAdmin: true }),
+    });
+  });
+
   app.patch('/api/admin/commissions/:id', requireSuperAdmin, (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'admin_commissions_mut', 40, 60_000)) {
+      res.status(429).json({ error: 'Muitas alterações de comissões em sequência. Aguarde um minuto.' });
+      return;
+    }
     const commissionId = (Array.isArray(req.params.id) ? req.params.id[0] : req.params.id) ?? '';
-    const body = req.body as Record<string, unknown>;
+    const body = (req.body ?? {}) as Record<string, unknown>;
     const validStatuses: CommissionStatus[] = ['pendente', 'aprovada', 'paga', 'cancelada'];
     if (!validStatuses.includes(body.status as CommissionStatus)) {
       res.status(400).json({ error: 'Status de comissão inválido.' });
+      return;
+    }
+    const existing = store.commissions.find((c) => c.id === commissionId);
+    if (!existing) {
+      res.status(404).json({ error: 'Comissão não encontrada.' });
+      return;
+    }
+    const guard = evaluateCommissionTransition(
+      existing.status,
+      body.status as CommissionStatus,
+      Boolean(body.force),
+    );
+    if (!guard.allowed) {
+      res.status(409).json({ error: guard.reason });
       return;
     }
     const updated = updateCommissionStatus(commissionId, body.status as CommissionStatus);

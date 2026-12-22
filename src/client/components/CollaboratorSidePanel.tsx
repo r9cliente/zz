@@ -127,18 +127,11 @@ export function CollaboratorSidePanel({
   const invoiceSummary = useMemo(() => {
     let paid = 0;
     let pending = 0;
-    let paidBRL = 0;
-    let pendingBRL = 0;
     for (const inv of leadInvoices) {
-      if (inv.status === 'pago') {
-        paid += 1;
-        paidBRL += inv.amount;
-      } else {
-        pending += 1;
-        pendingBRL += inv.amount;
-      }
+      if (inv.status === 'pago') paid += 1;
+      else pending += 1;
     }
-    return { paid, pending, paidBRL, pendingBRL };
+    return { paid, pending };
   }, [leadInvoices]);
 
   const visibleInvoices = useMemo(() => {
@@ -286,8 +279,30 @@ export function CollaboratorSidePanel({
   return (
     <aside
       aria-label="Painel do colaborador"
-      className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg divide-y divide-slate-200 dark:divide-slate-800 text-xs"
+      className="divide-y divide-slate-200 dark:divide-slate-800 text-xs"
     >
+      {/* Compact Opportunity Summary Strip */}
+      <div className="px-4 py-3 bg-slate-50/70 dark:bg-slate-950/50 flex items-center justify-between gap-2">
+        <div className="min-w-0">
+          <p className="text-[11px] text-slate-500 dark:text-slate-400">Valor da oportunidade</p>
+          <p className="text-sm font-semibold font-mono tabular-nums text-slate-900 dark:text-slate-100">
+            {formatBRL(lead.creditAmount)}{' '}
+            <span className="text-[11px] font-normal text-slate-500 dark:text-slate-400">
+              · {lead.termMonths}x
+            </span>
+          </p>
+        </div>
+        {!lead.assignee && (
+          <button
+            type="button"
+            onClick={() => void handleAssumeConversation()}
+            className="px-2.5 py-1 text-[11px] font-semibold text-emerald-800 dark:text-emerald-200 bg-emerald-50 dark:bg-emerald-950/70 border border-emerald-200 dark:border-emerald-800 rounded-md hover:bg-emerald-100 dark:hover:bg-emerald-900/60 whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            Assumir
+          </button>
+        )}
+      </div>
+
       {actionError && (
         <div
           role="alert"
@@ -306,28 +321,28 @@ export function CollaboratorSidePanel({
       )}
 
       {/* AI Copilot Summary */}
-      <div className="p-4 space-y-2.5">
+      <div className="px-4 py-3.5 space-y-2">
         <div className="flex items-center justify-between gap-2">
-          <span className="inline-flex items-center gap-1.5 font-semibold text-slate-900 dark:text-slate-100">
+          <span className="inline-flex items-center gap-1.5 font-semibold text-slate-900 dark:text-slate-100 whitespace-nowrap">
             <Sparkles className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400 shrink-0" />
-            Resumo Copiloto IA
+            Resumo IA
           </span>
           <button
             type="button"
             disabled={summarizing}
             onClick={() => void handleSummarize()}
-            className="px-2.5 py-1 text-[11px] font-medium text-emerald-800 dark:text-emerald-200 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 rounded hover:bg-emerald-100 dark:hover:bg-emerald-900/60 whitespace-nowrap cursor-pointer disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
+            className="px-2.5 py-1 text-[11px] font-medium text-emerald-800 dark:text-emerald-200 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 rounded-md hover:bg-emerald-100 dark:hover:bg-emerald-900/60 whitespace-nowrap cursor-pointer disabled:opacity-60"
           >
-            {summarizing ? 'Resumindo...' : summaryText ? 'Atualizar' : 'Resumir conversa'}
+            {summarizing ? 'Resumindo...' : summaryText ? 'Atualizar' : 'Resumir'}
           </button>
         </div>
 
         {summaryText ? (
-          <div className="p-2.5 rounded-md bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 leading-relaxed whitespace-pre-line">
+          <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 leading-relaxed whitespace-pre-line">
             {summaryText}
             <div className="mt-2 pt-1.5 border-t border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-2">
               <span className="text-[10px] text-slate-500 dark:text-slate-400">
-                {summaryLive ? 'Gerado pela IA ativa do tenant' : 'Resumo contextual rápido'}
+                {summaryLive ? 'IA ativa do tenant' : 'Resumo contextual'}
               </span>
               <button
                 type="button"
@@ -342,40 +357,26 @@ export function CollaboratorSidePanel({
                 ) : (
                   <>
                     <Copy className="w-3 h-3" />
-                    Copiar resumo
+                    Copiar
                   </>
                 )}
               </button>
             </div>
           </div>
         ) : (
-          <p className="text-[11px] text-slate-500 dark:text-slate-400">
-            Gere um briefing rápido em 3 tópicos com interesse, objeções e próximo passo comercial.
+          <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+            Gere um briefing em 3 pontos com interesse, objeções e próximo passo.
           </p>
         )}
       </div>
 
-      {/* Custom Lead Fields: Filled & Open + Inline Creator */}
-      <LeadCustomFieldsPanel
-        lead={lead}
-        allLeads={allLeads.length > 0 ? allLeads : [lead]}
-        customFields={customFields}
-        agents={agents}
-        compact
-        onSaveLeadCustomFields={(leadId, nextFields) =>
-          onUpdateLead(leadId, { customFields: nextFields })
-        }
-        onCreateCustomField={onCreateCustomField}
-        onUpdateCustomField={onUpdateCustomField}
-      />
-
       {/* Quick PIX Billing in Chat */}
-      <div className="p-4 space-y-2.5">
+      <div className="px-4 py-3.5 space-y-2.5">
         <div className="flex items-center justify-between gap-2">
           <div className="min-w-0">
-            <span className="inline-flex items-center gap-1.5 font-semibold text-slate-900 dark:text-slate-100">
+            <span className="inline-flex items-center gap-1.5 font-semibold text-slate-900 dark:text-slate-100 whitespace-nowrap">
               <Receipt className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400 shrink-0" />
-              Cobrança PIX no Chat
+              Cobrança PIX
             </span>
             {leadInvoices.length > 0 && (
               <p className="text-[10px] font-mono tabular-nums text-slate-500 dark:text-slate-400 mt-0.5">
@@ -389,21 +390,21 @@ export function CollaboratorSidePanel({
               setShowPixForm((prev) => !prev);
               setPixFeedback(null);
             }}
-            className="px-2.5 py-1 text-[11px] font-medium text-white bg-emerald-700 rounded hover:bg-emerald-800 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
+            className="px-2.5 py-1 text-[11px] font-semibold text-white bg-emerald-700 rounded-md hover:bg-emerald-800 whitespace-nowrap shrink-0 cursor-pointer"
           >
             {showPixForm ? 'Fechar' : 'Enviar PIX'}
           </button>
         </div>
 
         {showPixForm && (
-          <form onSubmit={(e) => void handleSendPix(e)} className="space-y-2 pt-1">
+          <form onSubmit={(e) => void handleSendPix(e)} className="space-y-2 pt-0.5">
             <input
               type="text"
               value={pixDesc}
               onChange={(e) => setPixDesc(e.target.value)}
               placeholder="Descrição da cobrança"
               aria-label="Descrição da cobrança PIX"
-              className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-600/50"
             />
             <div className="grid grid-cols-2 gap-2">
               <input
@@ -414,20 +415,20 @@ export function CollaboratorSidePanel({
                 onChange={(e) => setPixAmount(e.target.value)}
                 placeholder="Valor R$"
                 aria-label="Valor da cobrança PIX em reais"
-                className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-600/50"
               />
               <input
                 type="date"
                 value={pixDueDate}
                 onChange={(e) => setPixDueDate(e.target.value)}
                 aria-label="Data de vencimento do PIX"
-                className="w-full px-2 py-1.5 text-xs font-mono tabular-nums bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                className="w-full px-2 py-1.5 text-xs font-mono tabular-nums bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-600/50"
               />
             </div>
             <button
               type="submit"
               disabled={sendingPix}
-              className="w-full py-1.5 text-xs font-medium text-white bg-emerald-700 rounded-md hover:bg-emerald-800 disabled:opacity-60 cursor-pointer"
+              className="w-full py-1.5 text-xs font-semibold text-white bg-emerald-700 rounded-md hover:bg-emerald-800 disabled:opacity-60 cursor-pointer"
             >
               {sendingPix ? 'Gerando PIX...' : 'Gerar e enviar na conversa'}
             </button>
@@ -437,7 +438,7 @@ export function CollaboratorSidePanel({
         {pixFeedback && (
           <p
             role={pixFeedback.kind === 'error' ? 'alert' : 'status'}
-            className={`text-[11px] rounded px-2.5 py-1.5 border ${
+            className={`text-[11px] rounded-md px-2.5 py-1.5 border ${
               pixFeedback.kind === 'error'
                 ? 'text-red-800 dark:text-red-200 bg-red-50 dark:bg-red-950/50 border-red-200 dark:border-red-900'
                 : 'text-emerald-800 dark:text-emerald-200 bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-800'
@@ -449,15 +450,15 @@ export function CollaboratorSidePanel({
 
         {leadInvoices.length === 0 ? (
           <p className="text-[11px] text-slate-500 dark:text-slate-400">
-            Nenhuma cobrança PIX emitida para este lead ainda.
+            Nenhuma cobrança emitida para este lead.
           </p>
         ) : (
-          <div className="space-y-2 pt-0.5">
+          <div className="space-y-2">
             {leadInvoices.length > 1 && (
               <div
                 role="tablist"
                 aria-label="Filtrar faturas PIX do lead"
-                className="grid grid-cols-3 gap-1 p-0.5 rounded bg-slate-100 dark:bg-slate-800"
+                className="grid grid-cols-3 gap-0.5 p-0.5 rounded-md bg-slate-100 dark:bg-slate-800"
               >
                 {(
                   [
@@ -485,51 +486,61 @@ export function CollaboratorSidePanel({
             )}
 
             {visibleInvoices.length === 0 ? (
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 py-1">
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
                 Nenhuma fatura neste filtro.
               </p>
             ) : (
-              <ul className="space-y-1.5">
+              <ul className="divide-y divide-slate-100 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
                 {visibleInvoices.slice(0, 4).map((inv) => (
                   <li
                     key={inv.id}
-                    className="flex items-center justify-between gap-2 px-2.5 py-1.5 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded"
+                    className="px-2.5 py-2 bg-slate-50/70 dark:bg-slate-950/60 space-y-1"
                   >
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5 min-w-0">
                         <FileText className="w-3 h-3 text-slate-400 dark:text-slate-500 shrink-0" />
-                        <span className="font-mono text-[11px] text-slate-700 dark:text-slate-200 truncate">
+                        <span className="font-mono text-[11px] font-medium text-slate-800 dark:text-slate-200 truncate">
                           {inv.id}
                         </span>
                       </div>
-                      <div className="flex items-center gap-2">
-                        <span
-                          className={`text-[10px] font-medium ${
-                            inv.status === 'pago'
-                              ? 'text-emerald-700 dark:text-emerald-400'
-                              : 'text-amber-700 dark:text-amber-400'
-                          }`}
-                        >
-                          {inv.status === 'pago'
-                            ? inv.paidVia === 'pix_webhook'
-                              ? 'Pago · PIX Webhook'
-                              : 'Pago'
-                            : 'Aguardando PIX'}
-                        </span>
-                        {inv.status !== 'pago' && inv.pixCode && (
-                          <button
-                            type="button"
-                            onClick={() => void handleCopy(`pix-${inv.id}`, inv.pixCode)}
-                            className="text-[10px] font-medium text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer"
-                          >
-                            {copiedKey === `pix-${inv.id}` ? 'PIX copiado' : 'Copiar PIX'}
-                          </button>
-                        )}
-                      </div>
+                      <span className="font-mono tabular-nums font-semibold text-slate-900 dark:text-slate-100 whitespace-nowrap shrink-0">
+                        {formatBRL(inv.amount)}
+                      </span>
                     </div>
-                    <span className="font-mono tabular-nums font-medium text-slate-900 dark:text-slate-100 shrink-0">
-                      {formatBRL(inv.amount)}
-                    </span>
+                    <div className="flex items-center justify-between gap-2 text-[10px]">
+                      <span
+                        className={`font-medium ${
+                          inv.status === 'pago'
+                            ? 'text-emerald-700 dark:text-emerald-400'
+                            : 'text-amber-700 dark:text-amber-400'
+                        }`}
+                      >
+                        {inv.status === 'pago'
+                          ? inv.paidVia === 'pix_webhook'
+                            ? 'Pago · Webhook'
+                            : 'Pago'
+                          : 'Aguardando PIX'}
+                      </span>
+                      {inv.status !== 'pago' && inv.pixCode && (
+                        <button
+                          type="button"
+                          onClick={() => void handleCopy(`pix-${inv.id}`, inv.pixCode)}
+                          className="inline-flex items-center gap-1 font-medium text-emerald-700 dark:text-emerald-400 hover:underline whitespace-nowrap cursor-pointer"
+                        >
+                          {copiedKey === `pix-${inv.id}` ? (
+                            <>
+                              <Check className="w-2.5 h-2.5" />
+                              Copiado
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="w-2.5 h-2.5" />
+                              Copiar PIX
+                            </>
+                          )}
+                        </button>
+                      )}
+                    </div>
                   </li>
                 ))}
               </ul>
@@ -538,10 +549,24 @@ export function CollaboratorSidePanel({
         )}
       </div>
 
+      {/* Custom Lead Fields */}
+      <LeadCustomFieldsPanel
+        lead={lead}
+        allLeads={allLeads.length > 0 ? allLeads : [lead]}
+        customFields={customFields}
+        agents={agents}
+        compact
+        onSaveLeadCustomFields={(leadId, nextFields) =>
+          onUpdateLead(leadId, { customFields: nextFields })
+        }
+        onCreateCustomField={onCreateCustomField}
+        onUpdateCustomField={onUpdateCustomField}
+      />
+
       {/* Tags + Commercial Status */}
-      <div className="p-4 space-y-2.5">
+      <div className="px-4 py-3.5 space-y-2.5">
         <div className="flex items-center justify-between gap-2">
-          <span className="inline-flex items-center gap-1.5 font-semibold text-slate-900 dark:text-slate-100">
+          <span className="inline-flex items-center gap-1.5 font-semibold text-slate-900 dark:text-slate-100 whitespace-nowrap">
             <Tag className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400 shrink-0" />
             Etiquetas &amp; Status
           </span>
@@ -550,15 +575,15 @@ export function CollaboratorSidePanel({
               type="button"
               disabled={updatingLost}
               onClick={() => void handleConfirmLostToggle(false)}
-              className="px-2 py-0.5 text-[11px] font-medium rounded border whitespace-nowrap cursor-pointer bg-emerald-50 dark:bg-emerald-950/60 border-emerald-300 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 disabled:opacity-60"
+              className="px-2 py-0.5 text-[11px] font-medium rounded-md border whitespace-nowrap cursor-pointer bg-emerald-50 dark:bg-emerald-950/60 border-emerald-300 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 disabled:opacity-60"
             >
-              {updatingLost ? 'Reabrindo...' : 'Reabrir Lead'}
+              {updatingLost ? 'Reabrindo...' : 'Reabrir'}
             </button>
           ) : (
             <button
               type="button"
               onClick={() => setConfirmLostOpen(true)}
-              className="px-2 py-0.5 text-[11px] font-medium rounded border whitespace-nowrap cursor-pointer bg-white dark:bg-slate-950 border-slate-300 dark:border-slate-700 text-rose-700 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40"
+              className="px-2 py-0.5 text-[11px] font-medium rounded-md border whitespace-nowrap cursor-pointer bg-white dark:bg-slate-950 border-slate-200 dark:border-slate-700 text-rose-700 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40"
             >
               Marcar Perdido
             </button>
@@ -569,7 +594,7 @@ export function CollaboratorSidePanel({
           <div
             role="alertdialog"
             aria-label="Confirmar marcação como perdido"
-            className="p-2.5 rounded-md border border-rose-200 dark:border-rose-900 bg-rose-50/80 dark:bg-rose-950/40 space-y-2 text-[11px]"
+            className="p-2.5 rounded-lg border border-rose-200 dark:border-rose-900 bg-rose-50/80 dark:bg-rose-950/40 space-y-2 text-[11px]"
           >
             <p className="text-rose-900 dark:text-rose-200 font-medium leading-snug">
               Marcar <strong>{lead.name}</strong> como perdido? Isso retira o lead das metas ativas do funil.
@@ -589,13 +614,13 @@ export function CollaboratorSidePanel({
                 onClick={() => void handleConfirmLostToggle(true)}
                 className="px-2.5 py-1 rounded bg-rose-600 hover:bg-rose-700 text-white font-medium cursor-pointer disabled:opacity-60"
               >
-                {updatingLost ? 'Aplicando...' : 'Confirmar perdido'}
+                {updatingLost ? 'Aplicando...' : 'Confirmar'}
               </button>
             </div>
           </div>
         )}
 
-        <div className="flex flex-wrap gap-1.5">
+        <div className="flex flex-wrap gap-1">
           {COLLABORATOR_DEFAULT_TAGS.map((tag) => {
             const active = activeTags.includes(tag);
             return (
@@ -604,7 +629,7 @@ export function CollaboratorSidePanel({
                 type="button"
                 aria-pressed={active}
                 onClick={() => void handleToggleTag(tag)}
-                className={`px-2 py-1 text-[11px] font-medium rounded border transition-colors cursor-pointer ${
+                className={`px-2 py-1 text-[11px] font-medium rounded-md border transition-colors cursor-pointer ${
                   active
                     ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-300 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200'
                     : 'bg-white dark:bg-slate-950 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
@@ -621,7 +646,7 @@ export function CollaboratorSidePanel({
               type="button"
               onClick={() => void handleToggleTag(tag)}
               title={`Remover etiqueta ${tag}`}
-              className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded border bg-emerald-50 dark:bg-emerald-950/60 border-emerald-300 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 cursor-pointer"
+              className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded-md border bg-emerald-50 dark:bg-emerald-950/60 border-emerald-300 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 cursor-pointer"
             >
               <span>{tag}</span>
               <X className="w-3 h-3" />
@@ -629,7 +654,7 @@ export function CollaboratorSidePanel({
           ))}
         </div>
 
-        <div className="flex items-center gap-1.5 pt-0.5">
+        <div className="flex items-center gap-1.5">
           <label htmlFor="collab-custom-tag" className="sr-only">
             Adicionar etiqueta personalizada
           </label>
@@ -646,14 +671,14 @@ export function CollaboratorSidePanel({
             }}
             placeholder="Nova etiqueta..."
             maxLength={32}
-            className="flex-1 min-w-0 px-2 py-1 text-[11px] bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+            className="flex-1 min-w-0 px-2.5 py-1 text-[11px] bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-600/50"
           />
           <button
             type="button"
             disabled={!customTagInput.trim()}
             onClick={() => void handleAddCustomTag()}
             aria-label="Adicionar etiqueta personalizada"
-            className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-50 whitespace-nowrap cursor-pointer"
+            className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-45 whitespace-nowrap cursor-pointer"
           >
             <Plus className="w-3 h-3" />
             Add
@@ -662,7 +687,7 @@ export function CollaboratorSidePanel({
       </div>
 
       {/* Assignee, Follow-up & Notes */}
-      <form onSubmit={(e) => void handleSaveDetails(e)} className="p-4 space-y-3">
+      <form onSubmit={(e) => void handleSaveDetails(e)} className="px-4 py-3.5 space-y-2.5">
         <div className="flex items-center justify-between gap-2">
           <span className="inline-flex items-center gap-1.5 font-semibold text-slate-900 dark:text-slate-100 whitespace-nowrap">
             <UserCheck className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400 shrink-0" />
@@ -680,7 +705,7 @@ export function CollaboratorSidePanel({
 
         <div className="space-y-1">
           <label htmlFor="collab-assignee" className="block text-[11px] text-slate-600 dark:text-slate-300">
-            Colaborador responsável
+            Responsável
           </label>
           <input
             id="collab-assignee"
@@ -688,7 +713,7 @@ export function CollaboratorSidePanel({
             value={assignee}
             onChange={(e) => setAssignee(e.target.value)}
             placeholder="Ex: Carla Souza"
-            className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+            className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-600/50"
           />
         </div>
 
@@ -698,14 +723,14 @@ export function CollaboratorSidePanel({
             className="flex items-center gap-1 text-[11px] text-slate-600 dark:text-slate-300"
           >
             <CalendarClock className="w-3 h-3 text-slate-400 dark:text-slate-500" />
-            Próximo retorno agendado
+            Retorno agendado
           </label>
           <input
             id="collab-followup"
             type="datetime-local"
             value={followUpAt}
             onChange={(e) => setFollowUpAt(e.target.value)}
-            className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+            className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-600/50"
           />
           <div className="flex flex-wrap items-center gap-1">
             {(
@@ -738,7 +763,7 @@ export function CollaboratorSidePanel({
 
         <div className="space-y-1">
           <label htmlFor="collab-notes" className="block text-[11px] text-slate-600 dark:text-slate-300">
-            Observações do lead
+            Observações
           </label>
           <textarea
             id="collab-notes"
@@ -746,14 +771,14 @@ export function CollaboratorSidePanel({
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
             placeholder="Anotações comerciais deste cliente..."
-            className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+            className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-600/50"
           />
         </div>
 
         <button
           type="submit"
           disabled={savingMeta}
-          className="w-full inline-flex items-center justify-center gap-1.5 py-1.5 text-xs font-medium text-slate-800 dark:text-slate-100 bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-md hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-60 cursor-pointer"
+          className="w-full inline-flex items-center justify-center gap-1.5 py-2 text-xs font-semibold text-slate-800 dark:text-slate-100 bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-60 cursor-pointer"
         >
           {savedFlag ? (
             <Check className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
