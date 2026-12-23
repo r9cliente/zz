@@ -259,21 +259,21 @@ export function CookieConsentBanner({
         embeddedPreview ? '' : 'app-panel-enter'
       }`}
     >
-      <div className={`${isBar ? 'mx-auto max-w-7xl px-4 py-4 sm:px-6' : 'p-4 sm:p-5'} space-y-3.5 text-xs`}>
+      <div className={`${isBar ? 'mx-auto max-w-7xl px-3.5 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom,0px))] sm:px-6 sm:py-4' : 'p-3.5 sm:p-5'} space-y-2.5 sm:space-y-3.5 text-xs`}>
         <div
-          className={`flex flex-col gap-3.5 ${
+          className={`flex flex-col gap-2.5 sm:gap-3.5 ${
             isHorizontalLayout ? 'lg:flex-row lg:items-center lg:justify-between' : ''
           }`}
         >
           {/* Copy & Legal Links */}
-          <div className="flex items-start gap-3 min-w-0 flex-1">
+          <div className="flex items-start gap-2.5 sm:gap-3 min-w-0 flex-1">
             <div
-              className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-white shadow-xs"
+              className="mt-0.5 flex h-7 w-7 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-lg text-white shadow-xs"
               style={{ backgroundColor: config.accentColor }}
             >
-              <Cookie className="h-4 w-4" />
+              <Cookie className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
             </div>
-            <div className="min-w-0 flex-1 space-y-1">
+            <div className="min-w-0 flex-1 space-y-0.5 sm:space-y-1">
               <div className="flex items-center justify-between gap-2">
                 <h3 className={`text-xs font-bold leading-snug ${titleClass}`}>{config.title}</h3>
                 {reopened && !embeddedPreview && (
@@ -281,13 +281,15 @@ export function CookieConsentBanner({
                     type="button"
                     onClick={() => setReopened(false)}
                     aria-label="Fechar painel de preferências"
-                    className={`rounded p-0.5 ${mutedTextClass} hover:opacity-80 cursor-pointer`}
+                    className={`rounded p-1 ${mutedTextClass} hover:opacity-80 cursor-pointer`}
                   >
                     <X className="h-3.5 w-3.5" />
                   </button>
                 )}
               </div>
-              <p className="leading-relaxed">{config.description}</p>
+              <p className={`leading-snug sm:leading-relaxed text-[11px] sm:text-xs ${showPreferences ? '' : 'line-clamp-2 sm:line-clamp-none'}`}>
+                {config.description}
+              </p>
 
               {(config.privacyPolicyUrl || config.dpoContactEmail) && (
                 <div className={`flex flex-wrap items-center gap-x-3 gap-y-1 pt-0.5 text-[11px] ${mutedTextClass}`}>

@@ -83,7 +83,7 @@ export function NewLeadModal({ open, activeNiche, onClose, onCreate }: NewLeadMo
       role="dialog"
       aria-modal="true"
       aria-labelledby="new-lead-title"
-      className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-[2px] flex items-center justify-center p-4 app-backdrop-enter"
+      className="fixed inset-0 z-50 bg-slate-950/65 flex items-center justify-center p-4 app-backdrop-enter"
     >
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-2xl max-w-md w-full p-6 space-y-5 app-modal-enter">
         <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">

@@ -171,7 +171,7 @@ export function LeadDetailDrawer({
       role="dialog"
       aria-modal="true"
       aria-labelledby="lead-drawer-title"
-      className="fixed inset-0 z-50 bg-slate-950/55 backdrop-blur-[2px] flex justify-end app-backdrop-enter"
+      className="fixed inset-0 z-50 bg-slate-950/60 flex justify-end app-backdrop-enter"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   buildBillingTransactionsCsv,
   buildTenantsCsv,
+  computeHeaderAuditSummary,
   computeTenantFleetAlerts,
   escapeCsvCell,
   evaluateAdminDiagnostics,
@@ -12,7 +13,7 @@ import {
   validateBulkLicenseInput,
   validateSelectedTenantBulkInput,
 } from './adminTools';
-import { evaluateLicenseStatus, type TenantRecord } from './tenants';
+import { evaluateLicenseStatus, PLAN_SPECS, type TenantRecord } from './tenants';
 
 function makeTenant(
   id: string,
@@ -238,3 +239,144 @@ test('validateSelectedTenantBulkInput, extend_days recovery, fleet alerts, and f
     'soon',
   );
 });
+
+test('computeHeaderAuditSummary highlights inactive tenants, stale heartbeats, expiring licenses and deduplicates MRR', () => {
+  const now = new Date('2026-12-22T12:00:00.000Z');
+
+  const healthy = makeTenant('healthy', {
+    companyName: 'Alpha Ativa',
+    licenseStatus: 'ativa',
+    expiresAt: '2027-03-01T12:00:00.000Z',
+    planId: 'pro',
+    telemetry: {
+      messagesText: 100,
+      audiosProcessed: 0,
+      imagesProcessed: 0,
+      leadsTotal: 10,
+      activeSessions: 1,
+      aiRepliesCount: 20,
+      avgLatencyMs: 220,
+      uptimePercent: 99.9,
+      lastHeartbeatAt: '2026-12-22T11:30:00.000Z',
+      agentVersion: '3.2.0',
+    },
+  });
+
+  const expiringAndStale = makeTenant('exp-stale', {
+    companyName: 'Beta Urgente',
+    licenseStatus: 'ativa',
+    expiresAt: '2026-12-24T12:00:00.000Z', // 2 days left (critical expiring)
+    planId: 'pro',
+    telemetry: {
+      messagesText: 200,
+      audiosProcessed: 0,
+      imagesProcessed: 0,
+      leadsTotal: 5,
+      activeSessions: 0,
+      aiRepliesCount: 5,
+      avgLatencyMs: 400,
+      uptimePercent: 97.0,
+      lastHeartbeatAt: '2026-12-19T12:00:00.000Z', // 72h stale
+      agentVersion: '3.1.0',
+    },
+  });
+
+  const suspended = makeTenant('susp', {
+    companyName: 'Gamma Suspensa',
+    licenseStatus: 'suspensa',
+    expiresAt: '2027-01-15T12:00:00.000Z',
+    planId: 'starter',
+    telemetry: {
+      messagesText: 50,
+      audiosProcessed: 0,
+      imagesProcessed: 0,
+      leadsTotal: 2,
+      activeSessions: 0,
+      aiRepliesCount: 0,
+      avgLatencyMs: 0,
+      uptimePercent: 100,
+      lastHeartbeatAt: '2026-12-22T11:00:00.000Z',
+      agentVersion: '3.2.0',
+    },
+  });
+
+  const staleOnly = makeTenant('stale', {
+    companyName: 'Delta Silenciosa',
+    licenseStatus: 'ativa',
+    expiresAt: '2027-02-15T12:00:00.000Z',
+    planId: 'starter',
+    telemetry: {
+      messagesText: 10,
+      audiosProcessed: 0,
+      imagesProcessed: 0,
+      leadsTotal: 1,
+      activeSessions: 0,
+      aiRepliesCount: 0,
+      avgLatencyMs: 0,
+      uptimePercent: 95,
+      lastHeartbeatAt: '2026-12-20T06:00:00.000Z', // 54h stale
+      agentVersion: '3.0.0',
+    },
+  });
+
+  // Healthy-only fleet => ok
+  const okSummary = computeHeaderAuditSummary([healthy], now);
+  assert.equal(okSummary.status, 'ok');
+  assert.equal(okSummary.inactiveCount, 0);
+  assert.equal(okSummary.expiringCount, 0);
+  assert.equal(okSummary.mrrAtRiskBRL, 0);
+  assert.equal(okSummary.items.length, 0);
+
+  // Warning-only fleet (only stale heartbeat) => warning
+  const warnSummary = computeHeaderAuditSummary([healthy, staleOnly], now);
+  assert.equal(warnSummary.status, 'warning');
+  assert.equal(warnSummary.inactiveCount, 1);
+  assert.equal(warnSummary.staleHeartbeatCount, 1);
+  assert.equal(warnSummary.blockedOrGraceCount, 0);
+  assert.equal(warnSummary.expiringCount, 0);
+  assert.equal(warnSummary.recommendedInactiveFilter, 'todos');
+
+  // Mixed critical fleet => deduplicates MRR for exp-stale
+  const critSummary = computeHeaderAuditSummary(
+    [healthy, expiringAndStale, suspended, staleOnly],
+    now,
+  );
+  assert.equal(critSummary.status, 'critical');
+  assert.equal(critSummary.blockedOrGraceCount, 1);
+  assert.equal(critSummary.expiredCount, 0);
+  assert.equal(critSummary.staleHeartbeatCount, 2);
+  assert.equal(critSummary.inactiveCount, 3);
+  assert.equal(critSummary.expiringCount, 1);
+  assert.equal(critSummary.criticalExpiringCount, 1);
+  assert.equal(critSummary.recommendedInactiveFilter, 'suspensa');
+  // Order: suspended first, then expiring (2d), then stale only
+  assert.deepEqual(
+    critSummary.items.map((i) => i.tenantId),
+    ['susp', 'exp-stale', 'stale'],
+  );
+  // Ensure exp-stale price is counted once, not twice
+  const expectedMrrAtRisk =
+    PLAN_SPECS.pro.monthlyPriceBRL +
+    PLAN_SPECS.starter.monthlyPriceBRL +
+    PLAN_SPECS.starter.monthlyPriceBRL;
+  assert.equal(critSummary.mrrAtRiskBRL, expectedMrrAtRisk);
+
+  // Fleet with an explicitly expired license => expiredCount & recommended filter
+  const expiredTenant = makeTenant('exp-only', {
+    companyName: 'Epsilon Expirada',
+    licenseStatus: 'expirada',
+    expiresAt: '2026-12-01T12:00:00.000Z',
+    planId: 'starter',
+  });
+  const withExpired = computeHeaderAuditSummary(
+    [healthy, suspended, expiredTenant],
+    now,
+  );
+  assert.equal(withExpired.expiredCount, 1);
+  assert.equal(withExpired.recommendedInactiveFilter, 'expirada');
+  assert.deepEqual(
+    withExpired.items.filter((i) => i.kind === 'expirada').map((i) => i.tenantId),
+    ['exp-only'],
+  );
+});
+

@@ -1,10 +1,14 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   ArrowRight,
+  BellRing,
   Bot,
   Check,
+  ChevronDown,
+  ChevronUp,
   Download,
   Globe,
+  Info,
   KeyRound,
   LogOut,
   Plus,
@@ -15,6 +19,7 @@ import {
   ShoppingBag,
   Sparkles,
   Volume2,
+  Webhook,
 } from 'lucide-react';
 import {
   TTS_SPEED_MAX,
@@ -44,7 +49,18 @@ import {
   exportWhatsAppSessionsToCsv,
   filterWhatsAppSessions,
 } from '../../shared/integrationsHardening';
+import {
+  DEFAULT_TENANT_URGENT_ALERT_CONFIG,
+  computeWhatsAppOnboardingChecklist,
+  countActiveAlertChannels,
+  countActiveAlertRules,
+  type OnboardingChecklistStep,
+  type TenantAlertHistoryEntry,
+  type TenantUrgentAlertConfig,
+} from '../../shared/tenantAlerts';
+import { playTenantUrgentAlertSound } from '../utils/urgentAlerts';
 import { GuidedConfigModal, type GuidedModalStep } from './GuidedConfigModal';
+import { TenantAlertsConfigPanel } from './TenantAlertsConfigPanel';
 import { TenantIntelligencePanel } from './TenantIntelligencePanel';
 import { WhatsAppBotModePanel } from './WhatsAppBotModePanel';
 
@@ -83,9 +99,22 @@ interface WhatsAppSettingsViewProps {
   }) => Promise<{ audioUrl: string; mimeType: string }>;
   onOpenApiKeys?: () => void;
   onOpenCatalog?: () => void;
+  onOpenWebhooks?: () => void;
+  alertConfig?: TenantUrgentAlertConfig;
+  onChangeAlertConfig?: (next: TenantUrgentAlertConfig) => void;
+  alertHistory?: TenantAlertHistoryEntry[];
+  onClearAlertHistory?: () => void;
+  onTestAlertWebhook?: (url: string) => Promise<{
+    ok: boolean;
+    status: number | null;
+    latencyMs: number;
+    error?: string;
+  }>;
+  failedWebhooksCount?: number;
 }
 
 type ActiveModalId = 'bot_mode' | 'sessions' | 'assistant' | 'knowledge' | null;
+type SettingsTabId = 'guia' | 'alertas' | 'atalhos';
 
 const STATUS_LABELS: Record<WhatsAppSession['status'], { label: string; tone: string }> = {
   conectado: { label: 'Conectado (Baileys ativo)', tone: 'text-emerald-700' },
@@ -144,10 +173,19 @@ export function WhatsAppSettingsView({
   onPreviewTts,
   onOpenApiKeys,
   onOpenCatalog,
+  onOpenWebhooks,
+  alertConfig,
+  onChangeAlertConfig,
+  alertHistory = [],
+  onClearAlertHistory,
+  onTestAlertWebhook,
+  failedWebhooksCount = 0,
 }: WhatsAppSettingsViewProps) {
   const effectiveBotMode =
     whatsappBotMode ?? activeTenant?.whatsappBotMode ?? createDefaultWhatsAppBotModeConfig('own_number');
 
+  const [activeTab, setActiveTab] = useState<SettingsTabId>('guia');
+  const [checklistExpanded, setChecklistExpanded] = useState(false);
   const [activeModal, setActiveModal] = useState<ActiveModalId>(null);
   const [modalStep, setModalStep] = useState(0);
 
@@ -344,28 +382,59 @@ export function WhatsAppSettingsView({
     activeTenant && onSaveTenantKnowledge && onScanTenantKnowledge,
   );
 
-  const readyModulesCount = [
-    effectiveBotMode.mode === 'own_number' || effectiveBotMode.commanderNumbers.length > 0,
-    connectedSessions.length > 0,
-    geminiConfigured,
-    scannedSourcesCount > 0,
-  ].filter(Boolean).length;
+  const effectiveAlertConfig = alertConfig ?? DEFAULT_TENANT_URGENT_ALERT_CONFIG;
+  const activeAlertChannels = countActiveAlertChannels(effectiveAlertConfig);
+  const activeAlertRules = countActiveAlertRules(effectiveAlertConfig);
+
+  const onboardingChecklist = useMemo(
+    () =>
+      computeWhatsAppOnboardingChecklist({
+        hasBotModeConfigured:
+          effectiveBotMode.mode === 'own_number' || effectiveBotMode.commanderNumbers.length > 0,
+        connectedSessionsCount: connectedSessions.length,
+        geminiConfigured,
+        hasKnowledgeSources: scannedSourcesCount > 0,
+        activeAlertChannelsCount: activeAlertChannels,
+      }),
+    [
+      effectiveBotMode.mode,
+      effectiveBotMode.commanderNumbers.length,
+      connectedSessions.length,
+      geminiConfigured,
+      scannedSourcesCount,
+      activeAlertChannels,
+    ],
+  );
+
+  const runOnboardingStep = (stepId: OnboardingChecklistStep['id']) => {
+    if (stepId === 'bot_mode') openModal('bot_mode');
+    else if (stepId === 'whatsapp_connect') openModal('sessions', 0);
+    else if (stepId === 'ai_voice') openModal('assistant', 0);
+    else if (stepId === 'company_knowledge') openModal('knowledge');
+    else if (stepId === 'urgent_alerts') setActiveTab('alertas');
+  };
+
+  const nextOnboardingStep = onboardingChecklist.nextStepId
+    ? onboardingChecklist.steps.find((s) => s.id === onboardingChecklist.nextStepId) ?? null
+    : null;
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       {/* Compact Configuration Header */}
-      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl px-5 py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-3.5 sm:px-5 sm:py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
         <div className="min-w-0">
           <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
             Central de Configuração — WhatsApp e IA
           </h2>
           <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-            Selecione o módulo desejado para abrir o assistente passo a passo e concluir a configuração sem rolar a página.
+            Checklist guiado, conexão rápida e alertas urgentes por tenant.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600 dark:text-slate-300 shrink-0 font-mono tabular-nums">
-          <span className="font-semibold text-slate-900 dark:text-slate-100">{readyModulesCount}/4 ativos</span>
+          <span className="font-semibold text-slate-900 dark:text-slate-100">
+            {onboardingChecklist.completedCount}/{onboardingChecklist.totalCount} passos
+          </span>
           <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">·</span>
           <span className={connectedSessions.length > 0 ? 'text-emerald-700 dark:text-emerald-400 font-medium' : 'text-amber-700 dark:text-amber-400 font-medium'}>
             {connectedSessions.length}/{sessions.length} WhatsApp
@@ -377,218 +446,492 @@ export function WhatsAppSettingsView({
         </div>
       </section>
 
-      {/* 2x2 Compact Module Hub */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {/* Card 1: Bot Operation Mode */}
-        {hasBotModeHandlers && (
-          <article className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 flex flex-col justify-between gap-4 hover:border-slate-300 dark:hover:border-slate-700 transition-colors">
-            <div className="space-y-3">
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="w-9 h-9 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center justify-center shrink-0">
-                    <Bot className="w-4.5 h-4.5" />
-                  </div>
-                  <div className="min-w-0">
-                    <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                      Modo de Operação &amp; Comandantes
-                    </h3>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
-                      {effectiveBotMode.mode === 'dedicated_bot'
-                        ? `Número exclusivo · ${(effectiveBotMode.commanderNumbers ?? []).length}/3 comandantes`
-                        : 'Conectado no próprio número comercial'}
-                    </p>
-                  </div>
-                </div>
-                <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 whitespace-nowrap shrink-0">
-                  {effectiveBotMode.mode === 'dedicated_bot' ? 'Bot Exclusivo' : 'Próprio Número'}
-                </span>
-              </div>
-
-              <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                Escolha entre atender no seu número atual ou usar um chip dedicado controlado via WhatsApp por até 3 comandantes.
-              </p>
-
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 pt-2 border-t border-slate-100 dark:border-slate-800">
-                Passos: 1. Escolher modo · 2. Cadastrar comandantes e testar regras
-              </p>
-            </div>
-
-            <div className="flex items-center justify-between gap-3">
-              <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
-                {(effectiveBotMode.commanderInstructions ?? []).length} instrução(ões) ativa(s)
-              </span>
-              <button
-                type="button"
-                data-testid="open-whatsapp-modal-bot_mode"
-                onClick={() => openModal('bot_mode')}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
-              >
-                Configurar modo
-                <ArrowRight className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          </article>
-        )}
-
-        {/* Card 2: WhatsApp Real Connection */}
-        <article className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 flex flex-col justify-between gap-4 hover:border-slate-300 dark:hover:border-slate-700 transition-colors">
-          <div className="space-y-3">
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-9 h-9 rounded-lg bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-400 flex items-center justify-center shrink-0">
-                  <QrCode className="w-4.5 h-4.5" />
-                </div>
-                <div className="min-w-0">
-                  <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                    Conexão WhatsApp Real (QR Code)
-                  </h3>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums truncate">
-                    {primarySession?.connectedPhone || primarySession?.phone || 'Aguardando pareamento'}
-                  </p>
-                </div>
-              </div>
-              <span
-                className={`text-[11px] font-semibold whitespace-nowrap shrink-0 ${
-                  connectedSessions.length > 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-400'
-                }`}
-              >
-                {connectedSessions.length > 0
-                  ? `${connectedSessions.length} conectada(s)`
-                  : 'Desconectado'}
-              </span>
-            </div>
-
-            <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-              Pareie seu WhatsApp via QR Code ou código de 8 dígitos, defina conta Business ou Pessoal e gerencie múltiplos números.
-            </p>
-
-            <p className="text-[11px] text-slate-500 dark:text-slate-400 pt-2 border-t border-slate-100 dark:border-slate-800">
-              Passos: 1. Ler QR Code ou código 8 dígitos · 2. Adicionar linhas extras
-            </p>
-          </div>
-
-          <div className="flex items-center justify-between gap-3">
-            <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
-              {sessions.length} sessão(ões) · {primarySession?.messagesToday ?? 0} msgs hoje
-            </span>
+      {/* Compact 3-Tab Mobile Navigation */}
+      <nav
+        aria-label="Seções de configuração do WhatsApp"
+        data-testid="whatsapp-settings-tabs"
+        className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-800 rounded-xl overflow-x-auto no-scrollbar"
+      >
+        {(
+          [
+            {
+              id: 'guia' as const,
+              shortLabel: 'Guia',
+              fullLabel: 'Guia & Conexão',
+              meta: `${onboardingChecklist.percent}%`,
+            },
+            {
+              id: 'alertas' as const,
+              shortLabel: 'Alertas',
+              fullLabel: 'Alertas',
+              meta: `${activeAlertChannels}C·${activeAlertRules}R`,
+            },
+            {
+              id: 'atalhos' as const,
+              shortLabel: 'Atalhos',
+              fullLabel: 'Atalhos & API',
+              meta: failedWebhooksCount > 0 ? `${failedWebhooksCount}!` : undefined,
+            },
+          ]
+        ).map((tab) => {
+          const isActive = activeTab === tab.id;
+          return (
             <button
+              key={tab.id}
               type="button"
-              data-testid="open-whatsapp-modal-sessions"
-              onClick={() => openModal('sessions', 0)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+              data-testid={`whatsapp-tab-${tab.id}`}
+              aria-pressed={isActive}
+              onClick={() => setActiveTab(tab.id)}
+              className={`flex-1 min-w-0 min-h-[40px] px-2 sm:px-3 py-2 text-xs font-semibold rounded-lg inline-flex items-center justify-center gap-1 sm:gap-1.5 whitespace-nowrap transition-colors cursor-pointer ${
+                isActive
+                  ? 'bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-400 shadow-2xs border border-slate-200/80 dark:border-slate-700'
+                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white border border-transparent'
+              }`}
             >
-              {connectedSessions.length > 0 ? 'Gerenciar conexão' : 'Conectar WhatsApp'}
-              <ArrowRight className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        </article>
-
-        {/* Card 3: Multimodal AI, Prompt & Voice */}
-        <article className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 flex flex-col justify-between gap-4 hover:border-slate-300 dark:hover:border-slate-700 transition-colors">
-          <div className="space-y-3">
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-9 h-9 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center justify-center shrink-0">
-                  <Volume2 className="w-4.5 h-4.5" />
-                </div>
-                <div className="min-w-0">
-                  <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                    Assistente IA, Prompt &amp; Voz (Áudio PTT)
-                  </h3>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums truncate">
-                    {ttsVoice} · {toneLabel} · {ttsSpeed.toFixed(2)}x
-                  </p>
-                </div>
-              </div>
-              <span
-                className={`text-[11px] font-semibold whitespace-nowrap shrink-0 ${
-                  geminiConfigured ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-400'
-                }`}
-              >
-                {geminiConfigured ? 'IA pronta' : 'Sem chave IA'}
-              </span>
-            </div>
-
-            <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-              Personalize o prompt do agente, escolha o modelo Gemini, teste a voz dos áudios PTT e defina regras de digitação e follow-up.
-            </p>
-
-            <p className="text-[11px] text-slate-500 dark:text-slate-400 pt-2 border-t border-slate-100 dark:border-slate-800">
-              Passos: 1. Identidade e Prompt · 2. Voz e Áudio PTT · 3. Regras no WhatsApp
-            </p>
-          </div>
-
-          <div className="flex items-center justify-between gap-3">
-            <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400 truncate">
-              {geminiModel}
-            </span>
-            <button
-              type="button"
-              data-testid="open-whatsapp-modal-assistant"
-              onClick={() => openModal('assistant', 0)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
-            >
-              Configurar IA e Voz
-              <ArrowRight className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        </article>
-
-        {/* Card 4: Company Intelligence */}
-        {hasKnowledgeHandlers && (
-          <article className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 flex flex-col justify-between gap-4 hover:border-slate-300 dark:hover:border-slate-700 transition-colors">
-            <div className="space-y-3">
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="w-9 h-9 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center justify-center shrink-0">
-                    <Globe className="w-4.5 h-4.5" />
-                  </div>
-                  <div className="min-w-0">
-                    <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                      Inteligência da Empresa (Site &amp; Redes)
-                    </h3>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
-                      {activeTenant?.knowledgeBase?.profile?.websiteUrl ||
-                        'Treinamento automático a partir do site e redes sociais'}
-                    </p>
-                  </div>
-                </div>
+              {tab.id === 'alertas' && <BellRing className="w-3.5 h-3.5 shrink-0 hidden sm:inline" />}
+              <span className="sm:hidden">{tab.shortLabel}</span>
+              <span className="hidden sm:inline">{tab.fullLabel}</span>
+              {tab.meta && (
                 <span
-                  className={`text-[11px] font-semibold whitespace-nowrap shrink-0 ${
-                    scannedSourcesCount > 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-500 dark:text-slate-400'
+                  className={`text-[10px] sm:text-[11px] font-mono tabular-nums ${
+                    tab.id === 'atalhos' && failedWebhooksCount > 0
+                      ? 'text-red-600 dark:text-red-400 font-bold'
+                      : isActive
+                        ? 'text-emerald-600 dark:text-emerald-400'
+                        : 'text-slate-400 dark:text-slate-500'
                   }`}
                 >
-                  {scannedSourcesCount > 0 ? `${scannedSourcesCount} fonte(s)` : 'Pendente'}
+                  {tab.meta}
                 </span>
+              )}
+            </button>
+          );
+        })}
+      </nav>
+
+      {/* TAB 1: Guia & Conexão */}
+      {activeTab === 'guia' && (
+        <div className="space-y-4">
+          {/* Guided Onboarding Progress Card */}
+          <section
+            data-testid="whatsapp-onboarding-card"
+            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 sm:p-5 space-y-3"
+          >
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="min-w-0 flex-1 space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                    {onboardingChecklist.allDone
+                      ? 'Onboarding concluído — operação pronta'
+                      : 'Progresso da primeira conexão'}
+                  </span>
+                  <span className="text-xs font-mono tabular-nums font-semibold text-emerald-700 dark:text-emerald-400">
+                    {onboardingChecklist.completedCount}/{onboardingChecklist.totalCount} · {onboardingChecklist.percent}%
+                  </span>
+                </div>
+                <div className="h-2 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
+                  <div
+                    className="h-full bg-emerald-600 dark:bg-emerald-500 rounded-full transition-all duration-300"
+                    style={{ width: `${onboardingChecklist.percent}%` }}
+                  />
+                </div>
               </div>
 
-              <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                Informe seu site, Instagram e links oficiais para a IA ler automaticamente seus produtos, serviços e diferenciais.
-              </p>
-
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 pt-2 border-t border-slate-100 dark:border-slate-800">
-                Passos: 1. Informar dados e links · 2. Executar varredura da IA
-              </p>
+              <div className="flex items-center gap-2 shrink-0">
+                {nextOnboardingStep && (
+                  <button
+                    type="button"
+                    data-testid="whatsapp-onboarding-next-step"
+                    onClick={() => runOnboardingStep(nextOnboardingStep.id)}
+                    className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3.5 min-h-[40px] text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg whitespace-nowrap cursor-pointer"
+                  >
+                    {nextOnboardingStep.actionLabel}
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  data-testid="whatsapp-onboarding-toggle-steps"
+                  aria-expanded={checklistExpanded}
+                  onClick={() => setChecklistExpanded((prev) => !prev)}
+                  className="inline-flex items-center justify-center gap-1 px-3 min-h-[40px] text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-lg whitespace-nowrap cursor-pointer"
+                >
+                  <span>{checklistExpanded ? 'Ocultar' : 'Passos'}</span>
+                  {checklistExpanded ? (
+                    <ChevronUp className="w-3.5 h-3.5" />
+                  ) : (
+                    <ChevronDown className="w-3.5 h-3.5" />
+                  )}
+                </button>
+              </div>
             </div>
 
-            <div className="flex items-center justify-between gap-3">
-              <span className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1">
-                <Sparkles className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
-                Dossiê automático da IA
-              </span>
-              <button
-                type="button"
-                data-testid="open-whatsapp-modal-knowledge"
-                onClick={() => openModal('knowledge')}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
-              >
-                Configurar conhecimento
-                <ArrowRight className="w-3.5 h-3.5" />
-              </button>
+            {checklistExpanded && (
+              <ul className="divide-y divide-slate-100 dark:divide-slate-800 pt-1 border-t border-slate-100 dark:border-slate-800">
+                {onboardingChecklist.steps.map((step, idx) => (
+                  <li
+                    key={step.id}
+                    className="py-2.5 flex items-center justify-between gap-2.5"
+                  >
+                    <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                      <span
+                        className={`w-5 h-5 rounded-full flex items-center justify-center text-[11px] font-mono shrink-0 mt-0.5 ${
+                          step.done
+                            ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-400'
+                            : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
+                        }`}
+                      >
+                        {step.done ? <Check className="w-3 h-3" /> : idx + 1}
+                      </span>
+                      <div className="min-w-0">
+                        <p
+                          className={`text-xs font-semibold ${
+                            step.done
+                              ? 'text-slate-500 dark:text-slate-400 line-through'
+                              : 'text-slate-900 dark:text-slate-100'
+                          }`}
+                        >
+                          {step.title}
+                        </p>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                          {step.shortDesc}
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => runOnboardingStep(step.id)}
+                      className="shrink-0 px-2.5 sm:px-3 min-h-[36px] text-[11px] font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-md whitespace-nowrap cursor-pointer"
+                    >
+                      {step.done ? 'Revisar' : step.actionLabel}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+
+          {/* 2x2 Compact Module Hub */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 sm:gap-4">
+            {/* Card 1: Bot Operation Mode */}
+            {hasBotModeHandlers && (
+              <article className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 sm:p-5 flex flex-col justify-between gap-3.5 hover:border-slate-300 dark:hover:border-slate-700 transition-colors">
+                <div className="space-y-2.5">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="w-9 h-9 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center justify-center shrink-0">
+                        <Bot className="w-4.5 h-4.5" />
+                      </div>
+                      <div className="min-w-0">
+                        <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                          Modo de Operação &amp; Comandantes
+                        </h3>
+                        <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                          {effectiveBotMode.mode === 'dedicated_bot'
+                            ? `Número exclusivo · ${(effectiveBotMode.commanderNumbers ?? []).length}/3 comandantes`
+                            : 'Conectado no próprio número comercial'}
+                        </p>
+                      </div>
+                    </div>
+                    <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 whitespace-nowrap shrink-0">
+                      {effectiveBotMode.mode === 'dedicated_bot' ? 'Bot Exclusivo' : 'Próprio Número'}
+                    </span>
+                  </div>
+
+                  <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                    Escolha entre atender no seu número atual ou usar um chip dedicado controlado via WhatsApp por até 3 comandantes.
+                  </p>
+                </div>
+
+                <div className="flex items-center justify-between gap-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+                  <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                    {(effectiveBotMode.commanderInstructions ?? []).length} instrução(ões)
+                  </span>
+                  <button
+                    type="button"
+                    data-testid="open-whatsapp-modal-bot_mode"
+                    onClick={() => openModal('bot_mode')}
+                    className="inline-flex items-center gap-1.5 px-3.5 min-h-[40px] text-xs font-semibold text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    Configurar modo
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </article>
+            )}
+
+            {/* Card 2: WhatsApp Real Connection */}
+            <article className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 sm:p-5 flex flex-col justify-between gap-3.5 hover:border-slate-300 dark:hover:border-slate-700 transition-colors">
+              <div className="space-y-2.5">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-9 h-9 rounded-lg bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                      <QrCode className="w-4.5 h-4.5" />
+                    </div>
+                    <div className="min-w-0">
+                      <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                        Conexão WhatsApp Real (QR Code)
+                      </h3>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums truncate">
+                        {primarySession?.connectedPhone || primarySession?.phone || 'Aguardando pareamento'}
+                      </p>
+                    </div>
+                  </div>
+                  <span
+                    className={`text-[11px] font-semibold whitespace-nowrap shrink-0 ${
+                      connectedSessions.length > 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-400'
+                    }`}
+                  >
+                    {connectedSessions.length > 0
+                      ? `${connectedSessions.length} conectada(s)`
+                      : 'Desconectado'}
+                  </span>
+                </div>
+
+                <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                  Pareie via QR Code ou código de 8 dígitos (ideal no celular), defina conta Business ou Pessoal e gerencie linhas.
+                </p>
+              </div>
+
+              <div className="flex items-center justify-between gap-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+                <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                  {sessions.length} sessão(ões) · {primarySession?.messagesToday ?? 0} msgs
+                </span>
+                <button
+                  type="button"
+                  data-testid="open-whatsapp-modal-sessions"
+                  onClick={() => openModal('sessions', 0)}
+                  className="inline-flex items-center gap-1.5 px-3.5 min-h-[40px] text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  {connectedSessions.length > 0 ? 'Gerenciar conexão' : 'Conectar WhatsApp'}
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </article>
+
+            {/* Card 3: Multimodal AI, Prompt & Voice */}
+            <article className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 sm:p-5 flex flex-col justify-between gap-3.5 hover:border-slate-300 dark:hover:border-slate-700 transition-colors">
+              <div className="space-y-2.5">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-9 h-9 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center justify-center shrink-0">
+                      <Volume2 className="w-4.5 h-4.5" />
+                    </div>
+                    <div className="min-w-0">
+                      <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                        Assistente IA, Prompt &amp; Voz (Áudio PTT)
+                      </h3>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums truncate">
+                        {ttsVoice} · {toneLabel} · {ttsSpeed.toFixed(2)}x
+                      </p>
+                    </div>
+                  </div>
+                  <span
+                    className={`text-[11px] font-semibold whitespace-nowrap shrink-0 ${
+                      geminiConfigured ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-400'
+                    }`}
+                  >
+                    {geminiConfigured ? 'IA pronta' : 'Sem chave IA'}
+                  </span>
+                </div>
+
+                <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                  Personalize o prompt do agente, escolha o modelo Gemini, teste a voz dos áudios PTT e ajuste digitação e follow-up.
+                </p>
+              </div>
+
+              <div className="flex items-center justify-between gap-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+                <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400 truncate">
+                  {geminiModel}
+                </span>
+                <button
+                  type="button"
+                  data-testid="open-whatsapp-modal-assistant"
+                  onClick={() => openModal('assistant', 0)}
+                  className="inline-flex items-center gap-1.5 px-3.5 min-h-[40px] text-xs font-semibold text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  Configurar IA e Voz
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </article>
+
+            {/* Card 4: Company Intelligence */}
+            {hasKnowledgeHandlers && (
+              <article className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 sm:p-5 flex flex-col justify-between gap-3.5 hover:border-slate-300 dark:hover:border-slate-700 transition-colors">
+                <div className="space-y-2.5">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="w-9 h-9 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center justify-center shrink-0">
+                        <Globe className="w-4.5 h-4.5" />
+                      </div>
+                      <div className="min-w-0">
+                        <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                          Inteligência da Empresa (Site &amp; Redes)
+                        </h3>
+                        <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                          {activeTenant?.knowledgeBase?.profile?.websiteUrl ||
+                            'Treinamento automático a partir do site e redes'}
+                        </p>
+                      </div>
+                    </div>
+                    <span
+                      className={`text-[11px] font-semibold whitespace-nowrap shrink-0 ${
+                        scannedSourcesCount > 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-500 dark:text-slate-400'
+                      }`}
+                    >
+                      {scannedSourcesCount > 0 ? `${scannedSourcesCount} fonte(s)` : 'Pendente'}
+                    </span>
+                  </div>
+
+                  <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                    Informe seu site, Instagram e links oficiais para a IA aprender seus produtos, serviços e diferenciais.
+                  </p>
+                </div>
+
+                <div className="flex items-center justify-between gap-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1">
+                    <Sparkles className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
+                    Dossiê automático
+                  </span>
+                  <button
+                    type="button"
+                    data-testid="open-whatsapp-modal-knowledge"
+                    onClick={() => openModal('knowledge')}
+                    className="inline-flex items-center gap-1.5 px-3.5 min-h-[40px] text-xs font-semibold text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    Configurar base
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </article>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* TAB 2: Alertas Urgentes por Tenant */}
+      {activeTab === 'alertas' && (
+        <TenantAlertsConfigPanel
+          tenantId={activeTenant?.id ?? 'default'}
+          tenantName={activeTenant?.companyName ?? 'Tenant'}
+          config={effectiveAlertConfig}
+          onChangeConfig={(next) => onChangeAlertConfig?.(next)}
+          alertHistory={alertHistory}
+          onClearHistory={() => onClearAlertHistory?.()}
+          onTestWebhook={async (url) => {
+            if (!onTestAlertWebhook) {
+              return {
+                ok: false,
+                status: null,
+                latencyMs: 0,
+                error: 'Envio de webhook não configurado nesta tela.',
+              };
+            }
+            return onTestAlertWebhook(url);
+          }}
+          onPreviewSound={() => playTenantUrgentAlertSound({ forcePreview: true })}
+        />
+      )}
+
+      {/* TAB 3: Atalhos & API */}
+      {activeTab === 'atalhos' && (
+        <div className="space-y-4" data-testid="whatsapp-shortcuts-panel">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+            <article className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 flex flex-col justify-between gap-3">
+              <div className="space-y-1.5">
+                <div className="w-9 h-9 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center justify-center">
+                  <KeyRound className="w-4.5 h-4.5" />
+                </div>
+                <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                  Chaves de API (Gemini)
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  {geminiConfigured
+                    ? 'Chave configurada e pronta para responder e gerar áudios PTT.'
+                    : 'Adicione uma chave Gemini para ativar IA e prévia de voz.'}
+                </p>
+              </div>
+              {onOpenApiKeys && (
+                <button
+                  type="button"
+                  onClick={onOpenApiKeys}
+                  className="inline-flex items-center justify-center gap-1.5 px-3 min-h-[40px] text-xs font-semibold text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-lg cursor-pointer"
+                >
+                  Abrir Chaves de API
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </article>
+
+            <article className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 flex flex-col justify-between gap-3">
+              <div className="space-y-1.5">
+                <div className="w-9 h-9 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center justify-center">
+                  <ShoppingBag className="w-4.5 h-4.5" />
+                </div>
+                <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                  Catálogo Business
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Sincronize itens e ranking de produtos do WhatsApp Business para a IA indicar ofertas.
+                </p>
+              </div>
+              {onOpenCatalog && (
+                <button
+                  type="button"
+                  onClick={onOpenCatalog}
+                  className="inline-flex items-center justify-center gap-1.5 px-3 min-h-[40px] text-xs font-semibold text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-lg cursor-pointer"
+                >
+                  Abrir Catálogo
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </article>
+
+            <article className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 flex flex-col justify-between gap-3">
+              <div className="space-y-1.5">
+                <div className="w-9 h-9 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center justify-center">
+                  <Webhook className="w-4.5 h-4.5" />
+                </div>
+                <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                  Webhooks &amp; Integrações
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  {failedWebhooksCount > 0
+                    ? `${failedWebhooksCount} falha(s) recente(s) detectada(s). Verifique os destinos.`
+                    : 'Acompanhe entregas, reenvios e integrações com n8n, Make ou CRM.'}
+                </p>
+              </div>
+              {onOpenWebhooks && (
+                <button
+                  type="button"
+                  onClick={onOpenWebhooks}
+                  className="inline-flex items-center justify-center gap-1.5 px-3 min-h-[40px] text-xs font-semibold text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-lg cursor-pointer"
+                >
+                  Abrir Webhooks
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </article>
+          </div>
+
+          <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono tabular-nums text-slate-600 dark:text-slate-300">
+              <span>Sessões: {connectedSessions.length}/{sessions.length}</span>
+              <span>Modelo: {geminiModel}</span>
+              <span>Fontes IA: {scannedSourcesCount}</span>
+              <span>Alertas: {activeAlertChannels}/5 canais</span>
             </div>
-          </article>
-        )}
-      </div>
+            <button
+              type="button"
+              onClick={() => openModal('sessions', 0)}
+              className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer"
+            >
+              Abrir pareamento →
+            </button>
+          </section>
+        </div>
+      )}
 
       {/* MODAL 1: Bot Mode & Commanders */}
       {hasBotModeHandlers && onSaveBotMode && onTestBotCommanderCommand && onDeleteCommanderInstruction && (
@@ -763,7 +1106,7 @@ export function WhatsAppSettingsView({
                             type="button"
                             disabled={isBusy}
                             onClick={() => void handleSessionAction(session.id, 'connect')}
-                            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-emerald-700 rounded-md hover:bg-emerald-800 disabled:opacity-60 cursor-pointer"
+                            className="inline-flex items-center justify-center gap-1.5 px-3 min-h-[40px] text-xs font-semibold text-white bg-emerald-700 rounded-md hover:bg-emerald-800 disabled:opacity-60 cursor-pointer"
                           >
                             <QrCode className="w-3.5 h-3.5" />
                             {isBusy ? 'Iniciando...' : 'Conectar via QR Code'}
@@ -775,7 +1118,7 @@ export function WhatsAppSettingsView({
                             onClick={() =>
                               setPendingSessionConfirm({ session, action: 'disconnect' })
                             }
-                            className="px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-md hover:bg-slate-50 dark:hover:bg-slate-700 cursor-pointer"
+                            className="px-3 min-h-[40px] text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-md hover:bg-slate-50 dark:hover:bg-slate-700 cursor-pointer"
                           >
                             Desconectar
                           </button>
@@ -785,7 +1128,7 @@ export function WhatsAppSettingsView({
                           type="button"
                           disabled={isBusy}
                           onClick={() => void handleSessionAction(session.id, 'refresh_qr')}
-                          className="inline-flex items-center gap-1 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-md hover:bg-slate-50 dark:hover:bg-slate-700 cursor-pointer"
+                          className="inline-flex items-center justify-center gap-1 px-3 min-h-[40px] text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-md hover:bg-slate-50 dark:hover:bg-slate-700 cursor-pointer"
                         >
                           <RefreshCw className="w-3.5 h-3.5" />
                           Atualizar QR
@@ -795,7 +1138,7 @@ export function WhatsAppSettingsView({
                           type="button"
                           disabled={isBusy}
                           onClick={() => setPendingSessionConfirm({ session, action: 'logout' })}
-                          className="inline-flex items-center gap-1 px-3 py-2 text-xs font-medium text-red-700 dark:text-red-300 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-md hover:bg-red-50 dark:hover:bg-red-950/40 cursor-pointer"
+                          className="inline-flex items-center justify-center gap-1 px-3 min-h-[40px] text-xs font-medium text-red-700 dark:text-red-300 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-md hover:bg-red-50 dark:hover:bg-red-950/40 cursor-pointer"
                         >
                           <LogOut className="w-3.5 h-3.5" />
                           Limpar sessão
@@ -807,7 +1150,7 @@ export function WhatsAppSettingsView({
                           <label htmlFor={`pair-${session.id}`} className="sr-only">
                             Número com DDI+DDD para código de pareamento
                           </label>
-                          <div className="flex flex-wrap gap-2">
+                          <div className="flex flex-col sm:flex-row gap-2">
                             <input
                               id={`pair-${session.id}`}
                               type="text"
@@ -819,7 +1162,7 @@ export function WhatsAppSettingsView({
                                 }))
                               }
                               placeholder="5511999998888"
-                              className="flex-1 min-w-[140px] px-2.5 py-1.5 text-xs font-mono bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100"
+                              className="flex-1 min-w-[140px] min-h-[40px] px-2.5 text-xs font-mono bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100"
                             />
                             <button
                               type="button"
@@ -827,11 +1170,18 @@ export function WhatsAppSettingsView({
                               onClick={() =>
                                 void handleSessionAction(session.id, 'connect', pairingPhone.trim())
                               }
-                              className="inline-flex items-center justify-center gap-1 px-3 py-1.5 text-xs font-medium text-slate-800 dark:text-slate-100 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-md whitespace-nowrap disabled:opacity-50 cursor-pointer"
+                              className="inline-flex items-center justify-center gap-1 px-3 min-h-[40px] text-xs font-medium text-slate-800 dark:text-slate-100 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-md whitespace-nowrap disabled:opacity-50 cursor-pointer"
                             >
                               <KeyRound className="w-3.5 h-3.5" />
                               Código 8 dígitos
                             </button>
+                          </div>
+
+                          <div className="flex items-start gap-2 p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-[11px] text-slate-600 dark:text-slate-300">
+                            <Info className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400 shrink-0 mt-0.5" />
+                            <p>
+                              <strong>Conectando pelo mesmo celular?</strong> Informe seu número acima e toque em <strong>Código 8 dígitos</strong> — depois abra o WhatsApp → Aparelhos conectados → Conectar com número de telefone.
+                            </p>
                           </div>
                         </div>
                       )}
@@ -842,7 +1192,7 @@ export function WhatsAppSettingsView({
                         <img
                           src={session.qrDataUrl}
                           alt={`QR Code oficial WhatsApp Baileys para ${session.name}`}
-                          className="w-40 h-40 rounded-lg border border-slate-200 dark:border-slate-700 bg-white p-1"
+                          className="w-44 h-44 rounded-lg border border-slate-200 dark:border-slate-700 bg-white p-1.5"
                         />
                         <span className="text-xs text-slate-500 dark:text-slate-400">Escaneie no WhatsApp</span>
                       </div>

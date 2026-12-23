@@ -14,6 +14,7 @@ import {
   buildSimulationWhatsappText,
   validateSimulationInput,
 } from '../../shared/catalogSimHardening';
+import { safeCopyToClipboard } from '../utils/clipboard';
 
 interface SimulatorViewProps {
   activeNiche: NichePreset;
@@ -190,17 +191,17 @@ export function SimulatorView({
       result,
       leadName: activeLead?.name,
     });
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopied(true);
-      setFeedback({ kind: 'success', text: 'Texto da proposta copiado para a área de transferência.' });
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
+    const ok = await safeCopyToClipboard(text);
+    if (!ok) {
       setFeedback({
         kind: 'error',
         text: 'Não foi possível copiar automaticamente. Verifique as permissões do navegador.',
       });
+      return;
     }
+    setCopied(true);
+    setFeedback({ kind: 'success', text: 'Texto da proposta copiado para a área de transferência.' });
+    setTimeout(() => setCopied(false), 2000);
   };
 
   const handleAttachText = async () => {

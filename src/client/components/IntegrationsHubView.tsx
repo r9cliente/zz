@@ -710,7 +710,7 @@ export function IntegrationsHubView({
                   key={tab.id}
                   type="button"
                   onClick={() => setConnectorStatusFilter(tab.id)}
-                  className={`px-3 py-1 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                  className={`min-h-[36px] sm:min-h-0 px-3 py-1 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
                     connectorStatusFilter === tab.id
                       ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-2xs'
                       : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
@@ -1053,13 +1053,13 @@ export function IntegrationsHubView({
               type="button"
               disabled={savingCalendar}
               onClick={() => void handleSaveCalendar()}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg cursor-pointer disabled:opacity-60"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-emerald-800 dark:text-emerald-200 bg-emerald-50 dark:bg-emerald-950/50 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 border border-emerald-200 dark:border-emerald-800 rounded-lg cursor-pointer disabled:opacity-60"
             >
               <Save className="w-3.5 h-3.5" />
               {savingCalendar ? 'Salvando...' : 'Salvar regras'}
             </button>
           ) : (
-            <span className="text-xs font-mono tabular-nums text-slate-500">
+            <span className="text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400">
               {platformConfig.calendar.events.length} reunião(ões)
             </span>
           )
@@ -1073,7 +1073,7 @@ export function IntegrationsHubView({
             <div className="space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div>
-                  <label htmlFor="cal-email" className="block text-xs font-medium text-slate-700 mb-1">
+                  <label htmlFor="cal-email" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
                     Conta Google Calendar
                   </label>
                   <input
@@ -1083,11 +1083,11 @@ export function IntegrationsHubView({
                     onChange={(e) =>
                       setCalendarDraft((c) => ({ ...c, calendarEmail: e.target.value }))
                     }
-                    className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg"
+                    className="w-full px-3 py-2 text-xs text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg"
                   />
                 </div>
                 <div>
-                  <label htmlFor="cal-title" className="block text-xs font-medium text-slate-700 mb-1">
+                  <label htmlFor="cal-title" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
                     Título Personalizado do Evento
                   </label>
                   <input
@@ -1097,13 +1097,13 @@ export function IntegrationsHubView({
                     onChange={(e) =>
                       setCalendarDraft((c) => ({ ...c, customEventTitle: e.target.value }))
                     }
-                    className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg"
+                    className="w-full px-3 py-2 text-xs text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg"
                   />
                 </div>
               </div>
 
               <div>
-                <label htmlFor="cal-confirm-msg" className="block text-xs font-medium text-slate-700 mb-1">
+                <label htmlFor="cal-confirm-msg" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
                   Mensagem de Confirmação após Agendamento
                 </label>
                 <textarea
@@ -1113,13 +1113,13 @@ export function IntegrationsHubView({
                   onChange={(e) =>
                     setCalendarDraft((c) => ({ ...c, confirmationMessage: e.target.value }))
                   }
-                  className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg"
+                  className="w-full px-3 py-2 text-xs text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg"
                 />
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
-                  <label htmlFor="cal-start" className="block text-xs font-medium text-slate-700 mb-1">
+                  <label htmlFor="cal-start" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
                     Início expediente
                   </label>
                   <input
@@ -1129,11 +1129,11 @@ export function IntegrationsHubView({
                     onChange={(e) =>
                       setCalendarDraft((c) => ({ ...c, workingHoursStart: e.target.value }))
                     }
-                    className="w-full px-2.5 py-2 text-xs font-mono border border-slate-300 rounded-lg"
+                    className="w-full px-2.5 py-2 text-xs font-mono text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg"
                   />
                 </div>
                 <div>
-                  <label htmlFor="cal-end" className="block text-xs font-medium text-slate-700 mb-1">
+                  <label htmlFor="cal-end" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
                     Fim expediente
                   </label>
                   <input
@@ -1143,11 +1143,11 @@ export function IntegrationsHubView({
                     onChange={(e) =>
                       setCalendarDraft((c) => ({ ...c, workingHoursEnd: e.target.value }))
                     }
-                    className="w-full px-2.5 py-2 text-xs font-mono border border-slate-300 rounded-lg"
+                    className="w-full px-2.5 py-2 text-xs font-mono text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg"
                   />
                 </div>
                 <div>
-                  <label htmlFor="cal-reminder-min" className="block text-xs font-medium text-slate-700 mb-1">
+                  <label htmlFor="cal-reminder-min" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
                     Lembrete (min antes)
                   </label>
                   <input
@@ -1162,13 +1162,13 @@ export function IntegrationsHubView({
                         reminderMinutesBefore: Math.max(5, Number(e.target.value) || 30),
                       }))
                     }
-                    className="w-full px-2.5 py-2 text-xs font-mono tabular-nums border border-slate-300 rounded-lg"
+                    className="w-full px-2.5 py-2 text-xs font-mono tabular-nums text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg"
                   />
                 </div>
               </div>
 
-              <div className="space-y-2.5 pt-3 border-t border-slate-200">
-                <label className="flex items-center gap-2.5 text-xs font-medium text-slate-800 cursor-pointer">
+              <div className="space-y-2.5 pt-3 border-t border-slate-200 dark:border-slate-800">
+                <label className="flex items-center gap-2.5 text-xs font-medium text-slate-800 dark:text-slate-200 cursor-pointer">
                   <input
                     type="checkbox"
                     checked={calendarDraft.whatsappReminderEnabled}
@@ -1178,11 +1178,11 @@ export function IntegrationsHubView({
                         whatsappReminderEnabled: e.target.checked,
                       }))
                     }
-                    className="rounded border-slate-300 text-emerald-700"
+                    className="rounded border-slate-300 dark:border-slate-600 text-emerald-700"
                   />
                   Enviar lembrete automático de reunião no WhatsApp com link de acesso
                 </label>
-                <label className="flex items-center gap-2.5 text-xs font-medium text-slate-800 cursor-pointer">
+                <label className="flex items-center gap-2.5 text-xs font-medium text-slate-800 dark:text-slate-200 cursor-pointer">
                   <input
                     type="checkbox"
                     checked={calendarDraft.requireCustomerEmail}
@@ -1192,7 +1192,7 @@ export function IntegrationsHubView({
                         requireCustomerEmail: e.target.checked,
                       }))
                     }
-                    className="rounded border-slate-300 text-emerald-700"
+                    className="rounded border-slate-300 dark:border-slate-600 text-emerald-700"
                   />
                   Exigir e-mail do cliente para concluir o agendamento
                 </label>
@@ -1204,14 +1204,14 @@ export function IntegrationsHubView({
             <div className="space-y-5">
               <div className="space-y-2.5">
                 <div className="flex items-center justify-between">
-                  <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                  <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                     Próximas Reuniões ({platformConfig.calendar.events.length})
                   </h3>
-                  <span className="text-[11px] text-slate-500">Disparo direto no WhatsApp</span>
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400">Disparo direto no WhatsApp</span>
                 </div>
 
                 {platformConfig.calendar.events.length === 0 ? (
-                  <p className="text-xs text-slate-500 py-4 text-center border border-dashed border-slate-200 rounded-lg">
+                  <p className="text-xs text-slate-500 dark:text-slate-400 py-4 text-center border border-dashed border-slate-200 dark:border-slate-700 rounded-lg">
                     Nenhuma reunião agendada no momento.
                   </p>
                 ) : (
@@ -1219,21 +1219,21 @@ export function IntegrationsHubView({
                     {platformConfig.calendar.events.map((evt) => (
                       <div
                         key={evt.id}
-                        className="p-3.5 border border-slate-200 rounded-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                        className="p-3.5 border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 rounded-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                       >
                         <div className="min-w-0">
-                          <p className="text-xs font-semibold text-slate-900 truncate">
+                          <p className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
                             {evt.customerName} · {evt.title}
                           </p>
-                          <p className="text-xs text-slate-500 font-mono tabular-nums mt-0.5">
+                          <p className="text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums mt-0.5">
                             {evt.dateIso} às {evt.timeSlot} · {evt.customerPhone}
                           </p>
                           <p className="text-[11px] mt-1">
                             <span
                               className={
                                 evt.status === 'lembrete_enviado'
-                                  ? 'text-emerald-700 font-semibold'
-                                  : 'text-slate-600'
+                                  ? 'text-emerald-700 dark:text-emerald-400 font-semibold'
+                                  : 'text-slate-600 dark:text-slate-300'
                               }
                             >
                               {evt.status === 'lembrete_enviado' ? 'Lembrete enviado' : 'Agendada'}
@@ -1244,7 +1244,7 @@ export function IntegrationsHubView({
                           type="button"
                           disabled={remindingId === evt.id}
                           onClick={() => void handleSendReminder(evt.id)}
-                          className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg cursor-pointer whitespace-nowrap disabled:opacity-60"
+                          className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-emerald-800 dark:text-emerald-200 bg-emerald-50 dark:bg-emerald-950/50 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 border border-emerald-200 dark:border-emerald-800 rounded-lg cursor-pointer whitespace-nowrap disabled:opacity-60"
                         >
                           <Bell className="w-3.5 h-3.5" />
                           {remindingId === evt.id ? 'Enviando...' : 'Enviar lembrete'}
@@ -1257,9 +1257,9 @@ export function IntegrationsHubView({
 
               <form
                 onSubmit={(e) => void handleAddMeeting(e)}
-                className="p-4 bg-slate-50 border border-slate-200 rounded-lg space-y-3"
+                className="p-4 bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 rounded-lg space-y-3"
               >
-                <h3 className="text-xs font-semibold text-slate-900">Agendar Nova Reunião</h3>
+                <h3 className="text-xs font-semibold text-slate-900 dark:text-slate-100">Agendar Nova Reunião</h3>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <input
                     type="text"
@@ -1268,7 +1268,7 @@ export function IntegrationsHubView({
                     onChange={(e) =>
                       setNewMeeting((m) => ({ ...m, customerName: e.target.value }))
                     }
-                    className="px-3 py-2 text-xs bg-white border border-slate-300 rounded-md"
+                    className="px-3 py-2 text-xs text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-md"
                   />
                   <input
                     type="text"
@@ -1277,19 +1277,19 @@ export function IntegrationsHubView({
                     onChange={(e) =>
                       setNewMeeting((m) => ({ ...m, customerPhone: e.target.value }))
                     }
-                    className="px-3 py-2 text-xs font-mono bg-white border border-slate-300 rounded-md"
+                    className="px-3 py-2 text-xs font-mono text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-md"
                   />
                   <input
                     type="date"
                     value={newMeeting.dateIso}
                     onChange={(e) => setNewMeeting((m) => ({ ...m, dateIso: e.target.value }))}
-                    className="px-3 py-2 text-xs font-mono bg-white border border-slate-300 rounded-md"
+                    className="px-3 py-2 text-xs font-mono text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-md"
                   />
                   <input
                     type="time"
                     value={newMeeting.timeSlot}
                     onChange={(e) => setNewMeeting((m) => ({ ...m, timeSlot: e.target.value }))}
-                    className="px-3 py-2 text-xs font-mono bg-white border border-slate-300 rounded-md"
+                    className="px-3 py-2 text-xs font-mono text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-md"
                   />
                   <input
                     type="email"
@@ -1302,7 +1302,7 @@ export function IntegrationsHubView({
                     onChange={(e) =>
                       setNewMeeting((m) => ({ ...m, customerEmail: e.target.value }))
                     }
-                    className="px-3 py-2 text-xs bg-white border border-slate-300 rounded-md"
+                    className="px-3 py-2 text-xs text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-md"
                   />
                   <input
                     type="url"
@@ -1311,7 +1311,7 @@ export function IntegrationsHubView({
                     onChange={(e) =>
                       setNewMeeting((m) => ({ ...m, meetingLink: e.target.value }))
                     }
-                    className="px-3 py-2 text-xs font-mono bg-white border border-slate-300 rounded-md"
+                    className="px-3 py-2 text-xs font-mono text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-md"
                   />
                 </div>
                 <button

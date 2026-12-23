@@ -296,3 +296,72 @@ export function emitTenantWebhookEvent(
     matching.map((webhook) => dispatchWebhookToEndpoint(tenant, webhook, event, data, 'event')),
   );
 }
+
+export interface UrgentAlertWebhookResult {
+  ok: boolean;
+  status: number | null;
+  latencyMs: number;
+  responsePreview: string;
+  error?: string;
+}
+
+export async function sendUrgentAlertWebhook(
+  webhookUrl: string,
+  payload: Record<string, unknown>,
+): Promise<UrgentAlertWebhookResult> {
+  const startedAt = Date.now();
+  let safeUrl: string;
+  try {
+    safeUrl = await assertPublicDestinationUrl(webhookUrl);
+  } catch (err) {
+    return {
+      ok: false,
+      status: null,
+      latencyMs: Date.now() - startedAt,
+      responsePreview: '',
+      error: err instanceof Error ? err.message : 'URL de alerta inválida ou não permitida.',
+    };
+  }
+
+  if (!safeUrl.startsWith('https://')) {
+    return {
+      ok: false,
+      status: null,
+      latencyMs: Date.now() - startedAt,
+      responsePreview: '',
+      error: 'O webhook de alerta deve utilizar HTTPS.',
+    };
+  }
+
+  try {
+    const response = await fetch(safeUrl, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'User-Agent': 'ZapSaaSPro-UrgentAlerts/1.0',
+      },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(WEBHOOK_TIMEOUT_MS),
+      redirect: 'manual',
+    });
+
+    const responsePreview = await readBoundedText(response, MAX_RESPONSE_PREVIEW_CHARS);
+    const ok = response.ok;
+    return {
+      ok,
+      status: response.status,
+      latencyMs: Date.now() - startedAt,
+      responsePreview,
+      ...(ok ? {} : { error: `Destino retornou HTTP ${response.status}.` }),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      status: null,
+      latencyMs: Date.now() - startedAt,
+      responsePreview: '',
+      error: err instanceof Error ? err.message : 'Falha de rede ao enviar alerta.',
+    };
+  }
+}
+

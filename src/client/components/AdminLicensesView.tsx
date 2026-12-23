@@ -1,11 +1,15 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
   Activity,
+  AlertTriangle,
   BarChart3,
   Bell,
   Bot,
   Check,
   CheckCheck,
+  ChevronDown,
+  ChevronUp,
+  Clock,
   Cloud,
   Copy,
   Cpu,
@@ -30,6 +34,8 @@ import {
   SlidersHorizontal,
   Trash2,
   TrendingUp,
+  Volume2,
+  VolumeX,
   Wifi,
   Workflow,
   Wrench,
@@ -105,6 +111,7 @@ import type {
 } from '../../shared/superAdminAi';
 import {
   buildTenantsCsv,
+  computeHeaderAuditSummary,
   computeTenantFleetAlerts,
   filterAndSortTenants,
   type SelectedTenantBulkAction,
@@ -115,6 +122,16 @@ import {
   countUnreadNotifications,
   type SuperAdminTenantNotification,
 } from '../../shared/adminNotifications';
+import {
+  AUDIT_EXPIRY_ALERT_STORAGE_KEY,
+  NOTIFICATION_CHIME_STORAGE_KEY,
+  detectExpiringLicenseBreach,
+  parseAuditExpiryAlertEnabled,
+  parseNotificationChimePrefs,
+  snapshotAuditExpiryState,
+  type AuditExpiryBreachSnapshot,
+} from '../../shared/notificationChimes';
+import { playExpiringLicenseChime, unlockNotificationAudio } from '../utils/soundChimes';
 
 type AdminTabKey =
   | 'global_telemetry'
@@ -131,6 +148,71 @@ type AdminTabKey =
   | 'comissoes'
   | 'instalador'
   | 'env_config';
+
+type AdminGroupKey = 'comando' | 'negocio' | 'crescimento' | 'infra';
+
+interface AdminTabMeta {
+  key: AdminTabKey;
+  label: string;
+  shortLabel?: string;
+  icon: typeof Radar;
+}
+
+const ADMIN_TAB_GROUPS: Array<{
+  key: AdminGroupKey;
+  label: string;
+  shortLabel: string;
+  tabs: AdminTabMeta[];
+}> = [
+  {
+    key: 'comando',
+    label: 'Comando & IA',
+    shortLabel: 'Comando',
+    tabs: [
+      { key: 'ai_command', label: 'Central IA', icon: Cpu },
+      { key: 'global_telemetry', label: 'Telemetria', icon: Radar },
+      { key: 'automations_alerts', label: 'Automações & Alertas', shortLabel: 'Automações', icon: Workflow },
+      { key: 'production', label: 'Produção', icon: SlidersHorizontal },
+    ],
+  },
+  {
+    key: 'negocio',
+    label: 'Tenants & Receita',
+    shortLabel: 'Negócio',
+    tabs: [
+      { key: 'tenants', label: 'Tenants & Licenças', shortLabel: 'Tenants', icon: ShieldCheck },
+      { key: 'mrr', label: 'Faturamento (MRR)', shortLabel: 'MRR', icon: TrendingUp },
+      { key: 'gateways', label: 'Gateways', icon: CreditCard },
+      { key: 'comissoes', label: 'Comissões & Parceiros', shortLabel: 'Comissões', icon: Handshake },
+    ],
+  },
+  {
+    key: 'crescimento',
+    label: 'Site & Ferramentas',
+    shortLabel: 'Site',
+    tabs: [
+      { key: 'analytics', label: 'Métricas & LGPD', shortLabel: 'Métricas', icon: BarChart3 },
+      { key: 'admin_tools', label: 'Ferramentas Admin', shortLabel: 'Ferramentas', icon: Wrench },
+    ],
+  },
+  {
+    key: 'infra',
+    label: 'Infra & Deploy',
+    shortLabel: 'Infra',
+    tabs: [
+      { key: 'studio', label: 'Studio & VPS', icon: Rocket },
+      { key: 'license_tunnel', label: 'Tunnel (Licenças)', shortLabel: 'Tunnel', icon: Cloud },
+      { key: 'instalador', label: 'Instalador & Supabase', shortLabel: 'Instalador', icon: Laptop },
+      { key: 'env_config', label: 'Variáveis (.env)', shortLabel: '.env', icon: FileCode2 },
+    ],
+  },
+];
+
+function getAdminGroupForTab(tab: AdminTabKey) {
+  return (
+    ADMIN_TAB_GROUPS.find((g) => g.tabs.some((t) => t.key === tab)) ?? ADMIN_TAB_GROUPS[0]
+  );
+}
 
 interface AdminLicensesViewProps {
   tenants: TenantRecord[];
@@ -545,7 +627,19 @@ export function AdminLicensesView({
   onDeleteSubLicense,
 }: AdminLicensesViewProps) {
   const [activeTab, setActiveTab] = useState<AdminTabKey>('ai_command');
-  const [notificationsExpanded, setNotificationsExpanded] = useState<boolean>(true);
+  const [notificationsExpanded, setNotificationsExpanded] = useState<boolean>(false);
+  const [telemetryEventsExpanded, setTelemetryEventsExpanded] = useState<boolean>(false);
+  const [auditSummaryExpanded, setAuditSummaryExpanded] = useState<boolean>(false);
+  const [auditExpiredOnly, setAuditExpiredOnly] = useState<boolean>(false);
+  const [auditAudioAlertEnabled, setAuditAudioAlertEnabled] = useState<boolean>(() => {
+    try {
+      return parseAuditExpiryAlertEnabled(window.localStorage.getItem(AUDIT_EXPIRY_ALERT_STORAGE_KEY));
+    } catch {
+      return false;
+    }
+  });
+  const prevAuditBreachRef = useRef<AuditExpiryBreachSnapshot | null>(null);
+  const [auditNowMs, setAuditNowMs] = useState<number>(() => Date.now());
   const [liveClock, setLiveClock] = useState(() =>
     new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
   );
@@ -568,11 +662,18 @@ export function AdminLicensesView({
     return () => window.clearInterval(id);
   }, []);
 
+  // Re-evaluate real-time audit summary every 30s so inactivity & expiry stay fresh
+  useEffect(() => {
+    const id = window.setInterval(() => setAuditNowMs(Date.now()), 30_000);
+    return () => window.clearInterval(id);
+  }, []);
+
   const handleManualSync = async () => {
     if (!onRefreshState || refreshingLive) return;
     setRefreshingLive(true);
     try {
       await onRefreshState();
+      setAuditNowMs(Date.now());
     } finally {
       setRefreshingLive(false);
     }
@@ -653,6 +754,60 @@ export function AdminLicensesView({
   );
 
   const fleetAlerts = useMemo(() => computeTenantFleetAlerts(tenants), [tenants]);
+  const headerAudit = useMemo(
+    () => computeHeaderAuditSummary(tenants, new Date(auditNowMs)),
+    [tenants, auditNowMs],
+  );
+  // Play subtle Web Audio chime when a tenant newly breaches 7d, 2d, or expired threshold
+  useEffect(() => {
+    const nextSnap = snapshotAuditExpiryState(headerAudit.items);
+    const breach = detectExpiringLicenseBreach(prevAuditBreachRef.current, nextSnap);
+    prevAuditBreachRef.current = nextSnap;
+    if (auditAudioAlertEnabled && breach.breached) {
+      let volume = 0.22;
+      try {
+        volume = parseNotificationChimePrefs(
+          window.localStorage.getItem(NOTIFICATION_CHIME_STORAGE_KEY),
+        ).volume;
+      } catch {
+        // Ignore storage errors
+      }
+      playExpiringLicenseChime(true, { critical: breach.isCritical, volume });
+    }
+  }, [headerAudit, auditAudioAlertEnabled]);
+
+  const handleToggleAuditAudioAlert = () => {
+    const next = !auditAudioAlertEnabled;
+    setAuditAudioAlertEnabled(next);
+    try {
+      window.localStorage.setItem(AUDIT_EXPIRY_ALERT_STORAGE_KEY, next ? 'true' : 'false');
+    } catch {
+      // Ignore storage errors
+    }
+    if (next) {
+      unlockNotificationAudio();
+      let volume = 0.22;
+      try {
+        volume = parseNotificationChimePrefs(
+          window.localStorage.getItem(NOTIFICATION_CHIME_STORAGE_KEY),
+        ).volume;
+      } catch {
+        // Ignore storage errors
+      }
+      const hasCritical = headerAudit.criticalExpiringCount > 0 || headerAudit.expiredCount > 0;
+      prevAuditBreachRef.current = snapshotAuditExpiryState(headerAudit.items);
+      playExpiringLicenseChime(true, { critical: hasCritical, volume, forcePreview: true });
+    }
+  };
+  const isExpiredFilterActive =
+    auditExpiredOnly || (activeTab === 'tenants' && statusFilter === 'expirada');
+  const displayedAuditItems = useMemo(
+    () =>
+      isExpiredFilterActive
+        ? headerAudit.items.filter((item) => item.kind === 'expirada')
+        : headerAudit.items,
+    [headerAudit.items, isExpiredFilterActive],
+  );
 
   const filteredTenants = useMemo(
     () =>
@@ -831,57 +986,62 @@ export function AdminLicensesView({
   const vpsUpdated = studioOverview?.updatedVpsNodes ?? 0;
   const avgLatencyMs = telemetrySummary.avgLatencyMs || 0;
 
+  const activeGroup = getAdminGroupForTab(activeTab);
+
   return (
-    <div className="space-y-6">
-      {/* Executive Super Admin Masthead + Real-Time Status Indicators */}
+    <div className="space-y-3.5 sm:space-y-5">
+      {/* Compact Executive Super Admin Masthead + Single-Row Telemetry Strip on Mobile */}
       <section
         aria-label="Cabeçalho executivo e status em tempo real do Super Admin"
         className="rounded-2xl border border-slate-200/90 dark:border-slate-700/80 bg-white dark:bg-slate-900 shadow-xs overflow-hidden"
       >
-        <div className="px-5 sm:px-6 py-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-slate-100 dark:border-slate-800">
-          <div className="space-y-1 min-w-0">
+        <div className="px-3.5 sm:px-5 py-3 sm:py-4 flex items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800">
+          <div className="space-y-0.5 min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#009966] dark:text-emerald-400">
-                Super Admin · Governança Multi-Tenant
+              <span className="text-[10px] sm:text-[11px] font-bold uppercase tracking-[0.12em] text-[#009966] dark:text-emerald-400">
+                Super Admin
               </span>
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200/80 dark:border-emerald-800 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800 dark:text-emerald-300 font-mono tabular-nums">
-                <span className="relative flex h-2 w-2">
+              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200/80 dark:border-emerald-800 px-2 py-0.5 text-[10px] font-semibold text-emerald-800 dark:text-emerald-300 font-mono tabular-nums">
+                <span className="relative flex h-1.5 w-1.5">
                   <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#00bc7d] opacity-75" />
-                  <span className="relative inline-flex rounded-full h-2 w-2 bg-[#00bc7d]" />
+                  <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-[#00bc7d]" />
                 </span>
-                Ao vivo · {liveClock}
+                {liveClock}
               </span>
             </div>
-            <h1 className="text-2xl sm:text-[26px] font-extrabold tracking-tight text-slate-950 dark:text-slate-50 leading-tight">
-              Central de Comando ZapSaaSPro
+            <h1 className="text-lg sm:text-2xl font-extrabold tracking-tight text-slate-950 dark:text-slate-50 leading-tight truncate">
+              <span className="sm:hidden">Central Admin</span>
+              <span className="hidden sm:inline">Central de Comando ZapSaaSPro</span>
             </h1>
-            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 max-w-2xl">
-              Monitore saúde da frota, receita recorrente, auto-update OTA de VPS e delegue rotinas
-              ao seu funcionário executivo de IA.
+            <p className="hidden sm:block text-xs text-slate-500 dark:text-slate-400 max-w-2xl">
+              Saúde da frota, receita recorrente, auto-update OTA de VPS e governança multi-tenant.
             </p>
           </div>
 
-          <div className="flex items-center gap-3 shrink-0">
-            <MascotDuo size={38} status="respondendo" />
+          <div className="flex items-center gap-2 shrink-0">
+            <div className="hidden sm:block">
+              <MascotDuo size={34} status="respondendo" />
+            </div>
             {onRefreshState && (
               <button
                 type="button"
                 disabled={refreshingLive}
                 onClick={() => void handleManualSync()}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60"
+                aria-label="Sincronizar dados do Super Admin"
+                className="inline-flex items-center justify-center gap-1.5 min-h-[40px] sm:min-h-0 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${refreshingLive ? 'animate-spin' : ''}`} />
-                Sincronizar
+                <span className="hidden min-[400px]:inline">Sincronizar</span>
               </button>
             )}
           </div>
         </div>
 
-        {/* Real-Time Telemetry Strip */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 divide-y sm:divide-y-0 sm:divide-x divide-slate-100 dark:divide-slate-800 bg-slate-50/50 dark:bg-slate-950/40">
-          <div className="px-4 py-3 flex items-center gap-2.5">
+        {/* Real-Time Telemetry Strip (Horizontal scroll on mobile, 5-col grid on desktop) */}
+        <div className="flex md:grid md:grid-cols-5 overflow-x-auto no-scrollbar divide-x divide-slate-100 dark:divide-slate-800 bg-slate-50/50 dark:bg-slate-950/40">
+          <div className="px-3.5 py-2.5 flex items-center gap-2 shrink-0 md:shrink">
             <span
-              className={`h-2.5 w-2.5 rounded-full shrink-0 ${
+              className={`h-2 w-2 rounded-full shrink-0 ${
                 fleetHealthScore >= 82
                   ? 'bg-[#00bc7d]'
                   : fleetHealthScore >= 60
@@ -890,81 +1050,387 @@ export function AdminLicensesView({
               }`}
             />
             <div className="min-w-0">
-              <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500 truncate">
-                Saúde da Frota
+              <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500 whitespace-nowrap">
+                Saúde
               </p>
-              <p className="text-sm font-extrabold text-slate-900 dark:text-slate-100 font-mono tabular-nums">
+              <p className="text-xs sm:text-sm font-extrabold text-slate-900 dark:text-slate-100 font-mono tabular-nums whitespace-nowrap">
                 {fleetHealthScore}/100
               </p>
             </div>
           </div>
 
-          <div className="px-4 py-3 flex items-center gap-2.5">
+          <div className="px-3.5 py-2.5 flex items-center gap-2 shrink-0 md:shrink">
             <Wifi
-              className={`w-4 h-4 shrink-0 ${
+              className={`w-3.5 h-3.5 shrink-0 ${
                 whatsappSessionsOnline > 0 ? 'text-[#009966] dark:text-emerald-400' : 'text-amber-500'
               }`}
             />
             <div className="min-w-0">
-              <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500 truncate">
-                Baileys / WhatsApp
+              <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500 whitespace-nowrap">
+                WhatsApp
               </p>
-              <p className="text-sm font-extrabold text-slate-900 dark:text-slate-100 font-mono tabular-nums">
-                {whatsappSessionsOnline}/{Math.max(1, whatsappSessionsTotal)}{' '}
-                <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">online</span>
+              <p className="text-xs sm:text-sm font-extrabold text-slate-900 dark:text-slate-100 font-mono tabular-nums whitespace-nowrap">
+                {whatsappSessionsOnline}/{Math.max(1, whatsappSessionsTotal)}
               </p>
             </div>
           </div>
 
-          <div className="px-4 py-3 flex items-center gap-2.5">
+          <div className="px-3.5 py-2.5 flex items-center gap-2 shrink-0 md:shrink">
             <Server
-              className={`w-4 h-4 shrink-0 ${
+              className={`w-3.5 h-3.5 shrink-0 ${
                 vpsOnline === vpsTotal && vpsTotal > 0 ? 'text-[#009966] dark:text-emerald-400' : 'text-sky-600 dark:text-sky-400'
               }`}
             />
             <div className="min-w-0">
-              <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500 truncate">
-                Frota VPS · OTA
+              <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500 whitespace-nowrap">
+                VPS · OTA
               </p>
-              <p className="text-sm font-extrabold text-slate-900 dark:text-slate-100 font-mono tabular-nums">
+              <p className="text-xs sm:text-sm font-extrabold text-slate-900 dark:text-slate-100 font-mono tabular-nums whitespace-nowrap">
                 {vpsOnline}/{vpsTotal}{' '}
-                <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
-                  ({vpsUpdated} OTA)
+                <span className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-400">
+                  ({vpsUpdated})
                 </span>
               </p>
             </div>
           </div>
 
-          <div className="px-4 py-3 flex items-center gap-2.5">
+          <div className="px-3.5 py-2.5 flex items-center gap-2 shrink-0 md:shrink">
             <Activity
-              className={`w-4 h-4 shrink-0 ${
+              className={`w-3.5 h-3.5 shrink-0 ${
                 avgLatencyMs <= 900 ? 'text-[#009966] dark:text-emerald-400' : 'text-amber-500'
               }`}
             />
             <div className="min-w-0">
-              <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500 truncate">
-                Latência Média IA
+              <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500 whitespace-nowrap">
+                Latência
               </p>
-              <p className="text-sm font-extrabold text-slate-900 dark:text-slate-100 font-mono tabular-nums">
-                {avgLatencyMs > 0 ? `${avgLatencyMs} ms` : 'Nominal'}
+              <p className="text-xs sm:text-sm font-extrabold text-slate-900 dark:text-slate-100 font-mono tabular-nums whitespace-nowrap">
+                {avgLatencyMs > 0 ? `${avgLatencyMs}ms` : 'OK'}
               </p>
             </div>
           </div>
 
-          <div className="col-span-2 sm:col-span-1 px-4 py-3 flex items-center gap-2.5">
-            <ShieldCheck className="w-4 h-4 shrink-0 text-[#009966] dark:text-emerald-400" />
+          <div className="px-3.5 py-2.5 flex items-center gap-2 shrink-0 md:shrink">
+            <ShieldCheck className="w-3.5 h-3.5 shrink-0 text-[#009966] dark:text-emerald-400" />
             <div className="min-w-0">
-              <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500 truncate">
-                Tenants · Fila IA
+              <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500 whitespace-nowrap">
+                Tenants
               </p>
-              <p className="text-sm font-extrabold text-slate-900 dark:text-slate-100 font-mono tabular-nums">
-                {activeTenantsCount}/{tenants.length}{' '}
-                <span className="text-[11px] font-semibold text-amber-700 dark:text-amber-400">
-                  · {pendingAiCount} ação(ões)
-                </span>
+              <p className="text-xs sm:text-sm font-extrabold text-slate-900 dark:text-slate-100 font-mono tabular-nums whitespace-nowrap">
+                {activeTenantsCount}/{tenants.length}
+                {pendingAiCount > 0 && (
+                  <span className="ml-1 text-[10px] font-semibold text-amber-700 dark:text-amber-400">
+                    · {pendingAiCount} pend.
+                  </span>
+                )}
               </p>
             </div>
           </div>
+        </div>
+
+        {/* Automated Real-Time Audit Summary Card (inactive tenants & expiring licenses) */}
+        <div
+          data-testid="super-admin-audit-summary-card"
+          aria-live="polite"
+          className={`border-t transition-colors ${
+            headerAudit.status === 'critical'
+              ? 'border-rose-200/80 dark:border-rose-900/70 bg-rose-50/75 dark:bg-rose-950/30'
+              : headerAudit.status === 'warning'
+                ? 'border-amber-200/80 dark:border-amber-900/70 bg-amber-50/70 dark:bg-amber-950/25'
+                : 'border-emerald-200/70 dark:border-emerald-900/60 bg-emerald-50/55 dark:bg-emerald-950/20'
+          }`}
+        >
+          <div className="px-3.5 sm:px-5 py-2.5 sm:py-3 flex flex-col md:flex-row md:items-center justify-between gap-2.5">
+            <div className="flex items-start sm:items-center gap-2.5 min-w-0">
+              <span
+                className={`mt-0.5 sm:mt-0 flex h-8 w-8 items-center justify-center rounded-xl shrink-0 ${
+                  headerAudit.status === 'critical'
+                    ? 'bg-rose-600 text-white shadow-xs'
+                    : headerAudit.status === 'warning'
+                      ? 'bg-amber-500 text-white shadow-xs'
+                      : 'bg-[#009966] text-white shadow-xs'
+                }`}
+              >
+                {headerAudit.status === 'critical' ? (
+                  <ShieldAlert className="w-4 h-4" />
+                ) : headerAudit.status === 'warning' ? (
+                  <AlertTriangle className="w-4 h-4" />
+                ) : (
+                  <ShieldCheck className="w-4 h-4" />
+                )}
+              </span>
+
+              <div className="min-w-0 space-y-0.5">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[11px] sm:text-xs font-bold text-slate-900 dark:text-slate-100">
+                    Auditoria Automática
+                  </span>
+                  <span
+                    className={`text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-md ${
+                      headerAudit.status === 'critical'
+                        ? 'bg-rose-100 dark:bg-rose-900/60 text-rose-800 dark:text-rose-200'
+                        : headerAudit.status === 'warning'
+                          ? 'bg-amber-100 dark:bg-amber-900/60 text-amber-800 dark:text-amber-200'
+                          : 'bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-200'
+                    }`}
+                  >
+                    {headerAudit.status === 'critical'
+                      ? 'Ação imediata'
+                      : headerAudit.status === 'warning'
+                        ? 'Atenção'
+                        : 'Saudável'}
+                  </span>
+                  {headerAudit.mrrAtRiskBRL > 0 && (
+                    <span className="text-[10px] sm:text-[11px] font-mono font-bold tabular-nums text-slate-700 dark:text-slate-200">
+                      · {formatBRL(headerAudit.mrrAtRiskBRL)}/mês em risco
+                    </span>
+                  )}
+                </div>
+
+                <p className="text-[11px] sm:text-xs text-slate-600 dark:text-slate-300 leading-snug">
+                  {headerAudit.items.length === 0 ? (
+                    <>
+                      Todos os {headerAudit.totalTenants} tenant(s) ativos, com sinal recente e sem
+                      vencimentos nos próximos 7 dias.
+                    </>
+                  ) : (
+                    <>
+                      <span className="font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
+                        {headerAudit.inactiveCount}{' '}
+                        {headerAudit.inactiveCount === 1 ? 'tenant inativo' : 'tenants inativos'}
+                      </span>
+                      {headerAudit.blockedOrGraceCount > 0 && headerAudit.staleHeartbeatCount > 0 && (
+                        <span className="text-slate-500 dark:text-slate-400">
+                          {' '}
+                          ({headerAudit.blockedOrGraceCount} bloq./carência,{' '}
+                          {headerAudit.staleHeartbeatCount} sem sinal 24h+)
+                        </span>
+                      )}
+                      <span aria-hidden="true"> · </span>
+                      <span className="font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
+                        {headerAudit.expiringCount}{' '}
+                        {headerAudit.expiringCount === 1 ? 'licença vencendo' : 'licenças vencendo'}{' '}
+                        em 7d
+                      </span>
+                    </>
+                  )}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                data-testid="audit-summary-toggle-audio"
+                aria-pressed={auditAudioAlertEnabled}
+                aria-label={
+                  auditAudioAlertEnabled
+                    ? 'Desativar alerta sonoro de licenças vencendo'
+                    : 'Ativar alerta sonoro de licenças vencendo'
+                }
+                title={
+                  auditAudioAlertEnabled
+                    ? 'Alerta sonoro ativo: toca chime quando uma licença entra em 7d, 2d ou expira'
+                    : 'Ativar alerta sonoro para licenças vencendo ou expiradas'
+                }
+                onClick={handleToggleAuditAudioAlert}
+                className={`inline-flex items-center gap-1.5 min-h-[36px] px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
+                  auditAudioAlertEnabled
+                    ? 'bg-emerald-600 text-white border-emerald-600 hover:bg-emerald-700 dark:bg-emerald-500 dark:border-emerald-500 dark:hover:bg-emerald-400 shadow-xs'
+                    : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
+                }`}
+              >
+                {auditAudioAlertEnabled ? (
+                  <Volume2 className="w-3.5 h-3.5 shrink-0" />
+                ) : (
+                  <VolumeX className="w-3.5 h-3.5 shrink-0" />
+                )}
+                <span className="hidden sm:inline">
+                  {auditAudioAlertEnabled ? 'Som ativo' : 'Alerta sonoro'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                data-testid="audit-summary-toggle-expired"
+                aria-pressed={isExpiredFilterActive}
+                disabled={headerAudit.expiredCount === 0 && !isExpiredFilterActive}
+                onClick={() => {
+                  if (isExpiredFilterActive) {
+                    setAuditExpiredOnly(false);
+                    if (statusFilter === 'expirada') {
+                      setStatusFilter('todos');
+                    }
+                    return;
+                  }
+                  setAuditExpiredOnly(true);
+                  setAuditSummaryExpanded(true);
+                  setActiveTab('tenants');
+                  setStatusFilter('expirada');
+                  setSortBy('expires_asc');
+                }}
+                className={`inline-flex items-center gap-1.5 min-h-[36px] px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border transition-colors whitespace-nowrap ${
+                  isExpiredFilterActive
+                    ? 'bg-rose-600 text-white border-rose-600 hover:bg-rose-700 dark:bg-rose-500 dark:border-rose-500 dark:hover:bg-rose-400 cursor-pointer shadow-xs'
+                    : headerAudit.expiredCount === 0
+                      ? 'bg-white/60 dark:bg-slate-900/60 text-slate-400 dark:text-slate-500 border-slate-200/80 dark:border-slate-700/70 cursor-not-allowed'
+                      : 'bg-white dark:bg-slate-900 text-rose-800 dark:text-rose-200 border-rose-200 dark:border-rose-800/80 hover:bg-rose-100/70 dark:hover:bg-rose-900/40 cursor-pointer'
+                }`}
+              >
+                <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
+                Expiradas ({headerAudit.expiredCount})
+              </button>
+
+              {headerAudit.inactiveCount > 0 && (
+                <button
+                  type="button"
+                  data-testid="audit-summary-filter-inactive"
+                  onClick={() => {
+                    setAuditExpiredOnly(false);
+                    setActiveTab('tenants');
+                    setStatusFilter(headerAudit.recommendedInactiveFilter);
+                    setSortBy(
+                      headerAudit.blockedOrGraceCount > 0 ? 'expires_asc' : 'heartbeat_desc',
+                    );
+                  }}
+                  className="inline-flex items-center gap-1.5 min-h-[36px] px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-white dark:bg-slate-900 text-rose-800 dark:text-rose-200 border border-rose-200 dark:border-rose-800/80 hover:bg-rose-100/70 dark:hover:bg-rose-900/40 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
+                  Inativos ({headerAudit.inactiveCount})
+                </button>
+              )}
+
+              {headerAudit.expiringCount > 0 && (
+                <button
+                  type="button"
+                  data-testid="audit-summary-filter-expiring"
+                  onClick={() => {
+                    setAuditExpiredOnly(false);
+                    setActiveTab('tenants');
+                    setStatusFilter('vencendo');
+                    setSortBy('expires_asc');
+                  }}
+                  className="inline-flex items-center gap-1.5 min-h-[36px] px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-white dark:bg-slate-900 text-amber-800 dark:text-amber-200 border border-amber-200 dark:border-amber-800/80 hover:bg-amber-100/70 dark:hover:bg-amber-900/40 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <Clock className="w-3.5 h-3.5 shrink-0" />
+                  Vencendo ({headerAudit.expiringCount})
+                </button>
+              )}
+
+              {headerAudit.items.length > 0 && (
+                <button
+                  type="button"
+                  data-testid="audit-summary-toggle-details"
+                  aria-expanded={auditSummaryExpanded}
+                  onClick={() => setAuditSummaryExpanded((v) => !v)}
+                  className="inline-flex items-center gap-1 min-h-[36px] px-2.5 py-1.5 rounded-lg text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:bg-white/70 dark:hover:bg-slate-800/70 border border-transparent hover:border-slate-200 dark:hover:border-slate-700 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  {auditSummaryExpanded ? (
+                    <>
+                      Ocultar
+                      <ChevronUp className="w-3.5 h-3.5" />
+                    </>
+                  ) : (
+                    <>
+                      Detalhes
+                      <ChevronDown className="w-3.5 h-3.5" />
+                    </>
+                  )}
+                </button>
+              )}
+            </div>
+          </div>
+
+          {auditSummaryExpanded && headerAudit.items.length > 0 && (
+            <div
+              data-testid="super-admin-audit-summary-list"
+              className="border-t border-slate-200/70 dark:border-slate-800 bg-white/85 dark:bg-slate-900/85 divide-y divide-slate-100 dark:divide-slate-800"
+            >
+              {isExpiredFilterActive && (
+                <div className="px-3.5 sm:px-5 py-2 flex items-center justify-between gap-2 bg-rose-50/70 dark:bg-rose-950/35 text-[11px] text-rose-800 dark:text-rose-200">
+                  <span className="font-semibold">
+                    Mostrando somente licenças expiradas ({displayedAuditItems.length})
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAuditExpiredOnly(false);
+                      if (statusFilter === 'expirada') setStatusFilter('todos');
+                    }}
+                    className="font-bold underline hover:text-rose-950 dark:hover:text-white cursor-pointer whitespace-nowrap"
+                  >
+                    Mostrar todos
+                  </button>
+                </div>
+              )}
+
+              {displayedAuditItems.length === 0 ? (
+                <div className="px-3.5 sm:px-5 py-3 text-xs text-slate-500 dark:text-slate-400">
+                  Nenhum tenant com licença expirada no momento.
+                </div>
+              ) : (
+                displayedAuditItems.slice(0, 5).map((item) => {
+                  const isCriticalItem =
+                    item.kind === 'expirada' ||
+                    item.kind === 'suspensa' ||
+                    (item.kind === 'expiring' && item.daysRemaining <= 2);
+                  return (
+                    <div
+                      key={`${item.tenantId}-${item.kind}`}
+                      className="px-3.5 sm:px-5 py-2.5 flex items-center justify-between gap-2.5 text-xs"
+                    >
+                      <div className="min-w-0 flex-1 space-y-0.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-semibold text-slate-900 dark:text-slate-100 truncate">
+                            {item.companyName}
+                          </span>
+                          <span
+                            className={`text-[10px] font-bold px-1.5 py-0.5 rounded shrink-0 ${
+                              isCriticalItem
+                                ? 'bg-rose-100 dark:bg-rose-950/70 text-rose-800 dark:text-rose-300'
+                                : 'bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300'
+                            }`}
+                          >
+                            {item.label}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                          {item.detail} · {formatBRL(item.monthlyPriceBRL)}/mês
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveTab('tenants');
+                          setSelectedTenantId(item.tenantId);
+                          setStatusFilter(isExpiredFilterActive ? 'expirada' : 'todos');
+                        }}
+                        className="min-h-[36px] px-2.5 py-1.5 rounded-lg text-[11px] font-semibold text-emerald-800 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200/80 dark:border-emerald-800/80 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                      >
+                        Inspecionar
+                      </button>
+                    </div>
+                  );
+                })
+              )}
+              {displayedAuditItems.length > 5 && (
+                <div className="px-3.5 sm:px-5 py-2 flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
+                  <span>Mostrando 5 de {displayedAuditItems.length} alerta(s).</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveTab('tenants');
+                      setStatusFilter(isExpiredFilterActive ? 'expirada' : 'todos');
+                      setSortBy('expires_asc');
+                    }}
+                    className="font-semibold text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer"
+                  >
+                    Ver todos em Tenants
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       </section>
 
@@ -978,14 +1444,14 @@ export function AdminLicensesView({
               : 'bg-white dark:bg-slate-900 border-slate-200/90 dark:border-slate-700/80'
           }`}
         >
-          <div className="px-4 py-3 flex flex-wrap items-center justify-between gap-3 border-b border-slate-200/70 dark:border-slate-800 bg-white/80 dark:bg-slate-900/90">
+          <div className="px-3.5 sm:px-4 py-2.5 sm:py-3 flex items-center justify-between gap-2.5 border-b border-slate-200/70 dark:border-slate-800 bg-white/80 dark:bg-slate-900/90">
             <button
               type="button"
               onClick={() => setNotificationsExpanded((v) => !v)}
-              className="flex items-center gap-2.5 text-left cursor-pointer"
+              className="flex items-center gap-2.5 text-left cursor-pointer min-w-0 flex-1 min-h-[38px]"
             >
               <span
-                className={`flex h-8 w-8 items-center justify-center rounded-xl ${
+                className={`flex h-8 w-8 items-center justify-center rounded-xl shrink-0 ${
                   unreadNotificationsCount > 0
                     ? 'bg-[#00bc7d] text-white shadow-xs'
                     : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
@@ -993,48 +1459,49 @@ export function AdminLicensesView({
               >
                 <Bell className="w-4 h-4" />
               </span>
-              <div>
-                <div className="flex items-center gap-2">
-                  <h3 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-slate-100">
-                    Notificações de Novos Tenants
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <h3 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
+                    Notificações de Tenants
                   </h3>
                   {unreadNotificationsCount > 0 ? (
                     <span
                       data-testid="super-admin-unread-badge"
-                      className="rounded-full bg-[#00bc7d] px-2 py-0.5 text-[10px] font-bold text-white font-mono tabular-nums"
+                      className="rounded-full bg-[#00bc7d] px-2 py-0.5 text-[10px] font-bold text-white font-mono tabular-nums shrink-0"
                     >
                       {unreadNotificationsCount} {unreadNotificationsCount === 1 ? 'nova' : 'novas'}
                     </span>
                   ) : (
-                    <span className="rounded-full bg-slate-100 dark:bg-slate-800 px-2 py-0.5 text-[10px] font-semibold text-slate-500 dark:text-slate-400">
-                      Tudo lido ({superAdminNotifications.length})
+                    <span className="rounded-full bg-slate-100 dark:bg-slate-800 px-2 py-0.5 text-[10px] font-semibold text-slate-500 dark:text-slate-400 shrink-0">
+                      {superAdminNotifications.length} lidas
                     </span>
                   )}
                 </div>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                <p className="hidden sm:block text-[11px] text-slate-500 dark:text-slate-400">
                   Avisos em tempo real com perfil completo de cada novo tenant criado pelo site ou Google.
                 </p>
               </div>
             </button>
 
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5 shrink-0">
               {unreadNotificationsCount > 0 && onMarkNotificationsRead && (
                 <button
                   type="button"
                   data-testid="super-admin-mark-all-read-btn"
                   onClick={() => void onMarkNotificationsRead()}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-emerald-800 dark:text-emerald-300 bg-white dark:bg-slate-800 border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-50 dark:hover:bg-emerald-950/60 transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-1.5 min-h-[38px] px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold text-emerald-800 dark:text-emerald-300 bg-white dark:bg-slate-800 border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-50 dark:hover:bg-emerald-950/60 transition-colors cursor-pointer"
                 >
                   <CheckCheck className="w-3.5 h-3.5" />
-                  Marcar todas como lidas
+                  <span className="hidden sm:inline">Marcar todas como lidas</span>
+                  <span className="sm:hidden">Ler</span>
                 </button>
               )}
               <button
                 type="button"
                 onClick={() => setNotificationsExpanded((v) => !v)}
-                className="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                className="min-h-[38px] px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer whitespace-nowrap"
               >
-                {notificationsExpanded ? 'Recolher' : `Mostrar (${superAdminNotifications.length})`}
+                {notificationsExpanded ? 'Recolher' : `Ver (${superAdminNotifications.length})`}
               </button>
             </div>
           </div>
@@ -1220,54 +1687,107 @@ export function AdminLicensesView({
         </section>
       )}
 
-      {/* Super Admin Sub-Navigation Bar */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-700/80 rounded-2xl p-1.5 shadow-xs flex flex-wrap items-center gap-1">
-        {(
-          [
-            { key: 'global_telemetry', label: 'Telemetria Geral', icon: Radar, count: 0 },
-            { key: 'automations_alerts', label: 'Automações & Alertas', icon: Workflow, count: 0 },
-            { key: 'production', label: 'Ambiente de Produção', icon: SlidersHorizontal, count: 0 },
-            { key: 'admin_tools', label: 'Ferramentas Admin', icon: Wrench, count: 0 },
-            { key: 'ai_command', label: 'Central IA (Comando)', icon: Cpu, count: pendingAiCount },
-            { key: 'studio', label: 'Studio, Deploy & VPS', icon: Rocket, count: 0 },
-            { key: 'analytics', label: 'Métricas do Site', icon: BarChart3, count: 0 },
-            { key: 'tenants', label: 'Tenants & Licenças', icon: ShieldCheck, count: tenants.length },
-            { key: 'license_tunnel', label: 'Tunnel & Servidor (Licenças)', icon: Cloud, count: 0 },
-            { key: 'mrr', label: 'Faturamento (MRR)', icon: TrendingUp, count: 0 },
-            { key: 'gateways', label: 'Gateways (Stripe & MP)', icon: CreditCard, count: 0 },
-            { key: 'comissoes', label: 'Comissões & Parceiros', icon: Handshake, count: 0 },
-            { key: 'instalador', label: 'Instalador & Supabase', icon: Laptop, count: 0 },
-            { key: 'env_config', label: 'Variáveis (.env)', icon: FileCode2, count: 0 },
-          ] as const
-        ).map((tab) => {
-          const Icon = tab.icon;
-          const active = activeTab === tab.key;
-          return (
-            <button
-              key={tab.key}
-              type="button"
-              onClick={() => setActiveTab(tab.key)}
-              className={`inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-xl transition-colors whitespace-nowrap cursor-pointer ${
-                active
-                  ? 'bg-[#009966] text-white shadow-xs'
-                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100/80 dark:hover:bg-slate-800'
-              }`}
-            >
-              <Icon className="w-3.5 h-3.5" />
-              <span>{tab.label}</span>
-              {tab.count > 0 && (
-                <span
-                  className={`rounded-full px-1.5 py-0.5 text-[10px] font-mono tabular-nums font-bold leading-none ${
-                    active ? 'bg-white/20 text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
-                  }`}
-                >
-                  {tab.count}
-                </span>
-              )}
-            </button>
-          );
-        })}
-      </div>
+      {/* Compact 2-Tier Super Admin Navigation (4 Groups → 2–4 Sub-Tabs, Single Scrollable Rows on Mobile) */}
+      <nav
+        aria-label="Navegação das seções do Super Admin"
+        data-testid="super-admin-grouped-nav"
+        className="bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-700/80 rounded-2xl shadow-xs overflow-hidden"
+      >
+        {/* Row 1: Domain Groups */}
+        <div
+          role="tablist"
+          aria-label="Categorias do Super Admin"
+          className="px-2 pt-2 pb-1.5 flex items-center gap-1 overflow-x-auto no-scrollbar border-b border-slate-100 dark:border-slate-800"
+        >
+          {ADMIN_TAB_GROUPS.map((group) => {
+            const isActiveGroup = activeGroup.key === group.key;
+            const groupBadge =
+              group.key === 'comando'
+                ? pendingAiCount
+                : group.key === 'negocio'
+                  ? tenants.length
+                  : 0;
+            return (
+              <button
+                key={group.key}
+                type="button"
+                role="tab"
+                data-testid={`admin-group-${group.key}`}
+                aria-selected={isActiveGroup}
+                onClick={() => setActiveTab(group.tabs[0].key)}
+                className={`inline-flex items-center gap-1.5 min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  isActiveGroup
+                    ? 'bg-slate-900 dark:bg-emerald-600 text-white shadow-xs'
+                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                <span className="sm:hidden">{group.shortLabel}</span>
+                <span className="hidden sm:inline">{group.label}</span>
+                {groupBadge > 0 && (
+                  <span
+                    className={`rounded-full px-1.5 py-0.5 text-[10px] font-mono tabular-nums font-bold leading-none ${
+                      isActiveGroup
+                        ? 'bg-white/20 text-white'
+                        : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                    }`}
+                  >
+                    {groupBadge}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Row 2: Active Group Sub-Tabs */}
+        <div
+          role="tablist"
+          aria-label={`Sub-seções de ${activeGroup.label}`}
+          data-testid="super-admin-subtabs"
+          className="px-2 py-1.5 bg-slate-50/70 dark:bg-slate-950/40 flex items-center gap-1 overflow-x-auto no-scrollbar"
+        >
+          {activeGroup.tabs.map((tab) => {
+            const Icon = tab.icon;
+            const active = activeTab === tab.key;
+            const tabCount =
+              tab.key === 'ai_command'
+                ? pendingAiCount
+                : tab.key === 'tenants'
+                  ? tenants.length
+                  : 0;
+            return (
+              <button
+                key={tab.key}
+                type="button"
+                role="tab"
+                data-testid={`admin-subtab-${tab.key}`}
+                aria-selected={active}
+                onClick={() => setActiveTab(tab.key)}
+                className={`inline-flex items-center gap-1.5 min-h-[38px] px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  active
+                    ? 'bg-[#009966] text-white shadow-xs'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-white dark:hover:bg-slate-800'
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5 shrink-0" />
+                <span className="sm:hidden">{tab.shortLabel ?? tab.label}</span>
+                <span className="hidden sm:inline">{tab.label}</span>
+                {tabCount > 0 && (
+                  <span
+                    className={`rounded-full px-1.5 py-0.5 text-[10px] font-mono tabular-nums font-bold leading-none ${
+                      active
+                        ? 'bg-white/20 text-white'
+                        : 'bg-slate-200/80 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
+                    }`}
+                  >
+                    {tabCount}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      </nav>
 
       {activeTab === 'global_telemetry' && (
         <AdminGlobalTelemetryPanel
@@ -1406,82 +1926,82 @@ export function AdminLicensesView({
 
       {activeTab === 'tenants' && (
         <>
-      {/* Clickable KPI Fleet Summary */}
-      <section aria-label="Resumo da frota de tenants" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      {/* Clickable KPI Fleet Summary (2x2 on mobile for compact vertical height) */}
+      <section aria-label="Resumo da frota de tenants" className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
         <button
           type="button"
           onClick={() => setStatusFilter((v) => (v === 'ativa' ? 'todos' : 'ativa'))}
-          className={`text-left bg-white dark:bg-slate-900 border rounded-xl p-5 space-y-1 transition-colors cursor-pointer ${
+          className={`text-left bg-white dark:bg-slate-900 border rounded-xl p-3.5 sm:p-5 space-y-1 transition-colors cursor-pointer min-w-0 ${
             statusFilter === 'ativa'
               ? 'border-emerald-500 ring-1 ring-emerald-500/30'
               : 'border-slate-200 dark:border-slate-700/80 hover:border-emerald-400 dark:hover:border-emerald-600'
           }`}
         >
-          <p className="text-xs text-slate-500 dark:text-slate-400">Tenants ativos e em trial</p>
-          <p className="text-2xl font-bold text-slate-900 dark:text-slate-50 font-mono tabular-nums">
+          <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 truncate">Ativos e trial</p>
+          <p className="text-lg sm:text-2xl font-bold text-slate-900 dark:text-slate-50 font-mono tabular-nums">
             {telemetrySummary.activeCount + telemetrySummary.trialCount} / {telemetrySummary.totalTenants}
           </p>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
-            {telemetrySummary.graceCount} em carência · {telemetrySummary.blockedCount} bloqueados
+          <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 truncate">
+            {telemetrySummary.graceCount} carência · {telemetrySummary.blockedCount} bloq.
           </p>
         </button>
 
         <button
           type="button"
           onClick={() => setSortBy('mrr_desc')}
-          className="text-left bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 hover:border-emerald-400 dark:hover:border-emerald-600 rounded-xl p-5 space-y-1 transition-colors cursor-pointer"
+          className="text-left bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 hover:border-emerald-400 dark:hover:border-emerald-600 rounded-xl p-3.5 sm:p-5 space-y-1 transition-colors cursor-pointer min-w-0"
         >
-          <p className="text-xs text-slate-500 dark:text-slate-400">Receita recorrente (MRR)</p>
-          <p className="text-2xl font-bold text-emerald-700 dark:text-emerald-400 font-mono tabular-nums">
+          <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 truncate">Receita (MRR)</p>
+          <p className="text-lg sm:text-2xl font-bold text-emerald-700 dark:text-emerald-400 font-mono tabular-nums whitespace-nowrap">
             {formatBRL(telemetrySummary.mrrBRL)}
           </p>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
-            {telemetrySummary.activeCount + telemetrySummary.graceCount} assinaturas pagas · ordenar por MRR
+          <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 truncate">
+            {telemetrySummary.activeCount + telemetrySummary.graceCount} pagas
           </p>
         </button>
 
         <button
           type="button"
           onClick={() => setStatusFilter((v) => (v === 'vencendo' ? 'todos' : 'vencendo'))}
-          className={`text-left bg-white dark:bg-slate-900 border rounded-xl p-5 space-y-1 transition-colors cursor-pointer ${
+          className={`text-left bg-white dark:bg-slate-900 border rounded-xl p-3.5 sm:p-5 space-y-1 transition-colors cursor-pointer min-w-0 ${
             statusFilter === 'vencendo'
               ? 'border-amber-500 ring-1 ring-amber-500/30'
               : 'border-slate-200 dark:border-slate-700/80 hover:border-amber-400 dark:hover:border-amber-600'
           }`}
         >
-          <p className="text-xs text-slate-500 dark:text-slate-400">Vencendo em até 7 dias</p>
-          <p className="text-2xl font-bold text-amber-700 dark:text-amber-400 font-mono tabular-nums">
+          <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 truncate">Vencem em 7d</p>
+          <p className="text-lg sm:text-2xl font-bold text-amber-700 dark:text-amber-400 font-mono tabular-nums">
             {fleetAlerts.expiringSoonCount}
           </p>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
-            {fleetAlerts.attentionCount} em atenção · {fleetAlerts.highQuotaCount} com cota ≥ 80%
+          <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 truncate">
+            {fleetAlerts.attentionCount} atenção · {fleetAlerts.highQuotaCount} cota ≥80%
           </p>
         </button>
 
         <button
           type="button"
           onClick={() => setSortBy('usage_desc')}
-          className="text-left bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 hover:border-emerald-400 dark:hover:border-emerald-600 rounded-xl p-5 space-y-1 transition-colors cursor-pointer"
+          className="text-left bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 hover:border-emerald-400 dark:hover:border-emerald-600 rounded-xl p-3.5 sm:p-5 space-y-1 transition-colors cursor-pointer min-w-0"
         >
-          <p className="text-xs text-slate-500 dark:text-slate-400">Mensagens & mídia / Sessões</p>
-          <p className="text-2xl font-bold text-slate-900 dark:text-slate-50 font-mono tabular-nums">
+          <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 truncate">Mensagens & mídia</p>
+          <p className="text-lg sm:text-2xl font-bold text-slate-900 dark:text-slate-50 font-mono tabular-nums">
             {(
               telemetrySummary.totalMessages +
               telemetrySummary.totalAudios +
               telemetrySummary.totalImages
             ).toLocaleString('pt-BR')}
           </p>
-          <p className="text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">
-            {telemetrySummary.activeWhatsAppSessions} online · {telemetrySummary.avgLatencyMs} ms · {telemetrySummary.totalLeads.toLocaleString('pt-BR')} leads
+          <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums truncate">
+            {telemetrySummary.activeWhatsAppSessions} on · {telemetrySummary.totalLeads.toLocaleString('pt-BR')} leads
           </p>
         </button>
       </section>
 
       {/* License Validator + Create Tenant Action Bar */}
-      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 rounded-xl p-5 space-y-4">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <form onSubmit={(e) => void handleValidateSubmit(e)} className="flex flex-wrap items-center gap-2 flex-1">
-            <label htmlFor="validate-license-input" className="text-xs font-medium text-slate-700 dark:text-slate-300 whitespace-nowrap">
+      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 rounded-xl p-3.5 sm:p-5 space-y-3.5">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <form onSubmit={(e) => void handleValidateSubmit(e)} className="flex flex-wrap sm:flex-nowrap items-center gap-2 flex-1 min-w-0">
+            <label htmlFor="validate-license-input" className="sr-only sm:not-sr-only text-xs font-medium text-slate-700 dark:text-slate-300 whitespace-nowrap">
               Validar licença:
             </label>
             <input
@@ -1490,15 +2010,15 @@ export function AdminLicensesView({
               value={keyToValidate}
               onChange={(e) => setKeyToValidate(e.target.value)}
               placeholder="ZAP-XXXX-XXXX-XXXX"
-              className="w-56 px-3 py-2 text-xs font-mono uppercase bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              className="flex-1 min-w-0 sm:w-56 sm:flex-none px-3 py-2 min-h-[40px] sm:min-h-0 text-xs font-mono uppercase bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-600"
             />
             <button
               type="submit"
               disabled={validatingKey || !keyToValidate.trim()}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-800 dark:text-slate-100 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-lg disabled:opacity-50 whitespace-nowrap cursor-pointer"
+              className="inline-flex items-center justify-center gap-1.5 min-h-[40px] sm:min-h-0 px-3.5 py-2 text-xs font-semibold text-slate-800 dark:text-slate-100 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-lg disabled:opacity-50 whitespace-nowrap cursor-pointer shrink-0"
             >
               <KeyRound className="w-3.5 h-3.5" />
-              {validatingKey ? 'Validando...' : 'Verificar chave'}
+              {validatingKey ? 'Validando...' : 'Verificar'}
             </button>
           </form>
 
@@ -1507,19 +2027,19 @@ export function AdminLicensesView({
               type="button"
               onClick={handleExportTenantsCsv}
               disabled={filteredTenants.length === 0 && selectedIds.length === 0}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-lg whitespace-nowrap cursor-pointer disabled:opacity-50"
+              className="inline-flex items-center justify-center gap-1.5 min-h-[40px] sm:min-h-0 px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-lg whitespace-nowrap cursor-pointer disabled:opacity-50"
             >
               <Download className="w-3.5 h-3.5" />
-              {selectedIds.length > 0 ? `Exportar CSV (${selectedIds.length})` : 'Exportar CSV'}
+              {selectedIds.length > 0 ? `CSV (${selectedIds.length})` : 'Exportar CSV'}
             </button>
 
             <button
               type="button"
               onClick={() => setShowCreateForm((v) => !v)}
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg whitespace-nowrap cursor-pointer"
+              className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 min-h-[40px] sm:min-h-0 px-4 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg whitespace-nowrap cursor-pointer"
             >
               {showCreateForm ? <X className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
-              {showCreateForm ? 'Fechar cadastro' : 'Provisionar novo tenant'}
+              {showCreateForm ? 'Fechar' : 'Novo tenant'}
             </button>
           </div>
         </div>
@@ -1817,10 +2337,10 @@ export function AdminLicensesView({
       {/* Main Split: Tenants License Table + Selected Tenant Telemetry Inspector */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
         <section className="xl:col-span-8 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 rounded-xl overflow-hidden">
-          <div className="p-4 border-b border-slate-200 dark:border-slate-700/80 space-y-3">
+          <div className="p-3.5 sm:p-4 border-b border-slate-200 dark:border-slate-700/80 space-y-3">
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
               <div
-                className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-lg overflow-x-auto"
+                className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-lg overflow-x-auto no-scrollbar"
                 role="tablist"
                 aria-label="Filtrar tenants por status de licença"
               >
@@ -1831,7 +2351,7 @@ export function AdminLicensesView({
                     role="tab"
                     aria-selected={statusFilter === st}
                     onClick={() => setStatusFilter(st)}
-                    className={`px-2.5 py-1 text-xs font-medium rounded-md whitespace-nowrap shrink-0 cursor-pointer ${
+                    className={`min-h-[36px] px-2.5 py-1 text-xs font-medium rounded-md whitespace-nowrap shrink-0 cursor-pointer ${
                       statusFilter === st
                         ? 'bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 shadow-xs'
                         : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
@@ -1843,7 +2363,7 @@ export function AdminLicensesView({
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
-                <div className="relative flex-1 sm:flex-none">
+                <div className="relative flex-1 min-w-[160px] sm:flex-none">
                   <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <label htmlFor="tenant-search" className="sr-only">
                     Buscar tenant ou chave
@@ -1853,8 +2373,8 @@ export function AdminLicensesView({
                     type="search"
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
-                    placeholder="Empresa, e-mail, ZAP-... ou serial"
-                    className="w-full sm:w-48 pl-8 pr-2.5 py-1.5 text-xs bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
+                    placeholder="Empresa, e-mail ou ZAP-..."
+                    className="w-full sm:w-48 min-h-[40px] pl-8 pr-2.5 py-1.5 text-xs bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
                   />
                 </div>
 
@@ -1865,7 +2385,7 @@ export function AdminLicensesView({
                   id="tenant-niche-filter"
                   value={nicheFilter}
                   onChange={(e) => setNicheFilter(e.target.value)}
-                  className="px-2.5 py-1.5 text-xs bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
+                  className="flex-1 sm:flex-none min-h-[40px] px-2.5 py-1.5 text-xs bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
                 >
                   <option value="todos">Todos os nichos</option>
                   {niches.map((n) => (
@@ -1882,7 +2402,7 @@ export function AdminLicensesView({
                   id="tenant-sort-select"
                   value={sortBy}
                   onChange={(e) => setSortBy(e.target.value as TenantSortKey)}
-                  className="px-2.5 py-1.5 text-xs bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
+                  className="flex-1 sm:flex-none min-h-[40px] px-2.5 py-1.5 text-xs bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
                 >
                   <option value="company_asc">Empresa (A–Z)</option>
                   <option value="expires_asc">Vence primeiro</option>
@@ -1997,7 +2517,7 @@ export function AdminLicensesView({
                       <button
                         type="button"
                         onClick={() => setSelectedTenantId(tenant.id)}
-                        className="flex-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 rounded-md cursor-pointer"
+                        className="flex-1 min-h-[40px] px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 rounded-lg cursor-pointer"
                       >
                         Gerenciar
                       </button>
@@ -2011,9 +2531,9 @@ export function AdminLicensesView({
                             () => onActivateTenant(tenant.id),
                           )
                         }
-                        className="flex-1 inline-flex items-center justify-center gap-1 px-2.5 py-1.5 text-xs font-medium text-emerald-800 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 hover:bg-emerald-100 rounded-md cursor-pointer"
+                        className="flex-1 min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium text-emerald-800 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 hover:bg-emerald-100 rounded-lg cursor-pointer"
                       >
-                        <ExternalLink className="w-3 h-3" />
+                        <ExternalLink className="w-3.5 h-3.5" />
                         Abrir
                       </button>
                     </div>
@@ -2548,36 +3068,49 @@ export function AdminLicensesView({
         </aside>
       </div>
 
-      {/* Live Telemetry Event Log */}
+      {/* Live Telemetry Event Log (collapsible to keep page compact) */}
       <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 rounded-xl overflow-hidden">
-        <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-700/80 flex items-center justify-between">
-          <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-            Eventos recentes de telemetria e licenciamento
-          </h3>
-          <span className="text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">
-            {telemetryEvents.length} registros
-          </span>
-        </div>
-        <ul className="divide-y divide-slate-200 dark:divide-slate-800 max-h-72 overflow-y-auto">
-          {telemetryEvents.slice(0, 15).map((evt) => (
-            <li
-              key={evt.id}
-              className="px-5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
-            >
-              <div className="min-w-0">
-                <span className="font-semibold text-slate-900 dark:text-slate-100">{evt.companyName}</span>
-                <span className="mx-1.5 text-slate-300 dark:text-slate-600" aria-hidden="true">
-                  ·
+        <button
+          type="button"
+          onClick={() => setTelemetryEventsExpanded((v) => !v)}
+          className="w-full min-h-[48px] px-4 sm:px-5 py-3 flex items-center justify-between gap-2 text-left cursor-pointer hover:bg-slate-50/70 dark:hover:bg-slate-800/50 transition-colors"
+        >
+          <div className="min-w-0">
+            <h3 className="text-xs sm:text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+              Eventos recentes de telemetria
+            </h3>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <span className="text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">
+              {telemetryEvents.length} reg.
+            </span>
+            <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
+              {telemetryEventsExpanded ? 'Recolher' : 'Mostrar'}
+            </span>
+          </div>
+        </button>
+        {telemetryEventsExpanded && (
+          <ul className="divide-y divide-slate-200 dark:divide-slate-800 border-t border-slate-200 dark:border-slate-700/80 max-h-72 overflow-y-auto">
+            {telemetryEvents.slice(0, 15).map((evt) => (
+              <li
+                key={evt.id}
+                className="px-4 sm:px-5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
+              >
+                <div className="min-w-0">
+                  <span className="font-semibold text-slate-900 dark:text-slate-100">{evt.companyName}</span>
+                  <span className="mx-1.5 text-slate-300 dark:text-slate-600" aria-hidden="true">
+                    ·
+                  </span>
+                  <span className="text-emerald-700 dark:text-emerald-400 font-medium">{EVENT_LABELS[evt.type]}</span>
+                  <p className="text-slate-600 dark:text-slate-400 mt-0.5">{evt.summary}</p>
+                </div>
+                <span className="text-slate-500 dark:text-slate-400 font-mono tabular-nums whitespace-nowrap shrink-0">
+                  {formatRelativeTime(evt.timestamp)}
                 </span>
-                <span className="text-emerald-700 dark:text-emerald-400 font-medium">{EVENT_LABELS[evt.type]}</span>
-                <p className="text-slate-600 dark:text-slate-400 mt-0.5">{evt.summary}</p>
-              </div>
-              <span className="text-slate-500 dark:text-slate-400 font-mono tabular-nums whitespace-nowrap shrink-0">
-                {formatRelativeTime(evt.timestamp)}
-              </span>
-            </li>
-          ))}
-        </ul>
+              </li>
+            ))}
+          </ul>
+        )}
       </section>
         </>
       )}

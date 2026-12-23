@@ -142,7 +142,7 @@ export const AgentMascotCustomizerModal: React.FC<AgentMascotCustomizerModalProp
       aria-modal="true"
       aria-labelledby="mascot-customizer-title"
       data-testid="agent-mascot-customizer-modal"
-      className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-5 app-backdrop-enter"
+      className="fixed inset-0 z-50 bg-slate-950/75 flex items-center justify-center p-2.5 sm:p-5 app-backdrop-enter"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}

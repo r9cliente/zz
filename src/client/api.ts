@@ -3935,6 +3935,41 @@ export async function sendTeamChatNudgeApi(
   return parseJson(res);
 }
 
+export async function dispatchTenantAlertWebhookApi(
+  tenantId: string,
+  body: { webhookUrl: string; payload: Record<string, unknown> },
+): Promise<{
+  ok: boolean;
+  status: number | null;
+  latencyMs: number;
+  responsePreview: string;
+  error?: string;
+}> {
+  const res = await authFetch(
+    `/api/tenants/${encodeURIComponent(tenantId)}/alerts/webhook`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    },
+  );
+  const data = (await res.json().catch(() => ({}))) as {
+    ok?: boolean;
+    status?: number | null;
+    latencyMs?: number;
+    responsePreview?: string;
+    error?: string;
+  };
+  return {
+    ok: Boolean(data.ok),
+    status: typeof data.status === 'number' ? data.status : res.ok ? res.status : null,
+    latencyMs: typeof data.latencyMs === 'number' ? data.latencyMs : 0,
+    responsePreview: typeof data.responsePreview === 'string' ? data.responsePreview : '',
+    ...(data.error ? { error: data.error } : {}),
+  };
+}
+
+
 
 
 

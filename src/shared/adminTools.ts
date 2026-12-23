@@ -610,3 +610,230 @@ export function filterAndSortTenants<
 
   return sorted;
 }
+
+export type HeaderAuditStatus = 'ok' | 'warning' | 'critical';
+
+export type HeaderAuditItemKind =
+  | 'expirada'
+  | 'suspensa'
+  | 'carencia'
+  | 'expiring'
+  | 'stale_heartbeat';
+
+export interface HeaderAuditAlertItem {
+  tenantId: string;
+  companyName: string;
+  kind: HeaderAuditItemKind;
+  label: string;
+  detail: string;
+  daysRemaining: number;
+  hoursSinceHeartbeat: number | null;
+  monthlyPriceBRL: number;
+  priority: number;
+}
+
+export interface HeaderAuditSummary {
+  generatedAt: string;
+  status: HeaderAuditStatus;
+  totalTenants: number;
+  inactiveCount: number;
+  blockedOrGraceCount: number;
+  expiredCount: number;
+  staleHeartbeatCount: number;
+  expiringCount: number;
+  criticalExpiringCount: number;
+  mrrAtRiskBRL: number;
+  recommendedInactiveFilter: TenantQuickStatusFilter;
+  items: HeaderAuditAlertItem[];
+}
+
+export function computeHeaderAuditSummary(
+  tenants: TenantRecord[],
+  now: Date = new Date(),
+  options?: { staleThresholdHours?: number; expiringWindowDays?: number },
+): HeaderAuditSummary {
+  const nowMs = now.getTime();
+  const staleThresholdHours = options?.staleThresholdHours ?? 24;
+  const expiringWindowDays = options?.expiringWindowDays ?? 7;
+
+  let blockedOrGraceCount = 0;
+  let staleHeartbeatCount = 0;
+  let expiringCount = 0;
+  let criticalExpiringCount = 0;
+  let suspendedCount = 0;
+  let expiredCount = 0;
+  let graceCount = 0;
+
+  const inactiveIds = new Set<string>();
+  const atRiskIds = new Set<string>();
+  const items: HeaderAuditAlertItem[] = [];
+
+  for (const tenant of tenants) {
+    const evalRes = evaluateLicenseStatus(tenant, now);
+    const planPrice = PLAN_SPECS[tenant.planId]?.monthlyPriceBRL ?? 0;
+
+    const hbMs = Date.parse(tenant.telemetry?.lastHeartbeatAt ?? '');
+    const hasValidHb = Number.isFinite(hbMs) && hbMs > 0;
+    const hoursSinceHeartbeat = hasValidHb
+      ? Math.max(0, Math.floor((nowMs - hbMs) / 3_600_000))
+      : null;
+    const isHeartbeatStale =
+      hoursSinceHeartbeat === null || hoursSinceHeartbeat >= staleThresholdHours;
+
+    const blockedKind: 'expirada' | 'suspensa' | 'carencia' | null =
+      evalRes.effectiveStatus === 'suspensa' ||
+      evalRes.effectiveStatus === 'expirada' ||
+      evalRes.effectiveStatus === 'carencia'
+        ? evalRes.effectiveStatus
+        : null;
+
+    if (blockedKind !== null) {
+      blockedOrGraceCount += 1;
+      inactiveIds.add(tenant.id);
+      atRiskIds.add(tenant.id);
+
+      if (blockedKind === 'suspensa') suspendedCount += 1;
+      if (blockedKind === 'expirada') expiredCount += 1;
+      if (blockedKind === 'carencia') graceCount += 1;
+
+      const label =
+        blockedKind === 'expirada'
+          ? 'Expirada'
+          : blockedKind === 'suspensa'
+            ? 'Suspensa'
+            : 'Em carência';
+      const detail =
+        blockedKind === 'carencia'
+          ? `Prazo vencido · carência ativa`
+          : blockedKind === 'expirada'
+            ? 'Licença vencida e bloqueada'
+            : 'Acesso suspenso manualmente';
+
+      items.push({
+        tenantId: tenant.id,
+        companyName: tenant.companyName,
+        kind: blockedKind,
+        label,
+        detail,
+        daysRemaining: evalRes.daysRemaining,
+        hoursSinceHeartbeat,
+        monthlyPriceBRL: planPrice,
+        priority: blockedKind === 'carencia' ? 2 : 1,
+      });
+      continue;
+    }
+
+    const isExpiringSoon =
+      evalRes.allowed &&
+      evalRes.daysRemaining >= 0 &&
+      evalRes.daysRemaining <= expiringWindowDays;
+
+    if (isExpiringSoon) {
+      expiringCount += 1;
+      atRiskIds.add(tenant.id);
+      if (evalRes.daysRemaining <= 2) criticalExpiringCount += 1;
+
+      const label =
+        evalRes.daysRemaining === 0
+          ? 'Vence hoje'
+          : `Vence em ${evalRes.daysRemaining}d`;
+      items.push({
+        tenantId: tenant.id,
+        companyName: tenant.companyName,
+        kind: 'expiring',
+        label,
+        detail: isHeartbeatStale
+          ? hoursSinceHeartbeat === null
+            ? 'Licença próxima do vencimento · sem sinal'
+            : `Vence em breve · sem sinal há ${hoursSinceHeartbeat}h`
+          : 'Renove antes do bloqueio automático',
+        daysRemaining: evalRes.daysRemaining,
+        hoursSinceHeartbeat,
+        monthlyPriceBRL: planPrice,
+        priority: evalRes.daysRemaining <= 2 ? 2.5 : 3,
+      });
+    }
+
+    if (isHeartbeatStale) {
+      staleHeartbeatCount += 1;
+      inactiveIds.add(tenant.id);
+      atRiskIds.add(tenant.id);
+
+      if (!isExpiringSoon) {
+        const label =
+          hoursSinceHeartbeat === null
+            ? 'Sem sinal'
+            : hoursSinceHeartbeat >= 48
+              ? `Inativo ${Math.floor(hoursSinceHeartbeat / 24)}d`
+              : `Sem sinal ${hoursSinceHeartbeat}h`;
+        items.push({
+          tenantId: tenant.id,
+          companyName: tenant.companyName,
+          kind: 'stale_heartbeat',
+          label,
+          detail:
+            hoursSinceHeartbeat === null
+              ? 'Nenhum heartbeat registrado'
+              : `Último heartbeat há ${hoursSinceHeartbeat}h`,
+          daysRemaining: evalRes.daysRemaining,
+          hoursSinceHeartbeat,
+          monthlyPriceBRL: planPrice,
+          priority: 4,
+        });
+      }
+    }
+  }
+
+  items.sort((a, b) => {
+    if (a.priority !== b.priority) return a.priority - b.priority;
+    if (a.kind === 'expiring' && b.kind === 'expiring') {
+      return a.daysRemaining - b.daysRemaining;
+    }
+    const aHb = a.hoursSinceHeartbeat ?? Number.MAX_SAFE_INTEGER;
+    const bHb = b.hoursSinceHeartbeat ?? Number.MAX_SAFE_INTEGER;
+    if (a.kind === 'stale_heartbeat' && b.kind === 'stale_heartbeat') {
+      return bHb - aHb;
+    }
+    return a.companyName.localeCompare(b.companyName, 'pt-BR');
+  });
+
+  let mrrAtRiskBRL = 0;
+  for (const tenant of tenants) {
+    if (atRiskIds.has(tenant.id)) {
+      mrrAtRiskBRL += PLAN_SPECS[tenant.planId]?.monthlyPriceBRL ?? 0;
+    }
+  }
+
+  const inactiveCount = inactiveIds.size;
+  const status: HeaderAuditStatus =
+    blockedOrGraceCount > 0 || criticalExpiringCount > 0
+      ? 'critical'
+      : inactiveCount > 0 || expiringCount > 0
+        ? 'warning'
+        : 'ok';
+
+  const recommendedInactiveFilter: TenantQuickStatusFilter =
+    expiredCount > 0
+      ? 'expirada'
+      : suspendedCount > 0
+        ? 'suspensa'
+        : graceCount > 0
+          ? 'carencia'
+          : 'todos';
+
+  return {
+    generatedAt: now.toISOString(),
+    status,
+    totalTenants: tenants.length,
+    inactiveCount,
+    blockedOrGraceCount,
+    expiredCount,
+    staleHeartbeatCount,
+    expiringCount,
+    criticalExpiringCount,
+    mrrAtRiskBRL,
+    recommendedInactiveFilter,
+    items,
+  };
+}
+

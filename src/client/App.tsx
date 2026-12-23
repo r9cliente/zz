@@ -171,6 +171,7 @@ import {
   deleteAffiliateSubLicenseApi,
   markAdminNotificationsReadApi,
   dismissAdminNotificationApi,
+  dispatchTenantAlertWebhookApi,
   type AppStateResponse,
 } from './api';
 import { countUnreadNotifications } from '../shared/adminNotifications';
@@ -188,11 +189,12 @@ import {
 } from '../shared/sidebarSearch';
 import type { TenantInstallerExeMetadata } from '../shared/tenantInstaller';
 import { useFirebaseAuth } from './components/FirebaseAuthProvider';
+import { safeCopyToClipboard } from './utils/clipboard';
 import { SidebarIndexedResults, SidebarQuickSearchInput } from './components/SidebarQuickSearch';
 import { DashboardIaView } from './components/DashboardIaView';
 import { GreenMascot, MascotDuo } from './components/BrandMascots';
 import { FollowUpView } from './components/FollowUpView';
-import { getSlaThresholds } from '../shared/teamOps';
+import { computeLeadSlaStatus, getSlaThresholds } from '../shared/teamOps';
 import { BroadcastCampaignsView } from './components/BroadcastCampaignsView';
 import { AgentStudioView } from './components/AgentStudioView';
 import { MascotSalesTrainerView } from './components/MascotSalesTrainerView';
@@ -226,6 +228,39 @@ import { TenantApkManagerView } from './components/TenantApkManagerView';
 import { OfflineIndicator } from './components/PWAInstallPrompt';
 import { getSectionMotionPreset } from '../shared/theme';
 import type { PublicVerticalPath } from '../shared/ecommercePlaybook';
+import {
+  NOTIFICATION_CHIME_STORAGE_KEY,
+  detectLeadNotificationEvents,
+  parseNotificationChimePrefs,
+  serializeNotificationChimePrefs,
+  snapshotLeadsForNotifications,
+  type LeadNotificationSnapshot,
+  type NotificationChimePrefs,
+} from '../shared/notificationChimes';
+import {
+  playMessageArrivalChime,
+  playStageChangeChime,
+  unlockNotificationAudio,
+} from './utils/soundChimes';
+import { SoundNotificationControl } from './components/SoundNotificationControl';
+import {
+  DEFAULT_TENANT_URGENT_ALERT_CONFIG,
+  buildUrgentAlertWebhookPayload,
+  detectTenantUrgentAlerts,
+  getTenantAlertStorageKey,
+  parseTenantUrgentAlertConfig,
+  shouldEmitTenantAlert,
+  snapshotTenantUrgentAlerts,
+  validateTenantAlertWebhookUrl,
+  type DetectedTenantAlertEvent,
+  type TenantAlertHistoryEntry,
+  type TenantUrgentAlertConfig,
+  type TenantUrgentAlertSnapshot,
+} from '../shared/tenantAlerts';
+import {
+  playTenantUrgentAlertSound,
+  showBrowserUrgentNotification,
+} from './utils/urgentAlerts';
 
 type SectionKey =
   | 'dashboard_ia'
@@ -527,9 +562,11 @@ function PublicInvoicePage({ invoiceId }: { invoiceId: string }) {
             <button
               type="button"
               onClick={() => {
-                void navigator.clipboard.writeText(invoice.pixCode);
-                setCopied(true);
-                setTimeout(() => setCopied(false), 2000);
+                void safeCopyToClipboard(invoice.pixCode).then((ok) => {
+                  if (!ok) return;
+                  setCopied(true);
+                  setTimeout(() => setCopied(false), 2000);
+                });
               }}
               className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-white bg-emerald-700 rounded-md hover:bg-emerald-800 whitespace-nowrap cursor-pointer"
             >
@@ -594,6 +631,253 @@ export function App() {
   });
   const [sidebarSearchQuery, setSidebarSearchQuery] = useState('');
   const sidebarSearchInputRef = useRef<HTMLInputElement | null>(null);
+  const [soundPrefs, setSoundPrefs] = useState<NotificationChimePrefs>(() => {
+    if (typeof window === 'undefined') return parseNotificationChimePrefs(null);
+    try {
+      return parseNotificationChimePrefs(window.localStorage.getItem(NOTIFICATION_CHIME_STORAGE_KEY));
+    } catch {
+      return parseNotificationChimePrefs(null);
+    }
+  });
+  const soundPrefsRef = useRef<NotificationChimePrefs>(soundPrefs);
+  soundPrefsRef.current = soundPrefs;
+  const prevLeadsSnapRef = useRef<LeadNotificationSnapshot | null>(null);
+  const prevLeadsTenantIdRef = useRef<string | null>(null);
+
+  const updateSoundPrefs = (next: NotificationChimePrefs) => {
+    setSoundPrefs(next);
+    if (typeof window !== 'undefined') {
+      try {
+        window.localStorage.setItem(
+          NOTIFICATION_CHIME_STORAGE_KEY,
+          serializeNotificationChimePrefs(next),
+        );
+      } catch {
+        // ignore storage quota errors
+      }
+    }
+  };
+
+  // Unlock Web Audio API on first user gesture so chimes work reliably
+  useEffect(() => {
+    const unlock = () => {
+      unlockNotificationAudio();
+      window.removeEventListener('pointerdown', unlock);
+      window.removeEventListener('keydown', unlock);
+    };
+    window.addEventListener('pointerdown', unlock, { passive: true });
+    window.addEventListener('keydown', unlock, { passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', unlock);
+      window.removeEventListener('keydown', unlock);
+    };
+  }, []);
+
+  // Subtle audio notification chimes on new WhatsApp messages or Kanban stage changes
+  useEffect(() => {
+    const activeId = state?.activeTenant?.id ?? null;
+    const leads = state?.leads;
+    if (!activeId || !leads) {
+      prevLeadsSnapRef.current = null;
+      prevLeadsTenantIdRef.current = null;
+      return;
+    }
+    if (prevLeadsTenantIdRef.current !== activeId) {
+      prevLeadsTenantIdRef.current = activeId;
+      prevLeadsSnapRef.current = snapshotLeadsForNotifications(leads);
+      return;
+    }
+    const events = detectLeadNotificationEvents(prevLeadsSnapRef.current, leads);
+    prevLeadsSnapRef.current = snapshotLeadsForNotifications(leads);
+
+    const prefs = soundPrefsRef.current;
+    if (events.newIncomingMessages > 0 && prefs.enabled && prefs.onNewMessage) {
+      playMessageArrivalChime(prefs);
+    } else if (events.stageChanges.length > 0 && prefs.enabled && prefs.onStageChange) {
+      const hasWon = events.stageChanges.some((c) => c.isWon);
+      playStageChangeChime(prefs, { isWon: hasWon });
+    }
+  }, [state?.activeTenant?.id, state?.leads]);
+
+  // Per-tenant urgent alerts (visual banner, subtle sound, browser push, SSRF-safe webhook)
+  const [tenantAlertConfig, setTenantAlertConfig] = useState<TenantUrgentAlertConfig>(
+    DEFAULT_TENANT_URGENT_ALERT_CONFIG,
+  );
+  const tenantAlertConfigRef = useRef<TenantUrgentAlertConfig>(tenantAlertConfig);
+  tenantAlertConfigRef.current = tenantAlertConfig;
+  const [tenantAlertHistory, setTenantAlertHistory] = useState<TenantAlertHistoryEntry[]>([]);
+  const [activeUrgentAlertBanner, setActiveUrgentAlertBanner] = useState<{
+    event: DetectedTenantAlertEvent;
+    occurredAt: string;
+  } | null>(null);
+  const [alertTick, setAlertTick] = useState(0);
+  const prevAlertSnapRef = useRef<TenantUrgentAlertSnapshot | null>(null);
+  const prevAlertTenantIdRef = useRef<string | null>(null);
+  const lastAlertSentRef = useRef<Record<string, number>>({});
+
+  useEffect(() => {
+    const activeId = state?.activeTenant?.id;
+    if (!activeId) return;
+    if (typeof window !== 'undefined') {
+      try {
+        setTenantAlertConfig(
+          parseTenantUrgentAlertConfig(
+            window.localStorage.getItem(getTenantAlertStorageKey(activeId)),
+          ),
+        );
+      } catch {
+        setTenantAlertConfig(DEFAULT_TENANT_URGENT_ALERT_CONFIG);
+      }
+    }
+    setActiveUrgentAlertBanner(null);
+    setTenantAlertHistory([]);
+    prevAlertSnapRef.current = null;
+    prevAlertTenantIdRef.current = null;
+    lastAlertSentRef.current = {};
+  }, [state?.activeTenant?.id]);
+
+  const updateTenantAlertConfig = (next: TenantUrgentAlertConfig) => {
+    setTenantAlertConfig(next);
+    const activeId = state?.activeTenant?.id;
+    if (activeId && typeof window !== 'undefined') {
+      try {
+        window.localStorage.setItem(getTenantAlertStorageKey(activeId), JSON.stringify(next));
+      } catch {
+        // ignore storage quota errors
+      }
+    }
+  };
+
+  useEffect(() => {
+    if (!state?.activeTenant?.id) return;
+    const timer = window.setInterval(() => {
+      setAlertTick((n) => n + 1);
+    }, 30_000);
+    return () => window.clearInterval(timer);
+  }, [state?.activeTenant?.id]);
+
+  const failedWebhooksCount = useMemo(
+    () =>
+      (state?.activeTenant?.webhookDeliveries ?? []).filter((d) => d.status === 'failed').length,
+    [state?.activeTenant?.webhookDeliveries],
+  );
+
+  useEffect(() => {
+    const activeTenant = state?.activeTenant;
+    if (!activeTenant) return;
+
+    const nowMs = Date.now();
+    const cfg = tenantAlertConfigRef.current;
+    const slaThresholds = getSlaThresholds(state.platformConfig.followUp);
+    const slaOverdueLeadIds = (state.leads ?? [])
+      .filter((lead) => computeLeadSlaStatus(lead, slaThresholds, nowMs).level === 'critical')
+      .map((lead) => lead.id);
+
+    const nextSnap = snapshotTenantUrgentAlerts({
+      sessions: state.sessions ?? [],
+      prevQrWaitingSince:
+        prevAlertTenantIdRef.current === activeTenant.id
+          ? prevAlertSnapRef.current?.qrWaitingSinceBySession
+          : undefined,
+      slaOverdueLeadIds,
+      failedWebhookCount: failedWebhooksCount,
+      licenseValidation: state.activeLicenseValidation,
+      warningDays: cfg.rules.licenseWarningDays,
+      nowMs,
+    });
+
+    if (prevAlertTenantIdRef.current !== activeTenant.id) {
+      prevAlertTenantIdRef.current = activeTenant.id;
+      prevAlertSnapRef.current = nextSnap;
+      return;
+    }
+
+    const sessionNameById: Record<string, string> = {};
+    for (const s of state.sessions ?? []) {
+      sessionNameById[s.id] = s.name;
+    }
+
+    const detected = detectTenantUrgentAlerts(prevAlertSnapRef.current, nextSnap, cfg, {
+      sessionNameById,
+      nowMs,
+    });
+    prevAlertSnapRef.current = nextSnap;
+
+    if (detected.length === 0) return;
+
+    const isTabHidden = typeof document !== 'undefined' ? document.hidden : false;
+    const allowInterruptive = !cfg.quietOnlyWhenTabHidden || isTabHidden;
+    const newEntries: TenantAlertHistoryEntry[] = [];
+
+    for (const event of detected) {
+      if (!shouldEmitTenantAlert(lastAlertSentRef.current, event.dedupeKey, cfg.cooldownMinutes, nowMs)) {
+        continue;
+      }
+      lastAlertSentRef.current[event.dedupeKey] = nowMs;
+      const occurredAt = new Date(nowMs).toISOString();
+      const channelsUsed: string[] = [];
+
+      if (cfg.channels.visualBanner) {
+        setActiveUrgentAlertBanner({ event, occurredAt });
+        channelsUsed.push('Banner');
+      }
+      if (cfg.channels.soundChime && allowInterruptive) {
+        playTenantUrgentAlertSound({ critical: event.severity === 'critical' });
+        channelsUsed.push('Som');
+      }
+      if (cfg.channels.browserPush && allowInterruptive) {
+        const shown = showBrowserUrgentNotification({
+          title: `${activeTenant.companyName} · ${event.title}`,
+          body: event.message,
+          tag: `vendazap-${activeTenant.id}-${event.dedupeKey}`,
+        });
+        if (shown) channelsUsed.push('Push');
+      }
+      if (cfg.channels.webhookEnabled) {
+        const check = validateTenantAlertWebhookUrl(cfg.webhookUrl);
+        if (check.valid && check.normalizedUrl) {
+          channelsUsed.push('Webhook');
+          const payload = buildUrgentAlertWebhookPayload({
+            tenantId: activeTenant.id,
+            tenantName: activeTenant.companyName,
+            event,
+            alertWhatsappPhone: cfg.channels.whatsappAlertEnabled
+              ? cfg.alertWhatsappPhone
+              : undefined,
+            occurredAt,
+          });
+          void dispatchTenantAlertWebhookApi(activeTenant.id, {
+            webhookUrl: check.normalizedUrl,
+            payload,
+          }).catch(() => {
+            // Best-effort delivery; avoid breaking UI loop
+          });
+        }
+      }
+
+      newEntries.push({
+        id: `${event.dedupeKey}:${nowMs}`,
+        rule: event.rule,
+        severity: event.severity,
+        title: event.title,
+        message: event.message,
+        occurredAt,
+        channelsUsed,
+      });
+    }
+
+    if (newEntries.length > 0) {
+      setTenantAlertHistory((prev) => [...newEntries, ...prev].slice(0, 8));
+    }
+  }, [
+    state?.activeTenant,
+    state?.sessions,
+    state?.leads,
+    state?.platformConfig?.followUp,
+    state?.activeLicenseValidation,
+    failedWebhooksCount,
+    alertTick,
+  ]);
 
   const setSidebarCollapsedPersisted = (next: boolean) => {
     setSidebarCollapsed(next);
@@ -1549,9 +1833,9 @@ export function App() {
       {/* Mobile Drawer */}
       {mobileMenuOpen && (
         <div className="fixed inset-0 z-40 md:hidden flex">
-          <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs app-backdrop-enter" onClick={() => setMobileMenuOpen(false)} />
-          <aside className="relative w-72 max-w-[85vw] bg-white dark:bg-[#0f172a] border-r border-slate-200 dark:border-slate-800 flex flex-col z-10 shadow-2xl app-drawer-enter-left">
-            <div className="h-14 px-4 flex items-center justify-between border-b border-slate-200 dark:border-slate-800">
+          <div className="fixed inset-0 bg-slate-950/60 app-backdrop-enter" onClick={() => setMobileMenuOpen(false)} />
+          <aside className="relative w-72 max-w-[85vw] bg-white dark:bg-[#0f172a] border-r border-slate-200 dark:border-slate-800 flex flex-col z-10 shadow-2xl app-drawer-enter-left pt-safe pb-safe">
+            <div className="h-14 px-4 flex items-center justify-between border-b border-slate-200 dark:border-slate-800 shrink-0">
               <div className="flex items-center gap-2">
                 <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-[#00bc7d] to-[#009966] text-white">
                   <Zap className="h-4 w-4 fill-current" />
@@ -1564,7 +1848,7 @@ export function App() {
                 type="button"
                 aria-label="Fechar menu"
                 onClick={() => setMobileMenuOpen(false)}
-                className="p-2 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
+                className="w-10 h-10 -mr-1.5 inline-flex items-center justify-center rounded-lg text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -1608,7 +1892,7 @@ export function App() {
                             navigateSection(item.key);
                             setMobileMenuOpen(false);
                           }}
-                          className={`group w-full flex items-center justify-between gap-2 px-3 py-2 text-sm font-medium rounded-xl border cursor-pointer ${
+                          className={`group w-full min-h-[44px] flex items-center justify-between gap-2 px-3 py-2.5 text-sm font-medium rounded-xl border cursor-pointer ${
                             active
                               ? 'bg-emerald-50/95 dark:bg-emerald-500/15 text-emerald-900 dark:text-emerald-200 font-semibold border-emerald-200/80 dark:border-emerald-500/30 shadow-[0_2px_8px_-3px_rgba(0,153,102,0.22)] hover:bg-emerald-100/75 hover:border-emerald-300/80'
                               : 'text-slate-600 dark:text-slate-300 border-transparent hover:bg-gradient-to-r hover:from-emerald-50/95 hover:to-teal-50/55 dark:hover:from-emerald-500/15 dark:hover:to-teal-500/10 hover:text-emerald-900 dark:hover:text-emerald-200 hover:border-emerald-200/80 dark:hover:border-emerald-500/30 hover:shadow-[0_8px_18px_-8px_rgba(15,23,42,0.16),0_2px_8px_-2px_rgba(0,188,125,0.18)]'
@@ -1712,13 +1996,13 @@ export function App() {
 
       {/* Main Content Area */}
       <div className="flex-1 min-w-0 flex flex-col">
-        <header className="relative h-16 bg-white/95 dark:bg-[#0f172a]/95 border-b border-slate-200/90 dark:border-slate-800 px-4 sm:px-6 flex items-center justify-between gap-4 transition-colors duration-200">
-          <div className="flex items-center gap-3 min-w-0">
+        <header className="sticky top-0 z-30 md:relative h-14 md:h-16 bg-white/95 dark:bg-[#0f172a]/95 md:bg-white/95 border-b border-slate-200/90 dark:border-slate-800 px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-4 transition-colors duration-200">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
             <button
               type="button"
               aria-label="Abrir menu de navegação"
               onClick={() => setMobileMenuOpen(true)}
-              className="md:hidden p-2 -ml-2 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white rounded-md"
+              className="md:hidden w-10 h-10 -ml-1.5 inline-flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white rounded-lg shrink-0 cursor-pointer"
             >
               <Menu className="w-5 h-5" />
             </button>
@@ -1729,13 +2013,14 @@ export function App() {
               <span className="text-slate-300 dark:text-slate-700 hidden sm:inline" aria-hidden="true">
                 /
               </span>
-              <h1 className="font-semibold text-slate-900 dark:text-white truncate">
+              <h1 className="text-[15px] sm:text-sm font-semibold text-slate-900 dark:text-white truncate">
                 {currentNav.key === 'admin' && !isSuperAdmin ? 'Área Restrita' : currentNav.label}
               </h1>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <SoundNotificationControl prefs={soundPrefs} onChangePrefs={updateSoundPrefs} />
             <ThemeToggleButton variant="header" testId="universal-theme-toggle" />
 
             <button
@@ -1801,10 +2086,10 @@ export function App() {
             <button
               type="button"
               onClick={() => setNewLeadOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-emerald-700 rounded-lg hover:bg-emerald-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex items-center justify-center gap-1 sm:gap-1.5 min-h-[40px] sm:min-h-0 px-2.5 sm:px-3.5 py-2 text-xs font-semibold text-white bg-emerald-700 rounded-lg hover:bg-emerald-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <Plus className="w-4 h-4" />
-              Novo Lead
+              <Plus className="w-4 h-4 shrink-0" />
+              <span className="hidden min-[380px]:inline">Novo Lead</span>
             </button>
           </div>
         </header>
@@ -1814,8 +2099,8 @@ export function App() {
         <main
           className={
             section === 'conversas'
-              ? 'flex-1 min-h-0 p-2 sm:p-3 max-w-none w-full flex flex-col gap-2 overflow-x-hidden'
-              : 'flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto space-y-5'
+              ? 'flex-1 min-h-0 p-1.5 sm:p-3 pb-[max(0.375rem,env(safe-area-inset-bottom,0px))] md:pb-3 max-w-none w-full flex flex-col gap-1.5 sm:gap-2 overflow-x-hidden'
+              : 'flex-1 p-3.5 sm:p-6 lg:p-8 pb-[calc(4.75rem+env(safe-area-inset-bottom,0px))] md:pb-8 max-w-7xl w-full mx-auto space-y-4 sm:space-y-5'
           }
         >
           <AppErrorBoundary key={section} sectionLabel={section}>
@@ -1848,11 +2133,13 @@ export function App() {
                 <button
                   type="button"
                   onClick={() => {
-                    void navigator.clipboard.writeText(
+                    void safeCopyToClipboard(
                       `${welcomeTenant.licenseKey} | ${resolveTenantInstallSerial(welcomeTenant)}`,
-                    );
-                    setCopiedWelcomeKey(true);
-                    setTimeout(() => setCopiedWelcomeKey(false), 1800);
+                    ).then((ok) => {
+                      if (!ok) return;
+                      setCopiedWelcomeKey(true);
+                      setTimeout(() => setCopiedWelcomeKey(false), 1800);
+                    });
                   }}
                   className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-emerald-900 dark:text-emerald-100 bg-white dark:bg-slate-900 border border-emerald-300 dark:border-emerald-700 rounded-md hover:bg-emerald-100/50 dark:hover:bg-emerald-900/40 cursor-pointer"
                 >
@@ -1864,6 +2151,55 @@ export function App() {
                   aria-label="Fechar aviso de boas-vindas"
                   onClick={() => setWelcomeTenant(null)}
                   className="p-1.5 text-emerald-700 dark:text-emerald-300 hover:text-emerald-900 dark:hover:text-white cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Discrete real-time urgent alert banner per tenant */}
+          {activeUrgentAlertBanner && (
+            <div
+              role="alert"
+              data-testid="tenant-urgent-alert-banner"
+              className={`rounded-lg p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs border ${
+                activeUrgentAlertBanner.event.severity === 'critical'
+                  ? 'bg-red-50 dark:bg-red-950/60 border-red-200 dark:border-red-900/70 text-red-900 dark:text-red-100'
+                  : 'bg-amber-50 dark:bg-amber-950/60 border-amber-200 dark:border-amber-900/70 text-amber-900 dark:text-amber-100'
+              }`}
+            >
+              <div className="flex items-start gap-2.5 min-w-0">
+                <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
+                <div className="min-w-0">
+                  <p className="font-semibold">{activeUrgentAlertBanner.event.title}</p>
+                  <p className="mt-0.5 opacity-90">{activeUrgentAlertBanner.event.message}</p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const rule = activeUrgentAlertBanner.event.rule;
+                    if (rule === 'sla_breached') setSection('conversas');
+                    else if (rule === 'webhook_failed') setSection('webhooks');
+                    else if (rule === 'license_expiring') setSection(isSuperAdmin ? 'admin' : 'faturas');
+                    else setSection('configuracoes');
+                    setActiveUrgentAlertBanner(null);
+                  }}
+                  className={`px-3 min-h-[36px] font-semibold text-white rounded-md whitespace-nowrap cursor-pointer ${
+                    activeUrgentAlertBanner.event.severity === 'critical'
+                      ? 'bg-red-700 hover:bg-red-800'
+                      : 'bg-amber-700 hover:bg-amber-800'
+                  }`}
+                >
+                  Resolver agora
+                </button>
+                <button
+                  type="button"
+                  aria-label="Dispensar alerta urgente"
+                  onClick={() => setActiveUrgentAlertBanner(null)}
+                  className="p-2 rounded-md hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -2710,6 +3046,32 @@ export function App() {
                   onPreviewTts={async (payload) => previewTtsVoiceApi(payload)}
                   onOpenApiKeys={() => setSection('chaves')}
                   onOpenCatalog={() => setSection('catalogo')}
+                  onOpenWebhooks={() => setSection('webhooks')}
+                  alertConfig={tenantAlertConfig}
+                  onChangeAlertConfig={updateTenantAlertConfig}
+                  alertHistory={tenantAlertHistory}
+                  onClearAlertHistory={() => setTenantAlertHistory([])}
+                  failedWebhooksCount={failedWebhooksCount}
+                  onTestAlertWebhook={async (webhookUrl) => {
+                    const testPayload = buildUrgentAlertWebhookPayload({
+                      tenantId: state.activeTenant.id,
+                      tenantName: state.activeTenant.companyName,
+                      event: {
+                        rule: 'whatsapp_disconnected',
+                        severity: 'warning',
+                        title: 'Teste de alerta urgente',
+                        message: 'Canal de webhook configurado corretamente para este tenant.',
+                        dedupeKey: 'test',
+                      },
+                      alertWhatsappPhone: tenantAlertConfig.channels.whatsappAlertEnabled
+                        ? tenantAlertConfig.alertWhatsappPhone
+                        : undefined,
+                    });
+                    return dispatchTenantAlertWebhookApi(state.activeTenant.id, {
+                      webhookUrl,
+                      payload: testPayload,
+                    });
+                  }}
                 />
               )}
 
@@ -3050,6 +3412,65 @@ export function App() {
           )}
           </AppErrorBoundary>
         </main>
+
+        {/* Mobile Fixed Bottom Tab Bar (Thumb-Zone Anchor — hidden on Chat for native full-screen composer) */}
+        {section !== 'conversas' && (
+          <nav
+            aria-label="Navegação rápida no celular"
+            data-testid="mobile-bottom-nav"
+            className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white dark:bg-[#0f172a] border-t border-slate-200 dark:border-slate-800 pb-safe shadow-[0_-4px_16px_-6px_rgba(15,23,42,0.12)]"
+          >
+            <div className="grid grid-cols-5 items-stretch h-[58px]">
+              {(
+                [
+                  { key: 'dashboard_ia' as SectionKey, label: 'Início', icon: LayoutDashboard },
+                  { key: 'conversas' as SectionKey, label: 'Chat', icon: MessageSquare },
+                  { key: 'crm' as SectionKey, label: 'Funil', icon: Sparkles },
+                  { key: 'followup' as SectionKey, label: 'Follow-up', icon: Repeat },
+                ] as const
+              ).map((tab) => {
+                const Icon = tab.icon;
+                const active = section === tab.key;
+                return (
+                  <button
+                    key={tab.key}
+                    type="button"
+                    aria-current={active ? 'page' : undefined}
+                    onClick={() => navigateSection(tab.key)}
+                    className={`relative flex flex-col items-center justify-center gap-0.5 min-h-[44px] cursor-pointer transition-colors ${
+                      active
+                        ? 'text-[#009966] dark:text-[#00d492] font-semibold'
+                        : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 font-medium'
+                    }`}
+                  >
+                    {active && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute top-0 left-1/2 -translate-x-1/2 w-8 h-[2.5px] rounded-b-full bg-[#00bc7d]"
+                      />
+                    )}
+                    <Icon className="w-[19px] h-[19px] shrink-0" />
+                    <span className="text-[10px] leading-none tracking-tight">{tab.label}</span>
+                  </button>
+                );
+              })}
+              <button
+                type="button"
+                aria-label="Abrir mais opções do menu"
+                aria-expanded={mobileMenuOpen}
+                onClick={() => setMobileMenuOpen(true)}
+                className={`relative flex flex-col items-center justify-center gap-0.5 min-h-[44px] cursor-pointer transition-colors ${
+                  mobileMenuOpen
+                    ? 'text-[#009966] dark:text-[#00d492] font-semibold'
+                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 font-medium'
+                }`}
+              >
+                <Menu className="w-[19px] h-[19px] shrink-0" />
+                <span className="text-[10px] leading-none tracking-tight">Mais</span>
+              </button>
+            </div>
+          </nav>
+        )}
       </div>
 
       {state && (
@@ -3067,7 +3488,7 @@ export function App() {
 
       {installerModalOpen && state?.activeTenant && (
         <div
-          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4 app-backdrop-enter"
+          className="fixed inset-0 z-50 bg-slate-950/65 flex items-center justify-center p-4 app-backdrop-enter"
           role="dialog"
           aria-modal="true"
           aria-labelledby="tenant-exe-modal-title"
@@ -3187,9 +3608,11 @@ export function App() {
                       const val =
                         installerModalMeta?.installSerial ||
                         resolveTenantInstallSerial(state.activeTenant);
-                      void navigator.clipboard.writeText(val);
-                      setCopiedInstallerField('serial');
-                      setTimeout(() => setCopiedInstallerField(null), 1600);
+                      void safeCopyToClipboard(val).then((ok) => {
+                        if (!ok) return;
+                        setCopiedInstallerField('serial');
+                        setTimeout(() => setCopiedInstallerField(null), 1600);
+                      });
                     }}
                     className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer"
                   >
@@ -3219,9 +3642,11 @@ export function App() {
                   <button
                     type="button"
                     onClick={() => {
-                      void navigator.clipboard.writeText(state.activeTenant.licenseKey);
-                      setCopiedInstallerField('license');
-                      setTimeout(() => setCopiedInstallerField(null), 1600);
+                      void safeCopyToClipboard(state.activeTenant.licenseKey).then((ok) => {
+                        if (!ok) return;
+                        setCopiedInstallerField('license');
+                        setTimeout(() => setCopiedInstallerField(null), 1600);
+                      });
                     }}
                     className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer"
                   >

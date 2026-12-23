@@ -857,56 +857,58 @@ export function DashboardIaView({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          <span className="text-xs text-slate-400 dark:text-slate-500 font-mono tabular-nums">
+        <div className="flex flex-col-reverse sm:flex-row sm:items-center gap-2 sm:gap-2.5">
+          <span className="text-[11px] sm:text-xs text-slate-400 dark:text-slate-500 font-mono tabular-nums">
             Atualizado às {lastUpdatedLabel}
           </span>
-          <div
-            role="group"
-            aria-label="Período do dashboard"
-            className="inline-flex items-center rounded-full border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-0.5 shadow-2xs"
-          >
-            {(
-              [
-                { id: 'hoje', label: 'Hoje' },
-                { id: '7d', label: '7 dias' },
-                { id: '30d', label: '30 dias' },
-              ] as const
-            ).map((opt) => {
-              const selected = period === opt.id;
-              return (
-                <button
-                  key={opt.id}
-                  type="button"
-                  data-testid={`dashboard-period-${opt.id}`}
-                  aria-pressed={selected}
-                  onClick={() => setPeriod(opt.id)}
-                  className={`relative px-3 py-1 text-xs font-semibold rounded-full transition-colors whitespace-nowrap cursor-pointer ${
-                    selected
-                      ? 'text-white'
-                      : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                  }`}
-                >
-                  {selected && (
-                    <motion.span
-                      layoutId="dashboard-period-pill"
-                      transition={prefersReducedMotion ? { duration: 0 } : SPRING.firm}
-                      className="absolute inset-0 rounded-full bg-[#009966] shadow-xs"
-                    />
-                  )}
-                  <span className="relative z-10">{opt.label}</span>
-                </button>
-              );
-            })}
+          <div className="flex items-center gap-2">
+            <div
+              role="group"
+              aria-label="Período do dashboard"
+              className="inline-flex items-center rounded-full border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-0.5 shadow-2xs"
+            >
+              {(
+                [
+                  { id: 'hoje', label: 'Hoje' },
+                  { id: '7d', label: '7 dias' },
+                  { id: '30d', label: '30 dias' },
+                ] as const
+              ).map((opt) => {
+                const selected = period === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    data-testid={`dashboard-period-${opt.id}`}
+                    aria-pressed={selected}
+                    onClick={() => setPeriod(opt.id)}
+                    className={`relative min-h-[34px] sm:min-h-0 px-3 py-1 text-xs font-semibold rounded-full transition-colors whitespace-nowrap cursor-pointer ${
+                      selected
+                        ? 'text-white'
+                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    {selected && (
+                      <motion.span
+                        layoutId="dashboard-period-pill"
+                        transition={prefersReducedMotion ? { duration: 0 } : SPRING.firm}
+                        className="absolute inset-0 rounded-full bg-[#009966] shadow-xs"
+                      />
+                    )}
+                    <span className="relative z-10">{opt.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+            <button
+              type="button"
+              onClick={() => void handleRefresh()}
+              aria-label="Atualizar métricas do dashboard"
+              className="flex h-10 w-10 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-full border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+            >
+              <RefreshCw className={`w-4 h-4 sm:w-3.5 sm:h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={() => void handleRefresh()}
-            aria-label="Atualizar métricas do dashboard"
-            className="flex h-8 w-8 items-center justify-center rounded-full border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
-          </button>
         </div>
       </motion.div>
 

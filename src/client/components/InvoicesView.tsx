@@ -1570,7 +1570,7 @@ export function InvoicesView({
           onClick={(e) => {
             if (e.target === e.currentTarget) setEditingInvoice(null);
           }}
-          className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-[2px] flex items-center justify-center p-4 app-backdrop-enter"
+          className="fixed inset-0 z-50 bg-slate-950/65 flex items-center justify-center p-4 app-backdrop-enter"
         >
           <form
             onSubmit={(e) => void handleSaveEdit(e)}
@@ -1709,7 +1709,7 @@ export function InvoicesView({
           onClick={(e) => {
             if (e.target === e.currentTarget) setPreviewInvoice(null);
           }}
-          className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-[2px] flex items-center justify-center p-4 app-backdrop-enter"
+          className="fixed inset-0 z-50 bg-slate-950/65 flex items-center justify-center p-4 app-backdrop-enter"
         >
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg max-w-lg w-full p-6 space-y-5 shadow-2xl app-modal-enter">
             <div className="flex items-start justify-between gap-4 border-b border-slate-200 dark:border-slate-800 pb-4">

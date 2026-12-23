@@ -710,9 +710,13 @@ export function ConversationsView({
   useEffect(() => {
     const el = composerTextareaRef.current;
     if (!el) return;
-    el.style.height = 'auto';
+    if (!currentInputValue) {
+      el.style.height = '24px';
+      return;
+    }
+    el.style.height = '24px';
     el.style.height = `${Math.min(Math.max(el.scrollHeight, 24), 120)}px`;
-  }, [currentInputValue, activeTarget.kind, activeTarget.id]);
+  }, [currentInputValue, activeTarget.kind, activeTarget.id, isCompactMobile]);
 
   const scrollThreadToBottom = (smooth: boolean) => {
     const el = messagesContainerRef.current;
@@ -1610,7 +1614,7 @@ export function ConversationsView({
               role="tab"
               aria-selected={mobilePane === t.id}
               onClick={() => setMobilePane(t.id)}
-              className={`py-1.5 text-xs font-medium rounded-md cursor-pointer ${
+              className={`min-h-[40px] py-2 text-xs font-semibold rounded-md cursor-pointer transition-colors ${
                 mobilePane === t.id
                   ? 'bg-white dark:bg-[#2A3942] text-slate-900 dark:text-white shadow-xs'
                   : 'text-slate-600 dark:text-[#8696A0]'
@@ -1626,7 +1630,7 @@ export function ConversationsView({
       <div
         className={`relative bg-white dark:bg-[#111B21] border border-slate-200 dark:border-[#2A3942] rounded-xl overflow-hidden ${
           isCompactMobile
-            ? 'flex flex-col h-[calc(100dvh-134px)] max-h-[calc(100dvh-134px)] min-h-[460px]'
+            ? 'flex flex-col h-[calc(100dvh-124px-env(safe-area-inset-bottom,0px))] max-h-[calc(100dvh-124px-env(safe-area-inset-bottom,0px))] min-h-[420px]'
             : `grid ${gridLayoutClass} h-[calc(100dvh-92px)] max-h-[calc(100dvh-92px)] min-h-[520px]`
         }`}
       >
@@ -2396,7 +2400,7 @@ export function ConversationsView({
                         type="button"
                         onClick={() => setMobilePane('lista')}
                         aria-label="Voltar para a fila"
-                        className="p-1.5 -ml-1 rounded-full text-slate-600 dark:text-[#AEBAC1] cursor-pointer shrink-0"
+                        className="w-10 h-10 -ml-2 inline-flex items-center justify-center rounded-full text-slate-600 dark:text-[#AEBAC1] hover:bg-slate-200/70 dark:hover:bg-[#2A3942] cursor-pointer shrink-0"
                       >
                         <ArrowLeft className="w-5 h-5" />
                       </button>
@@ -2495,7 +2499,7 @@ export function ConversationsView({
                       onClick={() => setThreadSearchOpen((p) => !p)}
                       title="Buscar na conversa"
                       aria-label="Buscar na conversa"
-                      className={`p-1.5 rounded-md cursor-pointer ${
+                      className={`w-10 h-10 sm:w-auto sm:h-auto sm:p-1.5 inline-flex items-center justify-center rounded-lg cursor-pointer ${
                         threadSearchOpen || threadFilterActive
                           ? 'bg-[#D9FDD3] dark:bg-[#0A332C] text-[#008069] dark:text-[#00A884]'
                           : 'text-slate-600 dark:text-[#AEBAC1] hover:bg-slate-200/70 dark:hover:bg-[#2A3942]'
@@ -3116,8 +3120,8 @@ export function ConversationsView({
                   </div>
                 )}
 
-                {/* Visible 1-Click Action Strip (Mode Switch + Operational Tools — Zero Clipping) */}
-                <div className="px-3 pt-1.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+                {/* Visible 1-Click Action Strip (Single scrollable row on mobile so message space stays generous) */}
+                <div className="px-2.5 sm:px-3 pt-1.5 flex flex-nowrap sm:flex-wrap items-center justify-between gap-x-2 gap-y-1 overflow-x-auto no-scrollbar">
                   {activeTarget.kind === 'lead' ? (
                     <>
                       <div className="inline-flex items-center gap-0.5 p-0.5 rounded-lg bg-slate-200/80 dark:bg-[#111B21] shrink-0">
@@ -3147,7 +3151,7 @@ export function ConversationsView({
                         ))}
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-0.5 shrink-0">
+                      <div className="flex flex-nowrap sm:flex-wrap items-center gap-0.5 shrink-0">
                         <button type="button" onClick={() => imageInputRef.current?.click()} title="Enviar imagem" aria-label="Enviar imagem" className="p-1 rounded text-slate-600 dark:text-[#AEBAC1] hover:bg-slate-200/70 dark:hover:bg-[#2A3942] cursor-pointer">
                           <ImagePlus className="w-3.5 h-3.5" />
                         </button>
@@ -3271,8 +3275,10 @@ export function ConversationsView({
                           : composerMode === 'nota_interna'
                             ? 'Escreva uma nota privada para a equipe...'
                             : composerMode === 'cliente'
-                              ? 'Simule a pergunta do cliente...'
-                              : 'Digite sua mensagem ou / para atalhos rápidos...'
+                              ? 'Simule o cliente...'
+                              : isCompactMobile
+                                ? 'Mensagem ou /atalhos...'
+                                : 'Digite sua mensagem ou / para atalhos rápidos...'
                       }
                       className="w-full text-[13.5px] bg-transparent dark:bg-transparent border-0 dark:border-0 p-0 text-slate-900 dark:text-[#E9EDEF] placeholder:text-slate-500 dark:placeholder:text-[#8696A0] resize-none leading-6 focus:outline-none focus:ring-0 max-h-[120px]"
                     />
@@ -3334,7 +3340,7 @@ export function ConversationsView({
                     key={t.id}
                     type="button"
                     onClick={() => setRightToolTab(t.id)}
-                    className={`py-1.5 text-[11px] font-medium rounded cursor-pointer ${
+                    className={`min-h-[40px] py-2 text-[11px] font-semibold rounded cursor-pointer transition-colors ${
                       rightToolTab === t.id
                         ? 'bg-white dark:bg-[#2A3942] text-slate-900 dark:text-white shadow-xs'
                         : 'text-slate-600 dark:text-[#8696A0]'

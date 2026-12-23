@@ -267,7 +267,7 @@ export function WebhookDispatchModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-[2px] p-3 sm:p-5 app-backdrop-enter"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/65 p-3 sm:p-5 app-backdrop-enter"
       role="dialog"
       aria-modal="true"
       aria-labelledby="dispatch-webhook-modal-title"

@@ -200,7 +200,7 @@ export function TenantAndroidApkModal({ tenant, onClose }: TenantAndroidApkModal
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto app-backdrop-enter"
+      className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4 overflow-y-auto app-backdrop-enter"
       role="dialog"
       aria-modal="true"
       aria-labelledby="tenant-apk-modal-title"

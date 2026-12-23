@@ -162,10 +162,26 @@ export function LeadsView({
   const [draggingLeadId, setDraggingLeadId] = useState<string | null>(null);
   const [dragOverStage, setDragOverStage] = useState<LeadStage | null>(null);
   const [recentlyMovedLeadId, setRecentlyMovedLeadId] = useState<string | null>(null);
+  const [isMobileKanban, setIsMobileKanban] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 768 : false,
+  );
+  const [mobileKanbanStage, setMobileKanbanStage] = useState<LeadStage>('novo');
+  const mobileStageInitializedRef = useRef(false);
+  const mobileStageTabsRef = useRef<HTMLDivElement | null>(null);
+  const touchSwipeStartRef = useRef<{ x: number; y: number } | null>(null);
   const movedTimerRef = useRef<number | null>(null);
   const prevLeadCompletionRef = useRef<Map<string, number>>(new Map());
   const [fieldCompletedLeadIds, setFieldCompletedLeadIds] = useState<Record<string, number>>({});
   const fieldPulseTimersRef = useRef<Record<string, number>>({});
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(max-width: 767px)');
+    const sync = () => setIsMobileKanban(mq.matches);
+    sync();
+    mq.addEventListener('change', sync);
+    return () => mq.removeEventListener('change', sync);
+  }, []);
 
   useEffect(() => {
     const enabledCount = customFields.filter((f) => f.enabled).length;
@@ -273,6 +289,56 @@ export function LeadsView({
     [kanbanLeads, activeNiche.stageLabels],
   );
   const visibleLeads = displayMode === 'kanban' ? kanbanLeads : filteredLeads;
+
+  // On mobile, default initial Kanban view to the first stage that has leads so the screen is never misleadingly blank.
+  useEffect(() => {
+    if (kanbanColumns.length === 0) return;
+    if (!mobileStageInitializedRef.current) {
+      mobileStageInitializedRef.current = true;
+      const firstPopulated = kanbanColumns.find((c) => c.leads.length > 0);
+      setMobileKanbanStage(firstPopulated ? firstPopulated.stage : kanbanColumns[0].stage);
+      return;
+    }
+    if (!kanbanColumns.some((c) => c.stage === mobileKanbanStage)) {
+      setMobileKanbanStage(kanbanColumns[0].stage);
+    }
+  }, [kanbanColumns, mobileKanbanStage]);
+
+  // Keep the active mobile stage tab scrolled cleanly into view without scrolling the whole page.
+  useEffect(() => {
+    if (!isMobileKanban) return;
+    const container = mobileStageTabsRef.current;
+    if (!container) return;
+    const activeBtn = container.querySelector<HTMLButtonElement>(`[data-stage-tab="${mobileKanbanStage}"]`);
+    if (!activeBtn) return;
+    const targetLeft =
+      activeBtn.offsetLeft - Math.max(0, (container.clientWidth - activeBtn.offsetWidth) / 2);
+    container.scrollTo({ left: Math.max(0, targetLeft), behavior: 'smooth' });
+  }, [isMobileKanban, mobileKanbanStage]);
+
+  const handleKanbanTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (!isMobileKanban || e.touches.length !== 1) return;
+    const t = e.touches[0];
+    touchSwipeStartRef.current = { x: t.clientX, y: t.clientY };
+  };
+
+  const handleKanbanTouchEnd = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (!isMobileKanban || !touchSwipeStartRef.current || e.changedTouches.length !== 1) return;
+    const start = touchSwipeStartRef.current;
+    touchSwipeStartRef.current = null;
+    const t = e.changedTouches[0];
+    const dx = t.clientX - start.x;
+    const dy = t.clientY - start.y;
+    // Ignore vertical scrolls and small accidental taps
+    if (Math.abs(dx) < 55 || Math.abs(dx) <= Math.abs(dy) * 1.4) return;
+    const idx = kanbanColumns.findIndex((c) => c.stage === mobileKanbanStage);
+    if (idx === -1) return;
+    if (dx < 0 && idx < kanbanColumns.length - 1) {
+      setMobileKanbanStage(kanbanColumns[idx + 1].stage);
+    } else if (dx > 0 && idx > 0) {
+      setMobileKanbanStage(kanbanColumns[idx - 1].stage);
+    }
+  };
   const selectedIdSet = useMemo(() => new Set(selectedIds), [selectedIds]);
   const allVisibleSelected =
     visibleLeads.length > 0 && visibleLeads.every((l) => selectedIdSet.has(l.id));
@@ -343,16 +409,27 @@ export function LeadsView({
 
   const handleStage = async (leadId: string, stage: LeadStage) => {
     setBusyId(leadId);
+    setActionError(null);
     setRecentlyMovedLeadId(leadId);
     if (movedTimerRef.current !== null) {
       window.clearTimeout(movedTimerRef.current);
     }
     try {
       await onStageChange(leadId, stage);
+      if (isMobileKanban) {
+        setMobileKanbanStage(stage);
+      }
+      const targetLabel = activeNiche.stageLabels[stage] ?? stage;
+      const movedLead = leads.find((l) => l.id === leadId);
+      setActionFeedback(
+        movedLead
+          ? `"${movedLead.name}" movido para ${targetLabel}.`
+          : `Lead movido para ${targetLabel}.`,
+      );
       movedTimerRef.current = window.setTimeout(() => {
         setRecentlyMovedLeadId((current) => (current === leadId ? null : current));
         movedTimerRef.current = null;
-      }, 650);
+      }, 900);
     } catch (err) {
       setRecentlyMovedLeadId((current) => (current === leadId ? null : current));
       setActionError(err instanceof Error ? err.message : 'Erro ao mover lead de etapa.');
@@ -413,42 +490,44 @@ export function LeadsView({
 
   return (
     <div className="space-y-6">
-      <section aria-label="Indicadores comerciais" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 flex items-start justify-between gap-3 crm-card-enter crm-enter-delay-0">
-          <div>
-            <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Pipeline em negociação</p>
-            <p className="mt-2 text-2xl font-bold text-slate-900 dark:text-slate-100 font-mono tabular-nums">
+      <section aria-label="Indicadores comerciais" className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-3.5 sm:p-5 flex items-start justify-between gap-2 crm-card-enter crm-enter-delay-0 min-w-0">
+          <div className="min-w-0">
+            <p className="text-[11px] sm:text-xs font-medium text-slate-500 dark:text-slate-400 truncate">Pipeline em negociação</p>
+            <p className="mt-1.5 sm:mt-2 text-base sm:text-2xl font-bold text-slate-900 dark:text-slate-100 font-mono tabular-nums whitespace-nowrap">
               {formatBRL(metrics.pipelineCreditVolume)}
             </p>
-            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-              {metrics.totalLeads} contatos · {metrics.activeAiCount} com IA ativa
+            <p className="mt-1 text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 truncate">
+              {metrics.totalLeads} contatos · {metrics.activeAiCount} IA
             </p>
           </div>
-          <GreenMascot size={32} status="respondendo" interactive={false} className="shrink-0" />
+          <div className="hidden sm:block shrink-0">
+            <GreenMascot size={28} status="respondendo" interactive={false} />
+          </div>
         </div>
 
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5 crm-card-enter crm-enter-delay-1">
-          <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Vendas / Fechamentos</p>
-          <p className="mt-2 text-2xl font-semibold text-emerald-700 dark:text-emerald-400 font-mono tabular-nums">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-3.5 sm:p-5 crm-card-enter crm-enter-delay-1 min-w-0">
+          <p className="text-[11px] sm:text-xs font-medium text-slate-500 dark:text-slate-400 truncate">Vendas / Fechamentos</p>
+          <p className="mt-1.5 sm:mt-2 text-base sm:text-2xl font-semibold text-emerald-700 dark:text-emerald-400 font-mono tabular-nums whitespace-nowrap">
             {formatBRL(metrics.closedCreditVolume)}
           </p>
-          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Ambiente {activeNiche.name}</p>
+          <p className="mt-1 text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 truncate">{activeNiche.name}</p>
         </div>
 
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5 crm-card-enter crm-enter-delay-2">
-          <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Faturas PIX recebidas</p>
-          <p className="mt-2 text-2xl font-semibold text-slate-900 dark:text-slate-100 font-mono tabular-nums">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-3.5 sm:p-5 crm-card-enter crm-enter-delay-2 min-w-0">
+          <p className="text-[11px] sm:text-xs font-medium text-slate-500 dark:text-slate-400 truncate">Faturas PIX recebidas</p>
+          <p className="mt-1.5 sm:mt-2 text-base sm:text-2xl font-semibold text-slate-900 dark:text-slate-100 font-mono tabular-nums whitespace-nowrap">
             {formatBRL(metrics.paidInvoicesAmount)}
           </p>
-          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Liquidações confirmadas</p>
+          <p className="mt-1 text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 truncate">Confirmadas</p>
         </div>
 
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5 crm-card-enter crm-enter-delay-3">
-          <p className="text-xs font-medium text-slate-500 dark:text-slate-400">A receber (em aberto)</p>
-          <p className="mt-2 text-2xl font-semibold text-amber-700 dark:text-amber-400 font-mono tabular-nums">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-3.5 sm:p-5 crm-card-enter crm-enter-delay-3 min-w-0">
+          <p className="text-[11px] sm:text-xs font-medium text-slate-500 dark:text-slate-400 truncate">A receber (em aberto)</p>
+          <p className="mt-1.5 sm:mt-2 text-base sm:text-2xl font-semibold text-amber-700 dark:text-amber-400 font-mono tabular-nums whitespace-nowrap">
             {formatBRL(metrics.pendingInvoicesAmount)}
           </p>
-          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Aguardando pagamento PIX ou boleto</p>
+          <p className="mt-1 text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 truncate">Aguardando PIX</p>
         </div>
       </section>
 
@@ -509,8 +588,8 @@ export function LeadsView({
       >
         {/* CRM Toolbar */}
         <div className="p-4 sm:p-5 border-b border-slate-200 dark:border-slate-800 space-y-3">
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-2.5 flex-1 min-w-[260px]">
               <div className="relative">
                 <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <label htmlFor="crm-search" className="sr-only">
@@ -566,7 +645,7 @@ export function LeadsView({
               <div
                 role="group"
                 aria-label="Alternar visualização CRM"
-                className="inline-flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-lg"
+                className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-lg max-w-full overflow-x-auto no-scrollbar"
               >
                 <button
                   type="button"
@@ -938,87 +1017,179 @@ export function LeadsView({
               </div>
             </div>
           ) : (
-            <div className="p-4 sm:p-5 overflow-x-auto bg-slate-50/70 dark:bg-slate-950/60">
+            <div className="bg-slate-50/70 dark:bg-slate-950/60">
+              {/* Mobile Stage Switcher Tabs (Shows lead counts & lets users jump or swipe between columns effortlessly) */}
               <div
-                data-testid="crm-kanban-board"
-                className="grid grid-cols-1 md:grid-cols-3 xl:grid-cols-5 gap-3 min-w-0"
+                ref={mobileStageTabsRef}
+                role="tablist"
+                aria-label="Etapas do funil no celular"
+                data-testid="crm-mobile-stage-tabs"
+                className="md:hidden px-3 pt-3 pb-1 flex items-center gap-1.5 overflow-x-auto no-scrollbar"
               >
-                {kanbanColumns.map((col, colIndex) => {
-                  const isDropTarget = dragOverStage === col.stage;
-                  const colDelayClass = `crm-enter-delay-${Math.min(colIndex, 4)}`;
+                {kanbanColumns.map((col) => {
+                  const active = col.stage === mobileKanbanStage;
                   return (
-                    <div
+                    <button
                       key={col.stage}
-                      onDragOver={(e) => {
-                        e.preventDefault();
-                        setDragOverStage(col.stage);
-                      }}
-                      onDragLeave={() =>
-                        setDragOverStage((prev) => (prev === col.stage ? null : prev))
-                      }
-                      onDrop={(e) => {
-                        e.preventDefault();
-                        handleDropOnStage(col.stage);
-                      }}
-                      className={`rounded-lg border transition-all duration-200 ease-out flex flex-col min-h-[280px] min-w-0 crm-kanban-col-enter ${colDelayClass} ${
-                        isDropTarget
-                          ? 'border-emerald-500 bg-emerald-50/40 dark:bg-emerald-950/30 ring-2 ring-emerald-500/20'
-                          : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900'
+                      data-stage-tab={col.stage}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      onClick={() => setMobileKanbanStage(col.stage)}
+                      className={`inline-flex items-center gap-1.5 min-h-[40px] px-3 py-2 rounded-xl text-xs font-semibold border whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                        active
+                          ? 'bg-emerald-700 text-white border-emerald-700 shadow-xs'
+                          : col.leads.length > 0
+                            ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 border-emerald-200 dark:border-emerald-800/70'
+                            : 'bg-white dark:bg-slate-900 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-800'
                       }`}
                     >
-                      {/* Column header */}
-                      <div className="px-3.5 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
-                        <div className="min-w-0">
-                          <h3 className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
-                            {col.label}
-                          </h3>
-                          <p className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400 mt-0.5">
-                            {formatBRL(col.totalVolumeBRL)}
-                          </p>
-                        </div>
-                        <span className="text-xs font-mono tabular-nums font-semibold text-slate-600 dark:text-slate-300">
-                          {col.leads.length}
-                        </span>
-                      </div>
+                      <span>{col.label}</span>
+                      <span
+                        className={`inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full text-[10px] font-mono font-bold ${
+                          active
+                            ? 'bg-white/20 text-white'
+                            : col.leads.length > 0
+                              ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300'
+                              : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
+                        }`}
+                      >
+                        {col.leads.length}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
 
-                      {/* Cards */}
-                      <div className="p-2.5 space-y-2.5 flex-1">
-                        {col.leads.length === 0 ? (
-                          <div className="h-24 border border-dashed border-slate-200 dark:border-slate-700 rounded-md flex items-center justify-center px-3 text-center transition-colors duration-200">
-                            <span className="text-[11px] text-slate-400 dark:text-slate-500">
-                              Arraste um lead para {col.label}
+              <div
+                onTouchStart={handleKanbanTouchStart}
+                onTouchEnd={handleKanbanTouchEnd}
+                className="p-3 sm:p-5 md:overflow-x-auto"
+              >
+                <div
+                  data-testid="crm-kanban-board"
+                  className="grid grid-cols-1 md:grid-cols-3 xl:grid-cols-5 gap-3 min-w-0"
+                >
+                  {kanbanColumns.map((col, colIndex) => {
+                    const isHiddenOnMobile = isMobileKanban && col.stage !== mobileKanbanStage;
+                    if (isHiddenOnMobile) return null;
+                    const isDropTarget = dragOverStage === col.stage;
+                    const colDelayClass = `crm-enter-delay-${Math.min(colIndex, 4)}`;
+                    const otherPopulatedCol = isMobileKanban
+                      ? kanbanColumns.find((c) => c.stage !== col.stage && c.leads.length > 0)
+                      : undefined;
+                    return (
+                      <div
+                        key={col.stage}
+                        onDragOver={
+                          isMobileKanban
+                            ? undefined
+                            : (e) => {
+                                e.preventDefault();
+                                setDragOverStage(col.stage);
+                              }
+                        }
+                        onDragLeave={
+                          isMobileKanban
+                            ? undefined
+                            : () => setDragOverStage((prev) => (prev === col.stage ? null : prev))
+                        }
+                        onDrop={
+                          isMobileKanban
+                            ? undefined
+                            : (e) => {
+                                e.preventDefault();
+                                handleDropOnStage(col.stage);
+                              }
+                        }
+                        className={`rounded-xl border transition-colors duration-200 ease-out flex flex-col min-h-[220px] md:min-h-[280px] min-w-0 ${
+                          isMobileKanban ? '' : `crm-kanban-col-enter ${colDelayClass}`
+                        } ${
+                          isDropTarget
+                            ? 'border-emerald-500 bg-emerald-50/40 dark:bg-emerald-950/30 ring-2 ring-emerald-500/20'
+                            : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900'
+                        }`}
+                      >
+                        {/* Column header */}
+                        <div className="px-3.5 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <h3 className="text-sm md:text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
+                              {col.label}
+                            </h3>
+                            <p className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400 mt-0.5">
+                              {formatBRL(col.totalVolumeBRL)}
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0">
+                            {isMobileKanban && (
+                              <span className="text-[10px] text-slate-400 dark:text-slate-500">
+                                Deslize ↔
+                              </span>
+                            )}
+                            <span className="text-xs font-mono tabular-nums font-semibold text-slate-600 dark:text-slate-300">
+                              {col.leads.length}
                             </span>
                           </div>
-                        ) : (
-                          col.leads.map((lead, cardIndex) => {
-                            const prevStage = getAdjacentStage(lead.stage, 'prev');
-                            const nextStage = getAdjacentStage(lead.stage, 'next');
-                            const lastMsg = lead.messages[lead.messages.length - 1];
-                            const isRecentlyMoved = recentlyMovedLeadId === lead.id;
-                            const cardDelayClass = isRecentlyMoved
-                              ? 'crm-enter-delay-0'
-                              : `crm-enter-delay-${Math.min(colIndex + cardIndex, 8)}`;
-                            const sla = computeLeadSlaStatus(lead, slaThresholds);
-                            const isChecked = selectedIdSet.has(lead.id);
-                            return (
-                              <article
-                                key={`${lead.id}-${lead.stage}`}
-                                draggable
-                                onDragStart={() => setDraggingLeadId(lead.id)}
-                                onDragEnd={() => {
-                                  setDraggingLeadId(null);
-                                  setDragOverStage(null);
-                                }}
-                                className={`bg-white dark:bg-slate-950/70 border rounded-md p-2.5 space-y-2 hover:border-slate-300 dark:hover:border-slate-600 hover:-translate-y-0.5 hover:shadow-xs transition-all duration-200 ease-out cursor-grab active:cursor-grabbing overflow-hidden ${
-                                  isChecked
-                                    ? 'border-emerald-500 ring-1 ring-emerald-500/30'
-                                    : isRecentlyMoved
-                                      ? 'crm-kanban-card-moved border-emerald-300 dark:border-emerald-700'
-                                      : `border-slate-200 dark:border-slate-800 crm-card-enter ${cardDelayClass}`
-                                } ${
-                                  draggingLeadId === lead.id ? 'opacity-50 scale-[0.98]' : ''
-                                }`}
-                              >
+                        </div>
+
+                        {/* Cards */}
+                        <div className="p-2.5 sm:p-2.5 space-y-2.5 flex-1">
+                          {col.leads.length === 0 ? (
+                            <div className="min-h-[140px] md:h-24 border border-dashed border-slate-200 dark:border-slate-700 rounded-lg flex flex-col items-center justify-center gap-2 px-4 py-5 text-center transition-colors duration-200">
+                              <span className="text-xs md:text-[11px] text-slate-500 dark:text-slate-400">
+                                {isMobileKanban
+                                  ? `Nenhum lead em ${col.label}.`
+                                  : `Arraste um lead para ${col.label}`}
+                              </span>
+                              {otherPopulatedCol && (
+                                <button
+                                  type="button"
+                                  onClick={() => setMobileKanbanStage(otherPopulatedCol.stage)}
+                                  className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-2 text-xs font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 rounded-lg cursor-pointer"
+                                >
+                                  Ver {otherPopulatedCol.label} ({otherPopulatedCol.leads.length})
+                                  <ChevronRight className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </div>
+                          ) : (
+                            col.leads.map((lead, cardIndex) => {
+                              const prevStage = getAdjacentStage(lead.stage, 'prev');
+                              const nextStage = getAdjacentStage(lead.stage, 'next');
+                              const lastMsg = lead.messages[lead.messages.length - 1];
+                              const isRecentlyMoved = recentlyMovedLeadId === lead.id;
+                              const cardDelayClass = isRecentlyMoved
+                                ? 'crm-enter-delay-0'
+                                : `crm-enter-delay-${Math.min(colIndex + cardIndex, 8)}`;
+                              const sla = computeLeadSlaStatus(lead, slaThresholds);
+                              const isChecked = selectedIdSet.has(lead.id);
+                              return (
+                                <article
+                                  key={`${lead.id}-${lead.stage}`}
+                                  draggable={!isMobileKanban}
+                                  onDragStart={
+                                    isMobileKanban ? undefined : () => setDraggingLeadId(lead.id)
+                                  }
+                                  onDragEnd={
+                                    isMobileKanban
+                                      ? undefined
+                                      : () => {
+                                          setDraggingLeadId(null);
+                                          setDragOverStage(null);
+                                        }
+                                  }
+                                  className={`bg-white dark:bg-slate-950/70 border rounded-lg p-3 md:p-2.5 space-y-2.5 md:space-y-2 hover:border-slate-300 dark:hover:border-slate-600 md:hover:-translate-y-0.5 hover:shadow-xs transition-all duration-200 ease-out md:cursor-grab md:active:cursor-grabbing overflow-hidden ${
+                                    isChecked
+                                      ? 'border-emerald-500 ring-1 ring-emerald-500/30'
+                                      : isRecentlyMoved
+                                        ? 'border-emerald-400 dark:border-emerald-600 ring-2 ring-emerald-500/25'
+                                        : isMobileKanban
+                                          ? 'border-slate-200 dark:border-slate-800'
+                                          : `border-slate-200 dark:border-slate-800 crm-card-enter ${cardDelayClass}`
+                                  } ${
+                                    draggingLeadId === lead.id ? 'opacity-50 scale-[0.98]' : ''
+                                  }`}
+                                >
                                 <div className="flex items-start justify-between gap-2">
                                   <div className="flex items-start gap-1.5 min-w-0">
                                     {onBulkAction && (
@@ -1145,47 +1316,74 @@ export function LeadsView({
                                   </p>
                                 )}
 
-                                <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-1">
-                                  <div className="flex items-center gap-1 min-w-0">
-                                    <button
-                                      type="button"
-                                      onClick={() => setSelectedLeadId(lead.id)}
-                                      aria-label={`Abrir ficha CRM de ${lead.name}`}
-                                      className="inline-flex items-center gap-1 px-1.5 py-1 text-[11px] font-medium text-slate-700 dark:text-slate-200 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded hover:bg-slate-100 dark:hover:bg-slate-700 whitespace-nowrap cursor-pointer"
-                                    >
-                                      <SlidersHorizontal className="w-3 h-3 shrink-0" />
-                                      Ficha
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => onSelectConversation(lead.id)}
-                                      aria-label={`Abrir chat de ${lead.name}`}
-                                      className="inline-flex items-center gap-1 px-1.5 py-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-300 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded hover:bg-emerald-50 dark:hover:bg-emerald-950/50 whitespace-nowrap cursor-pointer"
-                                    >
-                                      <MessageSquare className="w-3 h-3 shrink-0" />
-                                      Chat
-                                    </button>
-                                  </div>
+                                <div className="pt-2.5 md:pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2 md:space-y-0 md:flex md:items-center md:justify-between md:gap-1">
+                                  {/* Direct Stage Picker on mobile (1-tap jump to any column without drag-and-drop) */}
+                                  {isMobileKanban && (
+                                    <div className="flex items-center gap-1.5">
+                                      <label htmlFor={`kanban-move-${lead.id}`} className="sr-only">
+                                        Mover {lead.name} para etapa
+                                      </label>
+                                      <select
+                                        id={`kanban-move-${lead.id}`}
+                                        data-testid={`mobile-move-stage-${lead.id}`}
+                                        disabled={busyId === lead.id}
+                                        value={lead.stage}
+                                        onChange={(e) => void handleStage(lead.id, e.target.value as LeadStage)}
+                                        className="flex-1 min-h-[40px] px-2.5 py-2 text-xs font-medium bg-slate-50 dark:bg-slate-900 text-slate-800 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600 disabled:opacity-50"
+                                      >
+                                        {(Object.entries(activeNiche.stageLabels) as Array<[LeadStage, string]>).map(
+                                          ([st, label]) => (
+                                            <option key={st} value={st}>
+                                              Etapa: {label}
+                                            </option>
+                                          ),
+                                        )}
+                                      </select>
+                                    </div>
+                                  )}
 
-                                  <div className="flex items-center gap-0.5 shrink-0">
-                                    <button
-                                      type="button"
-                                      disabled={!prevStage || busyId === lead.id}
-                                      onClick={() => prevStage && void handleStage(lead.id, prevStage)}
-                                      aria-label={`Mover ${lead.name} para etapa anterior`}
-                                      className="p-1 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white disabled:opacity-30 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 cursor-pointer disabled:cursor-not-allowed"
-                                    >
-                                      <ChevronLeft className="w-3 h-3" />
-                                    </button>
-                                    <button
-                                      type="button"
-                                      disabled={!nextStage || busyId === lead.id}
-                                      onClick={() => nextStage && void handleStage(lead.id, nextStage)}
-                                      aria-label={`Avançar ${lead.name} para próxima etapa`}
-                                      className="p-1 text-slate-500 dark:text-slate-400 hover:text-emerald-700 dark:hover:text-emerald-400 disabled:opacity-30 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 cursor-pointer disabled:cursor-not-allowed"
-                                    >
-                                      <ChevronRight className="w-3 h-3" />
-                                    </button>
+                                  <div className="flex flex-wrap items-center justify-between gap-1.5 w-full">
+                                    <div className="flex items-center gap-1.5 md:gap-1 min-w-0">
+                                      <button
+                                        type="button"
+                                        onClick={() => setSelectedLeadId(lead.id)}
+                                        aria-label={`Abrir ficha CRM de ${lead.name}`}
+                                        className="inline-flex items-center justify-center gap-1.5 md:gap-1 min-h-[40px] md:min-h-0 px-3 md:px-1.5 py-2 md:py-1 text-xs md:text-[11px] font-medium text-slate-700 dark:text-slate-200 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg md:rounded hover:bg-slate-100 dark:hover:bg-slate-700 whitespace-nowrap cursor-pointer"
+                                      >
+                                        <SlidersHorizontal className="w-3.5 h-3.5 md:w-3 md:h-3 shrink-0" />
+                                        Ficha
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => onSelectConversation(lead.id)}
+                                        aria-label={`Abrir chat de ${lead.name}`}
+                                        className="inline-flex items-center justify-center gap-1.5 md:gap-1 min-h-[40px] md:min-h-0 px-3 md:px-1.5 py-2 md:py-1 text-xs md:text-[11px] font-medium text-emerald-700 dark:text-emerald-300 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg md:rounded hover:bg-emerald-50 dark:hover:bg-emerald-950/50 whitespace-nowrap cursor-pointer"
+                                      >
+                                        <MessageSquare className="w-3.5 h-3.5 md:w-3 md:h-3 shrink-0" />
+                                        Chat
+                                      </button>
+                                    </div>
+
+                                    <div className="flex items-center gap-1 md:gap-0.5 shrink-0">
+                                      <button
+                                        type="button"
+                                        disabled={!prevStage || busyId === lead.id}
+                                        onClick={() => prevStage && void handleStage(lead.id, prevStage)}
+                                        aria-label={`Mover ${lead.name} para etapa anterior`}
+                                        className="w-10 h-10 md:w-auto md:h-auto md:p-1 inline-flex items-center justify-center text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white disabled:opacity-30 rounded-lg md:rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 cursor-pointer disabled:cursor-not-allowed"
+                                      >
+                                        <ChevronLeft className="w-4 h-4 md:w-3 md:h-3" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={!nextStage || busyId === lead.id}
+                                        onClick={() => nextStage && void handleStage(lead.id, nextStage)}
+                                        aria-label={`Avançar ${lead.name} para próxima etapa`}
+                                        className="w-10 h-10 md:w-auto md:h-auto md:p-1 inline-flex items-center justify-center text-slate-600 dark:text-slate-300 hover:text-emerald-700 dark:hover:text-emerald-400 disabled:opacity-30 rounded-lg md:rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 cursor-pointer disabled:cursor-not-allowed"
+                                      >
+                                        <ChevronRight className="w-4 h-4 md:w-3 md:h-3" />
+                                      </button>
+                                    </div>
                                   </div>
                                 </div>
                               </article>
@@ -1196,6 +1394,7 @@ export function LeadsView({
                     </div>
                   );
                 })}
+                </div>
               </div>
             </div>
           )

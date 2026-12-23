@@ -1604,7 +1604,7 @@ export function CrmCustomFieldsManager({
           role="dialog"
           aria-modal="true"
           aria-labelledby="cf-preset-title"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-[2px] app-backdrop-enter"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/65 app-backdrop-enter"
         >
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl max-w-md w-full p-6 space-y-4 text-xs shadow-2xl app-modal-enter">
             <div className="flex items-start justify-between gap-2 border-b border-slate-200 dark:border-slate-800 pb-3">
@@ -1709,7 +1709,7 @@ export function CrmCustomFieldsManager({
           role="dialog"
           aria-modal="true"
           aria-labelledby="cf-delete-title"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-[2px] app-backdrop-enter"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/65 app-backdrop-enter"
         >
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg max-w-md w-full p-6 space-y-4 shadow-2xl app-modal-enter">
             <h3
@@ -1749,7 +1749,7 @@ export function CrmCustomFieldsManager({
           role="dialog"
           aria-modal="true"
           aria-labelledby="cf-modal-title"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-[2px] app-backdrop-enter"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/65 app-backdrop-enter"
         >
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 space-y-4 shadow-2xl app-modal-enter">
             <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">

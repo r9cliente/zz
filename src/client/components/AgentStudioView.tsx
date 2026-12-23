@@ -139,7 +139,7 @@ function ToggleSwitch({
       aria-label={label}
       onClick={() => onChange(!checked)}
       className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors cursor-pointer ${
-        checked ? 'bg-[#00bc7d]' : 'bg-slate-200'
+        checked ? 'bg-[#00bc7d]' : 'bg-slate-200 dark:bg-slate-700'
       }`}
     >
       <span
@@ -600,60 +600,64 @@ export function AgentStudioView({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 min-w-0 max-w-full">
           {/* 3-Mode Switcher */}
-          <div className="inline-flex rounded-xl bg-white dark:bg-slate-900 p-1 border border-slate-200 dark:border-slate-700 shadow-xs">
+          <div className="flex items-center gap-0.5 rounded-xl bg-white dark:bg-slate-900 p-1 border border-slate-200 dark:border-slate-700 shadow-xs max-w-full overflow-x-auto no-scrollbar">
             <button
               type="button"
               data-testid="studio-mode-advanced-editor"
               onClick={() => setStudioMode('advanced_editor')}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
+              className={`inline-flex items-center gap-1.5 min-h-[36px] sm:min-h-0 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap shrink-0 ${
                 studioMode === 'advanced_editor'
                   ? 'bg-[#00bc7d] text-white shadow-xs'
                   : 'text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
               <Layers className="w-3.5 h-3.5" />
-              <span>Editar Agente</span>
+              <span>Editar</span>
+              <span className="hidden sm:inline">Agente</span>
             </button>
             <button
               type="button"
               data-testid="studio-mode-simple"
               onClick={() => setStudioMode('simple_mode')}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
+              className={`inline-flex items-center gap-1.5 min-h-[36px] sm:min-h-0 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap shrink-0 ${
                 studioMode === 'simple_mode'
                   ? 'bg-emerald-600 text-white shadow-xs'
                   : 'text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
               <Wand2 className="w-3.5 h-3.5" />
-              <span>Modo Simples</span>
+              <span className="sm:hidden">Simples</span>
+              <span className="hidden sm:inline">Modo Simples</span>
             </button>
             <button
               type="button"
               data-testid="studio-mode-quick-creator"
               onClick={() => setStudioMode('quick_creator')}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
+              className={`inline-flex items-center gap-1.5 min-h-[36px] sm:min-h-0 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap shrink-0 ${
                 studioMode === 'quick_creator'
                   ? 'bg-slate-900 dark:bg-emerald-600 text-white shadow-xs'
                   : 'text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
               <Sparkles className="w-3.5 h-3.5" />
-              <span>Criar Agente (&lt; 2 min)</span>
+              <span className="sm:hidden">Criar</span>
+              <span className="hidden sm:inline">Criar Agente (&lt; 2 min)</span>
             </button>
             <button
               type="button"
               data-testid="studio-mode-agent-cards"
               onClick={() => setStudioMode('agent_cards')}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
+              className={`inline-flex items-center gap-1.5 min-h-[36px] sm:min-h-0 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap shrink-0 ${
                 studioMode === 'agent_cards'
                   ? 'bg-slate-900 dark:bg-emerald-600 text-white shadow-xs'
                   : 'text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
               <Bot className="w-3.5 h-3.5" />
-              <span>Meus Agentes ({draftConfig.agentTeam.length})</span>
+              <span className="sm:hidden">Agentes ({draftConfig.agentTeam.length})</span>
+              <span className="hidden sm:inline">Meus Agentes ({draftConfig.agentTeam.length})</span>
             </button>
           </div>
 
@@ -661,7 +665,7 @@ export function AgentStudioView({
             type="button"
             disabled={saving}
             onClick={() => void handleSaveAll()}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-xl transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap"
+            className="inline-flex items-center justify-center gap-1.5 min-h-[40px] sm:min-h-0 px-3.5 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-xl transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap shrink-0"
           >
             <Save className="w-3.5 h-3.5" />
             {saving ? 'Salvando...' : 'Salvar'}
@@ -904,7 +908,7 @@ export function AgentStudioView({
                           <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400 truncate">
                             {agent.role}
                           </p>
-                          <p className="text-[11px] text-slate-500 mt-0.5 flex items-center gap-1.5">
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 flex items-center gap-1.5">
                             <span
                               className="font-semibold"
                               style={{ color: mascotPreset.textHex }}
@@ -916,7 +920,7 @@ export function AgentStudioView({
                             {agent.isEntryAgent && (
                               <>
                                 <span aria-hidden="true">·</span>
-                                <span className="font-semibold text-emerald-700">Principal</span>
+                                <span className="font-semibold text-emerald-700 dark:text-emerald-400">Principal</span>
                               </>
                             )}
                           </p>
@@ -924,20 +928,20 @@ export function AgentStudioView({
                       </div>
                     </div>
 
-                    <p className="text-xs text-slate-600 line-clamp-2 mb-3">
+                    <p className="text-xs text-slate-600 dark:text-slate-300 line-clamp-2 mb-3">
                       {agent.objective}
                     </p>
 
-                    <div className="mb-3 pt-2.5 border-t border-slate-100">
+                    <div className="mb-3 pt-2.5 border-t border-slate-100 dark:border-slate-800">
                       <div className="flex items-center justify-between gap-2 mb-1.5">
-                        <span className="text-[11px] font-medium text-slate-500">
+                        <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
                           Mascote · {mascotPreset.colorLabel}
                         </span>
                         <button
                           type="button"
                           data-testid={`customize-mascot-card-btn-${index}`}
                           onClick={() => setCustomizingAgentId(agent.id)}
-                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 hover:text-emerald-900 cursor-pointer"
+                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 hover:text-emerald-900 dark:hover:text-emerald-300 cursor-pointer"
                         >
                           <Palette className="w-3 h-3" />
                           Personalizar
@@ -961,7 +965,7 @@ export function AgentStudioView({
                       />
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-slate-500 mb-3">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-slate-500 dark:text-slate-400 mb-3">
                       <span>ZapSaaSPro IA</span>
                       <span aria-hidden="true">·</span>
                       <span>WhatsApp 24/7</span>
@@ -974,14 +978,14 @@ export function AgentStudioView({
                     </div>
                   </div>
 
-                  <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
+                  <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
                     <button
                       type="button"
                       onClick={() => {
                         setStudioMode('advanced_editor');
                         setActiveTab(agent.isEntryAgent ? 'prompt_models' : 'team');
                       }}
-                      className="flex-1 py-1.5 px-3 rounded-lg bg-[#00bc7d]/15 hover:bg-[#00bc7d]/25 text-emerald-900 font-semibold text-xs transition cursor-pointer"
+                      className="flex-1 py-1.5 px-3 rounded-lg bg-[#00bc7d]/15 hover:bg-[#00bc7d]/25 text-emerald-900 dark:text-emerald-300 font-semibold text-xs transition cursor-pointer"
                     >
                       Editar Agente
                     </button>
@@ -992,7 +996,7 @@ export function AgentStudioView({
                         const sandboxEl = document.getElementById('live-agent-sandbox');
                         sandboxEl?.scrollIntoView({ behavior: 'smooth', block: 'center' });
                       }}
-                      className="py-1.5 px-3 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-700 font-semibold text-xs transition cursor-pointer"
+                      className="py-1.5 px-3 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 font-semibold text-xs transition cursor-pointer"
                     >
                       Testar
                     </button>
@@ -1007,10 +1011,10 @@ export function AgentStudioView({
       {/* Screenshot-2 Agent Editor Shell: Top Agent Strip + Left Settings Nav + Center Form + Right Testar */}
       <section
         id="live-agent-sandbox"
-        className="rounded-2xl border border-slate-200/90 bg-white shadow-xs overflow-hidden"
+        className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs overflow-hidden"
       >
         {/* Top Agent Identity Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 border-b border-slate-200/80 bg-white">
+        <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 border-b border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900">
           <div className="flex items-center gap-3 min-w-0">
             <AgentMascot
               agent={entryAgent}
@@ -1020,22 +1024,22 @@ export function AgentStudioView({
               className="shrink-0"
             />
             <div className="min-w-0">
-              <h2 className="text-[15px] font-bold tracking-tight text-slate-900 truncate">
+              <h2 className="text-[15px] font-bold tracking-tight text-slate-900 dark:text-white truncate">
                 {entryAgentTitle}
               </h2>
-              <p className="text-xs text-slate-500 truncate">
+              <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
                 Atende no número {companyName}
               </p>
             </div>
           </div>
           <div className="flex items-center gap-2">
-            <span className="hidden sm:inline-flex items-center gap-1.5 rounded-full bg-slate-50 border border-slate-200 px-2.5 py-1 text-[11px] font-mono text-slate-600">
+            <span className="hidden sm:inline-flex items-center gap-1.5 rounded-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-2.5 py-1 text-[11px] font-mono text-slate-600 dark:text-slate-300">
               {draftConfig.aiRuntime.selectedModel}
             </span>
             <button
               type="button"
               onClick={() => sandboxInputRef.current?.focus()}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-[#00bc7d]/40 bg-emerald-50/70 hover:bg-emerald-100/70 px-3.5 py-1.5 text-xs font-semibold text-[#009966] transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#00bc7d]/40 bg-emerald-50/70 dark:bg-emerald-950/40 hover:bg-emerald-100/70 dark:hover:bg-emerald-900/50 px-3.5 py-1.5 text-xs font-semibold text-[#009966] dark:text-emerald-400 transition-colors cursor-pointer"
             >
               Testar
             </button>
@@ -1044,7 +1048,7 @@ export function AgentStudioView({
 
         <div className="grid grid-cols-1 lg:grid-cols-12 items-start">
           {/* Left Vertical Settings Navigation */}
-          <aside className="lg:col-span-3 border-b lg:border-b-0 lg:border-r border-slate-200/80 p-3.5 space-y-3 bg-white">
+          <aside className="lg:col-span-3 border-b lg:border-b-0 lg:border-r border-slate-200/80 dark:border-slate-800 p-3.5 space-y-3 bg-white dark:bg-slate-900">
             <div className="relative">
               <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
@@ -1053,7 +1057,7 @@ export function AgentStudioView({
                 onChange={(e) => setSettingsSearch(e.target.value)}
                 placeholder="Procurar ajuste"
                 aria-label="Procurar ajuste do agente"
-                className="w-full rounded-xl border border-slate-200 bg-slate-50/70 pl-8 pr-3 py-2 text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-[#00bc7d] focus:bg-white transition-colors"
+                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-950 pl-8 pr-3 py-2 text-xs text-slate-800 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-[#00bc7d] focus:bg-white dark:focus:bg-slate-950 transition-colors"
               />
             </div>
 
@@ -1068,8 +1072,8 @@ export function AgentStudioView({
                       onClick={() => setActiveTab(item.id)}
                       className={`relative w-full flex items-start gap-2.5 rounded-xl px-3 py-2.5 text-left transition-colors cursor-pointer ${
                         active
-                          ? 'bg-emerald-50/90 text-emerald-950'
-                          : 'text-slate-700 hover:bg-slate-50'
+                          ? 'bg-emerald-50/90 dark:bg-emerald-950/50 text-emerald-950 dark:text-emerald-100'
+                          : 'text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/70'
                       }`}
                     >
                       {active && (
@@ -1080,7 +1084,7 @@ export function AgentStudioView({
                       )}
                       <Icon
                         className={`w-4 h-4 shrink-0 mt-0.5 ${
-                          active ? 'text-[#009966]' : 'text-slate-400'
+                          active ? 'text-[#009966] dark:text-emerald-400' : 'text-slate-400 dark:text-slate-500'
                         }`}
                       />
                       <span className="min-w-0 flex-1">
@@ -1090,17 +1094,17 @@ export function AgentStudioView({
                             <span className="h-1.5 w-1.5 rounded-full bg-[#00bc7d] shrink-0" />
                           )}
                         </span>
-                        <span className="block text-[11px] text-slate-500 mt-0.5 leading-snug">
+                        <span className="block text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">
                           {item.subtitle}
                         </span>
                       </span>
                     </button>
                     {active && item.subLinks && (
-                      <div className="ml-6 mt-1 mb-1 pl-3 border-l border-slate-200 space-y-1">
+                      <div className="ml-6 mt-1 mb-1 pl-3 border-l border-slate-200 dark:border-slate-700 space-y-1">
                         {item.subLinks.map((sub) => (
                           <div
                             key={sub}
-                            className="py-1 text-[11px] font-medium text-slate-600"
+                            className="py-1 text-[11px] font-medium text-slate-600 dark:text-slate-400"
                           >
                             {sub}
                           </div>
@@ -1114,14 +1118,14 @@ export function AgentStudioView({
           </aside>
 
           {/* Center Settings Canvas */}
-          <div className="lg:col-span-5 p-4 sm:p-5 space-y-4 bg-[#f8fafc]/70 min-h-[540px]">
+          <div className="lg:col-span-5 p-4 sm:p-5 space-y-4 bg-[#f8fafc]/70 dark:bg-slate-950/60 min-h-[540px]">
             {activeTab === 'rhythm' && (
               <div className="space-y-4" data-testid="agent-rhythm-section">
                 {/* Velocidade + Delay Card */}
-                <div className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs space-y-4">
+                <div className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-xs space-y-4">
                   <div>
-                    <h3 className="text-sm font-bold text-slate-900">Velocidade</h3>
-                    <p className="text-xs text-slate-500 mt-0.5">
+                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">Velocidade</h3>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                       Escolha o tempo de resposta natural do agente no WhatsApp.
                     </p>
                   </div>
@@ -1132,7 +1136,7 @@ export function AgentStudioView({
                       return (
                         <label
                           key={opt.id}
-                          className="flex items-center gap-2.5 text-sm text-slate-700 cursor-pointer select-none"
+                          className="flex items-center gap-2.5 text-sm text-slate-700 dark:text-slate-300 cursor-pointer select-none"
                         >
                           <input
                             type="radio"
@@ -1153,7 +1157,7 @@ export function AgentStudioView({
                             }
                             className="h-4 w-4 accent-[#009966] cursor-pointer"
                           />
-                          <span className={selected ? 'font-semibold text-slate-900' : 'text-slate-700'}>
+                          <span className={selected ? 'font-semibold text-slate-900 dark:text-white' : 'text-slate-700 dark:text-slate-300'}>
                             {opt.label}
                           </span>
                         </label>
@@ -1164,7 +1168,7 @@ export function AgentStudioView({
                   <div className="pt-2 space-y-1.5">
                     <label
                       htmlFor="rhythm-delay-sec"
-                      className="block text-xs font-semibold text-slate-700"
+                      className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
                     >
                       Esperar antes de responder (segundos)
                     </label>
@@ -1185,22 +1189,22 @@ export function AgentStudioView({
                           },
                         }));
                       }}
-                      className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-mono tabular-nums text-slate-900 focus:outline-none focus:border-[#00bc7d]"
+                      className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2.5 text-sm font-mono tabular-nums text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#00bc7d]"
                     />
                   </div>
                 </div>
 
                 {/* Como as mensagens saem Card */}
-                <div className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs space-y-4">
+                <div className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-xs space-y-4">
                   <div className="flex items-center gap-2">
-                    <h3 className="text-sm font-bold text-slate-900">Como as mensagens saem</h3>
+                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">Como as mensagens saem</h3>
                     <span className="h-2 w-2 rounded-full bg-[#00bc7d]" />
                   </div>
 
                   <div className="space-y-3.5">
                     <div className="flex items-center justify-between gap-3">
-                      <span className="flex items-center gap-2.5 text-xs sm:text-[13px] font-medium text-slate-700">
-                        <MessageSquare className="w-4 h-4 text-[#009966] shrink-0" />
+                      <span className="flex items-center gap-2.5 text-xs sm:text-[13px] font-medium text-slate-700 dark:text-slate-300">
+                        <MessageSquare className="w-4 h-4 text-[#009966] dark:text-emerald-400 shrink-0" />
                         <span>Enviar resposta em uma mensagem</span>
                       </span>
                       <ToggleSwitch
@@ -1216,8 +1220,8 @@ export function AgentStudioView({
                     </div>
 
                     <div className="flex items-center justify-between gap-3">
-                      <span className="flex items-center gap-2.5 text-xs sm:text-[13px] font-medium text-slate-700">
-                        <UserCheck className="w-4 h-4 text-[#009966] shrink-0" />
+                      <span className="flex items-center gap-2.5 text-xs sm:text-[13px] font-medium text-slate-700 dark:text-slate-300">
+                        <UserCheck className="w-4 h-4 text-[#009966] dark:text-emerald-400 shrink-0" />
                         <span>Incluir nome do contato na resposta</span>
                       </span>
                       <ToggleSwitch
@@ -1233,8 +1237,8 @@ export function AgentStudioView({
                     </div>
 
                     <div className="flex items-center justify-between gap-3">
-                      <span className="flex items-center gap-2.5 text-xs sm:text-[13px] font-medium text-slate-700">
-                        <Ban className="w-4 h-4 text-[#009966] shrink-0" />
+                      <span className="flex items-center gap-2.5 text-xs sm:text-[13px] font-medium text-slate-700 dark:text-slate-300">
+                        <Ban className="w-4 h-4 text-[#009966] dark:text-emerald-400 shrink-0" />
                         <span>Cancelar resposta ao receber nova mensagem</span>
                       </span>
                       <ToggleSwitch
@@ -1250,8 +1254,8 @@ export function AgentStudioView({
                     </div>
 
                     <div className="flex items-center justify-between gap-3">
-                      <span className="flex items-center gap-2.5 text-xs sm:text-[13px] font-medium text-slate-700">
-                        <Link2 className="w-4 h-4 text-[#009966] shrink-0" />
+                      <span className="flex items-center gap-2.5 text-xs sm:text-[13px] font-medium text-slate-700 dark:text-slate-300">
+                        <Link2 className="w-4 h-4 text-[#009966] dark:text-emerald-400 shrink-0" />
                         <span>Enviar links sem o cartão de pré-visualização</span>
                       </span>
                       <ToggleSwitch
@@ -1278,12 +1282,12 @@ export function AgentStudioView({
             )}
 
             {activeTab === 'prompt_models' && (
-              <section className="bg-white border border-slate-200/90 rounded-2xl p-5 shadow-xs space-y-5">
+              <section className="bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-2xl p-5 shadow-xs space-y-5">
                 <div className="space-y-2">
-                  <label htmlFor="agent-system-prompt" className="block text-sm font-semibold text-slate-900">
+                  <label htmlFor="agent-system-prompt" className="block text-sm font-semibold text-slate-900 dark:text-white">
                     Instruções Principais (Prompt do Agente)
                   </label>
-                  <p className="text-xs text-slate-500">
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
                     Define a personalidade, tom de voz, política de descontos e objetivos do atendimento para {companyName}.
                   </p>
                   <textarea
@@ -1295,13 +1299,13 @@ export function AgentStudioView({
                       setDirty(true);
                       setChangeCount((c) => c + 1);
                     }}
-                    className="w-full px-3 py-2.5 text-sm text-slate-900 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
+                    className="w-full px-3 py-2.5 text-sm text-slate-900 dark:text-slate-100 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
                   />
                 </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-slate-200">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-slate-200 dark:border-slate-800">
                 <div>
-                  <label htmlFor="ai-model-select" className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  <label htmlFor="ai-model-select" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
                     Modelo de IA Principal
                   </label>
                   <select
@@ -1313,7 +1317,7 @@ export function AgentStudioView({
                         aiRuntime: { ...prev.aiRuntime, selectedModel: e.target.value },
                       }))
                     }
-                    className="w-full px-3 py-2 text-xs text-slate-900 bg-white border border-slate-200 rounded-lg"
+                    className="w-full px-3 py-2 text-xs text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg"
                   >
                     {SUPPORTED_MODEL_CATALOG.map((model) => (
                       <option key={model.id} value={model.id}>
@@ -1324,7 +1328,7 @@ export function AgentStudioView({
                 </div>
 
                 <div>
-                  <label htmlFor="ai-timezone-select" className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  <label htmlFor="ai-timezone-select" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
                     Fuso Horário do Agente (33 fusos)
                   </label>
                   <select
@@ -1336,7 +1340,7 @@ export function AgentStudioView({
                         aiRuntime: { ...prev.aiRuntime, timezone: e.target.value },
                       }))
                     }
-                    className="w-full px-3 py-2 text-xs text-slate-900 bg-white border border-slate-200 rounded-lg font-mono"
+                    className="w-full px-3 py-2 text-xs text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg font-mono"
                   >
                     {SUPPORTED_TIMEZONES.map((tz) => (
                       <option key={tz} value={tz}>
@@ -1348,11 +1352,11 @@ export function AgentStudioView({
               </div>
 
               {/* Provider-specific reasoning & verbosity controls */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-slate-50 border border-slate-200 rounded-lg p-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 rounded-lg p-4">
                 {selectedModelMeta.provider === 'openai' ? (
                   <>
                     <div>
-                      <label htmlFor="gpt-verbosity" className="block text-xs font-semibold text-slate-700 mb-1">
+                      <label htmlFor="gpt-verbosity" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                         Verbosidade (GPT-5 / 5.1 / 5.4)
                       </label>
                       <select
@@ -1367,7 +1371,7 @@ export function AgentStudioView({
                             },
                           }))
                         }
-                        className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-md"
+                        className="w-full px-3 py-2 text-xs text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md"
                       >
                         <option value="low">Baixa (respostas curtas)</option>
                         <option value="medium">Média (equilibrada)</option>
@@ -1375,7 +1379,7 @@ export function AgentStudioView({
                       </select>
                     </div>
                     <div>
-                      <label htmlFor="gpt-reasoning" className="block text-xs font-semibold text-slate-700 mb-1">
+                      <label htmlFor="gpt-reasoning" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                         Esforço de Raciocínio (Reasoning)
                       </label>
                       <select
@@ -1390,7 +1394,7 @@ export function AgentStudioView({
                             },
                           }))
                         }
-                        className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-md"
+                        className="w-full px-3 py-2 text-xs text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md"
                       >
                         <option value="none">Nenhum (latência mínima)</option>
                         <option value="minimal">Mínimo</option>
@@ -1402,7 +1406,7 @@ export function AgentStudioView({
                 ) : (
                   <>
                     <div>
-                      <label htmlFor="gemini-thinking" className="block text-xs font-semibold text-slate-700 mb-1">
+                      <label htmlFor="gemini-thinking" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                         Nível de Pensamento (Gemini Thinking)
                       </label>
                       <select
@@ -1417,7 +1421,7 @@ export function AgentStudioView({
                             },
                           }))
                         }
-                        className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-md"
+                        className="w-full px-3 py-2 text-xs text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md"
                       >
                         <option value="minimal">Mínimo</option>
                         <option value="low">Baixo</option>
@@ -1426,7 +1430,7 @@ export function AgentStudioView({
                       </select>
                     </div>
                     <div>
-                      <label htmlFor="gemini-media-res" className="block text-xs font-semibold text-slate-700 mb-1">
+                      <label htmlFor="gemini-media-res" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                         Resolução de Mídia (Imagens / PDFs)
                       </label>
                       <select
@@ -1441,7 +1445,7 @@ export function AgentStudioView({
                             },
                           }))
                         }
-                        className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-md"
+                        className="w-full px-3 py-2 text-xs text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md"
                       >
                         <option value="low">Baixa (economia de tokens)</option>
                         <option value="medium">Média (padrão)</option>
@@ -1453,8 +1457,8 @@ export function AgentStudioView({
               </div>
 
               {/* Runtime toggles */}
-              <div className="space-y-3 pt-2 border-t border-slate-200">
-                <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+              <div className="space-y-3 pt-2 border-t border-slate-200 dark:border-slate-800">
+                <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                   Comportamento no WhatsApp & Ferramentas Nativas
                 </h2>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1472,7 +1476,7 @@ export function AgentStudioView({
                   ).map(([field, title, desc]) => (
                     <label
                       key={field}
-                      className="flex items-start gap-2.5 p-3 border border-slate-200 rounded-lg cursor-pointer hover:bg-slate-50"
+                      className="flex items-start gap-2.5 p-3 border border-slate-200 dark:border-slate-700 rounded-lg cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/60"
                     >
                       <input
                         type="checkbox"
@@ -1483,19 +1487,19 @@ export function AgentStudioView({
                             aiRuntime: { ...prev.aiRuntime, [field]: e.target.checked },
                           }))
                         }
-                        className="mt-0.5 rounded border-slate-300 text-emerald-700 focus:ring-emerald-600"
+                        className="mt-0.5 rounded border-slate-300 dark:border-slate-600 text-emerald-700 focus:ring-emerald-600"
                       />
                       <span className="min-w-0">
-                        <span className="block text-xs font-semibold text-slate-900">{title}</span>
-                        <span className="block text-xs text-slate-500">{desc}</span>
+                        <span className="block text-xs font-semibold text-slate-900 dark:text-slate-100">{title}</span>
+                        <span className="block text-xs text-slate-500 dark:text-slate-400">{desc}</span>
                       </span>
                     </label>
                   ))}
                 </div>
 
                 <div className="flex items-center justify-between pt-2">
-                  <label htmlFor="delay-sec" className="text-xs font-medium text-slate-700 flex items-center gap-1.5">
-                    <Clock className="w-3.5 h-3.5 text-slate-500" />
+                  <label htmlFor="delay-sec" className="text-xs font-medium text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
+                    <Clock className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
                     Atraso natural antes de responder (segundos)
                   </label>
                   <input
@@ -1513,7 +1517,7 @@ export function AgentStudioView({
                         },
                       }))
                     }
-                    className="w-20 px-2.5 py-1.5 text-xs font-mono tabular-nums text-right border border-slate-200 rounded-md"
+                    className="w-20 px-2.5 py-1.5 text-xs font-mono tabular-nums text-right text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-md"
                   />
                 </div>
               </div>
@@ -1696,7 +1700,7 @@ export function AgentStudioView({
                           type="button"
                           data-testid={`customize-mascot-team-btn-${memberIdx}`}
                           onClick={() => setCustomizingAgentId(member.id)}
-                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 hover:text-emerald-900 cursor-pointer"
+                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 hover:text-emerald-900 dark:hover:text-emerald-300 cursor-pointer"
                         >
                           <Palette className="w-3 h-3" />
                           Personalizar rosto
@@ -1722,7 +1726,7 @@ export function AgentStudioView({
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div>
-                        <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                        <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-300 mb-1">
                           Função / Cargo
                         </label>
                         <input
@@ -1736,11 +1740,11 @@ export function AgentStudioView({
                               ),
                             }))
                           }
-                          className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-md"
+                          className="w-full px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-md"
                         />
                       </div>
                       <div>
-                        <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                        <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-300 mb-1">
                           Transferir para (Handoff)
                         </label>
                         <select
@@ -1755,7 +1759,7 @@ export function AgentStudioView({
                               ),
                             }))
                           }
-                          className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-md"
+                          className="w-full px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-md"
                         >
                           <option value="">Sem transferência automática</option>
                           {draftConfig.agentTeam
@@ -1770,7 +1774,7 @@ export function AgentStudioView({
                     </div>
 
                     <div>
-                      <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                      <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-300 mb-1">
                         Palavras-gatilho de transferência (separadas por vírgula)
                       </label>
                       <input
@@ -1792,12 +1796,12 @@ export function AgentStudioView({
                             ),
                           }))
                         }
-                        className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-md"
+                        className="w-full px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-md"
                       />
                     </div>
 
                     <div>
-                      <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                      <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-300 mb-1">
                         Instrução específica deste especialista
                       </label>
                       <textarea
@@ -1811,7 +1815,7 @@ export function AgentStudioView({
                             ),
                           }))
                         }
-                        className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-md"
+                        className="w-full px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-md"
                       />
                     </div>
                   </div>
@@ -1822,13 +1826,13 @@ export function AgentStudioView({
           )}
 
           {activeTab === 'funnel' && (
-            <section className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
+            <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5 space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
-                  <h2 className="text-sm font-semibold text-slate-900">
+                  <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
                     Funil Configurável de Atendimento ({draftConfig.customFunnel.length}/10 etapas)
                   </h2>
-                  <p className="text-xs text-slate-500">
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
                     Defina entre 2 e 10 etapas com cor e critério para a IA mover cada lead automaticamente.
                   </p>
                 </div>
@@ -1836,7 +1840,7 @@ export function AgentStudioView({
                   type="button"
                   disabled={draftConfig.customFunnel.length >= 10}
                   onClick={handleAddFunnelStage}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg cursor-pointer disabled:opacity-40"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-slate-900 dark:bg-emerald-700 hover:bg-slate-800 dark:hover:bg-emerald-600 rounded-lg cursor-pointer disabled:opacity-40"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   Adicionar etapa
@@ -1847,7 +1851,7 @@ export function AgentStudioView({
                 {draftConfig.customFunnel.map((stage, idx) => (
                   <div
                     key={stage.id}
-                    className="border border-slate-200 rounded-lg p-3.5 space-y-3 bg-slate-50/40"
+                    className="border border-slate-200 dark:border-slate-700 rounded-lg p-3.5 space-y-3 bg-slate-50/40 dark:bg-slate-800/40"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2.5 flex-1 min-w-[200px]">
@@ -1855,7 +1859,7 @@ export function AgentStudioView({
                           className="w-3 h-3 rounded-full shrink-0"
                           style={{ backgroundColor: stage.color }}
                         />
-                        <span className="text-xs font-mono tabular-nums text-slate-500">
+                        <span className="text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400">
                           #{idx + 1}
                         </span>
                         <input
@@ -1870,7 +1874,7 @@ export function AgentStudioView({
                               ),
                             }))
                           }
-                          className="flex-1 px-2.5 py-1.5 text-xs font-semibold text-slate-900 bg-white border border-slate-200 rounded-md"
+                          className="flex-1 px-2.5 py-1.5 text-xs font-semibold text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-md"
                         />
                       </div>
 
@@ -1890,7 +1894,7 @@ export function AgentStudioView({
                               }))
                             }
                             className={`w-4 h-4 rounded-full cursor-pointer ${
-                              stage.color === c.hex ? 'ring-2 ring-offset-1 ring-slate-900' : ''
+                              stage.color === c.hex ? 'ring-2 ring-offset-1 ring-slate-900 dark:ring-white dark:ring-offset-slate-900' : ''
                             }`}
                             style={{ backgroundColor: c.hex }}
                           />
@@ -1900,7 +1904,7 @@ export function AgentStudioView({
                           disabled={idx === 0}
                           aria-label="Subir etapa"
                           onClick={() => handleMoveStage(idx, -1)}
-                          className="p-1 text-slate-500 hover:text-slate-900 disabled:opacity-30 cursor-pointer"
+                          className="p-1 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white disabled:opacity-30 cursor-pointer"
                         >
                           <ArrowUp className="w-3.5 h-3.5" />
                         </button>
@@ -1909,7 +1913,7 @@ export function AgentStudioView({
                           disabled={idx === draftConfig.customFunnel.length - 1}
                           aria-label="Descer etapa"
                           onClick={() => handleMoveStage(idx, 1)}
-                          className="p-1 text-slate-500 hover:text-slate-900 disabled:opacity-30 cursor-pointer"
+                          className="p-1 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white disabled:opacity-30 cursor-pointer"
                         >
                           <ArrowDown className="w-3.5 h-3.5" />
                         </button>
@@ -1925,7 +1929,7 @@ export function AgentStudioView({
                                 .map((s, order) => ({ ...s, order })),
                             }))
                           }
-                          className="p-1 text-slate-400 hover:text-red-600 disabled:opacity-30 cursor-pointer"
+                          className="p-1 text-slate-400 hover:text-red-600 dark:hover:text-red-400 disabled:opacity-30 cursor-pointer"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
@@ -1933,7 +1937,7 @@ export function AgentStudioView({
                     </div>
 
                     <div>
-                      <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                      <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-300 mb-1">
                         Quando a IA deve mover o lead para esta etapa
                       </label>
                       <input
@@ -1947,7 +1951,7 @@ export function AgentStudioView({
                             ),
                           }))
                         }
-                        className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-md"
+                        className="w-full px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-md"
                       />
                     </div>
                   </div>
@@ -1957,19 +1961,19 @@ export function AgentStudioView({
           )}
 
           {activeTab === 'handoff' && (
-            <section className="bg-white border border-slate-200 rounded-lg p-5 space-y-5">
+            <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5 space-y-5">
               <div>
-                <h2 className="text-sm font-semibold text-slate-900">
+                <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
                   Intervenção Humana, Pausas & Alertas no WhatsApp
                 </h2>
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-slate-500 dark:text-slate-400">
                   Controle exatamente quando a IA pausa, por quanto tempo e qual número recebe o resumo da conversa.
                 </p>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label htmlFor="pause-duration" className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  <label htmlFor="pause-duration" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
                     Duração da Pausa após Intervenção
                   </label>
                   <select
@@ -1984,7 +1988,7 @@ export function AgentStudioView({
                         },
                       }))
                     }
-                    className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-lg"
+                    className="w-full px-3 py-2 text-xs text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg"
                   >
                     {HUMAN_PAUSE_OPTIONS.map((opt) => (
                       <option key={opt.value} value={opt.value}>
@@ -1995,7 +1999,7 @@ export function AgentStudioView({
                 </div>
 
                 <div>
-                  <label htmlFor="alert-whatsapp" className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  <label htmlFor="alert-whatsapp" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
                     WhatsApp para Receber Alertas
                   </label>
                   <input
@@ -2009,7 +2013,7 @@ export function AgentStudioView({
                         handoff: { ...prev.handoff, alertWhatsAppNumber: e.target.value },
                       }))
                     }
-                    className="w-full px-3 py-2 text-xs font-mono bg-white border border-slate-200 rounded-lg"
+                    className="w-full px-3 py-2 text-xs font-mono text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg"
                   />
                 </div>
               </div>
@@ -2041,7 +2045,7 @@ export function AgentStudioView({
                 ).map(([field, title, desc]) => (
                   <label
                     key={field}
-                    className="flex items-start gap-2.5 p-3 border border-slate-200 rounded-lg cursor-pointer hover:bg-slate-50"
+                    className="flex items-start gap-2.5 p-3 border border-slate-200 dark:border-slate-700 rounded-lg cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/60"
                   >
                     <input
                       type="checkbox"
@@ -2052,18 +2056,18 @@ export function AgentStudioView({
                           handoff: { ...prev.handoff, [field]: e.target.checked },
                         }))
                       }
-                      className="mt-0.5 rounded border-slate-300 text-emerald-700"
+                      className="mt-0.5 rounded border-slate-300 dark:border-slate-600 text-emerald-700"
                     />
                     <span>
-                      <span className="block text-xs font-semibold text-slate-900">{title}</span>
-                      <span className="block text-xs text-slate-500">{desc}</span>
+                      <span className="block text-xs font-semibold text-slate-900 dark:text-slate-100">{title}</span>
+                      <span className="block text-xs text-slate-500 dark:text-slate-400">{desc}</span>
                     </span>
                   </label>
                 ))}
               </div>
 
               <div>
-                <label htmlFor="custom-handoff-rules" className="block text-xs font-semibold text-slate-700 mb-1.5">
+                <label htmlFor="custom-handoff-rules" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
                   Regras Personalizadas de Transbordo
                 </label>
                 <textarea
@@ -2076,7 +2080,7 @@ export function AgentStudioView({
                       handoff: { ...prev.handoff, customRules: e.target.value },
                     }))
                   }
-                  className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg"
+                  className="w-full px-3 py-2 text-xs text-slate-900 dark:text-slate-100 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg"
                 />
               </div>
             </section>
@@ -2085,12 +2089,12 @@ export function AgentStudioView({
           {activeTab === 'filters_groups' && (
             <div className="space-y-5">
               {/* Number Filters */}
-              <section className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
+              <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5 space-y-4">
                 <div>
-                  <h2 className="text-sm font-semibold text-slate-900">
+                  <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
                     Filtros de Números (Somente Responder / Nunca Responder)
                   </h2>
-                  <p className="text-xs text-slate-500">
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
                     Importe ou exporte listas em massa para restringir quais contatos interagem com a IA.
                   </p>
                 </div>
@@ -2115,7 +2119,7 @@ export function AgentStudioView({
                       className={`px-3 py-1.5 text-xs font-medium rounded-lg border cursor-pointer ${
                         draftConfig.numberFilters.mode === mode
                           ? 'bg-emerald-700 text-white border-emerald-700'
-                          : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                          : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700'
                       }`}
                     >
                       {label}
@@ -2124,7 +2128,7 @@ export function AgentStudioView({
                 </div>
 
                 <div className="space-y-2">
-                  <label htmlFor="bulk-numbers-import" className="block text-xs font-semibold text-slate-700">
+                  <label htmlFor="bulk-numbers-import" className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
                     Importar números em lote (um por linha ou separados por vírgula)
                   </label>
                   <textarea
@@ -2133,13 +2137,13 @@ export function AgentStudioView({
                     placeholder="5511999990001, 5511988887777"
                     value={importNumbersText}
                     onChange={(e) => setImportNumbersText(e.target.value)}
-                    className="w-full px-3 py-2 text-xs font-mono bg-slate-50 border border-slate-200 rounded-lg"
+                    className="w-full px-3 py-2 text-xs font-mono text-slate-900 dark:text-slate-100 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg"
                   />
                   <div className="flex flex-wrap gap-2">
                     <button
                       type="button"
                       onClick={() => handleImportNumbers('onlyRespondList')}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-md cursor-pointer"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 rounded-md cursor-pointer"
                     >
                       <Upload className="w-3.5 h-3.5" />
                       Importar em Permitidos ({draftConfig.numberFilters.onlyRespondList.length})
@@ -2147,7 +2151,7 @@ export function AgentStudioView({
                     <button
                       type="button"
                       onClick={() => handleImportNumbers('neverRespondList')}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-md cursor-pointer"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 rounded-md cursor-pointer"
                     >
                       <Upload className="w-3.5 h-3.5" />
                       Importar em Bloqueados ({draftConfig.numberFilters.neverRespondList.length})
@@ -2161,7 +2165,7 @@ export function AgentStudioView({
                             : 'neverRespondList',
                         )
                       }
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-md cursor-pointer"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-md cursor-pointer"
                     >
                       <Download className="w-3.5 h-3.5" />
                       Exportar Lista
@@ -2171,20 +2175,20 @@ export function AgentStudioView({
               </section>
 
               {/* Group Mention & Scheduled Group Posts */}
-              <section className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
+              <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5 space-y-4">
                 <div className="flex items-center justify-between">
                   <div>
-                    <h2 className="text-sm font-semibold text-slate-900">
+                    <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
                       Menções em Grupos & Posts Programados
                     </h2>
-                    <p className="text-xs text-slate-500">
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
                       Responda quando o bot for marcado (@bot ou palavra-chave) e agende avisos automáticos em grupos.
                     </p>
                   </div>
                 </div>
 
                 <div className="space-y-2.5">
-                  <label className="flex items-center gap-2.5 text-xs font-medium text-slate-800 cursor-pointer">
+                  <label className="flex items-center gap-2.5 text-xs font-medium text-slate-800 dark:text-slate-200 cursor-pointer">
                     <input
                       type="checkbox"
                       checked={draftConfig.groups.respondOnMention}
@@ -2194,11 +2198,11 @@ export function AgentStudioView({
                           groups: { ...prev.groups, respondOnMention: e.target.checked },
                         }))
                       }
-                      className="rounded border-slate-300 text-emerald-700"
+                      className="rounded border-slate-300 dark:border-slate-600 text-emerald-700"
                     />
                     Responder em grupos do WhatsApp quando mencionado
                   </label>
-                  <label className="flex items-center gap-2.5 text-xs font-medium text-slate-800 cursor-pointer">
+                  <label className="flex items-center gap-2.5 text-xs font-medium text-slate-800 dark:text-slate-200 cursor-pointer">
                     <input
                       type="checkbox"
                       checked={draftConfig.groups.bypassOnlyRespondForMentions}
@@ -2211,7 +2215,7 @@ export function AgentStudioView({
                           },
                         }))
                       }
-                      className="rounded border-slate-300 text-emerald-700"
+                      className="rounded border-slate-300 dark:border-slate-600 text-emerald-700"
                     />
                     Permitir resposta em menções de grupo mesmo com filtro "Somente Responder" ativo
                   </label>
@@ -2223,7 +2227,7 @@ export function AgentStudioView({
                     placeholder="Nova palavra-gatilho (ex: @assistente)"
                     value={newMentionKeyword}
                     onChange={(e) => setNewMentionKeyword(e.target.value)}
-                    className="flex-1 px-3 py-1.5 text-xs bg-white border border-slate-200 rounded-md"
+                    className="flex-1 px-3 py-1.5 text-xs text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-md"
                   />
                   <button
                     type="button"
@@ -2239,7 +2243,7 @@ export function AgentStudioView({
                       }));
                       setNewMentionKeyword('');
                     }}
-                    className="px-3 py-1.5 text-xs font-semibold text-white bg-slate-900 rounded-md cursor-pointer"
+                    className="px-3 py-1.5 text-xs font-semibold text-white bg-slate-900 dark:bg-emerald-700 hover:bg-slate-800 dark:hover:bg-emerald-600 rounded-md cursor-pointer"
                   >
                     Adicionar
                   </button>
@@ -2249,7 +2253,7 @@ export function AgentStudioView({
                   {draftConfig.groups.mentionKeywords.map((kw) => (
                     <span
                       key={kw}
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-mono bg-slate-100 text-slate-800 rounded-md border border-slate-200"
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-mono bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200 rounded-md border border-slate-200 dark:border-slate-700"
                     >
                       {kw}
                       <button
@@ -2264,7 +2268,7 @@ export function AgentStudioView({
                             },
                           }))
                         }
-                        className="text-slate-400 hover:text-red-600 cursor-pointer"
+                        className="text-slate-400 hover:text-red-600 dark:hover:text-red-400 cursor-pointer"
                       >
                         ×
                       </button>
@@ -2273,8 +2277,8 @@ export function AgentStudioView({
                 </div>
 
                 {/* Scheduled Group Posts */}
-                <div className="pt-3 border-t border-slate-200 space-y-3">
-                  <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-3">
+                  <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                     Mensagens Programadas em Grupos (Cron)
                   </h3>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
@@ -2283,14 +2287,14 @@ export function AgentStudioView({
                       placeholder="Nome do Grupo"
                       value={newPost.groupName}
                       onChange={(e) => setNewPost((p) => ({ ...p, groupName: e.target.value }))}
-                      className="px-2.5 py-1.5 text-xs border border-slate-200 rounded-md"
+                      className="px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-md"
                     />
                     <input
                       type="text"
                       placeholder="Cron (ex: 0 9 * * 1-5)"
                       value={newPost.cronExpression}
                       onChange={(e) => setNewPost((p) => ({ ...p, cronExpression: e.target.value }))}
-                      className="px-2.5 py-1.5 text-xs font-mono border border-slate-200 rounded-md"
+                      className="px-2.5 py-1.5 text-xs font-mono text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-md"
                     />
                     <button
                       type="button"
@@ -2305,7 +2309,7 @@ export function AgentStudioView({
                     placeholder="Mensagem que será enviada automaticamente no grupo..."
                     value={newPost.message}
                     onChange={(e) => setNewPost((p) => ({ ...p, message: e.target.value }))}
-                    className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-md"
+                    className="w-full px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-md"
                   />
 
                   {draftConfig.groups.scheduledPosts.length > 0 && (
@@ -2313,16 +2317,16 @@ export function AgentStudioView({
                       {draftConfig.groups.scheduledPosts.map((post) => (
                         <div
                           key={post.id}
-                          className="flex items-start justify-between gap-3 p-3 bg-slate-50 border border-slate-200 rounded-lg text-xs"
+                          className="flex items-start justify-between gap-3 p-3 bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 rounded-lg text-xs"
                         >
                           <div className="min-w-0">
-                            <p className="font-semibold text-slate-900">
+                            <p className="font-semibold text-slate-900 dark:text-slate-100">
                               {post.groupName}{' '}
-                              <span className="font-mono text-slate-500 font-normal">
+                              <span className="font-mono text-slate-500 dark:text-slate-400 font-normal">
                                 ({post.cronExpression})
                               </span>
                             </p>
-                            <p className="text-slate-600 mt-0.5">{post.message}</p>
+                            <p className="text-slate-600 dark:text-slate-300 mt-0.5">{post.message}</p>
                           </div>
                           <button
                             type="button"
@@ -2338,7 +2342,7 @@ export function AgentStudioView({
                                 },
                               }))
                             }
-                            className="p-1 text-slate-400 hover:text-red-600 cursor-pointer"
+                            className="p-1 text-slate-400 hover:text-red-600 dark:hover:text-red-400 cursor-pointer"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -2382,8 +2386,8 @@ export function AgentStudioView({
           </div>
 
           {/* Right Sticky Live Sandbox (Testar) matching Screenshot 2 */}
-          <aside className="lg:col-span-4 lg:sticky lg:top-6 border-t lg:border-t-0 lg:border-l border-slate-200/80 bg-white flex flex-col min-h-[540px]">
-            <div className="px-4 py-3.5 border-b border-slate-200/80 flex items-center justify-between gap-3">
+          <aside className="lg:col-span-4 lg:sticky lg:top-6 border-t lg:border-t-0 lg:border-l border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col min-h-[540px]">
+            <div className="px-4 py-3.5 border-b border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-3">
               <div className="flex items-center gap-2.5 min-w-0">
                 <AgentMascot
                   agent={entryAgent}
@@ -2393,14 +2397,14 @@ export function AgentStudioView({
                   className="shrink-0"
                 />
                 <div className="min-w-0">
-                  <p className="text-sm font-bold text-slate-900 leading-tight">Testar</p>
+                  <p className="text-sm font-bold text-slate-900 dark:text-white leading-tight">Testar</p>
                   <p
                     className={`mt-0.5 flex items-center gap-1.5 text-[11px] truncate ${
                       mascotMood === 'alert'
-                        ? 'text-red-600 font-medium'
+                        ? 'text-red-600 dark:text-red-400 font-medium'
                         : mascotMood === 'happy'
-                          ? 'text-emerald-700 font-medium'
-                          : 'text-slate-500'
+                          ? 'text-emerald-700 dark:text-emerald-400 font-medium'
+                          : 'text-slate-500 dark:text-slate-400'
                     }`}
                     data-testid="mascot-mood-label"
                   >
@@ -2434,7 +2438,7 @@ export function AgentStudioView({
                     setSandboxMessages([]);
                     setMascotMood('speaking');
                   }}
-                  className="text-[11px] font-medium text-slate-400 hover:text-slate-700 cursor-pointer shrink-0"
+                  className="text-[11px] font-medium text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer shrink-0"
                 >
                   Limpar
                 </button>
@@ -2443,17 +2447,17 @@ export function AgentStudioView({
 
             <div
               ref={sandboxScrollRef}
-              className="flex-1 p-4 space-y-3 max-h-[380px] overflow-y-auto bg-white flex flex-col"
+              className="flex-1 p-4 space-y-3 max-h-[380px] overflow-y-auto bg-white dark:bg-slate-950/50 flex flex-col"
             >
               {sandboxMessages.length === 0 ? (
                 <div className="flex-1 flex flex-col items-center justify-center text-center px-4 py-8">
-                  <div className="flex h-11 w-11 items-center justify-center rounded-full bg-emerald-50 text-[#009966] mb-3">
+                  <div className="flex h-11 w-11 items-center justify-center rounded-full bg-emerald-50 dark:bg-emerald-950/50 text-[#009966] dark:text-emerald-400 mb-3">
                     <MessageSquare className="w-5 h-5" />
                   </div>
-                  <p className="text-sm font-semibold text-slate-800">
+                  <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">
                     Envie uma mensagem para começar
                   </p>
-                  <p className="mt-1 text-xs text-slate-400">
+                  <p className="mt-1 text-xs text-slate-400 dark:text-slate-500">
                     Teste como o agente responderá
                   </p>
                 </div>
@@ -2468,8 +2472,8 @@ export function AgentStudioView({
                         msg.sender === 'user'
                           ? 'bg-[#009966] text-white'
                           : msg.handoffTriggered
-                            ? 'bg-red-50 border border-red-200 text-red-900'
-                            : 'bg-slate-50 border border-slate-200 text-slate-800'
+                            ? 'bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 text-red-900 dark:text-red-200'
+                            : 'bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100'
                       }`}
                     >
                       {msg.activeAgentName && msg.sender === 'bot' && (() => {
@@ -2487,7 +2491,7 @@ export function AgentStudioView({
                               showFeet={true}
                               hideGroundShadow={true}
                             />
-                            <p className="text-[11px] font-semibold text-[#009966]">
+                            <p className="text-[11px] font-semibold text-[#009966] dark:text-emerald-400">
                               {msg.activeAgentName}
                             </p>
                           </div>
@@ -2495,18 +2499,18 @@ export function AgentStudioView({
                       })()}
                       <p>{msg.text}</p>
                       {msg.suggestedStage && (
-                        <p className="mt-2 pt-1.5 border-t border-slate-200/80 text-[11px] text-slate-600 flex items-center gap-1">
-                          <Layers className="w-3 h-3 text-emerald-700" />
-                          Etapa sugerida: <strong className="text-slate-900">{msg.suggestedStage}</strong>
+                        <p className="mt-2 pt-1.5 border-t border-slate-200/80 dark:border-slate-700 text-[11px] text-slate-600 dark:text-slate-300 flex items-center gap-1">
+                          <Layers className="w-3 h-3 text-emerald-700 dark:text-emerald-400" />
+                          Etapa sugerida: <strong className="text-slate-900 dark:text-white">{msg.suggestedStage}</strong>
                         </p>
                       )}
                       {msg.separatedLinks && msg.separatedLinks.length > 0 && (
-                        <div className="mt-2 pt-1.5 border-t border-slate-200/80 text-[11px] text-sky-800">
+                        <div className="mt-2 pt-1.5 border-t border-slate-200/80 dark:border-slate-700 text-[11px] text-sky-800 dark:text-sky-300">
                           Link separado do áudio: <span className="font-mono">{msg.separatedLinks[0]}</span>
                         </div>
                       )}
                       {msg.handoffReason && (
-                        <p className="mt-1.5 text-[11px] font-medium text-red-700">
+                        <p className="mt-1.5 text-[11px] font-medium text-red-700 dark:text-red-300">
                           {msg.handoffReason}
                         </p>
                       )}
@@ -2517,7 +2521,7 @@ export function AgentStudioView({
             </div>
 
             {/* Quick Test Presets */}
-            <div className="px-4 py-2 border-t border-slate-100 bg-slate-50/40 flex flex-wrap gap-1.5">
+            <div className="px-4 py-2 border-t border-slate-100 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-900/80 flex flex-wrap gap-1.5">
               {[
                 'Qual o valor no PIX?',
                 'Quero agendar reunião',
@@ -2528,7 +2532,7 @@ export function AgentStudioView({
                   type="button"
                   disabled={sandboxLoading}
                   onClick={() => void handleSendSandbox(sample)}
-                  className="px-2.5 py-1 text-[11px] font-medium text-slate-600 bg-white border border-slate-200 hover:border-emerald-300 hover:text-emerald-800 rounded-lg transition-colors cursor-pointer"
+                  className="px-2.5 py-1 text-[11px] font-medium text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:border-emerald-300 dark:hover:border-emerald-600 hover:text-emerald-800 dark:hover:text-emerald-300 rounded-lg transition-colors cursor-pointer"
                 >
                   {sample}
                 </button>
@@ -2540,13 +2544,13 @@ export function AgentStudioView({
                 e.preventDefault();
                 void handleSendSandbox();
               }}
-              className="p-3 border-t border-slate-200/80 bg-white flex items-center gap-2"
+              className="p-3 border-t border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center gap-2"
             >
               <button
                 type="button"
                 aria-label="Anexar arquivo de teste"
                 onClick={() => void handleSendSandbox('Enviei um comprovante em PDF')}
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-200 text-slate-400 hover:text-slate-700 hover:bg-slate-50 cursor-pointer"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
               >
                 <Paperclip className="w-4 h-4" />
               </button>
@@ -2554,7 +2558,7 @@ export function AgentStudioView({
                 type="button"
                 aria-label="Simular áudio de cliente"
                 onClick={() => void handleSendSandbox('Áudio transcrito: olá, vocês atendem hoje?')}
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-200 text-slate-400 hover:text-slate-700 hover:bg-slate-50 cursor-pointer"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
               >
                 <Mic className="w-4 h-4" />
               </button>
@@ -2564,7 +2568,7 @@ export function AgentStudioView({
                 placeholder="Ex.: oi, tudo bem?"
                 value={sandboxInput}
                 onChange={(e) => setSandboxInput(e.target.value)}
-                className="flex-1 min-w-0 px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-[#00bc7d]"
+                className="flex-1 min-w-0 px-3 py-2 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none focus:border-[#00bc7d]"
               />
               <button
                 type="submit"

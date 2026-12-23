@@ -547,6 +547,7 @@ import {
   dispatchCustomWebhookEvent,
   dispatchWebhookToEndpoint,
   emitTenantWebhookEvent,
+  sendUrgentAlertWebhook,
 } from './server/webhookDispatcher.js';
 import {
   deleteSuperAdminEnvVar,
@@ -7453,6 +7454,61 @@ export async function createApp() {
       });
     },
   );
+
+  app.post('/api/tenants/:id/alerts/webhook', async (req: Request, res: Response) => {
+    const tenantId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    if (!assertTenantAccess(req, res, tenantId)) return;
+    if (!checkOpsRateLimit(req, 'tenant_alert_webhook', 15, 60_000)) {
+      res.status(429).json({
+        ok: false,
+        status: 429,
+        latencyMs: 0,
+        responsePreview: '',
+        error: 'Muitos disparos de alerta em seguida. Aguarde um instante.',
+      });
+      return;
+    }
+
+    const body = (req.body ?? {}) as { webhookUrl?: unknown; payload?: unknown };
+    const webhookUrl = typeof body.webhookUrl === 'string' ? body.webhookUrl.trim() : '';
+    if (!webhookUrl) {
+      res.status(400).json({
+        ok: false,
+        status: 400,
+        latencyMs: 0,
+        responsePreview: '',
+        error: 'Informe a URL HTTPS do webhook de alerta.',
+      });
+      return;
+    }
+
+    const rawPayload =
+      body.payload && typeof body.payload === 'object' && !Array.isArray(body.payload)
+        ? (body.payload as Record<string, unknown>)
+        : {};
+    const serialized = JSON.stringify(rawPayload);
+    if (serialized.length > 16_384) {
+      res.status(400).json({
+        ok: false,
+        status: 400,
+        latencyMs: 0,
+        responsePreview: '',
+        error: 'Payload de alerta excede o limite permitido (16 KB).',
+      });
+      return;
+    }
+
+    const tenant = store.tenants.find((t) => t.id === tenantId);
+    const enrichedPayload: Record<string, unknown> = {
+      ...rawPayload,
+      source: 'zapsaaspro',
+      tenantId: tenant?.id ?? tenantId,
+      tenantName: tenant?.companyName ?? 'Tenant',
+    };
+
+    const result = await sendUrgentAlertWebhook(webhookUrl, enrichedPayload);
+    res.status(result.ok ? 200 : 502).json(result);
+  });
 
   function evaluateLicenseValidationPayload(
     rawKey: string,
