@@ -23,13 +23,15 @@ import {
   TrendingUp,
   X,
 } from 'lucide-react';
-import type { Lead } from '../../shared/consortium';
+import type { Invoice, Lead } from '../../shared/consortium';
+import type { CatalogProduct } from '../../shared/catalog';
 import {
   computeAiAutonomyMetrics,
   type TenantPlatformConfig,
 } from '../../shared/agentPlatform';
 import { filterTrainingItems, type BulkTrainingAction, type TrainingDecisionStatus } from '../../shared/studioHardening';
 import { AgentMascot, GreenMascot } from './BrandMascots';
+import { SalesIntelligenceRadar } from './SalesIntelligenceRadar';
 
 type DashboardPeriod = 'hoje' | '7d' | '30d';
 
@@ -41,7 +43,10 @@ const SPRING = {
 };
 
 interface DashboardIaViewProps {
+  tenantId?: string;
   leads: Lead[];
+  invoices?: Invoice[];
+  catalogItems?: CatalogProduct[];
   platformConfig: TenantPlatformConfig;
   companyName?: string;
   ownerName?: string;
@@ -63,6 +68,8 @@ interface DashboardIaViewProps {
   onOpenFollowUp: () => void;
   onOpenAgentStudio: () => void;
   onOpenKanban?: () => void;
+  onOpenInvoices?: () => void;
+  onOpenTrainer?: () => void;
 }
 
 interface FlyingCardState {
@@ -416,7 +423,10 @@ function AnimatedKpiCard({
 }
 
 export function DashboardIaView({
+  tenantId = 'default',
   leads,
+  invoices = [],
+  catalogItems = [],
   platformConfig,
   companyName = 'Sua Empresa',
   ownerName = 'Gestor',
@@ -428,6 +438,8 @@ export function DashboardIaView({
   onOpenFollowUp,
   onOpenAgentStudio,
   onOpenKanban,
+  onOpenInvoices,
+  onOpenTrainer,
 }: DashboardIaViewProps) {
   const prefersReducedMotion = Boolean(useReducedMotion());
 
@@ -1829,6 +1841,17 @@ export function DashboardIaView({
           </button>
         </div>
       </motion.section>
+
+      <SalesIntelligenceRadar
+        tenantId={tenantId}
+        leads={leads}
+        invoices={invoices}
+        catalogItems={catalogItems}
+        onOpenLeadConversation={onOpenLeadConversation}
+        onOpenFollowUp={onOpenFollowUp}
+        onOpenInvoices={onOpenInvoices}
+        onOpenTrainer={onOpenTrainer}
+      />
     </div>
   );
 }

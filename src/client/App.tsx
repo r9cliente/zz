@@ -2282,7 +2282,10 @@ export function App() {
               >
               {section === 'dashboard_ia' && (
                 <DashboardIaView
+                  tenantId={state.activeTenant.id}
                   leads={state.leads}
+                  invoices={state.invoices}
+                  catalogItems={state.catalogItems}
                   platformConfig={state.platformConfig}
                   companyName={workspaceLabel}
                   ownerName={ownerDisplayName}
@@ -2306,6 +2309,8 @@ export function App() {
                   onOpenFollowUp={() => navigateSection('followup')}
                   onOpenAgentStudio={() => navigateSection('editor_agente')}
                   onOpenKanban={() => navigateSection('crm')}
+                  onOpenInvoices={() => navigateSection('faturas')}
+                  onOpenTrainer={() => navigateSection('adestrar_mascote')}
                 />
               )}
 
