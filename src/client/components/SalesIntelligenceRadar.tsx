@@ -189,6 +189,19 @@ export function SalesIntelligenceRadar({
               <Pencil className="w-3 h-3 opacity-60" />
             </button>
           )}
+          <a
+            href="#analise-preditiva-fechamento"
+            onClick={(e) => {
+              e.preventDefault();
+              document
+                .getElementById('analise-preditiva-fechamento')
+                ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }}
+            className="inline-flex items-center gap-1 px-2.5 min-h-[36px] text-xs font-semibold text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 rounded-lg cursor-pointer whitespace-nowrap"
+          >
+            Preditiva
+            <ArrowRight className="w-3.5 h-3.5" />
+          </a>
         </div>
       </div>
 

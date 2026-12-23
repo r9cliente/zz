@@ -23,7 +23,7 @@ import {
   TrendingUp,
   X,
 } from 'lucide-react';
-import type { Invoice, Lead } from '../../shared/consortium';
+import type { Invoice, Lead, LeadStage } from '../../shared/consortium';
 import type { CatalogProduct } from '../../shared/catalog';
 import {
   computeAiAutonomyMetrics,
@@ -32,6 +32,7 @@ import {
 import { filterTrainingItems, type BulkTrainingAction, type TrainingDecisionStatus } from '../../shared/studioHardening';
 import { AgentMascot, GreenMascot } from './BrandMascots';
 import { SalesIntelligenceRadar } from './SalesIntelligenceRadar';
+import { PredictiveClosingPanel } from './PredictiveClosingPanel';
 
 type DashboardPeriod = 'hoje' | '7d' | '30d';
 
@@ -70,6 +71,7 @@ interface DashboardIaViewProps {
   onOpenKanban?: () => void;
   onOpenInvoices?: () => void;
   onOpenTrainer?: () => void;
+  stageLabels?: Record<LeadStage, string>;
 }
 
 interface FlyingCardState {
@@ -440,6 +442,7 @@ export function DashboardIaView({
   onOpenKanban,
   onOpenInvoices,
   onOpenTrainer,
+  stageLabels,
 }: DashboardIaViewProps) {
   const prefersReducedMotion = Boolean(useReducedMotion());
 
@@ -1850,6 +1853,15 @@ export function DashboardIaView({
         onOpenLeadConversation={onOpenLeadConversation}
         onOpenFollowUp={onOpenFollowUp}
         onOpenInvoices={onOpenInvoices}
+        onOpenTrainer={onOpenTrainer}
+      />
+
+      <PredictiveClosingPanel
+        leads={leads}
+        invoices={invoices}
+        stageLabels={stageLabels}
+        onOpenLeadConversation={onOpenLeadConversation}
+        onOpenFollowUp={onOpenFollowUp}
         onOpenTrainer={onOpenTrainer}
       />
     </div>

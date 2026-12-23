@@ -2311,6 +2311,7 @@ export function App() {
                   onOpenKanban={() => navigateSection('crm')}
                   onOpenInvoices={() => navigateSection('faturas')}
                   onOpenTrainer={() => navigateSection('adestrar_mascote')}
+                  stageLabels={state.activeNiche.stageLabels}
                 />
               )}
 
