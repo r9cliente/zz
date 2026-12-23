@@ -59,10 +59,17 @@ import {
   type TenantUrgentAlertConfig,
 } from '../../shared/tenantAlerts';
 import { playTenantUrgentAlertSound } from '../utils/urgentAlerts';
+import {
+  getPairingGuideStorageKey,
+  shouldShowFirstAccessGuide,
+  type PairingGuideMethod,
+} from '../../shared/whatsappPairingGuide';
+import { MascotDuo } from './BrandMascots';
 import { GuidedConfigModal, type GuidedModalStep } from './GuidedConfigModal';
 import { TenantAlertsConfigPanel } from './TenantAlertsConfigPanel';
 import { TenantIntelligencePanel } from './TenantIntelligencePanel';
 import { WhatsAppBotModePanel } from './WhatsAppBotModePanel';
+import { WhatsAppPairingGuideModal } from './WhatsAppPairingGuideModal';
 
 interface WhatsAppSettingsViewProps {
   sessions: WhatsAppSession[];
@@ -188,6 +195,8 @@ export function WhatsAppSettingsView({
   const [checklistExpanded, setChecklistExpanded] = useState(false);
   const [activeModal, setActiveModal] = useState<ActiveModalId>(null);
   const [modalStep, setModalStep] = useState(0);
+  const [pairingGuideOpen, setPairingGuideOpen] = useState(false);
+  const [pairingGuideFirstAccess, setPairingGuideFirstAccess] = useState(false);
 
   const [newName, setNewName] = useState('');
   const [newPhone, setNewPhone] = useState('');
@@ -386,6 +395,56 @@ export function WhatsAppSettingsView({
   const activeAlertChannels = countActiveAlertChannels(effectiveAlertConfig);
   const activeAlertRules = countActiveAlertRules(effectiveAlertConfig);
 
+  const tenantGuideKey = getPairingGuideStorageKey(activeTenant?.id ?? 'default');
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    let seenRaw: string | null = null;
+    try {
+      seenRaw = window.localStorage.getItem(tenantGuideKey);
+    } catch {
+      return;
+    }
+    if (!shouldShowFirstAccessGuide({ seenRaw, connectedSessionsCount: connectedSessions.length })) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setPairingGuideFirstAccess(true);
+      setPairingGuideOpen(true);
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [tenantGuideKey, connectedSessions.length]);
+
+  const markPairingGuideSeen = () => {
+    if (typeof window === 'undefined') return;
+    try {
+      window.localStorage.setItem(tenantGuideKey, '1');
+    } catch {
+      // ignore storage errors
+    }
+  };
+
+  const openPairingGuideManually = () => {
+    setPairingGuideFirstAccess(false);
+    setPairingGuideOpen(true);
+  };
+
+  const closePairingGuide = () => {
+    markPairingGuideSeen();
+    setPairingGuideOpen(false);
+  };
+
+  const startPairingFromGuide = (method: PairingGuideMethod) => {
+    markPairingGuideSeen();
+    setPairingGuideOpen(false);
+    openModal('sessions', 0);
+    if (method === 'code' && primarySession?.id) {
+      window.setTimeout(() => {
+        document.getElementById(`pair-${primarySession.id}`)?.focus();
+      }, 220);
+    }
+  };
+
   const onboardingChecklist = useMemo(
     () =>
       computeWhatsAppOnboardingChecklist({
@@ -537,7 +596,16 @@ export function WhatsAppSettingsView({
                 </div>
               </div>
 
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  data-testid="open-whatsapp-pairing-guide"
+                  onClick={openPairingGuideManually}
+                  className="inline-flex items-center justify-center gap-1.5 px-3 min-h-[40px] text-xs font-semibold text-emerald-800 dark:text-emerald-200 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 rounded-lg whitespace-nowrap cursor-pointer"
+                >
+                  <MascotDuo size={20} className="shrink-0" />
+                  <span>Guia animado</span>
+                </button>
                 {nextOnboardingStep && (
                   <button
                     type="button"
@@ -978,9 +1046,23 @@ export function WhatsAppSettingsView({
         onStepChange={setModalStep}
         size={sessions.length > 1 ? 'xl' : 'lg'}
         footerStatus={
-          <span className="text-xs font-mono tabular-nums text-slate-500">
-            {connectedSessions.length} de {sessions.length} conectada(s)
-          </span>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+            <span className="font-mono tabular-nums text-slate-500">
+              {connectedSessions.length} de {sessions.length} conectada(s)
+            </span>
+            <button
+              type="button"
+              data-testid="modal-open-pairing-guide"
+              onClick={() => {
+                closeModal();
+                openPairingGuideManually();
+              }}
+              className="inline-flex items-center gap-1 font-semibold text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer"
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              Ver guia animado
+            </button>
+          </div>
         }
         finishLabel="Concluir conexão"
       >
@@ -1763,6 +1845,13 @@ export function WhatsAppSettingsView({
           </div>
         </GuidedConfigModal>
       )}
+
+      <WhatsAppPairingGuideModal
+        open={pairingGuideOpen}
+        isFirstAccess={pairingGuideFirstAccess}
+        onClose={closePairingGuide}
+        onStartPairing={startPairingFromGuide}
+      />
     </div>
   );
 }

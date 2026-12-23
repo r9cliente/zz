@@ -11,7 +11,17 @@ import {
   Send,
   Smartphone,
 } from 'lucide-react';
-import type { Lead, LeadStage, WhatsAppSession } from '../../shared/consortium';
+import type { Invoice, Lead, LeadStage, WhatsAppSession } from '../../shared/consortium';
+import type { CatalogProduct } from '../../shared/catalog';
+import {
+  DEFAULT_RECURRING_CUSTOMER_CONFIG,
+  detectInactiveRecurringCustomers,
+  getRecurringConfigStorageKey,
+  getRecurringSnoozeStorageKey,
+  parseRecurringCustomerConfig,
+  parseRecurringSnoozeMap,
+} from '../../shared/recurringCustomers';
+import { RecurringCustomersPanel } from './RecurringCustomersPanel';
 import {
   detectStalledLeads,
   type FollowUpConfig,
@@ -32,7 +42,10 @@ import {
 import { ApiError } from '../api';
 
 interface FollowUpViewProps {
+  tenantId?: string;
   leads: Lead[];
+  invoices?: Invoice[];
+  catalogItems?: CatalogProduct[];
   sessions: WhatsAppSession[];
   companyName: string;
   stageLabels?: Record<LeadStage, string>;
@@ -72,7 +85,10 @@ const DEFAULT_STAGE_LABELS: Record<LeadStage, string> = {
 const TEMPLATE_VARIABLES = ['{{nome}}', '{{valor}}', '{{categoria}}', '{{etapa}}', '{{empresa}}'] as const;
 
 export function FollowUpView({
+  tenantId = 'default',
   leads,
+  invoices = [],
+  catalogItems = [],
   sessions,
   companyName,
   stageLabels = DEFAULT_STAGE_LABELS,
@@ -83,6 +99,7 @@ export function FollowUpView({
   onSaveFollowUpConfig,
   onOpenLeadConversation,
 }: FollowUpViewProps) {
+  const [followUpTab, setFollowUpTab] = useState<'leads' | 'recorrentes'>('leads');
   const [selectedSessionId, setSelectedSessionId] = useState<string>(sessions[0]?.id ?? 'sess-1');
   const [draftOverrides, setDraftOverrides] = useState<Record<string, string>>({});
   const [sendingLeadId, setSendingLeadId] = useState<string | null>(null);
@@ -159,6 +176,30 @@ export function FollowUpView({
     () => detectStalledLeads(leads, companyName, sentLeadIds),
     [leads, companyName, sentLeadIds],
   );
+
+  const recurringInactiveCount = useMemo(() => {
+    let cfgRec = DEFAULT_RECURRING_CUSTOMER_CONFIG;
+    let snooze: Record<string, number> = {};
+    if (typeof window !== 'undefined') {
+      try {
+        cfgRec = parseRecurringCustomerConfig(
+          window.localStorage.getItem(getRecurringConfigStorageKey(tenantId)),
+        );
+        snooze = parseRecurringSnoozeMap(
+          window.localStorage.getItem(getRecurringSnoozeStorageKey(tenantId)),
+        );
+      } catch {
+        // fallback defaults
+      }
+    }
+    return detectInactiveRecurringCustomers({
+      leads,
+      invoices,
+      catalogItems,
+      config: cfgRec,
+      snoozeMap: snooze,
+    }).filter((item) => !item.isSnoozed).length;
+  }, [tenantId, leads, invoices, catalogItems, followUpTab]);
 
   const leadById = useMemo(() => {
     const map = new Map<string, Lead>();
@@ -334,6 +375,66 @@ export function FollowUpView({
           })}
         </div>
       </section>
+
+      {/* Compact 2-Tab Switcher: Leads Parados vs Clientes Fixos Inativos */}
+      <nav
+        aria-label="Modos de follow-up"
+        data-testid="followup-tabs"
+        className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-800 rounded-xl"
+      >
+        <button
+          type="button"
+          data-testid="followup-tab-leads"
+          aria-pressed={followUpTab === 'leads'}
+          onClick={() => setFollowUpTab('leads')}
+          className={`flex-1 min-h-[40px] px-3 py-2 text-xs font-semibold rounded-lg inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer ${
+            followUpTab === 'leads'
+              ? 'bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-400 shadow-2xs border border-slate-200/80 dark:border-slate-700'
+              : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white border border-transparent'
+          }`}
+        >
+          <span>Leads parados</span>
+          <span className="text-[11px] font-mono tabular-nums opacity-75">
+            {stalledLeads.length}
+          </span>
+        </button>
+        <button
+          type="button"
+          data-testid="followup-tab-recorrentes"
+          aria-pressed={followUpTab === 'recorrentes'}
+          onClick={() => setFollowUpTab('recorrentes')}
+          className={`flex-1 min-h-[40px] px-3 py-2 text-xs font-semibold rounded-lg inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer ${
+            followUpTab === 'recorrentes'
+              ? 'bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-400 shadow-2xs border border-slate-200/80 dark:border-slate-700'
+              : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white border border-transparent'
+          }`}
+        >
+          <span>Clientes inativos</span>
+          <span
+            className={`text-[11px] font-mono tabular-nums ${
+              recurringInactiveCount > 0 ? 'text-amber-700 dark:text-amber-400 font-bold' : 'opacity-75'
+            }`}
+          >
+            {recurringInactiveCount}
+          </span>
+        </button>
+      </nav>
+
+      {followUpTab === 'recorrentes' ? (
+        <RecurringCustomersPanel
+          tenantId={tenantId}
+          companyName={companyName}
+          leads={leads}
+          invoices={invoices}
+          catalogItems={catalogItems}
+          agents={platformConfig.agentTeam}
+          selectedSessionId={selectedSessionId}
+          followUpHistory={platformConfig.followUp.history}
+          onSendFollowUp={onSendFollowUp}
+          onOpenLeadConversation={onOpenLeadConversation}
+        />
+      ) : (
+        <>
 
       {quietHoursActive && (
         <div className="bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900 text-amber-900 dark:text-amber-200 text-xs rounded-lg px-4 py-3 flex flex-wrap items-center justify-between gap-2">
@@ -958,6 +1059,8 @@ export function FollowUpView({
           </section>
         </div>
       </div>
+        </>
+      )}
     </div>
   );
 }

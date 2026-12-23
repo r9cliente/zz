@@ -2311,7 +2311,10 @@ export function App() {
 
               {section === 'followup' && (
                 <FollowUpView
+                  tenantId={state.activeTenant.id}
                   leads={state.leads}
+                  invoices={state.invoices}
+                  catalogItems={state.catalogItems}
                   sessions={state.sessions}
                   companyName={state.activeTenant.companyName}
                   stageLabels={state.activeNiche.stageLabels}
