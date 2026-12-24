@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { motion, useReducedMotion } from 'motion/react';
 import {
   CheckCircle2,
   ExternalLink,
@@ -130,6 +131,7 @@ export function ChatStockAutoQuotePanel({
   onOpenFullModal,
   onClose,
 }: ChatStockAutoQuotePanelProps) {
+  const prefersReducedMotion = useReducedMotion();
   const effectiveConfig = useMemo(
     () => externalStock ?? createDefaultExternalStockConfig(companyName),
     [externalStock, companyName],
@@ -781,19 +783,28 @@ export function ChatStockAutoQuotePanel({
                   </div>
 
                   <ul className="space-y-1.5">
-                    {group.quotes.map((ranked) => {
+                    {group.quotes.map((ranked, idx) => {
                       const req = ranked.request;
                       const badge = BACKORDER_BADGE[req.status];
                       const isEditing = editingQuoteId === req.id;
                       const isBusy = decidingId === req.id;
                       return (
-                        <li
+                        <motion.li
                           key={req.id}
                           data-testid={`quote-card-${req.id}`}
-                          className={`rounded-lg border p-2 space-y-1.5 ${
+                          initial={prefersReducedMotion ? false : { opacity: 0, y: 8 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          whileHover={prefersReducedMotion ? undefined : { y: -2 }}
+                          transition={{
+                            duration: 0.28,
+                            delay: prefersReducedMotion ? 0 : Math.min(idx * 0.06, 0.24),
+                            ease: [0.22, 1, 0.36, 1],
+                            y: { duration: 0.18, ease: 'easeOut' },
+                          }}
+                          className={`rounded-lg border p-2 space-y-1.5 transition-[box-shadow,border-color] duration-200 ease-out hover:shadow-md dark:hover:shadow-black/40 motion-reduce:transition-none ${
                             ranked.isRecommended
-                              ? 'border-emerald-300 dark:border-emerald-700 bg-emerald-50/40 dark:bg-emerald-950/25'
-                              : 'border-slate-200 dark:border-[#2A3942] bg-slate-50/70 dark:bg-[#182229]'
+                              ? 'border-emerald-300 hover:border-emerald-400 dark:border-emerald-700 dark:hover:border-emerald-500 bg-emerald-50/40 dark:bg-emerald-950/25'
+                              : 'border-slate-200 hover:border-slate-300 dark:border-[#2A3942] dark:hover:border-[#3d505c] bg-slate-50/70 dark:bg-[#182229]'
                           }`}
                         >
                           <div className="flex items-start justify-between gap-1.5">
@@ -959,7 +970,7 @@ export function ChatStockAutoQuotePanel({
                               </button>
                             )}
                           </div>
-                        </li>
+                        </motion.li>
                       );
                     })}
                   </ul>

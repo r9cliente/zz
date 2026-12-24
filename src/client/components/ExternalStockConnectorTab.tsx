@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { motion, useReducedMotion } from 'motion/react';
 import {
   AlertTriangle,
   Boxes,
@@ -38,6 +39,10 @@ import {
   type BulkBackorderAction,
   type ScannedStockFilter,
 } from '../../shared/integrationsHardening';
+import {
+  buildSupplierWinnerNotification,
+  groupAndRankSupplierQuotes,
+} from '../../shared/supplierQuotes';
 import { safeCopyToClipboard } from '../utils/clipboard';
 
 interface ExternalStockConnectorTabProps {
@@ -255,6 +260,7 @@ export const ExternalStockConnectorTab: React.FC<ExternalStockConnectorTabProps>
   const [backorderFilter, setBackorderFilter] = useState<BackorderStatusFilter>('todos');
   const [selectedBackorderIds, setSelectedBackorderIds] = useState<string[]>([]);
   const [pendingConfirm, setPendingConfirm] = useState<PendingInlineConfirm | null>(null);
+  const prefersReducedMotion = useReducedMotion();
 
   useEffect(() => {
     setEnabled(effectiveConfig.enabled);
@@ -305,6 +311,14 @@ export const ExternalStockConnectorTab: React.FC<ExternalStockConnectorTabProps>
         status: backorderFilter,
       }),
     [effectiveConfig.backorderRequests, backorderSearch, backorderFilter],
+  );
+
+  const comparisonGroups = useMemo(
+    () =>
+      groupAndRankSupplierQuotes(effectiveConfig.backorderRequests).filter(
+        (group) => group.quotes.length > 1,
+      ),
+    [effectiveConfig.backorderRequests],
   );
 
   const visibleSelectedIds = useMemo(() => {
@@ -1549,6 +1563,139 @@ export const ExternalStockConnectorTab: React.FC<ExternalStockConnectorTabProps>
                 </button>
               </div>
             )}
+          </div>
+        )}
+
+        {comparisonGroups.length > 0 && (
+          <div
+            data-testid="external-stock-sku-comparison"
+            className="space-y-3 pb-4 border-b border-slate-200 dark:border-slate-800"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                Comparativo por SKU ({comparisonGroups.length})
+              </h3>
+              <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                Ranking automático por preço e prazo de entrega
+              </span>
+            </div>
+
+            <div className={`grid gap-3 ${comparisonGroups.length > 1 ? 'grid-cols-1 lg:grid-cols-2' : 'grid-cols-1'}`}>
+              {comparisonGroups.map((group) => (
+                <div
+                  key={group.sku}
+                  className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/40 p-3 space-y-2.5"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-xs font-mono font-bold text-slate-800 dark:text-slate-200 truncate">
+                        {group.sku}
+                      </p>
+                      <p className="text-xs text-slate-600 dark:text-slate-400 truncate">
+                        {group.productName}
+                      </p>
+                    </div>
+                    {group.savingsBRL > 0 && (
+                      <span className="shrink-0 text-[11px] font-mono font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 px-2 py-0.5 rounded">
+                        Economia {formatBrl(group.savingsBRL)}
+                      </span>
+                    )}
+                  </div>
+
+                  <ul className="space-y-2">
+                    {group.quotes.map((ranked, idx) => {
+                      const req = ranked.request;
+                      const busy = busyBackorderId === req.id || busyBulk;
+                      return (
+                        <motion.li
+                          key={req.id}
+                          data-testid={`ext-comparison-card-${req.id}`}
+                          initial={prefersReducedMotion ? false : { opacity: 0, y: 8 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          whileHover={prefersReducedMotion ? undefined : { y: -2 }}
+                          transition={{
+                            duration: 0.28,
+                            delay: prefersReducedMotion ? 0 : Math.min(idx * 0.06, 0.24),
+                            ease: [0.22, 1, 0.36, 1],
+                            y: { duration: 0.18, ease: 'easeOut' },
+                          }}
+                          className={`rounded-lg border p-2.5 space-y-1.5 transition-[box-shadow,border-color] duration-200 ease-out hover:shadow-md dark:hover:shadow-black/40 motion-reduce:transition-none ${
+                            ranked.isRecommended
+                              ? 'border-emerald-300 hover:border-emerald-400 dark:border-emerald-700 dark:hover:border-emerald-500 bg-white dark:bg-slate-900'
+                              : 'border-slate-200 hover:border-slate-300 dark:border-slate-800 dark:hover:border-slate-600 bg-white/80 dark:bg-slate-900/70'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
+                              {req.supplierName}
+                            </span>
+                            <span className="text-xs font-mono font-bold tabular-nums text-slate-900 dark:text-white shrink-0">
+                              {formatBrl(ranked.effectiveUnitPriceBRL)}/un.
+                            </span>
+                          </div>
+
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                            <div className="flex flex-wrap gap-1 font-semibold">
+                              {ranked.isRecommended && (
+                                <span className="text-[10px] text-emerald-800 dark:text-emerald-300 bg-emerald-100/80 dark:bg-emerald-900/50 px-1.5 py-0.5 rounded">
+                                  Melhor opção
+                                </span>
+                              )}
+                              {ranked.isBestPrice && (
+                                <span className="text-[10px] text-sky-800 dark:text-sky-300 bg-sky-100/80 dark:bg-sky-900/50 px-1.5 py-0.5 rounded">
+                                  Menor preço
+                                </span>
+                              )}
+                              {ranked.isFastest && (
+                                <span className="text-[10px] text-amber-800 dark:text-amber-300 bg-amber-100/80 dark:bg-amber-900/50 px-1.5 py-0.5 rounded">
+                                  Mais rápido
+                                </span>
+                              )}
+                              <span className="text-[10px] font-mono text-slate-500 dark:text-slate-400">
+                                ~{req.supplierEtaDays}d úteis
+                              </span>
+                            </div>
+
+                            <div className="flex items-center gap-1.5">
+                              {req.status === 'aprovado' ? (
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={async () => {
+                                    await handleDecision(req.id, 'mark_notified');
+                                    await copyText(
+                                      `winner-${req.id}`,
+                                      buildSupplierWinnerNotification(req),
+                                    );
+                                  }}
+                                  className="inline-flex items-center gap-1 px-2 py-1 text-[10px] font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded cursor-pointer disabled:opacity-60"
+                                >
+                                  <Send className="w-3 h-3" />
+                                  Avisar cliente
+                                </button>
+                              ) : (
+                                (req.status === 'aguardando_fornecedor' ||
+                                  req.status === 'aguardando_gerente') && (
+                                  <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() => void handleDecision(req.id, 'approve_manager')}
+                                    className="inline-flex items-center gap-1 px-2 py-1 text-[10px] font-semibold text-emerald-800 dark:text-emerald-200 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-700 rounded cursor-pointer disabled:opacity-60"
+                                  >
+                                    <ShieldCheck className="w-3 h-3" />
+                                    Aprovar
+                                  </button>
+                                )
+                              )}
+                            </div>
+                          </div>
+                        </motion.li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              ))}
+            </div>
           </div>
         )}
 

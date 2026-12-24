@@ -1,0 +1,215 @@
+name: Build Instalador & Release
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Versão da release (ex: 1.0.1). Deixe vazio para usar package.json'
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-installer-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-windows:
+    name: Windows Installer (.exe + .zip)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Resolve version
+        id: ver
+        shell: pwsh
+        run: |
+          $pkgVer = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $inputVer = "${{ inputs.version }}"
+          $tagRef = "${{ github.ref_name }}"
+          if ($inputVer) {
+            $ver = $inputVer.TrimStart('v')
+          } elseif ($tagRef -match '^v\d') {
+            $ver = $tagRef.TrimStart('v')
+          } else {
+            $ver = $pkgVer
+          }
+          "version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          Write-Host "Building version: $ver"
+
+      - name: Build frontend & backend
+        run: npm run build
+
+      - name: Stage release & build Windows Portable ZIP
+        env:
+          RELEASE_VERSION: ${{ steps.ver.outputs.version }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_SHA: ${{ github.sha }}
+        run: node scripts/build-release-assets.mjs --windows
+
+      - name: Ensure Inno Setup (ISCC) is available
+        shell: pwsh
+        run: |
+          $iscc = Get-Command iscc -ErrorAction SilentlyContinue
+          if (-not $iscc -and -not (Test-Path "C:\Program Files (x86)\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup -y --no-progress
+          }
+
+      - name: Compile Windows Installer (.exe)
+        shell: pwsh
+        run: |
+          $isccPath = (Get-Command iscc -ErrorAction SilentlyContinue)?.Source
+          if (-not $isccPath) {
+            $isccPath = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          }
+          & $isccPath "/DAppVersion=${{ steps.ver.outputs.version }}" "installer\windows\ZapSaaSPro.iss"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-installers
+          path: |
+            release/ZapSaaSPro-Setup-Windows.exe
+            release/ZapSaaSPro-Windows-Portable.zip
+          if-no-files-found: error
+
+  build-linux:
+    name: Linux Package (.tar.gz) & Extensão WhatsApp (.zip)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Type-check
+        run: npm run lint
+
+      - name: Resolve version
+        id: ver
+        run: |
+          PKG_VER=$(node -p "require('./package.json').version")
+          INPUT_VER="${{ inputs.version }}"
+          TAG_REF="${{ github.ref_name }}"
+          if [ -n "$INPUT_VER" ]; then
+            VER="${INPUT_VER#v}"
+          elif echo "$TAG_REF" | grep -qE '^v[0-9]'; then
+            VER="${TAG_REF#v}"
+          else
+            VER="$PKG_VER"
+          fi
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
+          echo "Building version: $VER"
+
+      - name: Build frontend & backend
+        run: npm run build
+
+      - name: Build Linux tar.gz bundle
+        env:
+          RELEASE_VERSION: ${{ steps.ver.outputs.version }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_SHA: ${{ github.sha }}
+        run: node scripts/build-release-assets.mjs --linux
+
+      - name: Build WhatsApp Web Browser Extension ZIP
+        env:
+          RELEASE_VERSION: ${{ steps.ver.outputs.version }}
+        run: npx --yes tsx scripts/build-extension-release.ts
+
+      - name: Upload Linux & Extension artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-and-extension
+          path: |
+            release/ZapSaaSPro-Linux.tar.gz
+            release/ZapSaaSPro-Extensao-WhatsApp.zip
+          if-no-files-found: error
+
+  release:
+    name: Publish GitHub Release (latest)
+    needs: [build-windows, build-linux]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Download Windows artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: windows-installers
+          path: release
+
+      - name: Download Linux & Extension artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: linux-and-extension
+          path: release
+
+      - name: Generate SHA256SUMS.txt
+        run: node scripts/build-release-assets.mjs --checksums-only
+
+      - name: Determine release tag
+        id: tag
+        run: |
+          PKG_VER=$(node -p "require('./package.json').version")
+          INPUT_VER="${{ inputs.version }}"
+          TAG_REF="${{ github.ref_name }}"
+          if [ -n "$INPUT_VER" ]; then
+            TAG="v${INPUT_VER#v}"
+          elif echo "$TAG_REF" | grep -qE '^v[0-9]'; then
+            TAG="$TAG_REF"
+          else
+            TAG="v${PKG_VER}"
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Publish Release with Direct Download Links
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.tag.outputs.tag }}
+          name: ZapSaaSPro ${{ steps.tag.outputs.tag }}
+          make_latest: 'true'
+          body: |
+            ## Downloads Diretos (Última Versão)
+
+            - **Windows Instalador (.exe)**: https://github.com/${{ github.repository }}/releases/latest/download/ZapSaaSPro-Setup-Windows.exe
+            - **Windows Portátil (.zip)**: https://github.com/${{ github.repository }}/releases/latest/download/ZapSaaSPro-Windows-Portable.zip
+            - **Linux / VPS (.tar.gz)**: https://github.com/${{ github.repository }}/releases/latest/download/ZapSaaSPro-Linux.tar.gz
+            - **Extensão WhatsApp Web (.zip)**: https://github.com/${{ github.repository }}/releases/latest/download/ZapSaaSPro-Extensao-WhatsApp.zip
+            - **Checksums SHA-256**: https://github.com/${{ github.repository }}/releases/latest/download/SHA256SUMS.txt
+
+            Build gerado automaticamente pelo commit `${{ github.sha }}`.
+          files: |
+            release/ZapSaaSPro-Setup-Windows.exe
+            release/ZapSaaSPro-Windows-Portable.zip
+            release/ZapSaaSPro-Linux.tar.gz
+            release/ZapSaaSPro-Extensao-WhatsApp.zip
+            release/SHA256SUMS.txt
