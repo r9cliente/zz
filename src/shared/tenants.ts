@@ -7,6 +7,7 @@ import type { TenantKnowledgeBase } from './tenantKnowledge.js';
 import type { TenantPlatformConfig } from './agentPlatform.js';
 import type { WhatsAppBotModeConfig } from './whatsappBotMode.js';
 import type { TenantAndroidAppConfig, TenantApkBuildRecord } from './tenantApk.js';
+import type { BrowserExtensionConfig } from './browserExtension.js';
 
 export type PlanId = 'trial' | 'starter' | 'pro' | 'enterprise';
 export type LicenseStatus = 'ativa' | 'trial' | 'carencia' | 'suspensa' | 'expirada';
@@ -145,6 +146,7 @@ export interface TenantRecord {
   whatsappBotMode?: WhatsAppBotModeConfig;
   androidAppConfig?: TenantAndroidAppConfig;
   androidApkBuilds?: TenantApkBuildRecord[];
+  browserExtensionConfig?: BrowserExtensionConfig;
 }
 
 export type TelemetryEventType =

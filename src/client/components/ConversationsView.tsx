@@ -33,6 +33,7 @@ import {
   MessageSquareText,
   Mic,
   MoreVertical,
+  PackageSearch,
   Pause,
   Play,
   Plus,
@@ -128,8 +129,21 @@ import { CollaboratorSidePanel, type SidePanelTab } from './CollaboratorSidePane
 import { TeamChatInfoDrawer } from './TeamChatInfoDrawer';
 import { ChatQuickMacrosSidebar } from './ChatQuickMacrosSidebar';
 import { ChatTeamQuickDrawer } from './ChatTeamQuickDrawer';
+import { StockAvailabilityAssistantModal } from './StockAvailabilityAssistantModal';
+import { ChatStockAutoQuotePanel } from './ChatStockAutoQuotePanel';
 import type { AgentTeamMember } from '../../shared/agentPlatform';
 import type { CustomLeadField } from '../../shared/customLeadFields';
+import type {
+  BackorderApprovalRequest,
+  BackorderDecisionAction,
+  ExternalStockConnectorConfig,
+  ExternalStockLookupResult,
+} from '../../shared/externalStockApi';
+import {
+  filterBackordersForLead,
+  type RegisteredSupplier,
+} from '../../shared/supplierDirectory';
+import type { WhatsAppWebContextPayload } from '../../shared/browserExtension';
 
 interface ConversationsViewProps {
   tenantId?: string;
@@ -142,6 +156,7 @@ interface ConversationsViewProps {
   geminiConfigured: boolean;
   whatsappConnected: boolean;
   isWhatsAppBusinessActive?: boolean;
+  extensionMode?: boolean;
   catalogPrioritized?: boolean;
   catalogItems?: RankedCatalogProduct[];
   customFields?: CustomLeadField[];
@@ -204,6 +219,35 @@ interface ConversationsViewProps {
     assignee?: string;
     tags?: string[];
   }) => Promise<{ updatedCount: number; deletedCount: number; skippedCount: number }>;
+  externalStock?: ExternalStockConnectorConfig;
+  onLookupExternalStock?: (payload: {
+    query: string;
+    quantity?: number;
+    mode?: 'auto' | 'live' | 'storefront_axios' | 'catalog_fallback';
+  }) => Promise<ExternalStockLookupResult>;
+  onCreateBackorderRequest?: (payload: {
+    sku: string;
+    productName: string;
+    customerName?: string;
+    customerPhone?: string;
+    quantity: number;
+    estimatedUnitPriceBRL: number;
+    supplierId?: string;
+    supplierName?: string;
+    supplierEtaDays?: number;
+  }) => Promise<BackorderApprovalRequest>;
+  onDecideBackorderRequest?: (
+    backorderId: string,
+    payload: {
+      action: BackorderDecisionAction;
+      supplierQuoteBRL?: number;
+      supplierEtaDays?: number;
+      managerNote?: string;
+    },
+  ) => Promise<BackorderApprovalRequest>;
+  onSaveSuppliers?: (nextSuppliers: RegisteredSupplier[]) => Promise<void>;
+  whatsappContext?: WhatsAppWebContextPayload | null;
+  onSendToWhatsAppWeb?: (text: string, autoSend?: boolean) => void;
 }
 
 interface PendingAttachment {
@@ -223,7 +267,7 @@ interface QuotedReply {
 type ComposerMode = 'corretor' | 'nota_interna' | 'cliente';
 type MobilePane = 'lista' | 'conversa' | 'painel';
 type RailFolder = 'tudo' | 'clientes' | 'aguardando' | 'ia' | 'humano' | 'equipe';
-type RightToolTab = 'detalhes' | 'perfil' | 'respostas' | 'equipe';
+type RightToolTab = 'detalhes' | 'perfil' | 'respostas' | 'equipe' | 'estoque';
 type ActiveChatTarget = { kind: 'lead'; id: string } | { kind: 'team'; id: string };
 
 type TeamStreamPayload =
@@ -275,6 +319,7 @@ export function ConversationsView({
   geminiConfigured,
   whatsappConnected,
   isWhatsAppBusinessActive = false,
+  extensionMode = false,
   catalogPrioritized = true,
   catalogItems = [],
   customFields = [],
@@ -290,9 +335,17 @@ export function ConversationsView({
   onSendMessage,
   slaThresholds,
   onBulkAction,
+  externalStock,
+  onLookupExternalStock,
+  onCreateBackorderRequest,
+  onDecideBackorderRequest,
+  onSaveSuppliers,
+  whatsappContext = null,
+  onSendToWhatsAppWeb,
 }: ConversationsViewProps) {
   const workspaceRef = useRef<HTMLDivElement | null>(null);
   const [workspaceWidth, setWorkspaceWidth] = useState(1180);
+  const [stockModalOpen, setStockModalOpen] = useState(false);
 
   // Active thread target (Customer WhatsApp OR Internal Tenant Team Channel/DM)
   const [activeTarget, setActiveTarget] = useState<ActiveChatTarget>(() =>
@@ -1539,6 +1592,43 @@ export function ConversationsView({
       );
     }
 
+    if (rightToolTab === 'estoque' && onLookupExternalStock && onCreateBackorderRequest) {
+      return (
+        <ChatStockAutoQuotePanel
+          lead={fallbackLeadForSidebar}
+          companyName={resolvedCompanyName}
+          catalogCount={catalogItems?.length ?? 0}
+          externalStock={externalStock}
+          extensionMode={extensionMode}
+          whatsappContext={whatsappContext}
+          onInsertText={(text) => {
+            if (activeTarget.kind === 'team' && fallbackLeadForSidebar) {
+              openLeadThread(fallbackLeadForSidebar.id);
+            }
+            updateDraftForActiveLead(text);
+            setComposerMode('corretor');
+            window.setTimeout(() => composerTextareaRef.current?.focus(), 60);
+          }}
+          onSendToWhatsAppWeb={onSendToWhatsAppWeb}
+          onDraftAiReply={
+            fallbackLeadForSidebar
+              ? async () => {
+                  const res = await onRequestCopilot(fallbackLeadForSidebar.id, {
+                    mode: 'suggest_reply',
+                  });
+                  return res.text || null;
+                }
+              : undefined
+          }
+          onLookupStock={onLookupExternalStock}
+          onCreateBackorder={onCreateBackorderRequest}
+          onDecideBackorder={onDecideBackorderRequest}
+          onOpenFullModal={() => setStockModalOpen(true)}
+          onClose={onClosePanel}
+        />
+      );
+    }
+
     // Detalhes or Perfil tab
     if (activeTarget.kind === 'team' && activeTeamChannel && rightToolTab === 'detalhes') {
       return (
@@ -1630,8 +1720,12 @@ export function ConversationsView({
       <div
         className={`relative bg-white dark:bg-[#111B21] border border-slate-200 dark:border-[#2A3942] rounded-xl overflow-hidden ${
           isCompactMobile
-            ? 'flex flex-col h-[calc(100dvh-124px-env(safe-area-inset-bottom,0px))] max-h-[calc(100dvh-124px-env(safe-area-inset-bottom,0px))] min-h-[420px]'
-            : `grid ${gridLayoutClass} h-[calc(100dvh-92px)] max-h-[calc(100dvh-92px)] min-h-[520px]`
+            ? extensionMode
+              ? 'flex flex-col h-[calc(100dvh-194px-env(safe-area-inset-bottom,0px))] max-h-[calc(100dvh-194px-env(safe-area-inset-bottom,0px))] min-h-[340px]'
+              : 'flex flex-col h-[calc(100dvh-124px-env(safe-area-inset-bottom,0px))] max-h-[calc(100dvh-124px-env(safe-area-inset-bottom,0px))] min-h-[420px]'
+            : extensionMode
+              ? `grid ${gridLayoutClass} h-[calc(100dvh-170px)] max-h-[calc(100dvh-170px)] min-h-[420px]`
+              : `grid ${gridLayoutClass} h-[calc(100dvh-92px)] max-h-[calc(100dvh-92px)] min-h-[520px]`
         }`}
       >
         {/* ===== COL 1: SLIM LEFT FOLDER / FILTER RAIL (Telegram / Discord / Zendesk Style) ===== */}
@@ -2655,6 +2749,18 @@ export function ConversationsView({
                     </div>
 
                     <div className="flex items-center gap-1 shrink-0">
+                      {onLookupExternalStock && onCreateBackorderRequest && onSaveSuppliers && (
+                        <button
+                          type="button"
+                          data-testid="chat-stock-assistant-btn"
+                          onClick={() => openRightTool('estoque')}
+                          title="Abrir painel de estoque em tempo real e cotação automática"
+                          className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-semibold rounded-md bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 cursor-pointer whitespace-nowrap"
+                        >
+                          <PackageSearch className="w-3 h-3" />
+                          <span>Estoque</span>
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => handleDiscussLeadWithTeam(activeLead)}
@@ -3327,12 +3433,13 @@ export function ConversationsView({
             }`}
           >
             {isCompactMobile && (
-              <div className="grid grid-cols-4 gap-0.5 p-1 bg-[#F0F2F5] dark:bg-[#202C33] border-b border-slate-200 dark:border-[#2A3942] shrink-0">
+              <div className="grid grid-cols-5 gap-0.5 p-1 bg-[#F0F2F5] dark:bg-[#202C33] border-b border-slate-200 dark:border-[#2A3942] shrink-0">
                 {(
                   [
                     { id: 'detalhes', label: 'Detalhes' },
                     { id: 'perfil', label: 'Perfil' },
                     { id: 'respostas', label: 'Atalhos' },
+                    { id: 'estoque', label: 'Estoque' },
                     { id: 'equipe', label: 'Equipe' },
                   ] as const
                 ).map((t) => (
@@ -3340,7 +3447,7 @@ export function ConversationsView({
                     key={t.id}
                     type="button"
                     onClick={() => setRightToolTab(t.id)}
-                    className={`min-h-[40px] py-2 text-[11px] font-semibold rounded cursor-pointer transition-colors ${
+                    className={`min-h-[40px] py-2 text-[10px] font-semibold rounded cursor-pointer transition-colors ${
                       rightToolTab === t.id
                         ? 'bg-white dark:bg-[#2A3942] text-slate-900 dark:text-white shadow-xs'
                         : 'text-slate-600 dark:text-[#8696A0]'
@@ -3368,6 +3475,21 @@ export function ConversationsView({
                 { id: 'detalhes', icon: Receipt, label: 'Detalhes, PIX e CRM', badge: 0 },
                 { id: 'perfil', icon: UserRound, label: 'Perfil completo e histórico', badge: 0 },
                 { id: 'respostas', icon: Zap, label: 'Respostas rápidas e Catálogo', badge: 0 },
+                {
+                  id: 'estoque',
+                  icon: PackageSearch,
+                  label: 'Estoque em tempo real e Cotação',
+                  badge: fallbackLeadForSidebar
+                    ? filterBackordersForLead(externalStock?.backorderRequests ?? [], {
+                        phone: fallbackLeadForSidebar.phone,
+                        name: fallbackLeadForSidebar.name,
+                      }).filter(
+                        (r) =>
+                          r.status === 'aguardando_fornecedor' ||
+                          r.status === 'aguardando_gerente',
+                      ).length
+                    : 0,
+                },
                 { id: 'equipe', icon: Users, label: 'Chat rápido da equipe', badge: totalTeamUnread },
               ] as const
             ).map((tool) => {
@@ -3415,6 +3537,29 @@ export function ConversationsView({
           </div>
         )}
       </div>
+
+      {activeTarget.kind === 'lead' &&
+        activeLead &&
+        onLookupExternalStock &&
+        onCreateBackorderRequest &&
+        onSaveSuppliers && (
+          <StockAvailabilityAssistantModal
+            open={stockModalOpen}
+            lead={activeLead}
+            companyName={companyName || 'Sua Empresa'}
+            catalogCount={catalogItems?.length ?? 0}
+            externalStock={externalStock}
+            onClose={() => setStockModalOpen(false)}
+            onInsertIntoChat={(text) => {
+              setDraft(text);
+              if (composerMode === 'nota_interna') setComposerMode('corretor');
+              window.setTimeout(() => composerTextareaRef.current?.focus(), 60);
+            }}
+            onLookupStock={onLookupExternalStock}
+            onCreateBackorder={onCreateBackorderRequest}
+            onSaveSuppliers={onSaveSuppliers}
+          />
+        )}
     </div>
   );
 }

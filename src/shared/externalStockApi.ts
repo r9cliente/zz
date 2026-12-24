@@ -1,5 +1,6 @@
 import { STOCK_FALLBACK_CATALOG, type StockFallbackDemoItem } from './ecommercePlaybook.js';
 import type { CatalogProduct } from './catalog.js';
+import type { RegisteredSupplier } from './supplierDirectory.js';
 import { validatePublicCrawlUrl } from './tenantKnowledge.js';
 
 export type ExternalStockProviderType = 'custom_server' | 'erp_sync' | 'external_storefront';
@@ -50,6 +51,7 @@ export interface ExternalStockConnectorConfig {
   managerApprovalThresholdBRL: number;
   supplierName: string;
   supplierWebhookUrl: string;
+  suppliers?: RegisteredSupplier[];
   lastTestedAt?: string;
   lastTestOk?: boolean;
   lastTestMessage?: string;
@@ -1401,8 +1403,13 @@ export function buildExternalStockPromptBlock(
     lines.push('• Se o produto solicitado estiver indisponível ou zerado, ofereça primeiro 1 a 2 itens similares com pronta entrega.');
   }
   if (config.allowBackorder) {
+    const activeSuppliers = (config.suppliers ?? []).filter((s) => s.active);
+    const suppliersHint =
+      activeSuppliers.length > 0
+        ? activeSuppliers.map((s) => `${s.name} (${s.category}, ~${s.etaDays}d)`).join('; ')
+        : config.supplierName;
     lines.push(
-      `• Se o cliente preferir o item exato sem estoque, informe que é possível abrir cotação sob encomenda com ${config.supplierName} (pedidos a partir de ${formatBrl(config.managerApprovalThresholdBRL)} exigem também aval da gerência antes da confirmação final).`,
+      `• Se o cliente preferir o item exato sem estoque, informe que é possível abrir cotação sob encomenda com fornecedores cadastrados: ${suppliersHint} (pedidos a partir de ${formatBrl(config.managerApprovalThresholdBRL)} exigem também aval da gerência antes da confirmação final).`,
     );
   }
   const scannedPreview = (config.storefrontScannedItems ?? []).slice(0, 8);

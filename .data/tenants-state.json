@@ -184,7 +184,7 @@
       "pixWebhookConfig": {
         "enabled": true,
         "provider": "efi",
-        "maskedSecret": "pixwh_89••••••••c60a",
+        "maskedSecret": "pixwh_c5••••••••d2cb",
         "secretConfigured": true,
         "autoMarkInvoicePaid": true,
         "autoMoveLeadToClosed": true,
@@ -438,7 +438,7 @@
         ],
         "mcp": {
           "enabled": true,
-          "tokenMasked": "mcp_live••••69f8",
+          "tokenMasked": "mcp_live••••7f10",
           "allowedTools": [
             "list_conversations",
             "read_messages",
@@ -591,6 +591,43 @@
           "supplierWebhookUrl": "",
           "backorderRequests": [
             {
+              "id": "bo-1798070905567-1",
+              "sku": "IND-INV-5000",
+              "productName": "Inversor de Frequência Vetorial 5kW Trifásico",
+              "customerName": "Larissa Gomes",
+              "customerPhone": "5511966103320",
+              "quantity": 1,
+              "estimatedUnitPriceBRL": 2890,
+              "supplierName": "Distribuidora Express Teste",
+              "supplierEtaDays": 2,
+              "requiresManagerApproval": true,
+              "supplierApproved": true,
+              "managerApproved": true,
+              "status": "aprovado",
+              "createdAt": "2026-12-24T00:08:25.567Z",
+              "updatedAt": "2026-12-24T09:36:09.282Z",
+              "whatsappReplyPreview": "Olá Larissa! Ótima notícia: o orçamento sob encomenda para 1x Inversor de Frequência Vetorial 5kW Trifásico (SKU IND-INV-5000) foi aprovado pelo nosso time. Valor confirmado: R$ 2.450,00 com prazo estimado de 2 dia(s) úteis. Posso enviar o link PIX para reservar seu pedido?",
+              "supplierQuoteBRL": 2450
+            },
+            {
+              "id": "bo-1798053036061-13",
+              "sku": "IND-INV-5000",
+              "productName": "Inversor de Frequência Vetorial 5kW Trifásico",
+              "customerName": "Larissa Gomes",
+              "customerPhone": "5511966103320",
+              "quantity": 1,
+              "estimatedUnitPriceBRL": 2890,
+              "supplierName": "Fornecedor Homologado Loja Bot Principal Teste",
+              "supplierEtaDays": 4,
+              "requiresManagerApproval": true,
+              "supplierApproved": false,
+              "managerApproved": false,
+              "status": "aguardando_fornecedor",
+              "createdAt": "2026-12-23T19:10:36.061Z",
+              "updatedAt": "2026-12-23T19:10:36.061Z",
+              "whatsappReplyPreview": "Olá Larissa! Como Inversor de Frequência Vetorial 5kW Trifásico (SKU IND-INV-5000) zerou no estoque local, já abrimos cotação sob encomenda com Fornecedor Homologado Loja Bot Principal Teste (estimativa 4 dias úteis). Assim que o orçamento for confirmado, te aviso aqui no WhatsApp."
+            },
+            {
               "id": "bo-1797172732044-321",
               "sku": "IND-INV-5000",
               "productName": "Inversor de Frequência Vetorial 5kW Trifásico",
@@ -648,9 +685,28 @@
           ],
           "storefrontUrl": "https://www.minhalojavirtual.com.br/",
           "enableAxiosStorefrontFallback": true,
-          "lastTestedAt": "2026-12-16T10:03:38.185Z",
+          "lastTestedAt": "2026-12-24T09:36:07.310Z",
           "lastTestOk": false,
-          "lastTestMessage": "Varredura Axios da loja falhou (Não foi possível resolver o DNS de Loja virtual (varredura Axios).)."
+          "lastTestMessage": "Varredura Axios da loja falhou (Não foi possível resolver o DNS de Loja virtual (varredura Axios).).",
+          "suppliers": [
+            {
+              "id": "sup-1798053035060-1083",
+              "name": "Distribuidora Express Teste",
+              "category": "atacado",
+              "whatsappPhone": "",
+              "etaDays": 4,
+              "active": true
+            },
+            {
+              "id": "sup-principal",
+              "name": "Fornecedor Homologado Loja Bot Principal Teste",
+              "category": "Geral",
+              "whatsappPhone": "",
+              "etaDays": 4,
+              "notes": "Fornecedor principal configurado no conector de estoque.",
+              "active": true
+            }
+          ]
         }
       },
       "installSerial": "SER-LRDD-HAA5-XJCL",
@@ -686,7 +742,18 @@
           "responsePreview": "Não foi possível resolver o domínio externo \"hooks.example.com\".",
           "payloadPreview": "{\"id\":\"whdel_1797244557512_e11173\",\"event\":\"pedido.aprovado\",\"occurredAt\":\"2026-12-14T10:35:57.512Z\",\"tenant\":{\"id\":\"tenant-loja-bot-principal-teste-0852\",\"slug\":\"loja-bot-principal-teste-0852\",\"companyName\":\"Loja Bot Principal Teste\",\"nicheId\":\"ecommerce\"},\"data\":{\"orderId\":\"PED-2026-4821\",\"customerName\":\"Mariana Costa\",\"totalBRL\":1490,\"paymentMethod\":\"pix\",\"approvedBy\":\"operador_painel\"}}"
         }
-      ]
+      ],
+      "browserExtensionConfig": {
+        "enabled": true,
+        "autoOpenOnWhatsAppWeb": true,
+        "autoSyncActiveContact": true,
+        "dockPosition": "right",
+        "panelWidthPx": 420,
+        "defaultSection": "conversas",
+        "shortcut": "Alt+Shift+Z",
+        "version": "1.0.0",
+        "updatedAt": "2026-12-24T00:18:28.984Z"
+      }
     },
     {
       "id": "tenant-loja-viva",
@@ -2081,7 +2148,7 @@
         "executionKind": "suspend_tenant",
         "requiresApproval": true,
         "status": "pendente",
-        "createdAt": "2026-12-23T19:02:24.688Z"
+        "createdAt": "2026-12-24T09:35:48.197Z"
       },
       {
         "id": "act_watchdog_tenant_loja_bot_principal_teste_0852_off",
@@ -2099,7 +2166,7 @@
         "executionKind": "send_heartbeat_check",
         "requiresApproval": false,
         "status": "pendente",
-        "createdAt": "2026-12-23T19:02:24.688Z"
+        "createdAt": "2026-12-24T09:35:48.197Z"
       },
       {
         "id": "act_grace_tenant_autoveloce_carencia",
@@ -2117,7 +2184,7 @@
         "executionKind": "extend_grace",
         "requiresApproval": false,
         "status": "pendente",
-        "createdAt": "2026-12-23T19:02:24.688Z"
+        "createdAt": "2026-12-24T09:35:48.197Z"
       },
       {
         "id": "act_watchdog_tenant_horizonte_imoveis_hb",
@@ -2135,7 +2202,7 @@
         "executionKind": "send_heartbeat_check",
         "requiresApproval": false,
         "status": "pendente",
-        "createdAt": "2026-12-23T19:02:24.688Z"
+        "createdAt": "2026-12-24T09:35:48.197Z"
       },
       {
         "id": "act_watchdog_tenant_loja_viva_hb",
@@ -2153,7 +2220,7 @@
         "executionKind": "send_heartbeat_check",
         "requiresApproval": false,
         "status": "pendente",
-        "createdAt": "2026-12-23T19:02:24.688Z"
+        "createdAt": "2026-12-24T09:35:48.197Z"
       },
       {
         "id": "act_watchdog_tenant_odonto_prime_hb",
@@ -2171,7 +2238,7 @@
         "executionKind": "send_heartbeat_check",
         "requiresApproval": false,
         "status": "pendente",
-        "createdAt": "2026-12-23T19:02:24.688Z"
+        "createdAt": "2026-12-24T09:35:48.197Z"
       },
       {
         "id": "act_watchdog_tenant_autoveloce_hb",
@@ -2189,7 +2256,7 @@
         "executionKind": "send_heartbeat_check",
         "requiresApproval": false,
         "status": "pendente",
-        "createdAt": "2026-12-23T19:02:24.688Z"
+        "createdAt": "2026-12-24T09:35:48.197Z"
       },
       {
         "id": "act_trial_convert_tenant_autoveloce",
@@ -2208,7 +2275,7 @@
         "executionKind": "upgrade_plan",
         "requiresApproval": true,
         "status": "pendente",
-        "createdAt": "2026-12-23T19:02:24.688Z"
+        "createdAt": "2026-12-24T09:35:48.197Z"
       },
       {
         "id": "act_commission_comm_tx_2026_12_01",
@@ -2226,7 +2293,7 @@
         "executionKind": "approve_commission",
         "requiresApproval": false,
         "status": "pendente",
-        "createdAt": "2026-12-23T19:02:24.688Z"
+        "createdAt": "2026-12-24T09:35:48.197Z"
       },
       {
         "id": "act_commission_comm_tx_2026_12_02",
@@ -2244,7 +2311,7 @@
         "executionKind": "approve_commission",
         "requiresApproval": false,
         "status": "pendente",
-        "createdAt": "2026-12-23T19:02:24.688Z"
+        "createdAt": "2026-12-24T09:35:48.197Z"
       },
       {
         "id": "act_commission_comm_tx_2026_12_03",
@@ -2262,7 +2329,7 @@
         "executionKind": "approve_commission",
         "requiresApproval": false,
         "status": "pendente",
-        "createdAt": "2026-12-23T19:02:24.688Z"
+        "createdAt": "2026-12-24T09:35:48.197Z"
       }
     ],
     "auditLog": [],

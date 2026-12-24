@@ -77,6 +77,7 @@ import type {
   ExternalStockItemSnapshot,
   ExternalStockLookupResult,
 } from '../shared/externalStockApi';
+import type { RegisteredSupplier } from '../shared/supplierDirectory';
 import type { BulkBackorderAction } from '../shared/integrationsHardening';
 import type {
   TenantKnowledgeBase,
@@ -2414,6 +2415,7 @@ export async function saveExternalStockConfigApi(payload: {
   managerApprovalThresholdBRL: number;
   supplierName: string;
   supplierWebhookUrl: string;
+  suppliers?: RegisteredSupplier[];
 }): Promise<{
   externalStock: ExternalStockConnectorConfig;
   state: AppStateResponse;
@@ -2471,6 +2473,7 @@ export async function createBackorderRequestApi(payload: {
   quantity: number;
   estimatedUnitPriceBRL: number;
   supplierName?: string;
+  supplierId?: string;
   supplierEtaDays?: number;
 }): Promise<{
   backorder: BackorderApprovalRequest;
@@ -3967,6 +3970,62 @@ export async function dispatchTenantAlertWebhookApi(
     responsePreview: typeof data.responsePreview === 'string' ? data.responsePreview : '',
     ...(data.error ? { error: data.error } : {}),
   };
+}
+
+export interface BrowserExtensionMetaResponse {
+  config: import('../shared/browserExtension').BrowserExtensionConfig;
+  sidePanelUrl: string;
+  downloadUrl: string;
+}
+
+export async function fetchBrowserExtensionConfigApi(
+  tenantId: string,
+): Promise<BrowserExtensionMetaResponse> {
+  const res = await authFetch(
+    `/api/tenants/${encodeURIComponent(tenantId)}/extension/config`,
+  );
+  return parseJson<BrowserExtensionMetaResponse>(res);
+}
+
+export async function updateBrowserExtensionConfigApi(
+  tenantId: string,
+  patch: Partial<import('../shared/browserExtension').BrowserExtensionConfig>,
+): Promise<BrowserExtensionMetaResponse & { ok: boolean }> {
+  const res = await authFetch(
+    `/api/tenants/${encodeURIComponent(tenantId)}/extension/config`,
+    {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(patch),
+    },
+  );
+  return parseJson<BrowserExtensionMetaResponse & { ok: boolean }>(res);
+}
+
+export async function downloadBrowserExtensionZipApi(
+  tenantId: string,
+  fallbackFilename: string,
+): Promise<string> {
+  const res = await authFetch(
+    `/api/tenants/${encodeURIComponent(tenantId)}/extension/download`,
+  );
+  if (!res.ok) {
+    const err = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new Error(err.error || 'Falha ao gerar o pacote da extensão (.zip).');
+  }
+  const blob = await res.blob();
+  const disposition = res.headers.get('Content-Disposition') || '';
+  const match = disposition.match(/filename="?([^"]+)"?/i);
+  const filename = match?.[1] || fallbackFilename;
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+  return filename;
 }
 
 

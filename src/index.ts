@@ -145,6 +145,7 @@ import {
   type BackorderDecisionAction,
   type ExternalStockConnectorConfig,
 } from './shared/externalStockApi.js';
+import { sanitizeSuppliersList } from './shared/supplierDirectory.js';
 import {
   dispatchSupplierBackorderWebhookViaAxios,
   queryExternalStockViaAxios,
@@ -543,6 +544,12 @@ import {
   renderTenantAppIconPng,
   renderTenantInstallQrSvg,
 } from './server/tenantApkBundle.js';
+import {
+  buildExtensionSidePanelUrl,
+  createDefaultBrowserExtensionConfig,
+  validateBrowserExtensionConfigPatch,
+} from './shared/browserExtension.js';
+import { buildTenantBrowserExtensionZip } from './server/browserExtensionBundle.js';
 import {
   dispatchCustomWebhookEvent,
   dispatchWebhookToEndpoint,
@@ -5222,6 +5229,102 @@ export async function createApp() {
     notifyStoreChanged();
     const metadata = buildTenantAndroidAppMetadata(tenant, baseUrl);
     res.json({ ok: true, metadata });
+  });
+
+  app.get('/api/tenants/:id/extension/config', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'tenant_extension_config_get', 60, 60_000)) {
+      res.status(429).json({ error: 'Muitas requisições.' });
+      return;
+    }
+    const tenantId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    const activeTenant = getActiveTenant();
+    const isAdmin = Boolean(req.authUser?.isSuperAdmin);
+    if (!canCallerAccessTenant({ isSuperAdmin: isAdmin, activeTenantId: activeTenant.id, targetTenantId: tenantId })) {
+      res.status(403).json({ error: 'Você só pode consultar a extensão do seu próprio tenant.' });
+      return;
+    }
+    const tenant = store.tenants.find((t) => t.id === tenantId);
+    if (!tenant) {
+      res.status(404).json({ error: 'Tenant não encontrado.' });
+      return;
+    }
+    const baseUrl = resolvePublicBaseUrl(req);
+    const config = tenant.browserExtensionConfig ?? createDefaultBrowserExtensionConfig();
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      config,
+      sidePanelUrl: buildExtensionSidePanelUrl({
+        baseUrl,
+        tenantSlug: tenant.slug,
+        defaultSection: config.defaultSection,
+      }),
+      downloadUrl: `/api/tenants/${encodeURIComponent(tenant.id)}/extension/download`,
+    });
+  });
+
+  app.put('/api/tenants/:id/extension/config', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'tenant_extension_config_put', 30, 60_000)) {
+      res.status(429).json({ error: 'Limite de alterações atingido. Aguarde um minuto.' });
+      return;
+    }
+    const tenantId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    const activeTenant = getActiveTenant();
+    const isAdmin = Boolean(req.authUser?.isSuperAdmin);
+    if (!canCallerAccessTenant({ isSuperAdmin: isAdmin, activeTenantId: activeTenant.id, targetTenantId: tenantId })) {
+      res.status(403).json({ error: 'Você só pode editar a extensão do seu próprio tenant.' });
+      return;
+    }
+    const tenant = store.tenants.find((t) => t.id === tenantId);
+    if (!tenant) {
+      res.status(404).json({ error: 'Tenant não encontrado.' });
+      return;
+    }
+    const current = tenant.browserExtensionConfig ?? createDefaultBrowserExtensionConfig();
+    const parsed = validateBrowserExtensionConfigPatch(req.body, current);
+    if (!parsed.ok) {
+      res.status(400).json({ error: parsed.error });
+      return;
+    }
+    tenant.browserExtensionConfig = parsed.config;
+    persistTenantsState();
+    notifyStoreChanged();
+    const baseUrl = resolvePublicBaseUrl(req);
+    res.json({
+      ok: true,
+      config: parsed.config,
+      sidePanelUrl: buildExtensionSidePanelUrl({
+        baseUrl,
+        tenantSlug: tenant.slug,
+        defaultSection: parsed.config.defaultSection,
+      }),
+      downloadUrl: `/api/tenants/${encodeURIComponent(tenant.id)}/extension/download`,
+    });
+  });
+
+  app.get('/api/tenants/:id/extension/download', async (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'tenant_extension_download', 20, 60_000)) {
+      res.status(429).json({ error: 'Muitos downloads em sequência. Aguarde alguns segundos.' });
+      return;
+    }
+    const tenantId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    const activeTenant = getActiveTenant();
+    const isAdmin = Boolean(req.authUser?.isSuperAdmin);
+    if (!canCallerAccessTenant({ isSuperAdmin: isAdmin, activeTenantId: activeTenant.id, targetTenantId: tenantId })) {
+      res.status(403).json({ error: 'Você só pode baixar a extensão do seu próprio tenant.' });
+      return;
+    }
+    const tenant = store.tenants.find((t) => t.id === tenantId);
+    if (!tenant) {
+      res.status(404).json({ error: 'Tenant não encontrado.' });
+      return;
+    }
+    const baseUrl = resolvePublicBaseUrl(req);
+    const bundle = await buildTenantBrowserExtensionZip(tenant, baseUrl);
+    res.setHeader('Content-Type', 'application/zip');
+    res.setHeader('Content-Disposition', `attachment; filename="${bundle.filename}"`);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(bundle.buffer);
   });
 
   app.get('/api/tenants/:id/apk/assetlinks.json', (req: Request, res: Response) => {
@@ -9933,9 +10036,20 @@ export async function createApp() {
       hasAuthToken = true;
     }
 
+    let nextSuppliers = current.suppliers;
+    if (body.suppliers !== undefined) {
+      const supCheck = sanitizeSuppliersList(body.suppliers);
+      if (!supCheck.valid) {
+        res.status(400).json({ error: supCheck.error });
+        return;
+      }
+      nextSuppliers = supCheck.data;
+    }
+
     const nextExternalStock: ExternalStockConnectorConfig = {
       ...current,
       ...validation.data,
+      suppliers: nextSuppliers,
       authTokenMasked,
       hasAuthToken,
     };
@@ -10238,8 +10352,18 @@ export async function createApp() {
     const tenantId = store.activeTenantId;
     const cfg = getOrInitExternalStock(tenantId);
     const activeTenant = getActiveTenant();
+    const requestedSupplierId =
+      typeof body.supplierId === 'string' ? body.supplierId.trim() : '';
+    const matchedSupplier = requestedSupplierId
+      ? (cfg.suppliers ?? []).find((s) => s.id === requestedSupplierId && s.active)
+      : undefined;
+
     const supplierName =
-      String(body.supplierName ?? cfg.supplierName).trim().slice(0, 80) || cfg.supplierName;
+      matchedSupplier?.name ||
+      String(body.supplierName ?? cfg.supplierName).trim().slice(0, 80) ||
+      cfg.supplierName;
+    const effectiveEtaDays = matchedSupplier?.etaDays ?? supplierEtaDays;
+    const effectiveWebhookUrl = matchedSupplier?.webhookUrl || cfg.supplierWebhookUrl;
     const total = estimatedUnitPriceBRL * quantity;
     const requiresManagerApproval = total >= cfg.managerApprovalThresholdBRL;
     const now = new Date().toISOString();
@@ -10253,7 +10377,7 @@ export async function createApp() {
       quantity,
       estimatedUnitPriceBRL: Number(estimatedUnitPriceBRL.toFixed(2)),
       supplierName,
-      supplierEtaDays,
+      supplierEtaDays: effectiveEtaDays,
       requiresManagerApproval,
       supplierApproved: false,
       managerApproved: false,
@@ -10272,9 +10396,9 @@ export async function createApp() {
       externalStock: { ...cfg, backorderRequests: nextList },
     });
 
-    const webhookDelivery = cfg.supplierWebhookUrl
+    const webhookDelivery = effectiveWebhookUrl
       ? await dispatchSupplierBackorderWebhookViaAxios({
-          webhookUrl: cfg.supplierWebhookUrl,
+          webhookUrl: effectiveWebhookUrl,
           backorder: created,
           companyName: activeTenant.companyName,
           timeoutMs: cfg.timeoutMs,

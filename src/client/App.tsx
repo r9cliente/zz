@@ -21,10 +21,13 @@ import {
   Megaphone,
   Menu,
   MessageSquare,
+  Maximize2,
   PanelLeftClose,
   PanelLeftOpen,
+  PanelRight,
   Plug,
   Plus,
+  Puzzle,
   Repeat,
   Settings,
   ShieldAlert,
@@ -225,6 +228,14 @@ import { ProductionGlobalStatusBar } from './components/ProductionGlobalStatusBa
 import { AppErrorBoundary } from './components/AppErrorBoundary';
 import { TenantAndroidApkModal } from './components/TenantAndroidApkModal';
 import { TenantApkManagerView } from './components/TenantApkManagerView';
+import { WhatsAppExtensionHubView } from './components/WhatsAppExtensionHubView';
+import {
+  EXTENSION_BRIDGE_SOURCE,
+  buildInsertTextBridgeMessage,
+  matchLeadIdByWhatsAppContext,
+  parseExtensionBridgeMessage,
+  type WhatsAppWebContextPayload,
+} from '../shared/browserExtension';
 import { OfflineIndicator } from './components/PWAInstallPrompt';
 import { getSectionMotionPreset } from '../shared/theme';
 import type { PublicVerticalPath } from '../shared/ecommercePlaybook';
@@ -281,6 +292,7 @@ type SectionKey =
   | 'dev_portal'
   | 'configuracoes'
   | 'apps_android'
+  | 'extensao_web'
   | 'admin';
 
 type AppSurface =
@@ -337,6 +349,7 @@ const NAV_ITEMS: Array<{
   { key: 'chaves', label: 'Chaves de API', icon: KeyRound, group: 'conectar' },
   { key: 'dev_portal', label: 'Dev & Docs', icon: Code2, group: 'conectar', badge: 'API', badgeTone: 'soft' },
   { key: 'configuracoes', label: 'WhatsApp e IA', icon: Settings, group: 'conectar' },
+  { key: 'extensao_web', label: 'Extensão WhatsApp', icon: Puzzle, group: 'conectar', badge: 'Novo', badgeTone: 'soft' },
   { key: 'conversas', label: 'Chat', icon: MessageSquare, group: 'operacao' },
   { key: 'crm', label: 'Kanban / CRM', icon: Sparkles, group: 'operacao' },
   { key: 'catalogo', label: 'Catálogo Business', icon: ShoppingBag, group: 'operacao' },
@@ -455,13 +468,18 @@ function getInitialRoute(): { surface: AppSurface; section: SectionKey } {
   if (path.startsWith('/apps-android') || path.startsWith('/apk')) {
     return { surface: 'workspace', section: 'apps_android' };
   }
+  if (path.startsWith('/extensao') || path.startsWith('/extension')) {
+    return { surface: 'workspace', section: 'extensao_web' };
+  }
   if (path.startsWith('/app') || params.get('autostart') === '1') {
     const requestedSection = params.get('section')?.trim();
     if (
       requestedSection === 'conversas' ||
       requestedSection === 'dashboard_ia' ||
       requestedSection === 'crm' ||
-      requestedSection === 'followup'
+      requestedSection === 'followup' ||
+      requestedSection === 'catalogo' ||
+      requestedSection === 'extensao_web'
     ) {
       return { surface: 'workspace', section: requestedSection };
     }
@@ -615,6 +633,12 @@ export function App() {
   const [installerError, setInstallerError] = useState<string | null>(null);
   const [installerModalOpen, setInstallerModalOpen] = useState(false);
   const [apkModalOpen, setApkModalOpen] = useState(false);
+  const [isExtensionMode, setIsExtensionMode] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return new URLSearchParams(window.location.search).get('mode') === 'extension';
+  });
+  const [wppExtContext, setWppExtContext] = useState<WhatsAppWebContextPayload | null>(null);
+  const [creatingWppLead, setCreatingWppLead] = useState(false);
   const [installerModalMeta, setInstallerModalMeta] = useState<TenantInstallerExeMetadata | null>(null);
   const [loadingInstallerModalMeta, setLoadingInstallerModalMeta] = useState(false);
   const [installerStandaloneMode, setInstallerStandaloneMode] = useState(true);
@@ -1381,10 +1405,97 @@ export function App() {
                           ? '/dev'
                           : target === 'apps_android'
                             ? '/apps-android'
-                            : '/app';
-      if (window.location.pathname !== nextUrl) {
-        window.history.pushState({}, '', nextUrl);
+                            : target === 'extensao_web'
+                              ? '/extensao'
+                              : '/app';
+      const nextUrlWithMode = isExtensionMode ? `${nextUrl}?mode=extension` : nextUrl;
+      if (window.location.pathname + window.location.search !== nextUrlWithMode) {
+        window.history.pushState({}, '', nextUrlWithMode);
       }
+    }
+  };
+
+  const toggleExtensionMode = (next: boolean) => {
+    setIsExtensionMode(next);
+    if (typeof window !== 'undefined') {
+      const url = new URL(window.location.href);
+      if (next) {
+        url.searchParams.set('mode', 'extension');
+      } else {
+        url.searchParams.delete('mode');
+      }
+      window.history.replaceState({}, '', url.pathname + url.search);
+    }
+  };
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleBridgeMessage = (event: MessageEvent) => {
+      const parsed = parseExtensionBridgeMessage(event.data);
+      if (!parsed) return;
+      if (parsed.type === 'wpp_ext_context') {
+        setWppExtContext(parsed.payload);
+        if (parsed.payload.active && state?.leads?.length) {
+          const matchedId = matchLeadIdByWhatsAppContext(state.leads, parsed.payload);
+          if (matchedId) {
+            setSelectedLeadId(matchedId);
+          }
+        }
+      }
+    };
+    window.addEventListener('message', handleBridgeMessage);
+    if (isExtensionMode && window.parent && window.parent !== window) {
+      window.parent.postMessage(
+        { source: EXTENSION_BRIDGE_SOURCE, type: 'wpp_ext_ready', payload: { version: '1.0.0' } },
+        '*',
+      );
+    }
+    return () => window.removeEventListener('message', handleBridgeMessage);
+  }, [isExtensionMode, state?.leads]);
+
+  const wppMatchedLeadId = useMemo(() => {
+    if (!wppExtContext?.active || !state?.leads?.length) return null;
+    return matchLeadIdByWhatsAppContext(state.leads, wppExtContext);
+  }, [wppExtContext, state?.leads]);
+
+  const sendTextToWhatsAppWeb = (text: string, autoSend = false) => {
+    if (typeof window === 'undefined' || !text.trim()) return;
+    if (window.parent && window.parent !== window) {
+      window.parent.postMessage(buildInsertTextBridgeMessage(text, autoSend), '*');
+    }
+  };
+
+  const handleQuickCreateLeadFromWhatsApp = async () => {
+    if (!wppExtContext?.active || !wppExtContext.contactName || !state) return;
+    setCreatingWppLead(true);
+    try {
+      const defaultCategory = state.activeNiche.categories?.[0];
+      const createdLead = await createLead({
+        name: wppExtContext.contactName,
+        phone: wppExtContext.contactPhone || '',
+        category: defaultCategory?.label || 'Geral',
+        creditAmount: defaultCategory?.defaultValue || 0,
+        termMonths: defaultCategory?.defaultTerm || 1,
+        notes: wppExtContext.lastIncomingMessage
+          ? `Capturado via Extensão WhatsApp Web: "${wppExtContext.lastIncomingMessage}"`
+          : 'Capturado via Extensão WhatsApp Web',
+      });
+      if (wppExtContext.lastIncomingMessage) {
+        await sendLeadMessage(createdLead.id, {
+          text: wppExtContext.lastIncomingMessage,
+          sender: 'cliente',
+          triggerAi: false,
+        });
+      }
+      const refreshed = await fetchAppState();
+      setState(refreshed);
+      setSelectedLeadId(createdLead.id);
+      navigateSection('conversas');
+    } catch {
+      // Keep UI responsive; user can retry via + Novo Lead modal
+      setNewLeadOpen(true);
+    } finally {
+      setCreatingWppLead(false);
     }
   };
 
@@ -1415,11 +1526,15 @@ export function App() {
   };
 
   return (
-    <div className="min-h-screen bg-[#f8fafc] dark:bg-[#090e1a] text-slate-900 dark:text-slate-100 flex transition-colors duration-200">
-      {/* Desktop Sidebar matching site demo shell */}
+    <div
+      className={`${
+        isExtensionMode && section === 'conversas' ? 'h-dvh overflow-hidden' : 'min-h-screen'
+      } bg-[#f8fafc] dark:bg-[#090e1a] text-slate-900 dark:text-slate-100 flex transition-colors duration-200`}
+    >
+      {/* Desktop Sidebar matching site demo shell (hidden in WhatsApp Web Extension Mode) */}
       <aside
         data-collapsed={sidebarCollapsed ? 'true' : 'false'}
-        className={`hidden md:flex md:flex-col shrink-0 bg-white dark:bg-[#0f172a] border-r border-slate-200/90 dark:border-slate-800 transition-[width,background-color,border-color] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
+        className={`${isExtensionMode ? 'hidden' : 'hidden md:flex md:flex-col'} shrink-0 bg-white dark:bg-[#0f172a] border-r border-slate-200/90 dark:border-slate-800 transition-[width,background-color,border-color] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
           sidebarCollapsed ? 'w-[76px]' : 'w-64'
         }`}
       >
@@ -1995,7 +2110,7 @@ export function App() {
       )}
 
       {/* Main Content Area */}
-      <div className="flex-1 min-w-0 flex flex-col">
+      <div className="flex-1 min-w-0 min-h-0 flex flex-col">
         <header className="sticky top-0 z-30 md:relative h-14 md:h-16 bg-white/95 dark:bg-[#0f172a]/95 md:bg-white/95 border-b border-slate-200/90 dark:border-slate-800 px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-4 transition-colors duration-200">
           <div className="flex items-center gap-2 sm:gap-3 min-w-0">
             <button
@@ -2023,10 +2138,33 @@ export function App() {
             <SoundNotificationControl prefs={soundPrefs} onChangePrefs={updateSoundPrefs} />
             <ThemeToggleButton variant="header" testId="universal-theme-toggle" />
 
+            {!isExtensionMode ? (
+              <button
+                type="button"
+                data-testid="header-extension-mode-btn"
+                onClick={() => navigateSection('extensao_web')}
+                title="Extensão para WhatsApp Web"
+                className="hidden lg:inline-flex items-center gap-1.5 rounded-full border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/80 hover:border-emerald-300 dark:hover:border-emerald-600 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Puzzle className="w-3.5 h-3.5 text-[#008069] dark:text-[#00A884]" />
+                <span>Extensão</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                data-testid="exit-extension-mode-btn"
+                onClick={() => toggleExtensionMode(false)}
+                className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/60 px-2.5 py-1.5 text-xs font-semibold text-[#008069] dark:text-[#00A884] cursor-pointer whitespace-nowrap"
+              >
+                <Maximize2 className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Painel amplo</span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() => navigateSection('configuracoes')}
-              className="hidden lg:inline-flex items-center gap-1.5 rounded-full border border-emerald-200 dark:border-emerald-500/30 bg-emerald-50/70 dark:bg-emerald-500/10 hover:bg-emerald-100/70 dark:hover:bg-emerald-500/20 px-3 py-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-300 transition-colors cursor-pointer whitespace-nowrap"
+              className={`${isExtensionMode ? 'hidden' : 'hidden lg:inline-flex'} items-center gap-1.5 rounded-full border border-emerald-200 dark:border-emerald-500/30 bg-emerald-50/70 dark:bg-emerald-500/10 hover:bg-emerald-100/70 dark:hover:bg-emerald-500/20 px-3 py-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-300 transition-colors cursor-pointer whitespace-nowrap`}
             >
               <LifeBuoy className="w-3.5 h-3.5" />
               <span>Suporte</span>
@@ -2096,11 +2234,76 @@ export function App() {
 
         <ProductionGlobalStatusBar isSuperAdmin={isSuperAdmin} />
 
+        {isExtensionMode && (
+          <div
+            data-testid="extension-mode-shell-bar"
+            className="bg-[#008069] dark:bg-[#111B21] border-b border-emerald-800/30 dark:border-[#2A3942] px-2.5 sm:px-4 py-2 text-white flex flex-col gap-1.5"
+          >
+            <div className="flex items-center justify-between gap-2 text-[11px]">
+              <span className="inline-flex items-center gap-1.5 font-semibold truncate">
+                <PanelRight className="w-3.5 h-3.5 text-emerald-200 dark:text-[#00A884] shrink-0" />
+                <span className="truncate">
+                  {wppExtContext?.active && wppExtContext.contactName
+                    ? `WhatsApp Web: ${wppExtContext.contactName}`
+                    : 'Modo Extensão WhatsApp Web ativo'}
+                </span>
+              </span>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {wppExtContext?.active && wppExtContext.contactName && !wppMatchedLeadId && (
+                  <button
+                    type="button"
+                    disabled={creatingWppLead}
+                    data-testid="ext-quick-create-lead-btn"
+                    onClick={() => void handleQuickCreateLeadFromWhatsApp()}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white text-[#008069] hover:bg-emerald-50 text-[10px] font-bold cursor-pointer disabled:opacity-60"
+                  >
+                    <Plus className="w-3 h-3" />
+                    {creatingWppLead ? 'Criando...' : 'Criar lead'}
+                  </button>
+                )}
+                <span className="shrink-0 font-mono text-[10px] bg-white/15 px-1.5 py-0.5 rounded">
+                  MV3
+                </span>
+              </div>
+            </div>
+            <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
+              {(
+                [
+                  { key: 'conversas' as SectionKey, label: 'Chat' },
+                  { key: 'dashboard_ia' as SectionKey, label: 'Dashboard' },
+                  { key: 'crm' as SectionKey, label: 'CRM' },
+                  { key: 'followup' as SectionKey, label: 'Follow-up' },
+                  { key: 'catalogo' as SectionKey, label: 'Catálogo' },
+                  { key: 'extensao_web' as SectionKey, label: 'Extensão' },
+                ] as const
+              ).map((tab) => {
+                const active = section === tab.key;
+                return (
+                  <button
+                    key={tab.key}
+                    type="button"
+                    onClick={() => navigateSection(tab.key)}
+                    className={`shrink-0 px-2.5 py-1 rounded-md text-[11px] font-semibold cursor-pointer transition-colors ${
+                      active
+                        ? 'bg-white text-[#008069] dark:bg-[#00A884] dark:text-[#0B141A]'
+                        : 'text-emerald-50 hover:bg-white/15 dark:text-[#AEBAC1] dark:hover:bg-[#202C33]'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
         <main
           className={
-            section === 'conversas'
-              ? 'flex-1 min-h-0 p-1.5 sm:p-3 pb-[max(0.375rem,env(safe-area-inset-bottom,0px))] md:pb-3 max-w-none w-full flex flex-col gap-1.5 sm:gap-2 overflow-x-hidden'
-              : 'flex-1 p-3.5 sm:p-6 lg:p-8 pb-[calc(4.75rem+env(safe-area-inset-bottom,0px))] md:pb-8 max-w-7xl w-full mx-auto space-y-4 sm:space-y-5'
+            isExtensionMode
+              ? 'flex-1 min-h-0 p-2 sm:p-3 max-w-none w-full flex flex-col gap-2 overflow-x-hidden'
+              : section === 'conversas'
+                ? 'flex-1 min-h-0 p-1.5 sm:p-3 pb-[max(0.375rem,env(safe-area-inset-bottom,0px))] md:pb-3 max-w-none w-full flex flex-col gap-1.5 sm:gap-2 overflow-x-hidden'
+                : 'flex-1 p-3.5 sm:p-6 lg:p-8 pb-[calc(4.75rem+env(safe-area-inset-bottom,0px))] md:pb-8 max-w-7xl w-full mx-auto space-y-4 sm:space-y-5'
           }
         >
           <AppErrorBoundary key={section} sectionLabel={section}>
@@ -2637,6 +2840,7 @@ export function App() {
                   geminiConfigured={state.geminiConfigured}
                   whatsappConnected={state.whatsappConnected}
                   isWhatsAppBusinessActive={state.isWhatsAppBusinessActive}
+                  extensionMode={isExtensionMode}
                   catalogPrioritized={state.catalogConfig.prioritizeBusinessCatalog}
                   catalogItems={state.catalogItems}
                   customFields={state.platformConfig.customLeadFields ?? []}
@@ -2710,6 +2914,50 @@ export function App() {
                       deletedCount: res.deletedCount,
                       skippedCount: res.skippedCount,
                     };
+                  }}
+                  externalStock={state.platformConfig.externalStock}
+                  onLookupExternalStock={async (payload) => {
+                    const res = await lookupExternalStockApi(payload);
+                    setState(res.state);
+                    return res.result;
+                  }}
+                  onCreateBackorderRequest={async (payload) => {
+                    const res = await createBackorderRequestApi(payload);
+                    setState(res.state);
+                    return res.backorder;
+                  }}
+                  onDecideBackorderRequest={async (backorderId, payload) => {
+                    const res = await decideBackorderRequestApi(backorderId, payload);
+                    setState(res.state);
+                    return res.backorder;
+                  }}
+                  whatsappContext={wppExtContext}
+                  onSendToWhatsAppWeb={sendTextToWhatsAppWeb}
+                  onSaveSuppliers={async (nextSuppliers) => {
+                    const cur = state.platformConfig.externalStock;
+                    const res = await saveExternalStockConfigApi({
+                      enabled: cur?.enabled ?? true,
+                      providerType: cur?.providerType ?? 'erp_sync',
+                      apiUrl: cur?.apiUrl ?? '',
+                      storefrontUrl: cur?.storefrontUrl ?? '',
+                      enableAxiosStorefrontFallback:
+                        cur?.enableAxiosStorefrontFallback !== false,
+                      method: cur?.method ?? 'POST',
+                      authType: cur?.authType ?? 'bearer',
+                      authHeaderName: cur?.authHeaderName ?? 'X-Stock-API-Key',
+                      timeoutMs: cur?.timeoutMs ?? 5000,
+                      cacheTtlSec: cur?.cacheTtlSec ?? 60,
+                      allowSimilars: cur?.allowSimilars !== false,
+                      allowBackorder: cur?.allowBackorder !== false,
+                      managerApprovalThresholdBRL:
+                        cur?.managerApprovalThresholdBRL ?? 500,
+                      supplierName:
+                        cur?.supplierName ||
+                        `Fornecedor Homologado ${state.activeTenant.companyName}`.slice(0, 80),
+                      supplierWebhookUrl: cur?.supplierWebhookUrl ?? '',
+                      suppliers: nextSuppliers,
+                    });
+                    setState(res.state);
                   }}
                 />
               )}
@@ -2890,6 +3138,16 @@ export function App() {
                   activeTenant={state.activeTenant}
                   tenants={state.tenants}
                   isSuperAdmin={isSuperAdmin}
+                />
+              )}
+
+              {section === 'extensao_web' && (
+                <WhatsAppExtensionHubView
+                  activeTenant={state.activeTenant}
+                  leads={state.leads}
+                  isExtensionMode={isExtensionMode}
+                  onToggleExtensionMode={toggleExtensionMode}
+                  onOpenSection={(target) => navigateSection(target)}
                 />
               )}
 
@@ -3422,8 +3680,8 @@ export function App() {
           </AppErrorBoundary>
         </main>
 
-        {/* Mobile Fixed Bottom Tab Bar (Thumb-Zone Anchor — hidden on Chat for native full-screen composer) */}
-        {section !== 'conversas' && (
+        {/* Mobile Fixed Bottom Tab Bar (Thumb-Zone Anchor — hidden on Chat and Extension Mode) */}
+        {section !== 'conversas' && !isExtensionMode && (
           <nav
             aria-label="Navegação rápida no celular"
             data-testid="mobile-bottom-nav"
