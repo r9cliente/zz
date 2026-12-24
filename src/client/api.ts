@@ -14,6 +14,10 @@ import type {
 import type { BulkLeadAction, TeamOpsMetricsResponse } from '../shared/teamOps';
 import type { BulkInvoiceAction } from '../shared/opsHardening';
 import type { BulkToggleDeleteAction, BulkTrainingAction } from '../shared/studioHardening';
+import type {
+  TrialLicenseConfig,
+  TrialLicensePublicRecord,
+} from '../shared/trialLicense';
 import type { NichePreset } from '../shared/niches';
 import type {
   TemplateCategory,
@@ -4026,6 +4030,48 @@ export async function downloadBrowserExtensionZipApi(
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1500);
   return filename;
+}
+
+export interface AdminTrialOverviewResponse {
+  config: TrialLicenseConfig;
+  keyId: string;
+  publicKeyPem: string;
+  persistentKeyConfigured: boolean;
+  stats: {
+    total: number;
+    active: number;
+    expired: number;
+    revoked: number;
+  };
+  records: TrialLicensePublicRecord[];
+}
+
+export async function fetchAdminTrialOverviewApi(): Promise<AdminTrialOverviewResponse> {
+  const res = await authFetch('/api/admin/trial-licenses');
+  return parseJson(res);
+}
+
+export async function updateAdminTrialConfigApi(
+  patch: Partial<TrialLicenseConfig>,
+): Promise<AdminTrialOverviewResponse & { ok: true }> {
+  const res = await authFetch('/api/admin/trial-licenses/config', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(patch),
+  });
+  return parseJson(res);
+}
+
+export async function revokeAdminTrialLicenseApi(
+  id: string,
+  reason?: string,
+): Promise<AdminTrialOverviewResponse & { ok: true; record: TrialLicensePublicRecord }> {
+  const res = await authFetch(`/api/admin/trial-licenses/${encodeURIComponent(id)}/revoke`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ reason }),
+  });
+  return parseJson(res);
 }
 
 

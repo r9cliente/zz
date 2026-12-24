@@ -28,6 +28,7 @@ function readPackageVersion() {
 function writeBuildInfo(version) {
   const repo = process.env.GITHUB_REPOSITORY || '';
   const commit = (process.env.GITHUB_SHA || 'local').slice(0, 7);
+  const licenseServerUrl = (process.env.LICENSE_SERVER_URL || '').trim().replace(/\/+$/, '');
   const info = {
     name: 'ZapSaaSPro',
     version,
@@ -35,6 +36,10 @@ function writeBuildInfo(version) {
     builtAt: new Date().toISOString(),
     repository: repo || null,
     releasesLatestUrl: repo ? `https://github.com/${repo}/releases/latest` : null,
+    licenseServerUrl: licenseServerUrl || null,
+    singleUseTrial: true,
+    hardwareLock: true,
+    signatureAlgorithm: 'Ed25519',
   };
   fs.writeFileSync(path.join(STAGE_DIR, 'build-info.json'), `${JSON.stringify(info, null, 2)}\n`);
 }

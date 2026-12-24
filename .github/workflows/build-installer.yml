@@ -61,6 +61,7 @@ jobs:
           RELEASE_VERSION: ${{ steps.ver.outputs.version }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           GITHUB_SHA: ${{ github.sha }}
+          LICENSE_SERVER_URL: ${{ vars.LICENSE_SERVER_URL }}
         run: node scripts/build-release-assets.mjs --windows
 
       - name: Ensure Inno Setup (ISCC) is available
@@ -80,6 +81,35 @@ jobs:
           }
           & $isccPath "/DAppVersion=${{ steps.ver.outputs.version }}" "installer\windows\ZapSaaSPro.iss"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Sign Windows Installer with Authenticode (if certificate secrets configured)
+        shell: pwsh
+        env:
+          WINDOWS_CODESIGN_PFX_BASE64: ${{ secrets.WINDOWS_CODESIGN_PFX_BASE64 }}
+          WINDOWS_CODESIGN_PASSWORD: ${{ secrets.WINDOWS_CODESIGN_PASSWORD }}
+        run: |
+          if (-not $env:WINDOWS_CODESIGN_PFX_BASE64 -or -not $env:WINDOWS_CODESIGN_PASSWORD) {
+            Write-Host "Secrets WINDOWS_CODESIGN_PFX_BASE64/PASSWORD nao configurados; seguindo sem assinatura Authenticode (.pfx)."
+            exit 0
+          }
+          $pfxPath = Join-Path $env:RUNNER_TEMP "codesign.pfx"
+          [System.IO.File]::WriteAllBytes($pfxPath, [System.Convert]::FromBase64String($env:WINDOWS_CODESIGN_PFX_BASE64))
+          $signtool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin" -Recurse -Filter "signtool.exe" |
+            Where-Object { $_.FullName -like "*\x64\*" } |
+            Sort-Object FullName -Descending |
+            Select-Object -First 1 -ExpandProperty FullName
+          if (-not $signtool) {
+            Remove-Item $pfxPath -Force -ErrorAction SilentlyContinue
+            throw "signtool.exe nao encontrado no runner Windows."
+          }
+          & $signtool sign /f $pfxPath /p $env:WINDOWS_CODESIGN_PASSWORD /fd SHA256 /tr "http://timestamp.digicert.com" /td SHA256 "release\ZapSaaSPro-Setup-Windows.exe"
+          $exitSign = $LASTEXITCODE
+          if ($exitSign -eq 0) {
+            & $signtool verify /pa "release\ZapSaaSPro-Setup-Windows.exe"
+            $exitSign = $LASTEXITCODE
+          }
+          Remove-Item $pfxPath -Force -ErrorAction SilentlyContinue
+          if ($exitSign -ne 0) { exit $exitSign }
 
       - name: Upload Windows artifacts
         uses: actions/upload-artifact@v4
@@ -108,6 +138,9 @@ jobs:
       - name: Type-check
         run: npm run lint
 
+      - name: Run trial license unit tests
+        run: npx --yes tsx --test src/shared/trialLicense.test.ts src/server/trialLicenseStore.test.ts src/shared/githubRelease.test.ts
+
       - name: Resolve version
         id: ver
         run: |
@@ -132,6 +165,7 @@ jobs:
           RELEASE_VERSION: ${{ steps.ver.outputs.version }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           GITHUB_SHA: ${{ github.sha }}
+          LICENSE_SERVER_URL: ${{ vars.LICENSE_SERVER_URL }}
         run: node scripts/build-release-assets.mjs --linux
 
       - name: Build WhatsApp Web Browser Extension ZIP
@@ -176,6 +210,20 @@ jobs:
       - name: Generate SHA256SUMS.txt
         run: node scripts/build-release-assets.mjs --checksums-only
 
+      - name: Sign SHA256SUMS.txt with Ed25519 (if secret configured)
+        env:
+          RELEASE_SIGNING_PRIVATE_KEY_PEM: ${{ secrets.RELEASE_SIGNING_PRIVATE_KEY_PEM }}
+        run: |
+          if [ -z "$RELEASE_SIGNING_PRIVATE_KEY_PEM" ]; then
+            echo "Secret RELEASE_SIGNING_PRIVATE_KEY_PEM nao configurado; publicando apenas SHA256SUMS.txt."
+            exit 0
+          fi
+          TMP_KEY="$(mktemp)"
+          trap 'rm -f "$TMP_KEY"' EXIT
+          printf '%s\n' "$RELEASE_SIGNING_PRIVATE_KEY_PEM" > "$TMP_KEY"
+          openssl pkey -in "$TMP_KEY" -pubout -out release/release-public-key.pem
+          openssl pkeyutl -sign -inkey "$TMP_KEY" -rawin -in release/SHA256SUMS.txt -out release/SHA256SUMS.txt.sig
+
       - name: Determine release tag
         id: tag
         run: |
@@ -200,6 +248,8 @@ jobs:
           body: |
             ## Downloads Diretos (Última Versão)
 
+            Instalador universal com **licença de teste única por equipamento**, **marcação de hardware SHA-256** e suporte a **assinatura digital (Ed25519 + Authenticode Windows)**.
+
             - **Windows Instalador (.exe)**: https://github.com/${{ github.repository }}/releases/latest/download/ZapSaaSPro-Setup-Windows.exe
             - **Windows Portátil (.zip)**: https://github.com/${{ github.repository }}/releases/latest/download/ZapSaaSPro-Windows-Portable.zip
             - **Linux / VPS (.tar.gz)**: https://github.com/${{ github.repository }}/releases/latest/download/ZapSaaSPro-Linux.tar.gz
@@ -213,3 +263,5 @@ jobs:
             release/ZapSaaSPro-Linux.tar.gz
             release/ZapSaaSPro-Extensao-WhatsApp.zip
             release/SHA256SUMS.txt
+            release/SHA256SUMS.txt.sig
+            release/release-public-key.pem

@@ -25,6 +25,7 @@ import {
 import { MascotDuo } from './BrandMascots';
 import { safeCopyToClipboard } from '../utils/clipboard';
 import { TenantAndroidApkModal } from './TenantAndroidApkModal';
+import { AdminTrialLicensePanel } from './AdminTrialLicensePanel';
 
 interface AdminInstallerSupabasePanelProps {
   tenants: TenantRecord[];
@@ -761,6 +762,9 @@ export function AdminInstallerSupabasePanel({
           </div>
         )}
       </section>
+
+      {/* Universal Installer: Single-Use Hardware-Bound Trial & Ed25519 Signature */}
+      <AdminTrialLicensePanel />
 
       {/* 3. Per-Tenant Android App / APK Kit for Collaborators */}
       <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 rounded-lg p-5 flex flex-wrap items-center justify-between gap-4">

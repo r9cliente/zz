@@ -147,6 +147,14 @@ import {
 } from './shared/externalStockApi.js';
 import { sanitizeSuppliersList } from './shared/supplierDirectory.js';
 import {
+  activateSingleUseTrial,
+  getAdminTrialOverview,
+  getTrialSigningPublicInfo,
+  revokeTrialLicense,
+  updateTrialLicenseConfig,
+  verifySignedTrialCertificate,
+} from './server/trialLicenseStore.js';
+import {
   dispatchSupplierBackorderWebhookViaAxios,
   queryExternalStockViaAxios,
   scanStorefrontWithAxios,
@@ -6001,6 +6009,96 @@ export async function createApp() {
       supabaseConfig: getSupabasePublicConfig(),
       state: buildStatePayload({ isSuperAdmin: true }),
     });
+  });
+
+  // =========================================================================
+  // UNIVERSAL INSTALLER — SINGLE-USE HARDWARE-BOUND TRIAL & ED25519 SIGNATURE
+  // =========================================================================
+  app.get('/api/trial/public-key', (_req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(getTrialSigningPublicInfo());
+  });
+
+  app.post('/api/trial/activate', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'trial_activate', 15, 60_000)) {
+      res.status(429).json({
+        error: 'Muitas tentativas de ativação em pouco tempo. Aguarde um minuto.',
+      });
+      return;
+    }
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const result = activateSingleUseTrial({
+      hardwareFingerprint: body.hardwareFingerprint,
+      platform: body.platform,
+      machineLabel: body.machineLabel,
+      installerVersion: body.installerVersion,
+    });
+    if (!result.ok) {
+      res.status(result.statusCode).json({ error: result.error });
+      return;
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      ok: true,
+      reusedExisting: result.reusedExisting,
+      record: result.record,
+      certificate: result.certificate,
+    });
+  });
+
+  app.post('/api/trial/verify', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'trial_verify', 40, 60_000)) {
+      res.status(429).json({
+        error: 'Muitas verificações de licença em pouco tempo. Aguarde um instante.',
+      });
+      return;
+    }
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const result = verifySignedTrialCertificate({
+      canonicalPayload: body.canonicalPayload,
+      signatureBase64: body.signatureBase64,
+      hardwareFingerprint: body.hardwareFingerprint,
+    });
+    if (!result.ok) {
+      res.status(result.statusCode).json({ error: result.error });
+      return;
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      ok: true,
+      valid: result.valid,
+      reason: result.reason,
+      ...(result.record ? { record: result.record } : {}),
+    });
+  });
+
+  app.get('/api/admin/trial-licenses', requireSuperAdmin, (_req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(getAdminTrialOverview());
+  });
+
+  app.put('/api/admin/trial-licenses/config', requireSuperAdmin, (req: Request, res: Response) => {
+    const result = updateTrialLicenseConfig(req.body ?? {});
+    if (!result.ok) {
+      res.status(400).json({ error: result.error });
+      return;
+    }
+    res.json({ ok: true, ...getAdminTrialOverview() });
+  });
+
+  app.post('/api/admin/trial-licenses/:id/revoke', requireSuperAdmin, (req: Request, res: Response) => {
+    const id = String(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id || '').trim();
+    if (!id) {
+      res.status(400).json({ error: 'ID da licença de teste ausente.' });
+      return;
+    }
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const result = revokeTrialLicense(id, body.reason);
+    if (!result.ok) {
+      res.status(404).json({ error: result.error });
+      return;
+    }
+    res.json({ ok: true, record: result.record, ...getAdminTrialOverview() });
   });
 
   app.post('/api/admin/supabase/test', requireSuperAdmin, async (_req: Request, res: Response) => {
