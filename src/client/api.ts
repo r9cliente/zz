@@ -4450,3 +4450,160 @@ export async function reviewAdminMarketplaceAddonApi(
   });
   return parseJson(res);
 }
+
+// ── Delivery & Roteirização Automática ────────────────────────────────────────
+export interface DeliverySnapshotPayload {
+  state: import('../shared/deliveryRouting').DeliveryWorkspaceState;
+  preconditions: import('../shared/deliveryRouting').DeliveryPreconditionsStatus;
+}
+
+export async function fetchDeliveryStateApi(): Promise<DeliverySnapshotPayload> {
+  const res = await authFetch('/api/delivery/state');
+  return parseJson(res);
+}
+
+export async function updateDeliveryConfigApi(
+  patch: Partial<import('../shared/deliveryRouting').DeliveryAutomationConfig>,
+): Promise<DeliverySnapshotPayload & { autoSummary?: { built: number; dispatched: number } }> {
+  const res = await authFetch('/api/delivery/config', {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(patch),
+  });
+  return parseJson(res);
+}
+
+export async function sendDeliveryRuleChatApi(
+  message: string,
+): Promise<DeliverySnapshotPayload & { changes: string[]; reply: string }> {
+  const res = await authFetch('/api/delivery/rules/chat', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ message }),
+  });
+  return parseJson(res);
+}
+
+export async function resetDeliveryRulesApi(): Promise<DeliverySnapshotPayload> {
+  const res = await authFetch('/api/delivery/rules/reset', { method: 'POST' });
+  return parseJson(res);
+}
+
+export async function createDeliveryOrderApi(payload: {
+  customerName: string;
+  customerPhone?: string;
+  address: string;
+  neighborhood?: string;
+  lat: number | null;
+  lng: number | null;
+  totalBRL: number;
+  size: 'normal' | 'grande';
+  status: 'preparando' | 'pronto';
+  notes?: string;
+}): Promise<DeliverySnapshotPayload & { order: import('../shared/deliveryRouting').DeliveryOrder }> {
+  const res = await authFetch('/api/delivery/orders', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson(res);
+}
+
+export async function updateDeliveryOrderStatusApi(
+  orderId: string,
+  status: import('../shared/deliveryRouting').DeliveryOrderStatus,
+): Promise<
+  DeliverySnapshotPayload & {
+    order: import('../shared/deliveryRouting').DeliveryOrder;
+    autoBuilt: number;
+    autoDispatched: number;
+  }
+> {
+  const res = await authFetch(`/api/delivery/orders/${encodeURIComponent(orderId)}/status`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ status }),
+  });
+  return parseJson(res);
+}
+
+export async function buildDeliveryRoutesApi(): Promise<
+  DeliverySnapshotPayload & {
+    createdRoutes: import('../shared/deliveryRouting').DeliveryRoute[];
+    unassignedOrderIds: string[];
+  }
+> {
+  const res = await authFetch('/api/delivery/routes/build', { method: 'POST' });
+  return parseJson(res);
+}
+
+export async function dispatchDeliveryRouteApi(
+  routeId: string,
+  courierId?: string,
+): Promise<
+  DeliverySnapshotPayload & {
+    route: import('../shared/deliveryRouting').DeliveryRoute;
+    courier: import('../shared/deliveryRouting').DeliveryCourier;
+  }
+> {
+  const res = await authFetch(`/api/delivery/routes/${encodeURIComponent(routeId)}/dispatch`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ courierId }),
+  });
+  return parseJson(res);
+}
+
+export async function completeDeliveryRouteApi(
+  routeId: string,
+): Promise<DeliverySnapshotPayload & { route: import('../shared/deliveryRouting').DeliveryRoute }> {
+  const res = await authFetch(`/api/delivery/routes/${encodeURIComponent(routeId)}/complete`, {
+    method: 'POST',
+  });
+  return parseJson(res);
+}
+
+export async function addDeliveryCourierApi(payload: {
+  name: string;
+  phone?: string;
+  vehicleLabel?: string;
+  appConnected?: boolean;
+  trackingActive?: boolean;
+}): Promise<DeliverySnapshotPayload & { courier: import('../shared/deliveryRouting').DeliveryCourier }> {
+  const res = await authFetch('/api/delivery/couriers', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson(res);
+}
+
+export async function updateDeliveryCourierApi(
+  courierId: string,
+  patch: Partial<{
+    appConnected: boolean;
+    trackingActive: boolean;
+    status: import('../shared/deliveryRouting').DeliveryCourierStatus;
+  }>,
+): Promise<DeliverySnapshotPayload & { courier: import('../shared/deliveryRouting').DeliveryCourier }> {
+  const res = await authFetch(`/api/delivery/couriers/${encodeURIComponent(courierId)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(patch),
+  });
+  return parseJson(res);
+}
+
+export async function pingDeliveryCourierApi(
+  courierId: string,
+  lat: number,
+  lng: number,
+): Promise<DeliverySnapshotPayload & { courier: import('../shared/deliveryRouting').DeliveryCourier }> {
+  const res = await authFetch(`/api/delivery/couriers/${encodeURIComponent(courierId)}/ping`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ lat, lng }),
+  });
+  return parseJson(res);
+}
+

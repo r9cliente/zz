@@ -1,0 +1,298 @@
+{
+  "version": 1,
+  "tenants": {
+    "tenant-loja-bot-principal-teste-0852": {
+      "tenantId": "tenant-loja-bot-principal-teste-0852",
+      "config": {
+        "autoBuildRoutes": false,
+        "autoDispatchRoutes": false,
+        "requireOrderCoordinates": true,
+        "courierAppEnabled": true,
+        "courierQueueEnabled": true,
+        "courierTrackingEnabled": true,
+        "readyColumnEnabled": true,
+        "storeName": "Matriz Paulista",
+        "storeLocation": {
+          "lat": -23.5614,
+          "lng": -46.6559
+        }
+      },
+      "rules": {
+        "maxStopsPerRoute": 4,
+        "maxDetourKm": 4,
+        "maxTotalDistanceKm": 12,
+        "maxReadyWaitMinutes": 8,
+        "prioritizeOldestFirst": true,
+        "groupSameNeighborhood": true,
+        "keepLargeOrdersSolo": false,
+        "customInstructions": []
+      },
+      "orders": [
+        {
+          "id": "ord_seed_1",
+          "code": "#1041",
+          "customerName": "Ana Clara Souza",
+          "customerPhone": "(11) 99123-4401",
+          "address": "Rua Augusta, 1920",
+          "neighborhood": "Cerqueira César",
+          "lat": -23.5582,
+          "lng": -46.6615,
+          "totalBRL": 89.9,
+          "size": "normal",
+          "status": "pronto",
+          "createdAt": "2026-12-24T22:09:20.462Z",
+          "readyAt": "2026-12-24T22:24:20.462Z",
+          "assignedRouteId": "rt_my24zb7f_1_tol"
+        },
+        {
+          "id": "ord_seed_2",
+          "code": "#1042",
+          "customerName": "Bruno Almeida",
+          "customerPhone": "(11) 98422-1190",
+          "address": "Alameda Lorena, 1140",
+          "neighborhood": "Cerqueira César",
+          "lat": -23.5648,
+          "lng": -46.6641,
+          "totalBRL": 124.5,
+          "size": "normal",
+          "status": "pronto",
+          "createdAt": "2026-12-24T22:12:20.462Z",
+          "readyAt": "2026-12-24T22:26:20.462Z",
+          "assignedRouteId": "rt_my24zb7f_1_tol"
+        },
+        {
+          "id": "ord_seed_3",
+          "code": "#1043",
+          "customerName": "Camila Ferreira",
+          "customerPhone": "(11) 97701-8832",
+          "address": "Rua Pamplona, 980",
+          "neighborhood": "Jardim Paulista",
+          "lat": -23.5665,
+          "lng": -46.6522,
+          "totalBRL": 68,
+          "size": "normal",
+          "status": "pronto",
+          "createdAt": "2026-12-24T22:16:20.462Z",
+          "readyAt": "2026-12-24T22:28:20.462Z",
+          "assignedRouteId": "rt_my24zb7f_1_tol"
+        },
+        {
+          "id": "ord_seed_4",
+          "code": "#1044",
+          "customerName": "Diego Martins",
+          "customerPhone": "(11) 99610-3029",
+          "address": "Rua Frei Caneca, 740",
+          "neighborhood": "Consolação",
+          "lat": -23.5535,
+          "lng": -46.6542,
+          "totalBRL": 142,
+          "size": "normal",
+          "status": "pronto",
+          "createdAt": "2026-12-24T22:17:20.462Z",
+          "readyAt": "2026-12-24T22:29:20.462Z",
+          "assignedRouteId": "rt_my24zb7f_2_vgf"
+        },
+        {
+          "id": "ord_seed_5",
+          "code": "#1045",
+          "customerName": "Eduarda Lima",
+          "customerPhone": "(11) 98888-2041",
+          "address": "Av. Brigadeiro Luís Antônio, 2890",
+          "neighborhood": "Jardim Paulista",
+          "lat": -23.5712,
+          "lng": -46.6584,
+          "totalBRL": 215,
+          "size": "grande",
+          "status": "pronto",
+          "createdAt": "2026-12-24T22:20:20.462Z",
+          "readyAt": "2026-12-24T22:30:20.462Z",
+          "assignedRouteId": "rt_my24zb7f_1_tol"
+        },
+        {
+          "id": "ord_seed_6",
+          "code": "#1046",
+          "customerName": "Felipe Castro",
+          "customerPhone": "(11) 99345-7712",
+          "address": "Rua Oscar Freire, 610",
+          "neighborhood": "Jardins",
+          "lat": -23.5629,
+          "lng": -46.6696,
+          "totalBRL": 96,
+          "size": "normal",
+          "status": "preparando",
+          "createdAt": "2026-12-24T22:25:20.462Z"
+        }
+      ],
+      "couriers": [
+        {
+          "id": "mot_seed_1",
+          "name": "Lucas Ribeiro",
+          "phone": "(11) 99100-0011",
+          "vehicleLabel": "Honda CG 160 • ABC-1D23",
+          "appConnected": true,
+          "trackingActive": true,
+          "status": "disponivel",
+          "queuePosition": 1,
+          "lat": -23.5608,
+          "lng": -46.6572,
+          "lastPingAt": "2026-12-24T22:31:20.462Z",
+          "completedToday": 6
+        },
+        {
+          "id": "mot_seed_2",
+          "name": "Rafael Costa",
+          "phone": "(11) 99200-0022",
+          "vehicleLabel": "Yamaha Factor • XYZ-4E56",
+          "appConnected": true,
+          "trackingActive": true,
+          "status": "disponivel",
+          "queuePosition": 2,
+          "lat": -23.5635,
+          "lng": -46.6531,
+          "lastPingAt": "2026-12-24T22:31:20.462Z",
+          "completedToday": 4
+        },
+        {
+          "id": "mot_seed_3",
+          "name": "Tiago Mendes",
+          "phone": "(11) 99300-0033",
+          "vehicleLabel": "Honda Biz • DEF-7G89",
+          "appConnected": true,
+          "trackingActive": true,
+          "status": "disponivel",
+          "queuePosition": 3,
+          "lat": -23.5569,
+          "lng": -46.6589,
+          "lastPingAt": "2026-12-24T22:31:20.462Z",
+          "completedToday": 5
+        },
+        {
+          "id": "mot_seed_4",
+          "name": "Marcos Paulo",
+          "phone": "(11) 99400-0044",
+          "vehicleLabel": "Pop 110 • JKL-2H10",
+          "appConnected": false,
+          "trackingActive": false,
+          "status": "offline",
+          "queuePosition": 4,
+          "lat": -23.568,
+          "lng": -46.662,
+          "lastPingAt": "2026-12-24T21:46:20.462Z",
+          "completedToday": 2
+        }
+      ],
+      "routes": [
+        {
+          "id": "rt_my24zb7f_2_vgf",
+          "code": "R-002",
+          "status": "montada",
+          "stops": [
+            {
+              "orderId": "ord_seed_4",
+              "orderCode": "#1044",
+              "customerName": "Diego Martins",
+              "neighborhood": "Consolação",
+              "address": "Rua Frei Caneca, 740",
+              "lat": -23.5535,
+              "lng": -46.6542,
+              "sequence": 1,
+              "legDistanceKm": 0.9
+            }
+          ],
+          "totalDistanceKm": 0.9,
+          "estimatedMinutes": 8,
+          "builtBy": "manual",
+          "createdAt": "2026-12-24T22:31:47.834Z"
+        },
+        {
+          "id": "rt_my24zb7f_1_tol",
+          "code": "R-001",
+          "status": "montada",
+          "stops": [
+            {
+              "orderId": "ord_seed_1",
+              "orderCode": "#1041",
+              "customerName": "Ana Clara Souza",
+              "neighborhood": "Cerqueira César",
+              "address": "Rua Augusta, 1920",
+              "lat": -23.5582,
+              "lng": -46.6615,
+              "sequence": 1,
+              "legDistanceKm": 0.67
+            },
+            {
+              "orderId": "ord_seed_2",
+              "orderCode": "#1042",
+              "customerName": "Bruno Almeida",
+              "neighborhood": "Cerqueira César",
+              "address": "Alameda Lorena, 1140",
+              "lat": -23.5648,
+              "lng": -46.6641,
+              "sequence": 2,
+              "legDistanceKm": 0.78
+            },
+            {
+              "orderId": "ord_seed_5",
+              "orderCode": "#1045",
+              "customerName": "Eduarda Lima",
+              "neighborhood": "Jardim Paulista",
+              "address": "Av. Brigadeiro Luís Antônio, 2890",
+              "lat": -23.5712,
+              "lng": -46.6584,
+              "sequence": 3,
+              "legDistanceKm": 0.92
+            },
+            {
+              "orderId": "ord_seed_3",
+              "orderCode": "#1043",
+              "customerName": "Camila Ferreira",
+              "neighborhood": "Jardim Paulista",
+              "address": "Rua Pamplona, 980",
+              "lat": -23.5665,
+              "lng": -46.6522,
+              "sequence": 4,
+              "legDistanceKm": 0.82
+            }
+          ],
+          "totalDistanceKm": 3.19,
+          "estimatedMinutes": 28,
+          "builtBy": "manual",
+          "createdAt": "2026-12-24T22:31:47.834Z"
+        }
+      ],
+      "ruleChat": [
+        {
+          "id": "rchat_init",
+          "role": "agent",
+          "text": "Olá! Por padrão já estou roteirizando com **até 4 paradas por rota**, raio máximo de **4 km** entre paradas e prioridade para os pedidos mais antigos na coluna **Pronto**. Me diga o que você quer ajustar — por exemplo: *\"quero até 5 pedidos por rota\"* ou *\"separa pedidos grandes\"*.",
+          "createdAt": "2026-12-24T22:31:20.462Z"
+        },
+        {
+          "id": "rc_u_my24yq4y",
+          "role": "user",
+          "text": "quero até 5 pedidos por rota",
+          "createdAt": "2026-12-24T22:31:20.529Z"
+        },
+        {
+          "id": "rc_a_my24yq4y_0902",
+          "role": "agent",
+          "text": "Regras atualizadas com sucesso! Apliquei:\n• Paradas por rota: 4 → 5\nA partir de agora o algoritmo de roteirização já respeita essa configuração.",
+          "changesSummary": [
+            "Paradas por rota: 4 → 5"
+          ],
+          "createdAt": "2026-12-24T22:31:20.529Z"
+        },
+        {
+          "id": "rc_rst_my24yq53",
+          "role": "agent",
+          "text": "Regras restauradas para o padrão de fábrica: até **4 paradas por rota**, raio máximo de **4 km** entre paradas e espera de **8 min**.",
+          "changesSummary": [
+            "Padrão restaurado (4 paradas/rota)"
+          ],
+          "createdAt": "2026-12-24T22:31:20.535Z"
+        }
+      ],
+      "updatedAt": "2026-12-24T22:31:47.835Z"
+    }
+  }
+}

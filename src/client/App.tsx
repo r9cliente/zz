@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import {
+  Bike,
   Bot,
   Calculator,
   Check,
@@ -204,6 +205,7 @@ import { AgentStudioView } from './components/AgentStudioView';
 import { MascotSalesTrainerView } from './components/MascotSalesTrainerView';
 import { DevPortalView } from './components/DevPortalView';
 import { AddonMarketplaceView } from './components/AddonMarketplaceView';
+import { DeliveryHubView } from './components/DeliveryHubView';
 import { IntegrationsHubView } from './components/IntegrationsHubView';
 import { MessageTemplatesGalleryView } from './components/MessageTemplatesGalleryView';
 import { LeadsView } from './components/LeadsView';
@@ -294,6 +296,7 @@ type SectionKey =
   | 'webhooks'
   | 'dev_portal'
   | 'marketplace'
+  | 'delivery'
   | 'configuracoes'
   | 'apps_android'
   | 'extensao_web'
@@ -359,6 +362,7 @@ const NAV_ITEMS: Array<{
   { key: 'conversas', label: 'Chat', icon: MessageSquare, group: 'operacao' },
   { key: 'crm', label: 'Kanban / CRM', icon: Sparkles, group: 'operacao' },
   { key: 'catalogo', label: 'Catálogo Business', icon: ShoppingBag, group: 'operacao' },
+  { key: 'delivery', label: 'Delivery & Rotas', icon: Bike, group: 'operacao', badge: 'NOVO', badgeTone: 'solid' },
   { key: 'simulador', label: 'Propostas e Cards', icon: Calculator, group: 'operacao' },
   { key: 'faturas', label: 'Faturas e PIX', icon: FileText, group: 'operacao' },
   { key: 'nichos', label: 'Ambientes (Nichos)', icon: Layers, group: 'gestao' },
@@ -477,6 +481,9 @@ function getInitialRoute(): { surface: AppSurface; section: SectionKey } {
   if (path.startsWith('/marketplace') || path.startsWith('/loja')) {
     return { surface: 'workspace', section: 'marketplace' };
   }
+  if (path.startsWith('/delivery') || path.startsWith('/rotas')) {
+    return { surface: 'workspace', section: 'delivery' };
+  }
   if (path.startsWith('/apps-android') || path.startsWith('/apk')) {
     return { surface: 'workspace', section: 'apps_android' };
   }
@@ -492,6 +499,7 @@ function getInitialRoute(): { surface: AppSurface; section: SectionKey } {
       requestedSection === 'followup' ||
       requestedSection === 'catalogo' ||
       requestedSection === 'marketplace' ||
+      requestedSection === 'delivery' ||
       requestedSection === 'extensao_web'
     ) {
       return { surface: 'workspace', section: requestedSection };
@@ -1461,7 +1469,9 @@ export function App() {
                           ? '/dev'
                           : target === 'marketplace'
                             ? '/marketplace'
-                            : target === 'apps_android'
+                            : target === 'delivery'
+                              ? '/delivery'
+                              : target === 'apps_android'
                               ? '/apps-android'
                               : target === 'extensao_web'
                                 ? '/extensao'
@@ -2678,6 +2688,13 @@ export function App() {
                   tenantId={state.activeTenant.id}
                   companyName={state.activeTenant.companyName}
                   isSuperAdmin={isSuperAdmin}
+                />
+              )}
+
+              {section === 'delivery' && (
+                <DeliveryHubView
+                  tenantId={state.activeTenant.id}
+                  companyName={state.activeTenant.companyName}
                 />
               )}
 

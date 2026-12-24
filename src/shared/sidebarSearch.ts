@@ -67,6 +67,7 @@ export const SIDEBAR_NAV_KEYWORDS: Record<string, string[]> = {
   conversas: ['chat', 'inbox', 'mensagens', 'atendimento', 'whatsapp', 'cliente', 'lead', 'conversa'],
   crm: ['kanban', 'funil', 'pipeline', 'lead', 'leads', 'etapa', 'negocio', 'oportunidade', 'vendas'],
   catalogo: ['produtos', 'itens', 'item', 'preco', 'valor', 'estoque', 'sku', 'loja', 'fornecedor', 'foto'],
+  delivery: ['delivery', 'entrega', 'entregas', 'motoboy', 'motoboys', 'rota', 'rotas', 'roteirizacao', 'despacho', 'pronto', 'mapa', 'gps', 'fila'],
   simulador: ['proposta', 'card', 'simulacao', 'orcamento', 'parcela', 'credito', 'valor', 'consorcio'],
   faturas: ['pix', 'boleto', 'cobranca', 'venda', 'vendas', 'pagamento', 'valor', 'fatura', 'receita'],
   nichos: ['segmento', 'nicho', 'template', 'ambiente', 'ramo', 'setor'],

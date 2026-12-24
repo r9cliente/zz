@@ -51,6 +51,20 @@ import {
   updateTenantAddonConfig,
 } from './server/addonMarketplaceStore.js';
 import {
+  addDeliveryCourier,
+  applyDeliveryRuleChatMessage,
+  buildDeliveryRoutesManual,
+  completeDeliveryRoute,
+  createDeliveryOrder,
+  dispatchDeliveryRoute,
+  getDeliverySnapshot,
+  pingDeliveryCourierLocation,
+  resetDeliveryRulesToDefault,
+  updateDeliveryConfig,
+  updateDeliveryCourier,
+  updateDeliveryOrderStatus,
+} from './server/deliveryStore.js';
+import {
   isRouteAllowedInLicenseOnlyMode,
 } from './shared/licenseTunnel.js';
 import {
@@ -4505,6 +4519,185 @@ export async function createApp() {
       return;
     }
     res.json({ addon: result.addon });
+  });
+
+  // ── Delivery & Roteirização Automática ──────────────────────────────────────
+  app.get('/api/delivery/state', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'delivery_read', 90, 60_000)) {
+      res.status(429).json({ error: 'Muitas consultas ao painel de Delivery. Aguarde um instante.' });
+      return;
+    }
+    const active = getActiveTenant();
+    res.json(getDeliverySnapshot(active.id));
+  });
+
+  app.patch('/api/delivery/config', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'delivery_config', 40, 60_000)) {
+      res.status(429).json({ error: 'Muitas alterações de configuração. Aguarde um instante.' });
+      return;
+    }
+    const active = getActiveTenant();
+    const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+    const result = updateDeliveryConfig(active.id, body);
+    if (!result.ok) {
+      res.status(400).json({ error: result.error, preconditions: result.preconditions });
+      return;
+    }
+    res.json(result);
+  });
+
+  app.post('/api/delivery/rules/chat', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'delivery_rule_chat', 30, 60_000)) {
+      res.status(429).json({ error: 'Muitas mensagens para o agente de regras. Aguarde um instante.' });
+      return;
+    }
+    const active = getActiveTenant();
+    const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+    const message = typeof body.message === 'string' ? body.message : '';
+    const result = applyDeliveryRuleChatMessage(active.id, message);
+    if (!result.ok) {
+      res.status(400).json({ error: result.error });
+      return;
+    }
+    res.json(result);
+  });
+
+  app.post('/api/delivery/rules/reset', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'delivery_rule_reset', 20, 60_000)) {
+      res.status(429).json({ error: 'Muitas redefinições. Aguarde um instante.' });
+      return;
+    }
+    const active = getActiveTenant();
+    res.json(resetDeliveryRulesToDefault(active.id));
+  });
+
+  app.post('/api/delivery/orders', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'delivery_order_create', 40, 60_000)) {
+      res.status(429).json({ error: 'Muitos pedidos criados em sequência. Aguarde um instante.' });
+      return;
+    }
+    const active = getActiveTenant();
+    const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+    const result = createDeliveryOrder(active.id, body);
+    if (!result.ok) {
+      res.status(400).json({ error: result.error });
+      return;
+    }
+    res.status(201).json(result);
+  });
+
+  app.patch('/api/delivery/orders/:id/status', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'delivery_order_status', 60, 60_000)) {
+      res.status(429).json({ error: 'Muitas atualizações de pedido. Aguarde um instante.' });
+      return;
+    }
+    const active = getActiveTenant();
+    const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+    const status = body.status;
+    if (status !== 'preparando' && status !== 'pronto' && status !== 'em_rota' && status !== 'entregue') {
+      res.status(400).json({ error: 'Status de pedido inválido.' });
+      return;
+    }
+    const result = updateDeliveryOrderStatus(active.id, String(req.params.id || ''), status);
+    if (!result.ok) {
+      res.status(404).json({ error: result.error });
+      return;
+    }
+    res.json(result);
+  });
+
+  app.post('/api/delivery/routes/build', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'delivery_route_build', 30, 60_000)) {
+      res.status(429).json({ error: 'Muitas montagens de rota. Aguarde um instante.' });
+      return;
+    }
+    const active = getActiveTenant();
+    const result = buildDeliveryRoutesManual(active.id);
+    if (!result.ok) {
+      res.status(400).json({ error: result.error });
+      return;
+    }
+    res.json(result);
+  });
+
+  app.post('/api/delivery/routes/:id/dispatch', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'delivery_route_dispatch', 40, 60_000)) {
+      res.status(429).json({ error: 'Muitos despachos em sequência. Aguarde um instante.' });
+      return;
+    }
+    const active = getActiveTenant();
+    const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+    const courierId = typeof body.courierId === 'string' && body.courierId.trim() ? body.courierId.trim() : undefined;
+    const result = dispatchDeliveryRoute(active.id, String(req.params.id || ''), courierId);
+    if (!result.ok) {
+      res.status(400).json({ error: result.error });
+      return;
+    }
+    res.json(result);
+  });
+
+  app.post('/api/delivery/routes/:id/complete', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'delivery_route_complete', 40, 60_000)) {
+      res.status(429).json({ error: 'Muitas conclusões em sequência. Aguarde um instante.' });
+      return;
+    }
+    const active = getActiveTenant();
+    const result = completeDeliveryRoute(active.id, String(req.params.id || ''));
+    if (!result.ok) {
+      res.status(404).json({ error: result.error });
+      return;
+    }
+    res.json(result);
+  });
+
+  app.post('/api/delivery/couriers', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'delivery_courier_create', 25, 60_000)) {
+      res.status(429).json({ error: 'Muitos cadastros de motoboys. Aguarde um instante.' });
+      return;
+    }
+    const active = getActiveTenant();
+    const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+    const result = addDeliveryCourier(active.id, body);
+    if (!result.ok) {
+      res.status(400).json({ error: result.error });
+      return;
+    }
+    res.status(201).json(result);
+  });
+
+  app.patch('/api/delivery/couriers/:id', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'delivery_courier_update', 40, 60_000)) {
+      res.status(429).json({ error: 'Muitas atualizações de motoboy. Aguarde um instante.' });
+      return;
+    }
+    const active = getActiveTenant();
+    const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+    const result = updateDeliveryCourier(active.id, String(req.params.id || ''), body);
+    if (!result.ok) {
+      res.status(404).json({ error: result.error });
+      return;
+    }
+    res.json(result);
+  });
+
+  app.post('/api/delivery/couriers/:id/ping', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'delivery_courier_ping', 90, 60_000)) {
+      res.status(429).json({ error: 'Muitos pings de localização.' });
+      return;
+    }
+    const active = getActiveTenant();
+    const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+    const result = pingDeliveryCourierLocation(
+      active.id,
+      String(req.params.id || ''),
+      Number(body.lat),
+      Number(body.lng),
+    );
+    if (!result.ok) {
+      res.status(400).json({ error: result.error });
+      return;
+    }
+    res.json(result);
   });
 
   app.post('/api/tenants/provision', async (req: Request, res: Response) => {
