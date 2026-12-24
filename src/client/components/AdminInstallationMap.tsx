@@ -6,7 +6,11 @@ import {
   Eye,
   Globe2,
   MapPin,
+  PanelRightClose,
+  PanelRightOpen,
   Radio,
+  Sparkles,
+  UserPlus,
   Volume2,
   VolumeX,
   Wifi,
@@ -18,25 +22,40 @@ import type { GeoJsonObject, Geometry } from 'geojson';
 import countriesAtlas from 'world-atlas/countries-110m.json';
 import {
   formatGeoLabel,
+  resolveGeoFallbackFromContext,
   type InstallationLiveEvent,
   type TrialLicensePublicRecord,
 } from '../../shared/trialLicense';
+import type {
+  SiteVisitorLiveEvent,
+  SiteVisitorRecord,
+} from '../../shared/siteAnalytics';
+
+export type UnifiedLiveAlert =
+  | { kind: 'installer'; id: string; at: string; summary: string; targetId: string; isSignup?: false; countryCode?: string }
+  | { kind: 'visitor'; id: string; at: string; summary: string; targetId: string; isSignup?: boolean; countryCode?: string };
 
 interface AdminInstallationMapProps {
   records: TrialLicensePublicRecord[];
+  visitors?: SiteVisitorRecord[];
   pingingIds: Record<string, number>;
-  recentAlerts: InstallationLiveEvent[];
+  recentAlerts: Array<InstallationLiveEvent | UnifiedLiveAlert>;
   unreadCount: number;
   streamConnected: boolean;
   soundEnabled: boolean;
   notificationsPermission: NotificationPermission | 'unsupported';
+  defaultLayer?: 'all' | 'installers' | 'visitors' | 'signup';
+  defaultSidebarOpen?: boolean;
+  title?: string;
   onToggleSound: () => void;
   onRequestNotifications: () => void;
   onClearUnread: () => void;
-  onOpenRecord: (id: string) => void;
+  onOpenRecord?: (id: string) => void;
+  onOpenVisitor?: (visitorId: string) => void;
 }
 
 type MapScope = 'brazil' | 'world';
+type LayerFilter = 'all' | 'installers' | 'visitors' | 'signup';
 
 const MAP_W = 900;
 const MAP_H = 420;
@@ -114,7 +133,7 @@ const WORLD_FEATURES = (() => {
   return fc.features;
 })();
 
-function statusColor(health: TrialLicensePublicRecord['healthStatus']) {
+function installerStatusColor(health: TrialLicensePublicRecord['healthStatus']) {
   switch (health) {
     case 'online':
       return { fill: '#10b981', ring: '#34d399', label: 'Online', badgeCls: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300' };
@@ -129,22 +148,82 @@ function statusColor(health: TrialLicensePublicRecord['healthStatus']) {
   }
 }
 
+function getVisitorCoords(v: SiteVisitorRecord): { lat: number; lng: number; countryCode: string; label: string } | null {
+  if (Number.isFinite(v.location.lat) && Number.isFinite(v.location.lng)) {
+    const cityReg = [v.location.city, v.location.region].filter((s) => s && s !== '—').join('/');
+    return {
+      lat: v.location.lat!,
+      lng: v.location.lng!,
+      countryCode: v.location.countryCode || (v.location.country === 'Brasil' ? 'BR' : ''),
+      label: cityReg || v.location.country || 'Localização via IP',
+    };
+  }
+  const cityHint = [v.location.city, v.location.region].filter((s) => s && s !== '—').join(' ');
+  const fb = resolveGeoFallbackFromContext(cityHint, v.location.timezone);
+  if (!fb) return null;
+  return {
+    lat: fb.lat,
+    lng: fb.lng,
+    countryCode: fb.countryCode,
+    label: formatGeoLabel(fb),
+  };
+}
+
+function isVisitorOnline(v: SiteVisitorRecord): boolean {
+  const ms = Date.parse(v.lastSeenAt);
+  if (!Number.isFinite(ms)) return false;
+  return Date.now() - ms <= 5 * 60 * 1000;
+}
+
+function normalizeAlert(a: InstallationLiveEvent | UnifiedLiveAlert): UnifiedLiveAlert {
+  if ('kind' in a) return a;
+  return {
+    kind: 'installer',
+    id: a.eventId,
+    at: a.at,
+    summary: a.summary,
+    targetId: a.record.id,
+    countryCode: a.record.geo?.countryCode,
+  };
+}
+
+export function visitorEventToAlert(ev: SiteVisitorLiveEvent): UnifiedLiveAlert {
+  return {
+    kind: 'visitor',
+    id: ev.eventId,
+    at: ev.at,
+    summary: ev.summary,
+    targetId: ev.visitor.visitorId,
+    isSignup: ev.type === 'signup_progress',
+    countryCode: ev.visitor.location.countryCode,
+  };
+}
+
 export function AdminInstallationMap({
   records,
+  visitors = [],
   pingingIds,
   recentAlerts,
   unreadCount,
   streamConnected,
   soundEnabled,
   notificationsPermission,
+  defaultLayer = 'all',
+  defaultSidebarOpen = true,
+  title = 'Mapa ao Vivo — Instalações & Visitantes',
   onToggleSound,
   onRequestNotifications,
   onClearUnread,
   onOpenRecord,
+  onOpenVisitor,
 }: AdminInstallationMapProps) {
   const [scope, setScope] = useState<MapScope>('brazil');
-  const [focusedId, setFocusedId] = useState<string | null>(null);
+  const [layer, setLayer] = useState<LayerFilter>(defaultLayer);
+  const [sidebarOpen, setSidebarOpen] = useState(defaultSidebarOpen);
+  const [focusedPin, setFocusedPin] = useState<{ kind: 'installer' | 'visitor'; id: string } | null>(null);
   const [alertsOpen, setAlertsOpen] = useState(false);
+
+  const normalizedAlerts = useMemo(() => recentAlerts.map(normalizeAlert), [recentAlerts]);
 
   const countryPaths = useMemo<CountryShape[]>(() => {
     return WORLD_FEATURES.map((f, idx) => {
@@ -154,56 +233,156 @@ export function AdminInstallationMap({
     }).filter((c) => Boolean(c.d));
   }, [scope]);
 
-  const locatedRecords = useMemo(
-    () => records.filter((r) => r.geo && Number.isFinite(r.geo.lat) && Number.isFinite(r.geo.lng)),
-    [records],
-  );
+  type ProjectedPin = {
+    key: string;
+    kind: 'installer' | 'visitor';
+    id: string;
+    x: number;
+    y: number;
+    fill: string;
+    ring: string;
+    isOnline: boolean;
+    isSignup: boolean;
+    isPinging: boolean;
+    pingTag: string;
+    label: string;
+  };
 
-  const projectedPins = useMemo(() => {
+  const rawPins = useMemo(() => {
+    const out: Array<Omit<ProjectedPin, 'x' | 'y'> & { lat: number; lng: number }> = [];
+
+    if (layer === 'all' || layer === 'installers') {
+      for (const rec of records) {
+        if (!rec.geo || !Number.isFinite(rec.geo.lat) || !Number.isFinite(rec.geo.lng)) continue;
+        const c = installerStatusColor(rec.healthStatus);
+        out.push({
+          key: `inst-${rec.id}`,
+          kind: 'installer',
+          id: rec.id,
+          lat: rec.geo.lat,
+          lng: rec.geo.lng,
+          fill: c.fill,
+          ring: c.ring,
+          isOnline: rec.healthStatus === 'online',
+          isSignup: false,
+          isPinging: Boolean(pingingIds[rec.id]),
+          pingTag: 'NOVA!',
+          label: rec.contact.companyName || rec.machineLabel,
+        });
+      }
+    }
+
+    if (layer === 'all' || layer === 'visitors' || layer === 'signup') {
+      for (const v of visitors) {
+        const hasDraft = Boolean(v.signupDraft);
+        if (layer === 'signup' && !hasDraft) continue;
+        const coords = getVisitorCoords(v);
+        if (!coords) continue;
+        const online = isVisitorOnline(v);
+        const fill = hasDraft ? '#f59e0b' : online ? '#10b981' : '#64748b';
+        const ring = hasDraft ? '#fbbf24' : online ? '#34d399' : '#94a3b8';
+        out.push({
+          key: `vis-${v.visitorId}`,
+          kind: 'visitor',
+          id: v.visitorId,
+          lat: coords.lat,
+          lng: coords.lng,
+          fill,
+          ring,
+          isOnline: online || hasDraft,
+          isSignup: hasDraft,
+          isPinging: Boolean(pingingIds[v.visitorId]),
+          pingTag: hasDraft ? 'CADASTRO!' : 'VISITANTE!',
+          label:
+            v.signupDraft?.companyName ||
+            v.signupDraft?.name ||
+            v.user.displayName ||
+            coords.label,
+        });
+      }
+    }
+
+    return out;
+  }, [records, visitors, layer, pingingIds]);
+
+  const visiblePins = useMemo<ProjectedPin[]>(() => {
     const coordCount = new Map<string, number>();
-    return locatedRecords.map((rec) => {
-      const geo = rec.geo!;
-      const [baseX, baseY] = projectPoint(geo.lat, geo.lng, scope);
-      const bucketKey = `${Math.round(baseX / 6)}_${Math.round(baseY / 6)}`;
-      const dupIdx = coordCount.get(bucketKey) ?? 0;
-      coordCount.set(bucketKey, dupIdx + 1);
-      const angle = dupIdx * 2.1;
-      const radius = dupIdx === 0 ? 0 : 10 + Math.floor(dupIdx / 4) * 7;
-      const x = baseX + Math.cos(angle) * radius;
-      const y = baseY + Math.sin(angle) * radius;
-      return { rec, x, y, geo };
-    });
-  }, [locatedRecords, scope]);
+    return rawPins
+      .map((item) => {
+        const [baseX, baseY] = projectPoint(item.lat, item.lng, scope);
+        const bucketKey = `${Math.round(baseX / 6)}_${Math.round(baseY / 6)}`;
+        const dupIdx = coordCount.get(bucketKey) ?? 0;
+        coordCount.set(bucketKey, dupIdx + 1);
+        const angle = dupIdx * 2.1;
+        const radius = dupIdx === 0 ? 0 : 10 + Math.floor(dupIdx / 4) * 7;
+        const x = baseX + Math.cos(angle) * radius;
+        const y = baseY + Math.sin(angle) * radius;
+        return { ...item, x, y };
+      })
+      .filter((p) => p.x >= -20 && p.x <= MAP_W + 20 && p.y >= -20 && p.y <= MAP_H + 20);
+  }, [rawPins, scope]);
 
-  const visiblePins = useMemo(
-    () => projectedPins.filter((p) => p.x >= -20 && p.x <= MAP_W + 20 && p.y >= -20 && p.y <= MAP_H + 20),
-    [projectedPins],
+  const focusedInstaller = useMemo(
+    () =>
+      focusedPin?.kind === 'installer'
+        ? records.find((r) => r.id === focusedPin.id) ?? null
+        : null,
+    [records, focusedPin],
   );
 
-  const focusedRecord = useMemo(
-    () => records.find((r) => r.id === focusedId) ?? null,
-    [records, focusedId],
+  const focusedVisitor = useMemo(
+    () =>
+      focusedPin?.kind === 'visitor'
+        ? visitors.find((v) => v.visitorId === focusedPin.id) ?? null
+        : null,
+    [visitors, focusedPin],
   );
 
-  const onlineCount = useMemo(
-    () => records.filter((r) => r.healthStatus === 'online').length,
-    [records],
-  );
+  const stats = useMemo(() => {
+    const onlineInstallers = records.filter((r) => r.healthStatus === 'online').length;
+    const onlineVisitors = visitors.filter((v) => isVisitorOnline(v)).length;
+    const activeSignups = visitors.filter((v) => Boolean(v.signupDraft)).sort((a, b) =>
+      Date.parse(b.signupDraft?.updatedAt || '') - Date.parse(a.signupDraft?.updatedAt || ''),
+    );
+    const crmSyncedSignups = activeSignups.filter((v) => Boolean(v.signupDraft?.crmLeadId)).length;
+    const deviceDesktop = visitors.filter((v) => v.system.deviceType === 'desktop').length;
+    const deviceMobile = visitors.filter((v) => v.system.deviceType === 'mobile').length;
+    const deviceTablet = visitors.filter((v) => v.system.deviceType === 'tablet').length;
+    const pageCounts = new Map<string, number>();
+    for (const v of visitors) {
+      const p = v.lastPagePath || '/';
+      pageCounts.set(p, (pageCounts.get(p) ?? 0) + 1);
+    }
+    const topPages = Array.from(pageCounts.entries())
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 4);
+    return {
+      onlineInstallers,
+      onlineVisitors,
+      totalOnline: onlineInstallers + onlineVisitors,
+      activeSignups,
+      crmSyncedSignups,
+      deviceDesktop,
+      deviceMobile,
+      deviceTablet,
+      topPages,
+    };
+  }, [records, visitors]);
 
   return (
     <div
       data-testid="admin-installation-map"
       className="rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-950/60 overflow-hidden"
     >
-      {/* Map Header Bar */}
+      {/* Header Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 py-3 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
         <div className="flex items-center gap-2.5 min-w-0">
           <div className="w-8 h-8 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 flex items-center justify-center shrink-0">
             <Globe2 className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
           </div>
           <div className="min-w-0">
-            <h4 className="text-xs font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
-              Mapa de Instalações em Tempo Real
+            <h4 className="text-xs font-bold text-slate-900 dark:text-slate-100 flex flex-wrap items-center gap-2">
+              {title}
               <span
                 className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold ${
                   streamConnected
@@ -220,18 +399,43 @@ export function AdminInstallationMap({
               </span>
             </h4>
             <p className="text-[11px] text-slate-500 dark:text-slate-400">
-              {onlineCount} online agora (verde) · {locatedRecords.length} de {records.length} com localização no mapa
+              {stats.totalOnline} online (verde) · {stats.activeSignups.length} em cadastro · {visiblePins.length} marcador(es) no mapa
             </p>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
+          {/* Layer Filter */}
+          <div className="inline-flex rounded-md border border-slate-200 dark:border-slate-700 overflow-hidden text-[11px] font-semibold">
+            {(
+              [
+                ['all', 'Todos'],
+                ['installers', 'Instaladores'],
+                ['visitors', 'Visitantes'],
+                ['signup', 'Cadastro'],
+              ] as const
+            ).map(([val, lbl]) => (
+              <button
+                key={val}
+                type="button"
+                onClick={() => setLayer(val)}
+                className={`px-2 py-1 cursor-pointer transition-colors ${
+                  layer === val
+                    ? 'bg-slate-900 dark:bg-emerald-700 text-white'
+                    : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                }`}
+              >
+                {lbl}
+              </button>
+            ))}
+          </div>
+
           {/* Scope Switch */}
           <div className="inline-flex rounded-md border border-slate-200 dark:border-slate-700 overflow-hidden text-[11px] font-semibold">
             <button
               type="button"
               onClick={() => setScope('brazil')}
-              className={`px-2.5 py-1 cursor-pointer transition-colors ${
+              className={`px-2 py-1 cursor-pointer transition-colors ${
                 scope === 'brazil'
                   ? 'bg-emerald-700 text-white'
                   : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
@@ -242,7 +446,7 @@ export function AdminInstallationMap({
             <button
               type="button"
               onClick={() => setScope('world')}
-              className={`px-2.5 py-1 cursor-pointer transition-colors ${
+              className={`px-2 py-1 cursor-pointer transition-colors ${
                 scope === 'world'
                   ? 'bg-emerald-700 text-white'
                   : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
@@ -263,7 +467,6 @@ export function AdminInstallationMap({
             }`}
           >
             {soundEnabled ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
-            Som
           </button>
 
           {notificationsPermission !== 'unsupported' && (
@@ -281,7 +484,9 @@ export function AdminInstallationMap({
               ) : (
                 <BellOff className="w-3.5 h-3.5" />
               )}
-              {notificationsPermission === 'granted' ? 'Alertas ativos' : 'Ativar alertas'}
+              <span className="hidden sm:inline">
+                {notificationsPermission === 'granted' ? 'Alertas' : 'Ativar alertas'}
+              </span>
             </button>
           )}
 
@@ -291,7 +496,7 @@ export function AdminInstallationMap({
               setAlertsOpen((prev) => !prev);
               if (!alertsOpen && unreadCount > 0) onClearUnread();
             }}
-            className="relative inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+            className="relative inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
           >
             <Radio className="w-3.5 h-3.5 text-emerald-600" />
             Pings
@@ -301,6 +506,20 @@ export function AdminInstallationMap({
               </span>
             )}
           </button>
+
+          <button
+            type="button"
+            data-testid="map-sidebar-toggle-btn"
+            onClick={() => setSidebarOpen((prev) => !prev)}
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/60 text-[11px] font-semibold text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 cursor-pointer"
+          >
+            {sidebarOpen ? (
+              <PanelRightClose className="w-3.5 h-3.5" />
+            ) : (
+              <PanelRightOpen className="w-3.5 h-3.5" />
+            )}
+            <span className="hidden md:inline">Métricas</span>
+          </button>
         </div>
       </div>
 
@@ -308,8 +527,8 @@ export function AdminInstallationMap({
       {alertsOpen && (
         <div className="px-4 py-2.5 bg-emerald-50/50 dark:bg-emerald-950/20 border-b border-slate-200 dark:border-slate-800 space-y-1.5">
           <div className="flex items-center justify-between text-[11px] font-semibold text-slate-700 dark:text-slate-300">
-            <span>Últimas notificações de instalação / online</span>
-            {recentAlerts.length > 0 && (
+            <span>Últimas notificações em tempo real</span>
+            {normalizedAlerts.length > 0 && (
               <button
                 type="button"
                 onClick={onClearUnread}
@@ -320,32 +539,40 @@ export function AdminInstallationMap({
               </button>
             )}
           </div>
-          {recentAlerts.length === 0 ? (
+          {normalizedAlerts.length === 0 ? (
             <p className="text-[11px] text-slate-500">
-              Aguardando novas instalações ou sinais online...
+              Aguardando novas instalações, visitantes ou preenchimentos de cadastro...
             </p>
           ) : (
             <ul className="space-y-1 max-h-32 overflow-y-auto">
-              {recentAlerts.map((ev) => (
+              {normalizedAlerts.map((ev) => (
                 <li
-                  key={ev.eventId}
+                  key={ev.id}
                   className="flex items-center justify-between gap-2 text-[11px] bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded px-2.5 py-1.5"
                 >
                   <button
                     type="button"
                     onClick={() => {
-                      setFocusedId(ev.record.id);
-                      if (ev.record.geo && ev.record.geo.countryCode && ev.record.geo.countryCode !== 'BR') {
+                      setFocusedPin({ kind: ev.kind, id: ev.targetId });
+                      if (ev.countryCode && ev.countryCode !== 'BR') {
                         setScope('world');
                       }
                     }}
                     className="text-left text-slate-800 dark:text-slate-200 hover:text-emerald-700 dark:hover:text-emerald-400 truncate cursor-pointer"
                   >
-                    <span className="inline-block w-2 h-2 rounded-full bg-emerald-500 mr-1.5" />
+                    <span
+                      className={`inline-block w-2 h-2 rounded-full mr-1.5 ${
+                        ev.isSignup ? 'bg-amber-500' : 'bg-emerald-500'
+                      }`}
+                    />
                     {ev.summary}
                   </button>
                   <span className="text-[10px] text-slate-400 whitespace-nowrap shrink-0 tabular-nums">
-                    {new Date(ev.at).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
+                    {new Date(ev.at).toLocaleTimeString('pt-BR', {
+                      hour: '2-digit',
+                      minute: '2-digit',
+                      second: '2-digit',
+                    })}
                   </span>
                 </li>
               ))}
@@ -354,203 +581,412 @@ export function AdminInstallationMap({
         </div>
       )}
 
-      {/* Vector Map Canvas */}
-      <div className="relative w-full bg-[#e8f1f8] dark:bg-[#0b1623]">
-        <svg
-          viewBox={`0 0 ${MAP_W} ${MAP_H}`}
-          className="w-full h-auto block select-none"
-          role="img"
-          aria-label="Mapa mundial e do Brasil com localização das instalações"
-        >
-          {/* Subtle graticule lines */}
-          <g className="stroke-slate-300/60 dark:stroke-slate-800/70" strokeWidth={0.6} strokeDasharray="3 4">
-            {[0.2, 0.4, 0.6, 0.8].map((f) => (
-              <line key={`h-${f}`} x1={0} y1={MAP_H * f} x2={MAP_W} y2={MAP_H * f} />
-            ))}
-            {[0.16, 0.33, 0.5, 0.66, 0.83].map((f) => (
-              <line key={`v-${f}`} x1={MAP_W * f} y1={0} x2={MAP_W * f} y2={MAP_H} />
-            ))}
-          </g>
+      {/* Map + Expandable Right Side Metrics Drawer */}
+      <div className="flex flex-col lg:flex-row">
+        {/* Vector Map Canvas */}
+        <div className="relative flex-1 min-w-0 bg-[#e8f1f8] dark:bg-[#0b1623]">
+          <svg
+            viewBox={`0 0 ${MAP_W} ${MAP_H}`}
+            className="w-full h-auto block select-none"
+            role="img"
+            aria-label="Mapa mundial e do Brasil com localização das instalações e visitantes"
+          >
+            <g className="stroke-slate-300/60 dark:stroke-slate-800/70" strokeWidth={0.6} strokeDasharray="3 4">
+              {[0.2, 0.4, 0.6, 0.8].map((f) => (
+                <line key={`h-${f}`} x1={0} y1={MAP_H * f} x2={MAP_W} y2={MAP_H * f} />
+              ))}
+              {[0.16, 0.33, 0.5, 0.66, 0.83].map((f) => (
+                <line key={`v-${f}`} x1={MAP_W * f} y1={0} x2={MAP_W * f} y2={MAP_H} />
+              ))}
+            </g>
 
-          {/* Real country borders from world-atlas */}
-          <g>
-            {countryPaths.map((c) => (
-              <path
-                key={c.id}
-                d={c.d}
-                className={
-                  c.isBrazil
-                    ? 'fill-emerald-100/80 dark:fill-emerald-950/50 stroke-emerald-600/60 dark:stroke-emerald-500/50'
-                    : 'fill-white/90 dark:fill-slate-800/85 stroke-slate-300/90 dark:stroke-slate-700/80'
-                }
-                strokeWidth={c.isBrazil ? 1.1 : 0.6}
-              />
-            ))}
-          </g>
+            <g>
+              {countryPaths.map((c) => (
+                <path
+                  key={c.id}
+                  d={c.d}
+                  className={
+                    c.isBrazil
+                      ? 'fill-emerald-100/80 dark:fill-emerald-950/50 stroke-emerald-600/60 dark:stroke-emerald-500/50'
+                      : 'fill-white/90 dark:fill-slate-800/85 stroke-slate-300/90 dark:stroke-slate-700/80'
+                  }
+                  strokeWidth={c.isBrazil ? 1.1 : 0.6}
+                />
+              ))}
+            </g>
 
-          {/* Subtle Brazilian capital guides */}
-          {scope === 'brazil' && (
-            <g className="pointer-events-none">
-              {BRAZIL_CAPITALS.map((cap) => {
-                const [cx, cy] = projectPoint(cap.lat, cap.lng, 'brazil');
+            {scope === 'brazil' && (
+              <g className="pointer-events-none">
+                {BRAZIL_CAPITALS.map((cap) => {
+                  const [cx, cy] = projectPoint(cap.lat, cap.lng, 'brazil');
+                  return (
+                    <text
+                      key={cap.label}
+                      x={cx + 5}
+                      y={cy + 3}
+                      className="fill-slate-500/60 dark:fill-slate-400/50 text-[8px] font-medium"
+                    >
+                      {cap.label}
+                    </text>
+                  );
+                })}
+              </g>
+            )}
+
+            <g>
+              {visiblePins.map((pin) => {
+                const isFocused = focusedPin?.kind === pin.kind && focusedPin.id === pin.id;
                 return (
-                  <text
-                    key={cap.label}
-                    x={cx + 5}
-                    y={cy + 3}
-                    className="fill-slate-500/60 dark:fill-slate-400/50 text-[8px] font-medium"
+                  <g
+                    key={pin.key}
+                    transform={`translate(${pin.x}, ${pin.y})`}
+                    className="cursor-pointer"
+                    onClick={() => setFocusedPin({ kind: pin.kind, id: pin.id })}
+                    data-testid={`map-pin-${pin.key}`}
                   >
-                    {cap.label}
-                  </text>
+                    {(pin.isPinging || pin.isSignup) && (
+                      <>
+                        <circle r={10} fill="none" stroke={pin.fill} strokeWidth={2.5} opacity={0.9}>
+                          <animate attributeName="r" from="6" to={pin.isPinging ? '34' : '24'} dur="1.4s" repeatCount="indefinite" />
+                          <animate attributeName="opacity" from="0.95" to="0" dur="1.4s" repeatCount="indefinite" />
+                        </circle>
+                        <circle r={8} fill={pin.fill} opacity={0.3}>
+                          <animate attributeName="r" from="6" to="20" dur="1.4s" begin="0.45s" repeatCount="indefinite" />
+                          <animate attributeName="opacity" from="0.5" to="0" dur="1.4s" begin="0.45s" repeatCount="indefinite" />
+                        </circle>
+                      </>
+                    )}
+
+                    {pin.isOnline && !pin.isPinging && !pin.isSignup && (
+                      <circle r={10} fill={pin.ring} opacity={0.35}>
+                        <animate attributeName="r" from="6" to="17" dur="2.2s" repeatCount="indefinite" />
+                        <animate attributeName="opacity" from="0.55" to="0" dur="2.2s" repeatCount="indefinite" />
+                      </circle>
+                    )}
+
+                    {isFocused && (
+                      <circle r={11} fill="none" stroke="#0f172a" className="dark:stroke-white" strokeWidth={2} />
+                    )}
+
+                    <circle
+                      r={isFocused || pin.isPinging || pin.isSignup ? 6.5 : 5}
+                      fill={pin.fill}
+                      stroke="#ffffff"
+                      strokeWidth={1.8}
+                    />
+
+                    {(pin.isPinging || pin.isSignup) && (
+                      <g transform="translate(0, -14)">
+                        <rect
+                          x={pin.isSignup ? -34 : -26}
+                          y={-12}
+                          width={pin.isSignup ? 68 : 52}
+                          height={15}
+                          rx={4}
+                          fill={pin.isSignup ? '#d97706' : '#059669'}
+                        />
+                        <text
+                          x={0}
+                          y={-2}
+                          textAnchor="middle"
+                          fill="#ffffff"
+                          className="text-[7.5px] font-bold"
+                        >
+                          {pin.pingTag}
+                        </text>
+                      </g>
+                    )}
+                  </g>
                 );
               })}
             </g>
+          </svg>
+
+          {/* Legend */}
+          <div className="absolute bottom-2.5 left-2.5 flex flex-wrap items-center gap-2.5 rounded-lg bg-white/90 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-700 px-2.5 py-1.5 text-[10px] font-medium text-slate-700 dark:text-slate-300 backdrop-blur-sm">
+            {[
+              { label: 'Online', cls: 'bg-emerald-500' },
+              { label: 'Em cadastro', cls: 'bg-amber-500' },
+              { label: 'Ociosa', cls: 'bg-sky-500' },
+              { label: 'Offline', cls: 'bg-slate-500' },
+              { label: 'Revogada', cls: 'bg-red-500' },
+            ].map((it) => (
+              <span key={it.label} className="inline-flex items-center gap-1">
+                <span className={`w-2 h-2 rounded-full ${it.cls}`} />
+                {it.label}
+              </span>
+            ))}
+          </div>
+
+          {/* Focused Installer Card */}
+          {focusedInstaller && (
+            <div className="absolute top-3 right-3 w-72 max-w-[calc(100%-24px)] rounded-xl border border-slate-200 dark:border-slate-700 bg-white/95 dark:bg-slate-900/95 shadow-xl p-3.5 space-y-2 backdrop-blur-sm">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                    {focusedInstaller.contact.companyName || focusedInstaller.machineLabel}
+                  </p>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 inline-flex items-center gap-1 mt-0.5">
+                    <MapPin className="w-3 h-3 text-emerald-600 shrink-0" />
+                    {formatGeoLabel(focusedInstaller.geo, focusedInstaller.contact.cityState)}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  aria-label="Fechar detalhes do pino"
+                  onClick={() => setFocusedPin(null)}
+                  className="p-1 rounded text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-semibold">
+                <span className={`rounded px-1.5 py-0.5 ${installerStatusColor(focusedInstaller.healthStatus).badgeCls}`}>
+                  {installerStatusColor(focusedInstaller.healthStatus).label}
+                </span>
+                <span className="rounded px-1.5 py-0.5 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 capitalize">
+                  {focusedInstaller.platform}
+                </span>
+                <span className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
+                  <Wifi className="w-2.5 h-2.5 text-emerald-600" />
+                  WA {focusedInstaller.telemetry.whatsappConnected ? 'ON' : 'OFF'}
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-600 dark:text-slate-300 tabular-nums">
+                {focusedInstaller.telemetry.messagesCount} msg(s) · {focusedInstaller.telemetry.leadsCount} lead(s)
+              </p>
+              {onOpenRecord && (
+                <button
+                  type="button"
+                  onClick={() => onOpenRecord(focusedInstaller.id)}
+                  className="w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-md bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-semibold cursor-pointer"
+                >
+                  <Eye className="w-3 h-3" />
+                  Abrir ficha completa
+                </button>
+              )}
+            </div>
           )}
 
-          {/* Installation Pins */}
-          <g>
-            {visiblePins.map(({ rec, x, y }) => {
-              const color = statusColor(rec.healthStatus);
-              const isOnline = rec.healthStatus === 'online';
-              const isPinging = Boolean(pingingIds[rec.id]);
-              const isFocused = focusedId === rec.id;
-
-              return (
-                <g
-                  key={rec.id}
-                  transform={`translate(${x}, ${y})`}
-                  className="cursor-pointer"
-                  onClick={() => setFocusedId(rec.id)}
-                  data-testid={`map-pin-${rec.id}`}
+          {/* Focused Site Visitor / Signup Card */}
+          {focusedVisitor && (
+            <div className="absolute top-3 right-3 w-72 max-w-[calc(100%-24px)] rounded-xl border border-slate-200 dark:border-slate-700 bg-white/95 dark:bg-slate-900/95 shadow-xl p-3.5 space-y-2 backdrop-blur-sm">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                    {focusedVisitor.signupDraft?.companyName ||
+                      focusedVisitor.signupDraft?.name ||
+                      focusedVisitor.user.displayName ||
+                      'Visitante do Site'}
+                  </p>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 inline-flex items-center gap-1 mt-0.5">
+                    <MapPin className="w-3 h-3 text-emerald-600 shrink-0" />
+                    {[focusedVisitor.location.city, focusedVisitor.location.region]
+                      .filter((s) => s && s !== '—')
+                      .join('/') || focusedVisitor.location.country}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  aria-label="Fechar detalhes do visitante"
+                  onClick={() => setFocusedPin(null)}
+                  className="p-1 rounded text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
                 >
-                  {/* Dramatic ping ripple when newly installed / freshly online */}
-                  {isPinging && (
-                    <>
-                      <circle r={10} fill="none" stroke="#10b981" strokeWidth={2.5} opacity={0.9}>
-                        <animate attributeName="r" from="6" to="34" dur="1.4s" repeatCount="indefinite" />
-                        <animate attributeName="opacity" from="0.95" to="0" dur="1.4s" repeatCount="indefinite" />
-                      </circle>
-                      <circle r={8} fill="#10b981" opacity={0.35}>
-                        <animate attributeName="r" from="6" to="22" dur="1.4s" begin="0.4s" repeatCount="indefinite" />
-                        <animate attributeName="opacity" from="0.5" to="0" dur="1.4s" begin="0.4s" repeatCount="indefinite" />
-                      </circle>
-                    </>
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              {focusedVisitor.signupDraft && (
+                <div className="rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/70 p-2 space-y-1 text-[11px]">
+                  <div className="flex items-center justify-between font-semibold text-amber-900 dark:text-amber-200">
+                    <span className="inline-flex items-center gap-1">
+                      <UserPlus className="w-3 h-3" />
+                      {focusedVisitor.signupDraft.completed ? 'Tenant criado!' : 'Cadastro em andamento'}
+                    </span>
+                    <span className="tabular-nums">{focusedVisitor.signupDraft.progressPercent}%</span>
+                  </div>
+                  <div className="w-full h-1.5 rounded-full bg-amber-200/70 dark:bg-amber-900 overflow-hidden">
+                    <div
+                      className="h-full bg-amber-500 transition-all duration-300"
+                      style={{ width: `${focusedVisitor.signupDraft.progressPercent}%` }}
+                    />
+                  </div>
+                  {focusedVisitor.signupDraft.email && (
+                    <p className="text-[10px] font-mono text-amber-900 dark:text-amber-200 truncate">
+                      {focusedVisitor.signupDraft.email}
+                    </p>
                   )}
-
-                  {/* Always-on green pulse when online */}
-                  {isOnline && !isPinging && (
-                    <circle r={10} fill={color.ring} opacity={0.35}>
-                      <animate attributeName="r" from="6" to="17" dur="2.2s" repeatCount="indefinite" />
-                      <animate attributeName="opacity" from="0.55" to="0" dur="2.2s" repeatCount="indefinite" />
-                    </circle>
+                  {focusedVisitor.signupDraft.crmLeadId && (
+                    <p className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-400">
+                      Salvo automaticamente no CRM
+                    </p>
                   )}
-
-                  {/* Selection ring */}
-                  {isFocused && (
-                    <circle r={11} fill="none" stroke="#0f172a" className="dark:stroke-white" strokeWidth={2} />
-                  )}
-
-                  {/* Main marker dot */}
-                  <circle
-                    r={isFocused || isPinging ? 6.5 : 5.2}
-                    fill={color.fill}
-                    stroke="#ffffff"
-                    strokeWidth={1.8}
-                  />
-
-                  {/* Live label on fresh ping */}
-                  {isPinging && (
-                    <g transform="translate(0, -14)">
-                      <rect
-                        x={-36}
-                        y={-12}
-                        width={72}
-                        height={15}
-                        rx={4}
-                        fill="#059669"
-                      />
-                      <text
-                        x={0}
-                        y={-2}
-                        textAnchor="middle"
-                        fill="#ffffff"
-                        className="text-[8px] font-bold"
-                      >
-                        NOVA!
-                      </text>
-                    </g>
-                  )}
-                </g>
-              );
-            })}
-          </g>
-        </svg>
-
-        {/* Legend bottom-left */}
-        <div className="absolute bottom-2.5 left-2.5 flex flex-wrap items-center gap-2.5 rounded-lg bg-white/90 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-700 px-2.5 py-1.5 text-[10px] font-medium text-slate-700 dark:text-slate-300 backdrop-blur-sm">
-          {[
-            { label: 'Online', cls: 'bg-emerald-500' },
-            { label: 'Ociosa', cls: 'bg-sky-500' },
-            { label: 'Offline', cls: 'bg-slate-500' },
-            { label: 'Expirada', cls: 'bg-amber-500' },
-            { label: 'Revogada', cls: 'bg-red-500' },
-          ].map((it) => (
-            <span key={it.label} className="inline-flex items-center gap-1">
-              <span className={`w-2 h-2 rounded-full ${it.cls}`} />
-              {it.label}
-            </span>
-          ))}
+                </div>
+              )}
+              <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-semibold text-slate-600 dark:text-slate-300">
+                <span className={`rounded px-1.5 py-0.5 ${isVisitorOnline(focusedVisitor) ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300' : 'bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300'}`}>
+                  {isVisitorOnline(focusedVisitor) ? 'Online agora' : 'Recente'}
+                </span>
+                <span className="rounded px-1.5 py-0.5 bg-slate-100 dark:bg-slate-800 capitalize">
+                  {focusedVisitor.system.deviceType}
+                </span>
+                <span className="rounded px-1.5 py-0.5 bg-slate-100 dark:bg-slate-800">
+                  {focusedVisitor.lastPagePath}
+                </span>
+              </div>
+              {onOpenVisitor && (
+                <button
+                  type="button"
+                  onClick={() => onOpenVisitor(focusedVisitor.visitorId)}
+                  className="w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-md bg-slate-900 dark:bg-emerald-700 hover:bg-slate-800 dark:hover:bg-emerald-600 text-white text-[11px] font-semibold cursor-pointer"
+                >
+                  <Eye className="w-3 h-3" />
+                  Ver ficha do visitante
+                </button>
+              )}
+            </div>
+          )}
         </div>
 
-        {/* Focused Pin Inspector Card */}
-        {focusedRecord && (
-          <div className="absolute top-3 right-3 w-72 max-w-[calc(100%-24px)] rounded-xl border border-slate-200 dark:border-slate-700 bg-white/95 dark:bg-slate-900/95 shadow-xl p-3.5 space-y-2 backdrop-blur-sm">
-            <div className="flex items-start justify-between gap-2">
-              <div className="min-w-0">
-                <p className="text-xs font-bold text-slate-900 dark:text-white truncate">
-                  {focusedRecord.contact.companyName || focusedRecord.machineLabel}
-                </p>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400 inline-flex items-center gap-1 mt-0.5">
-                  <MapPin className="w-3 h-3 text-emerald-600 shrink-0" />
-                  {formatGeoLabel(focusedRecord.geo, focusedRecord.contact.cityState)}
-                </p>
-              </div>
+        {/* Expandable Right-Side Live Metrics Bar */}
+        {sidebarOpen && (
+          <aside
+            data-testid="map-live-metrics-sidebar"
+            className="w-full lg:w-72 shrink-0 border-t lg:border-t-0 lg:border-l border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3.5 space-y-3.5 max-h-[460px] overflow-y-auto"
+          >
+            <div className="flex items-center justify-between">
+              <h5 className="text-[11px] font-bold uppercase tracking-wide text-slate-600 dark:text-slate-300 inline-flex items-center gap-1.5">
+                <Sparkles className="w-3.5 h-3.5 text-emerald-600" />
+                Métricas ao Vivo
+              </h5>
               <button
                 type="button"
-                aria-label="Fechar detalhes do pino"
-                onClick={() => setFocusedId(null)}
+                aria-label="Recolher barra lateral de métricas"
+                onClick={() => setSidebarOpen(false)}
                 className="p-1 rounded text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
             </div>
-            <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-semibold">
-              <span className={`rounded px-1.5 py-0.5 ${statusColor(focusedRecord.healthStatus).badgeCls}`}>
-                {statusColor(focusedRecord.healthStatus).label}
-              </span>
-              <span className="rounded px-1.5 py-0.5 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 capitalize">
-                {focusedRecord.platform}
-              </span>
-              <span className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
-                <Wifi className="w-2.5 h-2.5 text-emerald-600" />
-                WA {focusedRecord.telemetry.whatsappConnected ? 'ON' : 'OFF'}
-              </span>
+
+            {/* Compact Live KPIs */}
+            <div className="grid grid-cols-2 gap-2 text-xs">
+              <div className="rounded-lg border border-emerald-200/80 dark:border-emerald-900/60 bg-emerald-50/70 dark:bg-emerald-950/30 p-2">
+                <p className="text-[10px] font-medium text-emerald-800 dark:text-emerald-300">Online agora</p>
+                <p className="text-base font-bold text-emerald-700 dark:text-emerald-400 tabular-nums">
+                  {stats.totalOnline}
+                </p>
+              </div>
+              <div className="rounded-lg border border-amber-200/80 dark:border-amber-900/60 bg-amber-50/70 dark:bg-amber-950/30 p-2">
+                <p className="text-[10px] font-medium text-amber-800 dark:text-amber-300">Em cadastro</p>
+                <p className="text-base font-bold text-amber-700 dark:text-amber-400 tabular-nums">
+                  {stats.activeSignups.length}
+                </p>
+              </div>
+              <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 p-2">
+                <p className="text-[10px] font-medium text-slate-500">Visitantes</p>
+                <p className="text-sm font-bold text-slate-900 dark:text-white tabular-nums">
+                  {visitors.length}
+                </p>
+              </div>
+              <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 p-2">
+                <p className="text-[10px] font-medium text-slate-500">Salvos CRM</p>
+                <p className="text-sm font-bold text-slate-900 dark:text-white tabular-nums">
+                  {stats.crmSyncedSignups}
+                </p>
+              </div>
             </div>
-            <div className="text-[11px] text-slate-600 dark:text-slate-300 space-y-0.5 tabular-nums">
-              <p className="font-mono text-[10px] text-slate-500">{focusedRecord.licenseKey}</p>
-              <p>
-                {focusedRecord.telemetry.messagesCount} msg(s) · {focusedRecord.telemetry.leadsCount} lead(s) · {focusedRecord.heartbeatCount} sinal(is)
+
+            {/* Active Tenant Signups Section */}
+            <div className="space-y-1.5">
+              <p className="text-[10px] font-bold uppercase tracking-wide text-amber-700 dark:text-amber-400">
+                Novos Tenants (tempo real)
               </p>
+              {stats.activeSignups.length === 0 ? (
+                <p className="text-[11px] text-slate-400 dark:text-slate-500 rounded-md border border-dashed border-slate-200 dark:border-slate-800 px-2.5 py-2">
+                  Nenhum visitante preenchendo /cadastro agora.
+                </p>
+              ) : (
+                <ul className="space-y-1.5">
+                  {stats.activeSignups.slice(0, 5).map((v) => (
+                    <li key={v.visitorId}>
+                      <button
+                        type="button"
+                        onClick={() => setFocusedPin({ kind: 'visitor', id: v.visitorId })}
+                        className="w-full text-left rounded-lg border border-amber-200/80 dark:border-amber-900/60 bg-amber-50/50 dark:bg-amber-950/20 hover:bg-amber-50 dark:hover:bg-amber-950/40 p-2 space-y-1 cursor-pointer transition-colors"
+                      >
+                        <div className="flex items-center justify-between gap-2 text-[11px] font-semibold text-slate-900 dark:text-slate-100">
+                          <span className="truncate">
+                            {v.signupDraft?.companyName || v.signupDraft?.name || 'Visitante'}
+                          </span>
+                          <span className="text-[10px] font-bold text-amber-700 dark:text-amber-400 tabular-nums shrink-0">
+                            {v.signupDraft?.progressPercent ?? 0}%
+                          </span>
+                        </div>
+                        <div className="w-full h-1 rounded-full bg-amber-200/70 dark:bg-amber-900 overflow-hidden">
+                          <div
+                            className="h-full bg-amber-500 transition-all duration-300"
+                            style={{ width: `${v.signupDraft?.progressPercent ?? 0}%` }}
+                          />
+                        </div>
+                        <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
+                          {v.signupDraft?.email || v.signupDraft?.phone || v.location.city}
+                        </p>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
-            <button
-              type="button"
-              onClick={() => onOpenRecord(focusedRecord.id)}
-              className="w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-md bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-semibold cursor-pointer"
-            >
-              <Eye className="w-3 h-3" />
-              Abrir ficha completa
-            </button>
-          </div>
+
+            {/* Devices Breakdown */}
+            {visitors.length > 0 && (
+              <div className="space-y-1.5">
+                <p className="text-[10px] font-bold uppercase tracking-wide text-slate-500">
+                  Dispositivos
+                </p>
+                <div className="grid grid-cols-3 gap-1.5 text-[10px] text-center">
+                  <div className="rounded bg-slate-100 dark:bg-slate-800/80 py-1.5">
+                    <span className="block font-bold text-slate-900 dark:text-white tabular-nums">
+                      {stats.deviceDesktop}
+                    </span>
+                    <span className="text-slate-500">Desktop</span>
+                  </div>
+                  <div className="rounded bg-slate-100 dark:bg-slate-800/80 py-1.5">
+                    <span className="block font-bold text-slate-900 dark:text-white tabular-nums">
+                      {stats.deviceMobile}
+                    </span>
+                    <span className="text-slate-500">Mobile</span>
+                  </div>
+                  <div className="rounded bg-slate-100 dark:bg-slate-800/80 py-1.5">
+                    <span className="block font-bold text-slate-900 dark:text-white tabular-nums">
+                      {stats.deviceTablet}
+                    </span>
+                    <span className="text-slate-500">Tablet</span>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Top Pages */}
+            {stats.topPages.length > 0 && (
+              <div className="space-y-1.5">
+                <p className="text-[10px] font-bold uppercase tracking-wide text-slate-500">
+                  Páginas ativas
+                </p>
+                <ul className="space-y-1 text-[11px]">
+                  {stats.topPages.map(([page, cnt]) => (
+                    <li
+                      key={page}
+                      className="flex items-center justify-between gap-2 text-slate-700 dark:text-slate-300"
+                    >
+                      <span className="truncate font-mono text-[10px]">{page}</span>
+                      <span className="font-bold tabular-nums shrink-0">{cnt}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </aside>
         )}
       </div>
     </div>

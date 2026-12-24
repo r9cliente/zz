@@ -411,6 +411,42 @@ export async function deleteTenantApi(
   return parseJson<{ deleted: boolean; companyName?: string; state: AppStateResponse }>(res);
 }
 
+export async function generateTenantPasswordResetLinkApi(
+  tenantId: string,
+  ttlMinutes: number,
+): Promise<{
+  entry: import('../shared/passwordReset').PasswordResetAuditEntry;
+  resetUrl: string;
+  expiresInMinutes: number;
+}> {
+  const res = await authFetch(`/api/admin/tenants/${encodeURIComponent(tenantId)}/password-reset-link`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ttlMinutes }),
+  });
+  return parseJson(res);
+}
+
+export async function recordPasswordResetChannelApi(
+  resetId: string,
+  channel: import('../shared/passwordReset').PasswordResetChannel,
+): Promise<{ entry: import('../shared/passwordReset').PasswordResetAuditEntry }> {
+  const res = await authFetch(`/api/admin/password-reset/${encodeURIComponent(resetId)}/channel`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ channel }),
+  });
+  return parseJson(res);
+}
+
+export async function fetchPasswordResetHistoryApi(
+  tenantId?: string,
+): Promise<{ items: import('../shared/passwordReset').PasswordResetAuditEntry[] }> {
+  const qs = tenantId ? `?tenantId=${encodeURIComponent(tenantId)}` : '';
+  const res = await authFetch(`/api/admin/password-reset/history${qs}`);
+  return parseJson(res);
+}
+
 export async function bulkUpdateSelectedTenantsLicenseApi(payload: {
   action: 'renew_30' | 'renew_90' | 'reactivate' | 'suspend' | 'ensure_serial';
   tenantIds: string[];
@@ -4177,3 +4213,64 @@ export function subscribeTrialEventsStreamApi(handlers: {
     controller.abort();
   };
 }
+
+/**
+ * Connects to the Super Admin live site visitor & tenant signup draft stream via authenticated fetch.
+ */
+export function subscribeSiteVisitorEventsStreamApi(handlers: {
+  onConnected?: () => void;
+  onEvent: (event: import('../shared/siteAnalytics').SiteVisitorLiveEvent) => void;
+  onDisconnect?: () => void;
+}): () => void {
+  const controller = new AbortController();
+  let closed = false;
+
+  const connect = async () => {
+    try {
+      const res = await authFetch('/api/admin/analytics/events', {
+        signal: controller.signal,
+        headers: { Accept: 'text/event-stream' },
+      });
+      if (!res.ok || !res.body) {
+        handlers.onDisconnect?.();
+        return;
+      }
+      handlers.onConnected?.();
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      while (!closed) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const frames = buffer.split('\n\n');
+        buffer = frames.pop() ?? '';
+        for (const frame of frames) {
+          const dataLine = frame
+            .split('\n')
+            .find((line) => line.startsWith('data:'));
+          if (!dataLine) continue;
+          const jsonStr = dataLine.slice(5).trim();
+          if (!jsonStr) continue;
+          try {
+            const parsed = JSON.parse(jsonStr) as { type?: string };
+            if (parsed.type === 'connected') continue;
+            handlers.onEvent(parsed as import('../shared/siteAnalytics').SiteVisitorLiveEvent);
+          } catch {
+            // Skip malformed SSE frame
+          }
+        }
+      }
+      if (!closed) handlers.onDisconnect?.();
+    } catch {
+      if (!closed) handlers.onDisconnect?.();
+    }
+  };
+
+  void connect();
+  return () => {
+    closed = true;
+    controller.abort();
+  };
+}
+

@@ -20,6 +20,17 @@ import {
   sanitizeOriginUrl,
 } from './shared/llmDiscovery.js';
 import {
+  normalizeResetTtlMinutes,
+  type PasswordResetChannel,
+} from './shared/passwordReset.js';
+import {
+  completePasswordReset,
+  createPasswordResetToken,
+  listPasswordResetHistory,
+  recordPasswordResetChannel,
+  verifyPasswordResetToken,
+} from './server/passwordResetStore.js';
+import {
   isRouteAllowedInLicenseOnlyMode,
 } from './shared/licenseTunnel.js';
 import {
@@ -364,7 +375,9 @@ import {
   ingestSiteAnalyticsEvent,
   resetLgpdBannerConfig,
   resetSiteAnalyticsData,
+  subscribeSiteVisitorEvents,
   updateLgpdBannerConfig,
+  upsertVisitorSignupDraft,
 } from './server/siteAnalyticsStore.js';
 import { validateBulkVisitorDeleteInput } from './shared/growthSeoHardening.js';
 import {
@@ -399,7 +412,10 @@ import {
   type VpsOtaStatus,
   type VpsUpdateChannel,
 } from './shared/superAdminStudio.js';
-import type { AnalyticsCollectPayload } from './shared/siteAnalytics.js';
+import {
+  sanitizeSignupDraftInput,
+  type AnalyticsCollectPayload,
+} from './shared/siteAnalytics.js';
 import {
   filterLeadsForCampaign,
   isCampaignDueForDispatch,
@@ -4705,6 +4721,127 @@ export async function createApp() {
     });
   });
 
+  app.post('/api/admin/tenants/:id/password-reset-link', requireSuperAdmin, (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'admin_password_reset_create', 25, 60_000)) {
+      res.status(429).json({
+        error: 'Muitos links de redefinição gerados em pouco tempo. Aguarde um instante.',
+      });
+      return;
+    }
+    const tenantId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    const tenant = store.tenants.find((t) => t.id === tenantId);
+    if (!tenant) {
+      res.status(404).json({ error: 'Usuário/tenant não encontrado.' });
+      return;
+    }
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const ttlMinutes = normalizeResetTtlMinutes(body.ttlMinutes);
+    const createdBy = req.authUser?.email || 'super_admin';
+
+    const { rawToken, entry } = createPasswordResetToken({
+      tenantId: tenant.id,
+      companyName: tenant.companyName,
+      ownerName: tenant.ownerName,
+      ownerEmail: tenant.ownerEmail,
+      ownerPhone: tenant.ownerPhone,
+      createdBy,
+      ttlMinutes,
+    });
+
+    const forwardedProto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https')
+      .split(',')[0]
+      ?.trim();
+    const safeProto = forwardedProto === 'http' ? 'http' : 'https';
+    const host = String(req.headers['x-forwarded-host'] || req.get('host') || 'localhost:3000')
+      .split(',')[0]
+      ?.trim();
+    const baseUrl =
+      sanitizeOriginUrl(process.env.APP_URL?.trim()) ||
+      sanitizeOriginUrl(`${safeProto}://${host}`) ||
+      'http://localhost:3000';
+    const resetUrl = `${baseUrl}/redefinir-senha?token=${encodeURIComponent(rawToken)}`;
+
+    res.json({
+      entry,
+      resetUrl,
+      expiresInMinutes: ttlMinutes,
+    });
+  });
+
+  app.post('/api/admin/password-reset/:resetId/channel', requireSuperAdmin, (req: Request, res: Response) => {
+    const resetId = Array.isArray(req.params.resetId) ? req.params.resetId[0] : req.params.resetId;
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const allowedChannels: PasswordResetChannel[] = [
+      'firebase_email',
+      'link_copiado',
+      'whatsapp',
+      'mailto',
+    ];
+    const channel =
+      typeof body.channel === 'string' &&
+      allowedChannels.includes(body.channel as PasswordResetChannel)
+        ? (body.channel as PasswordResetChannel)
+        : null;
+    if (!channel) {
+      res.status(400).json({ error: 'Canal inválido.' });
+      return;
+    }
+    const updated = recordPasswordResetChannel(resetId ?? '', channel);
+    if (!updated) {
+      res.status(404).json({ error: 'Registro de redefinição não encontrado.' });
+      return;
+    }
+    res.json({ entry: updated });
+  });
+
+  app.get('/api/admin/password-reset/history', requireSuperAdmin, (req: Request, res: Response) => {
+    const tenantId = typeof req.query.tenantId === 'string' ? req.query.tenantId.trim() : undefined;
+    const items = listPasswordResetHistory(tenantId || undefined, 40);
+    res.json({ items });
+  });
+
+  app.get('/api/public/password-reset/verify', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'public_password_reset_verify', 30, 60_000)) {
+      res.status(429).json({ error: 'Muitas verificações seguidas. Aguarde um minuto.' });
+      return;
+    }
+    const token = typeof req.query.token === 'string' ? req.query.token : '';
+    const check = verifyPasswordResetToken(token);
+    if (!check.valid) {
+      res.status(400).json({ valid: false, reason: check.reason, error: check.error });
+      return;
+    }
+    res.json({
+      valid: true,
+      companyName: check.entry.companyName,
+      ownerName: check.entry.ownerName,
+      ownerEmail: check.entry.ownerEmail,
+      expiresAt: check.entry.expiresAt,
+    });
+  });
+
+  app.post('/api/public/password-reset/complete', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'public_password_reset_complete', 15, 60_000)) {
+      res.status(429).json({ error: 'Muitas tentativas em pouco tempo. Aguarde um minuto.' });
+      return;
+    }
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const result = completePasswordReset({
+      token: typeof body.token === 'string' ? body.token : '',
+      password: body.password,
+      confirmPassword: body.confirmPassword,
+    });
+    if (!result.ok) {
+      res.status(400).json({ error: result.error });
+      return;
+    }
+    res.json({
+      ok: true,
+      email: result.email,
+      companyName: result.companyName,
+    });
+  });
+
   app.delete('/api/tenants/:id', requireSuperAdmin, (req: Request, res: Response) => {
     if (!checkOpsRateLimit(req, 'admin_tenants_delete', 15, 60_000)) {
       res.status(429).json({ error: 'Muitas exclusões de tenant seguidas. Aguarde um minuto.' });
@@ -6664,7 +6801,7 @@ export async function createApp() {
   // SITE ANALYTICS & VISITOR INTELLIGENCE
   // Coleta pública validada; leitura e reset estritamente Super Admin
   // =========================================================================
-  app.post('/api/analytics/collect', (req: Request, res: Response) => {
+  app.post('/api/analytics/collect', async (req: Request, res: Response) => {
     const body = req.body as AnalyticsCollectPayload | null;
     if (!body || typeof body !== 'object') {
       res.status(400).json({ error: 'Payload de telemetria inválido.' });
@@ -6680,18 +6817,209 @@ export async function createApp() {
         }
       : { authStatus: 'anonimo' as const };
 
+    const clientIp = extractRawClientIp(req.headers['x-forwarded-for'], req.ip);
+    const resolvedGeo = await resolveInstallationGeo({
+      headers: req.headers as Record<string, unknown>,
+      clientIp,
+      timezone: typeof body.timezone === 'string' ? body.timezone : undefined,
+    });
+
     const result = ingestSiteAnalyticsEvent({
       payload: body,
       headers: req.headers,
       remoteIp: req.ip || req.socket?.remoteAddress,
       userAgent: typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : '',
       verifiedUser,
+      resolvedGeo,
     });
     if (!result.ok) {
       res.status(400).json({ error: result.error ?? 'Evento inválido.' });
       return;
     }
     res.json({ ok: true });
+  });
+
+  app.post('/api/public/signup-draft', async (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'signup_draft', 30, 60_000)) {
+      res.status(429).json({
+        error: 'Muitas atualizações de rascunho em pouco tempo. Aguarde um instante.',
+      });
+      return;
+    }
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const visitorId = typeof body.visitorId === 'string' ? body.visitorId.trim() : '';
+    const clean = sanitizeSignupDraftInput(body);
+    if (!visitorId || !clean) {
+      res.status(400).json({ error: 'Dados insuficientes para salvar rascunho.' });
+      return;
+    }
+
+    const clientIp = extractRawClientIp(req.headers['x-forwarded-for'], req.ip);
+    const resolvedGeo = await resolveInstallationGeo({
+      headers: req.headers as Record<string, unknown>,
+      clientIp,
+      timezone: typeof body.timezone === 'string' ? body.timezone : undefined,
+    });
+
+    const nowIso = new Date().toISOString();
+    const displayName = clean.companyName || clean.name || clean.email || 'Visitante em Cadastro';
+    const placeLabel = resolvedGeo
+      ? [resolvedGeo.city, resolvedGeo.region].filter(Boolean).join('/')
+      : '';
+    const statusTag = clean.completed ? 'Cadastro concluído' : 'Cadastro em andamento';
+
+    // Immediately create or update a deduplicated CRM lead so progress is never lost
+    let existingLead =
+      store.leads.find((l) => l.customFields?.signup_visitor_id === visitorId) ||
+      (clean.email
+        ? store.leads.find(
+            (l) =>
+              l.customFields?.origem_cadastro_site === 'true' &&
+              (l.customFields?.email_contato || '').toLowerCase() === clean.email,
+          )
+        : undefined);
+
+    const draftNotes = [
+      `[${statusTag} — ${clean.progressPercent}%] Origem: Página /cadastro`,
+      clean.companyName ? `Empresa: ${clean.companyName}` : '',
+      clean.name ? `Responsável: ${clean.name}` : '',
+      clean.email ? `E-mail: ${clean.email}` : '',
+      clean.phone ? `WhatsApp: ${clean.phone}` : '',
+      `Nicho: ${clean.nicheId}`,
+      placeLabel ? `Localização: ${placeLabel}` : '',
+      `Atualizado em: ${new Date(nowIso).toLocaleString('pt-BR')}`,
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    const customFields: Record<string, string> = {
+      origem_cadastro_site: 'true',
+      signup_visitor_id: visitorId,
+      progresso_cadastro: `${clean.progressPercent}%`,
+      email_contato: clean.email,
+      nicho_interesse: clean.nicheId,
+      ...(placeLabel ? { cidade_uf: placeLabel } : {}),
+    };
+
+    if (existingLead) {
+      existingLead.name = displayName;
+      if (clean.phone) existingLead.phone = clean.phone;
+      existingLead.category = clean.nicheId || existingLead.category;
+      existingLead.notes = draftNotes;
+      existingLead.customFields = { ...existingLead.customFields, ...customFields };
+      existingLead.tags = Array.from(
+        new Set([
+          ...(existingLead.tags ?? []).filter(
+            (t) => t !== 'Cadastro em andamento' && t !== 'Cadastro concluído',
+          ),
+          'Site',
+          statusTag,
+          clean.nicheId,
+        ]),
+      );
+      existingLead.lastInteraction = `Hoje, ${getTimeStampShort()}`;
+      appendLeadActivity(existingLead, {
+        action: 'updated',
+        summary: clean.completed
+          ? `Cadastro do tenant concluído (${displayName}).`
+          : `Rascunho atualizado em tempo real (${clean.progressPercent}% preenchido).`,
+        actor: 'Visitante do Site',
+        at: nowIso,
+      });
+    } else {
+      existingLead = {
+        id: `lead-site-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+        name: displayName,
+        phone: clean.phone || clean.email || visitorId,
+        category: clean.nicheId || 'Novo Tenant',
+        creditAmount: 0,
+        termMonths: 12,
+        stage: (clean.completed ? 'qualificado' : 'novo') as LeadStage,
+        aiPaused: true,
+        tags: ['Site', statusTag, clean.nicheId],
+        waitingSinceIso: nowIso,
+        lastClientMessageAt: nowIso,
+        lastInteraction: `Hoje, ${getTimeStampShort()}`,
+        notes: draftNotes,
+        customFields,
+        activityLog: [],
+        messages: [
+          {
+            id: `msg-${Date.now()}`,
+            sender: 'cliente' as const,
+            text: `Visitante iniciou o preenchimento do novo tenant em /cadastro (${clean.progressPercent}% concluído).`,
+            timestamp: getTimeStampShort(),
+            mediaType: 'text' as const,
+          },
+        ],
+      };
+      appendLeadActivity(existingLead, {
+        action: 'created',
+        summary: `Lead criado automaticamente ao iniciar cadastro no site (${placeLabel || 'Localização via IP'}).`,
+        actor: 'Visitante do Site',
+        at: nowIso,
+      });
+      store.leads.unshift(existingLead);
+    }
+
+    const storeResult = upsertVisitorSignupDraft({
+      visitorId,
+      sessionId: typeof body.sessionId === 'string' ? body.sessionId : undefined,
+      draft: clean,
+      crmLeadId: existingLead.id,
+      headers: req.headers,
+      remoteIp: req.ip || req.socket?.remoteAddress,
+      userAgent: typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : '',
+      timezone: typeof body.timezone === 'string' ? body.timezone : undefined,
+      language: typeof body.language === 'string' ? body.language : undefined,
+      resolvedGeo,
+    });
+
+    notifyStoreChanged();
+
+    if (!storeResult.ok) {
+      res.status(400).json({ error: storeResult.error });
+      return;
+    }
+
+    res.json({
+      ok: true,
+      crmLeadId: existingLead.id,
+      progressPercent: clean.progressPercent,
+      updatedAt: nowIso,
+    });
+  });
+
+  app.get('/api/admin/analytics/events', requireSuperAdmin, (req: Request, res: Response) => {
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders?.();
+
+    res.write(`data: ${JSON.stringify({ type: 'connected', at: new Date().toISOString() })}\n\n`);
+
+    const unsubscribe = subscribeSiteVisitorEvents((event) => {
+      try {
+        res.write(`data: ${JSON.stringify(event)}\n\n`);
+      } catch {
+        // Ignore broken stream writes
+      }
+    });
+
+    const keepalive = setInterval(() => {
+      try {
+        res.write(': keepalive\n\n');
+      } catch {
+        clearInterval(keepalive);
+      }
+    }, 20_000);
+
+    req.on('close', () => {
+      clearInterval(keepalive);
+      unsubscribe();
+      res.end();
+    });
   });
 
   app.get('/api/admin/analytics', requireSuperAdmin, (_req: Request, res: Response) => {

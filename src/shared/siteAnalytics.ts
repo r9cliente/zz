@@ -9,6 +9,31 @@ export interface VisitorLocationInfo {
   timezone: string;
   language: string;
   ipMasked: string;
+  lat?: number;
+  lng?: number;
+  countryCode?: string;
+  geoSource?: string;
+}
+
+export interface VisitorSignupDraftSnapshot {
+  mode: 'cadastro' | 'login';
+  name: string;
+  email: string;
+  companyName: string;
+  phone: string;
+  nicheId: string;
+  progressPercent: number;
+  completed?: boolean;
+  crmLeadId?: string;
+  updatedAt: string;
+}
+
+export interface SiteVisitorLiveEvent {
+  eventId: string;
+  type: 'visitor_arrived' | 'visitor_online' | 'signup_progress';
+  at: string;
+  visitor: SiteVisitorRecord;
+  summary: string;
 }
 
 export interface VisitorSystemInfo {
@@ -67,6 +92,7 @@ export interface SiteVisitorRecord {
   cookies: VisitorCookieInfo;
   totalClicks: number;
   lastButtonClicked?: string;
+  signupDraft?: VisitorSignupDraftSnapshot;
 }
 
 export interface SectionViewMetric {
@@ -242,6 +268,47 @@ export function sanitizeAnalyticsText(value: unknown, maxLen = 120): string {
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, maxLen);
+}
+
+/**
+ * Sanitizes a non-secret tenant signup draft snapshot.
+ * Explicitly omits password/confirmPassword so secrets are never stored or sent to CRM.
+ */
+export function sanitizeSignupDraftInput(
+  raw: unknown,
+): {
+  mode: 'cadastro' | 'login';
+  name: string;
+  email: string;
+  companyName: string;
+  phone: string;
+  nicheId: string;
+  progressPercent: number;
+  completed: boolean;
+} | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const b = raw as Record<string, unknown>;
+  const name = sanitizeAnalyticsText(b.name, 80);
+  const email = sanitizeAnalyticsText(b.email, 120).toLowerCase();
+  const companyName = sanitizeAnalyticsText(b.companyName, 100);
+  const phone = sanitizeAnalyticsText(b.phone, 32).replace(/[^\d+()\s-]/g, '');
+  const nicheId = sanitizeAnalyticsText(b.nicheId, 48) || 'ecommerce';
+  const mode = b.mode === 'login' ? 'login' : 'cadastro';
+  const completed = Boolean(b.completed);
+
+  if (!name && !email && !companyName && !phone && !completed) {
+    return null;
+  }
+
+  let score = 0;
+  if (name.length >= 2) score += 25;
+  if (companyName.length >= 2) score += 25;
+  if (phone.replace(/\D/g, '').length >= 8) score += 25;
+  if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) score += 25;
+  else if (email.length >= 3) score += 10;
+  const progressPercent = completed ? 100 : Math.min(95, score);
+
+  return { mode, name, email, companyName, phone, nicheId, progressPercent, completed };
 }
 
 export function normalizeAnalyticsPath(rawPath: unknown): string {

@@ -1,13 +1,159 @@
-import { useEffect, useState, type FormEvent } from 'react';
-import { ArrowLeft, CheckCircle2, Eye, EyeOff, Moon, Sun, Zap } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import {
+  ArrowLeft,
+  CheckCircle2,
+  CloudOff,
+  Eye,
+  EyeOff,
+  Loader2,
+  Moon,
+  RotateCcw,
+  Sun,
+  X,
+  Zap,
+} from 'lucide-react';
 import type { PlanId } from '../../shared/tenants';
 import {
   deriveCompanyNameFromSignup,
   validateSimpleCadastroInput,
 } from '../../shared/simpleSignup';
+import { sendPasswordResetEmail } from 'firebase/auth';
+import { auth } from '../firebase';
 import { useFirebaseAuth } from './FirebaseAuthProvider';
-import { MascotDuo } from './BrandMascots';
+import { GreenMascot, MascotDuo, OrangeMascot } from './BrandMascots';
 import { useTheme } from './ThemeProvider';
+import { getOrCreateSiteVisitorId, useSiteAnalyticsTracker } from '../siteTracker';
+
+const SIGNUP_DRAFT_STORAGE_KEY = 'zsp_tenant_signup_draft_v1';
+const TYPEWRITER_CHAR_MS = 28;
+const TYPEWRITER_FIELD_PAUSE_MS = 110;
+
+interface SignupDraftLocal {
+  name: string;
+  companyName: string;
+  phone: string;
+  email: string;
+  nicheId: string;
+  mode: 'cadastro' | 'login';
+  showEmailForm: boolean;
+  updatedAt: string;
+  pendingSync: boolean;
+}
+
+type DraftFieldKey = 'name' | 'companyName' | 'phone' | 'email';
+type SyncState = 'idle' | 'saving' | 'synced' | 'offline' | 'error';
+
+function hasDraftContent(draft: Pick<SignupDraftLocal, 'name' | 'companyName' | 'phone' | 'email'>): boolean {
+  return Boolean(
+    draft.name.trim() ||
+      draft.companyName.trim() ||
+      draft.phone.trim() ||
+      draft.email.trim(),
+  );
+}
+
+function readLocalSignupDraft(): SignupDraftLocal | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(SIGNUP_DRAFT_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<SignupDraftLocal>;
+    // Defensive: ensure secret fields are never carried even if manually injected
+    const draft: SignupDraftLocal = {
+      name: typeof parsed.name === 'string' ? parsed.name.slice(0, 80) : '',
+      companyName: typeof parsed.companyName === 'string' ? parsed.companyName.slice(0, 100) : '',
+      phone: typeof parsed.phone === 'string' ? parsed.phone.slice(0, 32) : '',
+      email: typeof parsed.email === 'string' ? parsed.email.slice(0, 120) : '',
+      nicheId: typeof parsed.nicheId === 'string' && parsed.nicheId ? parsed.nicheId.slice(0, 48) : 'ecommerce',
+      mode: parsed.mode === 'login' ? 'login' : 'cadastro',
+      showEmailForm: Boolean(parsed.showEmailForm),
+      updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : new Date().toISOString(),
+      pendingSync: Boolean(parsed.pendingSync),
+    };
+    return hasDraftContent(draft) ? draft : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeLocalSignupDraft(draft: SignupDraftLocal): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (!hasDraftContent(draft)) {
+      window.localStorage.removeItem(SIGNUP_DRAFT_STORAGE_KEY);
+      return;
+    }
+    const safeDraft: SignupDraftLocal = {
+      name: draft.name.slice(0, 80),
+      companyName: draft.companyName.slice(0, 100),
+      phone: draft.phone.slice(0, 32),
+      email: draft.email.slice(0, 120),
+      nicheId: draft.nicheId.slice(0, 48),
+      mode: draft.mode,
+      showEmailForm: draft.showEmailForm,
+      updatedAt: draft.updatedAt,
+      pendingSync: draft.pendingSync,
+    };
+    window.localStorage.setItem(SIGNUP_DRAFT_STORAGE_KEY, JSON.stringify(safeDraft));
+  } catch {
+    // storage quota or privacy mode — ignore gracefully
+  }
+}
+
+function clearLocalSignupDraft(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.removeItem(SIGNUP_DRAFT_STORAGE_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+function buildDraftPayload(
+  draft: Pick<SignupDraftLocal, 'mode' | 'name' | 'companyName' | 'phone' | 'email' | 'nicheId'>,
+  completed = false,
+) {
+  return {
+    visitorId: getOrCreateSiteVisitorId(),
+    mode: draft.mode,
+    name: draft.name,
+    companyName: draft.companyName,
+    phone: draft.phone,
+    email: draft.email,
+    nicheId: draft.nicheId,
+    completed,
+    timezone:
+      typeof Intl !== 'undefined'
+        ? Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Sao_Paulo'
+        : 'America/Sao_Paulo',
+    language: typeof navigator !== 'undefined' ? navigator.language || 'pt-BR' : 'pt-BR',
+  };
+}
+
+function WavingHandBadge() {
+  return (
+    <svg
+      width="24"
+      height="24"
+      viewBox="0 0 32 32"
+      aria-hidden="true"
+      className="drop-shadow-xs select-none"
+    >
+      <g>
+        <animateTransform
+          attributeName="transform"
+          type="rotate"
+          values="0 16 24; 22 16 24; -14 16 24; 22 16 24; 0 16 24"
+          dur="1.05s"
+          repeatCount="indefinite"
+        />
+        <text x="5" y="24" fontSize="20">
+          👋
+        </text>
+      </g>
+    </svg>
+  );
+}
 
 interface TenantSignupPageProps {
   initialMode?: 'cadastro' | 'login';
@@ -66,8 +212,13 @@ export function TenantSignupPage({
   const [mode, setMode] = useState<'cadastro' | 'login'>(initialMode);
   const [showEmailForm, setShowEmailForm] = useState(false);
 
-  // Cadastro fields
+  // Track /cadastro & /login visits live on the Super Admin map
+  useSiteAnalyticsTracker(mode === 'login' ? '/login' : '/cadastro', true);
+
+  // Cadastro fields (only non-secret fields are saved in draft/CRM)
   const [name, setName] = useState('');
+  const [companyName, setCompanyName] = useState('');
+  const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -82,6 +233,319 @@ export function TenantSignupPage({
   const [showCadastroPassword, setShowCadastroPassword] = useState(false);
   const [showCadastroConfirm, setShowCadastroConfirm] = useState(false);
   const [showLoginPassword, setShowLoginPassword] = useState(false);
+  const [sendingReset, setSendingReset] = useState(false);
+  const [resetNotice, setResetNotice] = useState<string | null>(null);
+
+  // Offline resilience + real-time CRM sync + waving mascot typewriter recovery
+  const [syncState, setSyncState] = useState<SyncState>('idle');
+  const [recoveryVisible, setRecoveryVisible] = useState(false);
+  const [recoveryMascot, setRecoveryMascot] = useState<'green' | 'orange'>('green');
+  const [recoveryPhase, setRecoveryPhase] = useState<'typing' | 'done'>('typing');
+  const [activeTypeField, setActiveTypeField] = useState<DraftFieldKey | null>(null);
+  const [isOnline, setIsOnline] = useState<boolean>(() =>
+    typeof navigator === 'undefined' ? true : navigator.onLine !== false,
+  );
+
+  const typewriterTimerRef = useRef<number | null>(null);
+  const syncDebounceRef = useRef<number | null>(null);
+  const isRecoveringRef = useRef(false);
+  const recoveryDraftRef = useRef<SignupDraftLocal | null>(null);
+  const latestDraftRef = useRef<SignupDraftLocal>({
+    name: '',
+    companyName: '',
+    phone: '',
+    email: '',
+    nicheId: defaultNicheId,
+    mode: initialMode,
+    showEmailForm: false,
+    updatedAt: '',
+    pendingSync: false,
+  });
+  const hydrationDoneRef = useRef(false);
+  const completedRef = useRef(false);
+
+  const stopTypewriter = useCallback(() => {
+    if (typewriterTimerRef.current !== null) {
+      window.clearTimeout(typewriterTimerRef.current);
+      typewriterTimerRef.current = null;
+    }
+    isRecoveringRef.current = false;
+    setActiveTypeField(null);
+  }, []);
+
+  const syncDraftToServer = useCallback(
+    async (draft: SignupDraftLocal, completed = false) => {
+      if (!completed && !hasDraftContent(draft)) {
+        setSyncState('idle');
+        return;
+      }
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        setIsOnline(false);
+        setSyncState('offline');
+        if (!completed) {
+          writeLocalSignupDraft({ ...draft, pendingSync: true });
+          latestDraftRef.current = { ...draft, pendingSync: true };
+        }
+        return;
+      }
+      if (!completed) setSyncState('saving');
+      try {
+        const res = await fetch('/api/public/signup-draft', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(buildDraftPayload(draft, completed)),
+          keepalive: true,
+        });
+        if (!res.ok) {
+          if (!completed) setSyncState('error');
+          return;
+        }
+        if (!completed) {
+          // Only clear pendingSync if the draft hasn't changed while in flight
+          if (latestDraftRef.current.updatedAt === draft.updatedAt) {
+            const synced = { ...draft, pendingSync: false };
+            latestDraftRef.current = synced;
+            writeLocalSignupDraft(synced);
+          }
+          setSyncState('synced');
+        }
+      } catch {
+        if (!completed) {
+          const onlineNow = typeof navigator === 'undefined' ? true : navigator.onLine !== false;
+          setIsOnline(onlineNow);
+          setSyncState(onlineNow ? 'error' : 'offline');
+        }
+      }
+    },
+    [],
+  );
+
+  const scheduleDraftPersistence = useCallback(
+    (patch: Partial<Pick<SignupDraftLocal, 'name' | 'companyName' | 'phone' | 'email' | 'showEmailForm' | 'mode'>>) => {
+      if (completedRef.current) return;
+      const next: SignupDraftLocal = {
+        ...latestDraftRef.current,
+        ...patch,
+        nicheId: defaultNicheId,
+        updatedAt: new Date().toISOString(),
+        pendingSync: true,
+      };
+      latestDraftRef.current = next;
+      if (hasDraftContent(next)) {
+        writeLocalSignupDraft(next);
+        if (syncDebounceRef.current !== null) {
+          window.clearTimeout(syncDebounceRef.current);
+        }
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+          setIsOnline(false);
+          setSyncState('offline');
+        } else {
+          setSyncState('saving');
+          syncDebounceRef.current = window.setTimeout(() => {
+            void syncDraftToServer(latestDraftRef.current, false);
+          }, 650);
+        }
+      } else {
+        clearLocalSignupDraft();
+        setSyncState('idle');
+      }
+    },
+    [defaultNicheId, syncDraftToServer],
+  );
+
+  const handleManualFieldEdit = useCallback(
+    (field: DraftFieldKey, value: string) => {
+      // If user starts typing while mascot is refilling, yield immediately without losing untouched fields
+      if (isRecoveringRef.current && recoveryDraftRef.current) {
+        const saved = recoveryDraftRef.current;
+        stopTypewriter();
+        setRecoveryPhase('done');
+        const nextValues: Record<DraftFieldKey, string> = {
+          name: field === 'name' ? value : name || saved.name,
+          companyName: field === 'companyName' ? value : companyName || saved.companyName,
+          phone: field === 'phone' ? value : phone || saved.phone,
+          email: field === 'email' ? value : email || saved.email,
+        };
+        setName(nextValues.name);
+        setCompanyName(nextValues.companyName);
+        setPhone(nextValues.phone);
+        setEmail(nextValues.email);
+        recoveryDraftRef.current = null;
+        scheduleDraftPersistence({ ...nextValues, showEmailForm: true, mode: 'cadastro' });
+        if (formError) setFormError(null);
+        return;
+      }
+
+      if (field === 'name') setName(value);
+      else if (field === 'companyName') setCompanyName(value);
+      else if (field === 'phone') setPhone(value);
+      else setEmail(value);
+
+      scheduleDraftPersistence({ [field]: value, showEmailForm: true, mode: 'cadastro' });
+      if (formError) setFormError(null);
+    },
+    [companyName, email, formError, name, phone, scheduleDraftPersistence, stopTypewriter],
+  );
+
+  const handleClearDraft = useCallback(() => {
+    stopTypewriter();
+    if (syncDebounceRef.current !== null) {
+      window.clearTimeout(syncDebounceRef.current);
+      syncDebounceRef.current = null;
+    }
+    recoveryDraftRef.current = null;
+    setRecoveryVisible(false);
+    setName('');
+    setCompanyName('');
+    setPhone('');
+    setEmail('');
+    setPassword('');
+    setConfirmPassword('');
+    setFormError(null);
+    setSyncState('idle');
+    latestDraftRef.current = {
+      name: '',
+      companyName: '',
+      phone: '',
+      email: '',
+      nicheId: defaultNicheId,
+      mode: 'cadastro',
+      showEmailForm: true,
+      updatedAt: '',
+      pendingSync: false,
+    };
+    clearLocalSignupDraft();
+  }, [defaultNicheId, stopTypewriter]);
+
+  // Recover saved draft on mount with waving mascot + typewriter refill effect
+  useEffect(() => {
+    if (initialMode !== 'cadastro') return;
+
+    if (!hydrationDoneRef.current) {
+      hydrationDoneRef.current = true;
+      const saved = readLocalSignupDraft();
+      if (!saved) return;
+      latestDraftRef.current = saved;
+      recoveryDraftRef.current = saved;
+    }
+
+    const saved = recoveryDraftRef.current;
+    if (!saved) return;
+
+    let cancelled = false;
+    setMode('cadastro');
+    setShowEmailForm(true);
+    setRecoveryMascot(saved.updatedAt.length % 2 === 0 ? 'green' : 'orange');
+    setRecoveryVisible(true);
+    setRecoveryPhase('typing');
+    isRecoveringRef.current = true;
+    setSyncState(
+      typeof navigator !== 'undefined' && navigator.onLine === false
+        ? 'offline'
+        : saved.pendingSync
+          ? 'saving'
+          : 'synced',
+    );
+
+    const allSteps: Array<{ key: DraftFieldKey; target: string }> = [
+      { key: 'name', target: saved.name },
+      { key: 'companyName', target: saved.companyName },
+      { key: 'phone', target: saved.phone },
+      { key: 'email', target: saved.email },
+    ];
+    const sequence = allSteps.filter((step) => step.target.length > 0);
+
+    let fieldIdx = 0;
+    let charIdx = 0;
+
+    const stepNext = () => {
+      if (cancelled || !isRecoveringRef.current) return;
+      if (fieldIdx >= sequence.length) {
+        isRecoveringRef.current = false;
+        recoveryDraftRef.current = null;
+        setActiveTypeField(null);
+        setRecoveryPhase('done');
+        // Ensure server/CRM also has the recovered progress
+        if (saved.pendingSync && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
+          void syncDraftToServer(saved, false);
+        }
+        return;
+      }
+
+      const current = sequence[fieldIdx];
+      setActiveTypeField(current.key);
+      charIdx += 1;
+      const slice = current.target.slice(0, charIdx);
+
+      if (current.key === 'name') setName(slice);
+      else if (current.key === 'companyName') setCompanyName(slice);
+      else if (current.key === 'phone') setPhone(slice);
+      else setEmail(slice);
+
+      if (charIdx >= current.target.length) {
+        fieldIdx += 1;
+        charIdx = 0;
+        typewriterTimerRef.current = window.setTimeout(stepNext, TYPEWRITER_FIELD_PAUSE_MS);
+      } else {
+        typewriterTimerRef.current = window.setTimeout(stepNext, TYPEWRITER_CHAR_MS);
+      }
+    };
+
+    typewriterTimerRef.current = window.setTimeout(stepNext, 220);
+
+    return () => {
+      cancelled = true;
+      stopTypewriter();
+    };
+  }, [initialMode, stopTypewriter, syncDraftToServer]);
+
+  // Listen to online/offline transitions + flush via sendBeacon on exit/refresh
+  useEffect(() => {
+    const onOnline = () => {
+      setIsOnline(true);
+      if (latestDraftRef.current && hasDraftContent(latestDraftRef.current) && !completedRef.current) {
+        void syncDraftToServer(latestDraftRef.current, false);
+      }
+    };
+    const onOffline = () => {
+      setIsOnline(false);
+      if (hasDraftContent(latestDraftRef.current)) {
+        setSyncState('offline');
+      }
+    };
+    const onExitBeacon = () => {
+      if (completedRef.current) return;
+      const current = latestDraftRef.current;
+      if (!hasDraftContent(current)) return;
+      if (current.pendingSync) {
+        writeLocalSignupDraft({ ...current, pendingSync: true });
+      }
+      if (typeof navigator.sendBeacon === 'function') {
+        try {
+          const blob = new Blob([JSON.stringify(buildDraftPayload(current, false))], {
+            type: 'application/json',
+          });
+          navigator.sendBeacon('/api/public/signup-draft', blob);
+        } catch {
+          // ignore beacon failures
+        }
+      }
+    };
+
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    window.addEventListener('pagehide', onExitBeacon);
+    window.addEventListener('beforeunload', onExitBeacon);
+    return () => {
+      if (syncDebounceRef.current !== null) {
+        window.clearTimeout(syncDebounceRef.current);
+      }
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+      window.removeEventListener('pagehide', onExitBeacon);
+      window.removeEventListener('beforeunload', onExitBeacon);
+    };
+  }, [syncDraftToServer]);
 
   useEffect(() => {
     setMode(initialMode);
@@ -112,14 +576,31 @@ export function TenantSignupPage({
       try {
         const resolvedName = user.displayName?.trim() || user.email?.split('@')[0] || 'Novo Gestor';
         const resolvedEmail = user.email?.trim() || 'novo.tenant@zapsaaspro.com.br';
+        const resolvedCompany = companyName.trim() || deriveCompanyNameFromSignup(resolvedName, resolvedEmail);
+        const resolvedPhone = phone.trim() || '11999990000';
         await onProvisionTenant({
-          companyName: deriveCompanyNameFromSignup(resolvedName, resolvedEmail),
+          companyName: resolvedCompany,
           ownerName: resolvedName,
           ownerEmail: resolvedEmail,
-          ownerPhone: '11999990000',
+          ownerPhone: resolvedPhone,
           nicheId: defaultNicheId,
           planId: 'trial',
         });
+        completedRef.current = true;
+        void syncDraftToServer(
+          {
+            ...latestDraftRef.current,
+            name: resolvedName,
+            email: resolvedEmail,
+            companyName: resolvedCompany,
+            phone: phone.trim(),
+            nicheId: defaultNicheId,
+            mode: 'cadastro',
+            pendingSync: false,
+          },
+          true,
+        );
+        clearLocalSignupDraft();
       } catch (err) {
         if (!cancelled) {
           setFormError(
@@ -135,7 +616,17 @@ export function TenantSignupPage({
     return () => {
       cancelled = true;
     };
-  }, [defaultNicheId, googlePendingProvision, mode, onOpenWorkspace, onProvisionTenant, user]);
+  }, [
+    companyName,
+    defaultNicheId,
+    googlePendingProvision,
+    mode,
+    onOpenWorkspace,
+    onProvisionTenant,
+    phone,
+    syncDraftToServer,
+    user,
+  ]);
 
   const handleGoogleAction = async () => {
     setFormError(null);
@@ -161,6 +652,7 @@ export function TenantSignupPage({
   const handleEmailCadastroSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setFormError(null);
+    stopTypewriter();
 
     const check = validateSimpleCadastroInput({
       name,
@@ -173,16 +665,34 @@ export function TenantSignupPage({
       return;
     }
 
+    const resolvedCompany = companyName.trim() || check.data.companyName;
+    const resolvedPhone = phone.trim() || check.data.ownerPhone;
+
     setSubmitting(true);
     try {
       await onProvisionTenant({
-        companyName: check.data.companyName,
+        companyName: resolvedCompany,
         ownerName: check.data.ownerName,
         ownerEmail: check.data.ownerEmail,
-        ownerPhone: check.data.ownerPhone,
+        ownerPhone: resolvedPhone,
         nicheId: defaultNicheId,
         planId: 'trial',
       });
+      completedRef.current = true;
+      void syncDraftToServer(
+        {
+          ...latestDraftRef.current,
+          name: check.data.ownerName,
+          email: check.data.ownerEmail,
+          companyName: companyName.trim(),
+          phone: phone.trim(),
+          nicheId: defaultNicheId,
+          mode: 'cadastro',
+          pendingSync: false,
+        },
+        true,
+      );
+      clearLocalSignupDraft();
     } catch (err) {
       setFormError(err instanceof Error ? err.message : 'Não foi possível criar sua conta.');
     } finally {
@@ -395,14 +905,139 @@ export function TenantSignupPage({
                   className="space-y-3.5"
                   noValidate
                 >
+                  {/* Waving Mascot Draft Recovery Banner */}
+                  {recoveryVisible && (
+                    <div
+                      data-testid="cadastro-mascot-recovery"
+                      className={`relative flex items-center gap-3 rounded-2xl border p-3 transition-colors ${
+                        darkTheme
+                          ? 'bg-emerald-950/40 border-emerald-700/60 text-emerald-100'
+                          : 'bg-emerald-50 border-emerald-200 text-emerald-950'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        data-testid="cadastro-dismiss-recovery-btn"
+                        onClick={() => {
+                          stopTypewriter();
+                          if (recoveryDraftRef.current) {
+                            const saved = recoveryDraftRef.current;
+                            setName((prev) => prev || saved.name);
+                            setCompanyName((prev) => prev || saved.companyName);
+                            setPhone((prev) => prev || saved.phone);
+                            setEmail((prev) => prev || saved.email);
+                            recoveryDraftRef.current = null;
+                          }
+                          setRecoveryVisible(false);
+                        }}
+                        aria-label="Fechar aviso de recuperação"
+                        className={`absolute top-2 right-2 p-1 rounded-md cursor-pointer ${
+                          darkTheme
+                            ? 'text-emerald-300/70 hover:text-emerald-100'
+                            : 'text-emerald-700/70 hover:text-emerald-900'
+                        }`}
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                      <div className="relative shrink-0 pr-2">
+                        {recoveryMascot === 'green' ? (
+                          <GreenMascot
+                            size={46}
+                            status={recoveryPhase === 'typing' ? 'digitando' : 'respondendo'}
+                          />
+                        ) : (
+                          <OrangeMascot
+                            size={46}
+                            status={recoveryPhase === 'typing' ? 'digitando' : 'respondendo'}
+                          />
+                        )}
+                        <span className="absolute -bottom-0.5 -right-0.5">
+                          <WavingHandBadge />
+                        </span>
+                      </div>
+                      <div className="min-w-0 flex-1 pr-4 space-y-0.5">
+                        <p className="text-xs font-bold leading-snug">
+                          {recoveryMascot === 'green' ? 'Verdinho' : 'Laranjinha'} guardou seu progresso!
+                        </p>
+                        <p
+                          className={`text-[11px] leading-relaxed ${
+                            darkTheme ? 'text-emerald-200/85' : 'text-emerald-900/80'
+                          }`}
+                        >
+                          {recoveryPhase === 'typing'
+                            ? 'Oi! Que bom te ver de volta — estou preenchendo seus dados novamente...'
+                            : 'Prontinho! Seus dados foram restaurados. É só criar sua senha e continuar.'}
+                        </p>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Real-time CRM Sync & Offline Status Row */}
+                  {(syncState !== 'idle' || hasDraftContent({ name, companyName, phone, email })) && (
+                    <div
+                      data-testid="cadastro-sync-status"
+                      data-sync-state={syncState}
+                      className={`flex items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 text-[11px] border ${
+                        syncState === 'offline' || !isOnline
+                          ? darkTheme
+                            ? 'bg-amber-950/40 border-amber-800/60 text-amber-200'
+                            : 'bg-amber-50 border-amber-200 text-amber-800'
+                          : darkTheme
+                            ? 'bg-slate-900/60 border-slate-800 text-slate-300'
+                            : 'bg-slate-50 border-slate-200 text-slate-600'
+                      }`}
+                    >
+                      <span className="inline-flex items-center gap-1.5 min-w-0">
+                        {syncState === 'offline' || !isOnline ? (
+                          <>
+                            <CloudOff className="w-3.5 h-3.5 shrink-0" />
+                            <span className="truncate">Salvo offline — enviamos ao reconectar</span>
+                          </>
+                        ) : syncState === 'saving' ? (
+                          <>
+                            <Loader2 className="w-3.5 h-3.5 shrink-0 animate-spin text-emerald-500" />
+                            <span className="truncate">Salvando progresso...</span>
+                          </>
+                        ) : syncState === 'synced' ? (
+                          <>
+                            <CheckCircle2 className="w-3.5 h-3.5 shrink-0 text-emerald-500" />
+                            <span className="truncate">Progresso salvo em tempo real no CRM</span>
+                          </>
+                        ) : (
+                          <>
+                            <CheckCircle2 className="w-3.5 h-3.5 shrink-0 text-amber-500" />
+                            <span className="truncate">Salvo no navegador (sem perda de dados)</span>
+                          </>
+                        )}
+                      </span>
+                      <button
+                        type="button"
+                        data-testid="cadastro-clear-draft-btn"
+                        onClick={handleClearDraft}
+                        className="inline-flex items-center gap-1 shrink-0 font-semibold hover:underline cursor-pointer"
+                      >
+                        <RotateCcw className="w-3 h-3" />
+                        Limpar
+                      </button>
+                    </div>
+                  )}
+
                   <div className="space-y-1.5">
                     <label
                       htmlFor="cadastro-nome"
-                      className={`block text-xs font-semibold ${
+                      className={`flex items-center justify-between text-xs font-semibold ${
                         darkTheme ? 'text-slate-200' : 'text-slate-700'
                       }`}
                     >
-                      Nome
+                      <span>Nome</span>
+                      {activeTypeField === 'name' && (
+                        <span
+                          data-testid="cadastro-typewriter-active"
+                          className="text-[10px] font-medium text-emerald-500"
+                        >
+                          preenchendo...
+                        </span>
+                      )}
                     </label>
                     <input
                       id="cadastro-nome"
@@ -411,23 +1046,89 @@ export function TenantSignupPage({
                       autoComplete="name"
                       value={name}
                       aria-invalid={Boolean(formError && !name.trim())}
-                      onChange={(e) => {
-                        setName(e.target.value);
-                        if (formError) setFormError(null);
-                      }}
+                      onChange={(e) => handleManualFieldEdit('name', e.target.value)}
                       placeholder="Como podemos te chamar?"
-                      className={`w-full h-11 px-3.5 rounded-xl border text-sm focus:outline-none focus:ring-2 transition-colors ${inputSurface}`}
+                      className={`w-full h-11 px-3.5 rounded-xl border text-sm focus:outline-none focus:ring-2 transition-colors ${inputSurface} ${
+                        activeTypeField === 'name'
+                          ? 'ring-2 ring-emerald-500/45 border-emerald-500'
+                          : ''
+                      }`}
                     />
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="space-y-1.5">
+                      <label
+                        htmlFor="cadastro-empresa"
+                        className={`flex items-center justify-between text-xs font-semibold ${
+                          darkTheme ? 'text-slate-200' : 'text-slate-700'
+                        }`}
+                      >
+                        <span>Empresa</span>
+                        {activeTypeField === 'companyName' && (
+                          <span className="text-[10px] font-medium text-emerald-500">
+                            preenchendo...
+                          </span>
+                        )}
+                      </label>
+                      <input
+                        id="cadastro-empresa"
+                        type="text"
+                        autoComplete="organization"
+                        value={companyName}
+                        onChange={(e) => handleManualFieldEdit('companyName', e.target.value)}
+                        placeholder="Nome da empresa"
+                        className={`w-full h-11 px-3.5 rounded-xl border text-sm focus:outline-none focus:ring-2 transition-colors ${inputSurface} ${
+                          activeTypeField === 'companyName'
+                            ? 'ring-2 ring-emerald-500/45 border-emerald-500'
+                            : ''
+                        }`}
+                      />
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label
+                        htmlFor="cadastro-telefone"
+                        className={`flex items-center justify-between text-xs font-semibold ${
+                          darkTheme ? 'text-slate-200' : 'text-slate-700'
+                        }`}
+                      >
+                        <span>WhatsApp</span>
+                        {activeTypeField === 'phone' && (
+                          <span className="text-[10px] font-medium text-emerald-500">
+                            preenchendo...
+                          </span>
+                        )}
+                      </label>
+                      <input
+                        id="cadastro-telefone"
+                        type="tel"
+                        autoComplete="tel"
+                        value={phone}
+                        onChange={(e) => handleManualFieldEdit('phone', e.target.value)}
+                        placeholder="(11) 99999-9999"
+                        className={`w-full h-11 px-3.5 rounded-xl border text-sm focus:outline-none focus:ring-2 transition-colors ${inputSurface} ${
+                          activeTypeField === 'phone'
+                            ? 'ring-2 ring-emerald-500/45 border-emerald-500'
+                            : ''
+                        }`}
+                      />
+                    </div>
                   </div>
 
                   <div className="space-y-1.5">
                     <label
                       htmlFor="cadastro-email"
-                      className={`block text-xs font-semibold ${
+                      className={`flex items-center justify-between text-xs font-semibold ${
                         darkTheme ? 'text-slate-200' : 'text-slate-700'
                       }`}
                     >
-                      Email
+                      <span>Email</span>
+                      {activeTypeField === 'email' && (
+                        <span className="text-[10px] font-medium text-emerald-500">
+                          preenchendo...
+                        </span>
+                      )}
                     </label>
                     <input
                       id="cadastro-email"
@@ -436,12 +1137,13 @@ export function TenantSignupPage({
                       autoComplete="email"
                       value={email}
                       aria-invalid={Boolean(formError && !email.includes('@'))}
-                      onChange={(e) => {
-                        setEmail(e.target.value);
-                        if (formError) setFormError(null);
-                      }}
+                      onChange={(e) => handleManualFieldEdit('email', e.target.value)}
                       placeholder="seu@email.com"
-                      className={`w-full h-11 px-3.5 rounded-xl border text-sm focus:outline-none focus:ring-2 transition-colors ${inputSurface}`}
+                      className={`w-full h-11 px-3.5 rounded-xl border text-sm focus:outline-none focus:ring-2 transition-colors ${inputSurface} ${
+                        activeTypeField === 'email'
+                          ? 'ring-2 ring-emerald-500/45 border-emerald-500'
+                          : ''
+                      }`}
                     />
                   </div>
 
@@ -691,7 +1393,64 @@ export function TenantSignupPage({
                       )}
                     </button>
                   </div>
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      data-testid="login-forgot-password-btn"
+                      disabled={sendingReset}
+                      onClick={async () => {
+                        setFormError(null);
+                        setResetNotice(null);
+                        const trimmed = loginEmail.trim();
+                        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
+                          setFormError('Digite seu e-mail acima para receber o link de redefinição.');
+                          return;
+                        }
+                        setSendingReset(true);
+                        try {
+                          await sendPasswordResetEmail(auth, trimmed);
+                          setResetNotice(
+                            `Se existir uma conta com senha para ${trimmed}, enviamos o link de redefinição para sua caixa de entrada.`,
+                          );
+                        } catch (err) {
+                          const code =
+                            typeof err === 'object' && err && 'code' in err
+                              ? String((err as { code: unknown }).code)
+                              : '';
+                          if (code === 'auth/operation-not-allowed') {
+                            setFormError(
+                              'Redefinição por e-mail ainda não ativada no Firebase. Solicite ao administrador um link seguro de redefinição.',
+                            );
+                          } else {
+                            setResetNotice(
+                              `Se existir uma conta com senha para ${trimmed}, enviamos o link de redefinição. Caso use login Google, clique em "Continuar com o Google".`,
+                            );
+                          }
+                        } finally {
+                          setSendingReset(false);
+                        }
+                      }}
+                      className={`text-[11px] font-semibold hover:underline cursor-pointer disabled:opacity-60 ${
+                        darkTheme ? 'text-[#2be09b]' : 'text-emerald-700'
+                      }`}
+                    >
+                      {sendingReset ? 'Enviando link...' : 'Esqueci minha senha'}
+                    </button>
+                  </div>
                 </div>
+
+                {resetNotice && (
+                  <p
+                    role="status"
+                    className={`text-xs rounded-xl px-3.5 py-2.5 border ${
+                      darkTheme
+                        ? 'bg-emerald-950/40 border-emerald-800/70 text-emerald-200'
+                        : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                    }`}
+                  >
+                    {resetNotice}
+                  </p>
+                )}
 
                 {(formError || authError) && (
                   <p

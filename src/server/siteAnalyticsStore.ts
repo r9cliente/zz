@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
@@ -8,13 +9,16 @@ import {
   parseUserAgentMetadata,
   sanitizeAnalyticsText,
   sanitizeCookieNames,
+  sanitizeSignupDraftInput,
   type AnalyticsCollectPayload,
   type CookieConsentStatus,
   type SiteAnalyticsSummary,
+  type SiteVisitorLiveEvent,
   type SiteVisitorRecord,
   type SiteVisitSession,
   type VisitorUserInfo,
 } from '../shared/siteAnalytics.js';
+import type { InstallationGeoLocation } from '../shared/trialLicense.js';
 
 import {
   DEFAULT_LGPD_BANNER_CONFIG,
@@ -92,14 +96,48 @@ function isValidId(value: unknown): value is string {
   );
 }
 
+type SiteVisitorEventListener = (event: SiteVisitorLiveEvent) => void;
+const siteVisitorEventListeners = new Set<SiteVisitorEventListener>();
+
+export function subscribeSiteVisitorEvents(listener: SiteVisitorEventListener): () => void {
+  siteVisitorEventListeners.add(listener);
+  return () => {
+    siteVisitorEventListeners.delete(listener);
+  };
+}
+
+function emitSiteVisitorEvent(
+  type: SiteVisitorLiveEvent['type'],
+  visitor: SiteVisitorRecord,
+  summary: string,
+  at: string = new Date().toISOString(),
+) {
+  if (siteVisitorEventListeners.size === 0) return;
+  const event: SiteVisitorLiveEvent = {
+    eventId: `vev-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
+    type,
+    at,
+    visitor,
+    summary,
+  };
+  for (const listener of siteVisitorEventListeners) {
+    try {
+      listener(event);
+    } catch {
+      // Never break telemetry writes due to a subscriber error
+    }
+  }
+}
+
 export function ingestSiteAnalyticsEvent(input: {
   payload: AnalyticsCollectPayload;
   headers: Record<string, string | string[] | undefined>;
   remoteIp?: string;
   userAgent?: string;
   verifiedUser?: VisitorUserInfo;
-}): { ok: boolean; error?: string } {
-  const { payload, headers, remoteIp, userAgent, verifiedUser } = input;
+  resolvedGeo?: InstallationGeoLocation;
+}): { ok: boolean; error?: string; visitor?: SiteVisitorRecord } {
+  const { payload, headers, remoteIp, userAgent, verifiedUser, resolvedGeo } = input;
   if (!isValidId(payload.visitorId) || !isValidId(payload.sessionId)) {
     return { ok: false, error: 'visitorId e sessionId inválidos.' };
   }
@@ -110,12 +148,24 @@ export function ingestSiteAnalyticsEvent(input: {
   const pagePath = normalizeAnalyticsPath(payload.pagePath);
   const uaStr = sanitizeAnalyticsText(userAgent ?? '', 300);
   const uaMeta = parseUserAgentMetadata(uaStr);
-  const location = inferLocationFromHeadersAndTimezone({
+  const baseLocation = inferLocationFromHeadersAndTimezone({
     headers,
     remoteIp,
     timezone: payload.timezone,
     language: payload.language,
   });
+  const location = resolvedGeo
+    ? {
+        ...baseLocation,
+        country: resolvedGeo.country || baseLocation.country,
+        region: resolvedGeo.region || baseLocation.region,
+        city: resolvedGeo.city || baseLocation.city,
+        lat: resolvedGeo.lat,
+        lng: resolvedGeo.lng,
+        countryCode: resolvedGeo.countryCode,
+        geoSource: resolvedGeo.source,
+      }
+    : baseLocation;
 
   const validConsents: CookieConsentStatus[] = ['aceito', 'essenciais', 'pendente'];
   const consentStatus: CookieConsentStatus = validConsents.includes(
@@ -210,6 +260,9 @@ export function ingestSiteAnalyticsEvent(input: {
 
   // Upsert visitor profile
   let visitor = analyticsState.visitors.find((v) => v.visitorId === visitorId);
+  const isNewVisitor = !visitor;
+  const prevLastSeenMs = visitor ? Date.parse(visitor.lastSeenAt) : 0;
+  const wasOffline = !prevLastSeenMs || Date.now() - prevLastSeenMs > 5 * 60 * 1000;
   const referrer = sanitizeAnalyticsText(payload.referrer, 180) || 'Direto';
   const utmSource = sanitizeAnalyticsText(payload.utmSource, 60) || '';
   const utmMedium = sanitizeAnalyticsText(payload.utmMedium, 60) || '';
@@ -315,11 +368,171 @@ export function ingestSiteAnalyticsEvent(input: {
   }
 
   schedulePersistAnalytics();
-  return { ok: true };
+  const place = [visitor.location.city, visitor.location.region].filter((s) => s && s !== '—').join('/');
+  if (isNewVisitor) {
+    emitSiteVisitorEvent(
+      'visitor_arrived',
+      visitor,
+      `Novo visitante no site${place ? ` em ${place}` : ''} (${pagePath}).`,
+      nowIso,
+    );
+  } else if (isFreshSession || wasOffline) {
+    emitSiteVisitorEvent(
+      'visitor_online',
+      visitor,
+      `Visitante online${place ? ` em ${place}` : ''} (${pagePath}).`,
+      nowIso,
+    );
+  }
+  return { ok: true, visitor };
+}
+
+export function upsertVisitorSignupDraft(input: {
+  visitorId: string;
+  sessionId?: string;
+  draft: unknown;
+  crmLeadId?: string;
+  headers: Record<string, string | string[] | undefined>;
+  remoteIp?: string;
+  userAgent?: string;
+  timezone?: string;
+  language?: string;
+  resolvedGeo?: InstallationGeoLocation;
+}): { ok: true; visitor: SiteVisitorRecord } | { ok: false; error: string } {
+  const visitorId = isValidId(input.visitorId) ? input.visitorId.trim() : '';
+  if (!visitorId) {
+    return { ok: false, error: 'visitorId inválido.' };
+  }
+  const clean = sanitizeSignupDraftInput(input.draft);
+  if (!clean) {
+    return { ok: false, error: 'Rascunho de cadastro vazio.' };
+  }
+  const nowIso = new Date().toISOString();
+  const uaStr = sanitizeAnalyticsText(input.userAgent ?? '', 300);
+  const uaMeta = parseUserAgentMetadata(uaStr);
+  const baseLocation = inferLocationFromHeadersAndTimezone({
+    headers: input.headers,
+    remoteIp: input.remoteIp,
+    timezone: input.timezone,
+    language: input.language,
+  });
+  const location = input.resolvedGeo
+    ? {
+        ...baseLocation,
+        country: input.resolvedGeo.country || baseLocation.country,
+        region: input.resolvedGeo.region || baseLocation.region,
+        city: input.resolvedGeo.city || baseLocation.city,
+        lat: input.resolvedGeo.lat,
+        lng: input.resolvedGeo.lng,
+        countryCode: input.resolvedGeo.countryCode,
+        geoSource: input.resolvedGeo.source,
+      }
+    : baseLocation;
+
+  let visitor = analyticsState.visitors.find((v) => v.visitorId === visitorId);
+  if (!visitor) {
+    visitor = {
+      visitorId,
+      firstSeenAt: nowIso,
+      lastSeenAt: nowIso,
+      visitCount: 1,
+      totalDurationSec: 0,
+      pagesVisited: ['/cadastro'],
+      lastPagePath: '/cadastro',
+      referrer: 'Direto',
+      utmSource: '',
+      utmMedium: '',
+      utmCampaign: '',
+      location,
+      user: {
+        authStatus: 'anonimo',
+        ...(clean.email ? { email: clean.email } : {}),
+        ...(clean.name ? { displayName: clean.name } : {}),
+        ...(clean.companyName ? { tenantName: clean.companyName } : {}),
+      },
+      system: {
+        os: uaMeta.os,
+        browser: uaMeta.browser,
+        deviceType: uaMeta.deviceType,
+        platform: uaMeta.os,
+        userAgent: uaStr,
+      },
+      hardware: {
+        cpuCores: null,
+        deviceMemoryGB: null,
+        screenWidth: 0,
+        screenHeight: 0,
+        viewportWidth: 0,
+        viewportHeight: 0,
+        pixelRatio: 1,
+        touchPoints: 0,
+        gpuRenderer: 'Não informado',
+        connectionType: 'desconhecida',
+      },
+      cookies: {
+        cookiesEnabled: true,
+        consentStatus: 'pendente',
+        cookieCount: 0,
+        cookieNames: [],
+        firstPartyVisitorCookie: visitorId,
+        localStorageKeysCount: 0,
+      },
+      totalClicks: 0,
+    };
+    analyticsState.visitors.unshift(visitor);
+    if (analyticsState.visitors.length > MAX_VISITORS) {
+      analyticsState.visitors.length = MAX_VISITORS;
+    }
+  } else {
+    visitor.lastSeenAt = nowIso;
+    if (!visitor.pagesVisited.includes('/cadastro')) {
+      visitor.pagesVisited.push('/cadastro');
+    }
+    visitor.lastPagePath = '/cadastro';
+    if (input.resolvedGeo || !visitor.location.lat) {
+      visitor.location = location;
+    }
+    visitor.user = {
+      ...visitor.user,
+      ...(clean.email ? { email: clean.email } : {}),
+      ...(clean.name ? { displayName: clean.name } : {}),
+      ...(clean.companyName ? { tenantName: clean.companyName } : {}),
+    };
+  }
+
+  visitor.signupDraft = {
+    mode: clean.mode,
+    name: clean.name,
+    email: clean.email,
+    companyName: clean.companyName,
+    phone: clean.phone,
+    nicheId: clean.nicheId,
+    progressPercent: clean.progressPercent,
+    completed: clean.completed,
+    crmLeadId: input.crmLeadId ?? visitor.signupDraft?.crmLeadId,
+    updatedAt: nowIso,
+  };
+
+  schedulePersistAnalytics();
+  const who = clean.companyName || clean.name || clean.email || 'Visitante';
+  const place = [visitor.location.city, visitor.location.region].filter((s) => s && s !== '—').join('/');
+  emitSiteVisitorEvent(
+    'signup_progress',
+    visitor,
+    clean.completed
+      ? `Cadastro concluído! ${who}${place ? ` (${place})` : ''} criou novo tenant!`
+      : `Cadastro em andamento (${clean.progressPercent}%): ${who}${clean.email ? ` · ${clean.email}` : ''}${place ? ` (${place})` : ''}.`,
+    nowIso,
+  );
+  return { ok: true, visitor };
 }
 
 export function getSiteAnalyticsSummary(): SiteAnalyticsSummary {
   return computeSiteAnalyticsSummary(analyticsState.visitors, analyticsState.sessions);
+}
+
+export function listRecentSiteVisitors(limit = 50): SiteVisitorRecord[] {
+  return analyticsState.visitors.slice(0, Math.max(1, Math.min(200, limit)));
 }
 
 export function resetSiteAnalyticsData(): SiteAnalyticsSummary {

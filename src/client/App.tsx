@@ -219,6 +219,7 @@ import { AgentCreatorSalesPage } from './components/AgentCreatorSalesPage';
 import { NicheSalesPage, type NicheSalesProfession } from './components/NicheSalesPage';
 import { EcommerceSalesPage } from './components/EcommerceSalesPage';
 import { TenantSignupPage } from './components/TenantSignupPage';
+import { PasswordResetPage } from './components/PasswordResetPage';
 import { applyRouteSeoMeta } from '../shared/growthSeoHardening';
 import { applyRouteJsonLd } from '../shared/llmDiscovery';
 import { NewLeadModal } from './components/NewLeadModal';
@@ -311,6 +312,7 @@ type AppSurface =
   | 'niche_ecommerce'
   | 'signup'
   | 'login'
+  | 'reset_password'
   | 'workspace';
 
 const REGULATED_SURFACE_TO_PROFESSION: Partial<Record<AppSurface, NicheSalesProfession>> = {
@@ -395,6 +397,9 @@ function getInitialRoute(): { surface: AppSurface; section: SectionKey } {
   }
   if (path === '/login' || path.startsWith('/login/')) {
     return { surface: 'login', section: 'dashboard_ia' };
+  }
+  if (path === '/redefinir-senha' || path.startsWith('/redefinir-senha/')) {
+    return { surface: 'reset_password', section: 'dashboard_ia' };
   }
   if (path === '/advogados' || path.startsWith('/advogados/')) {
     return { surface: 'niche_advogados', section: 'dashboard_ia' };
@@ -979,6 +984,8 @@ export function App() {
               ? '/cadastro'
               : nextSurface === 'login'
                 ? '/login'
+                : nextSurface === 'reset_password'
+                  ? '/redefinir-senha'
                 : nextSurface === 'niche_advogados'
                   ? '/advogados'
                   : nextSurface === 'niche_dentistas'
@@ -1234,6 +1241,36 @@ export function App() {
     [sidebarSearchResult.matchedNavKeys],
   );
 
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleBridgeMessage = (event: MessageEvent) => {
+      const parsed = parseExtensionBridgeMessage(event.data);
+      if (!parsed) return;
+      if (parsed.type === 'wpp_ext_context') {
+        setWppExtContext(parsed.payload);
+        if (parsed.payload.active && state?.leads?.length) {
+          const matchedId = matchLeadIdByWhatsAppContext(state.leads, parsed.payload);
+          if (matchedId) {
+            setSelectedLeadId(matchedId);
+          }
+        }
+      }
+    };
+    window.addEventListener('message', handleBridgeMessage);
+    if (isExtensionMode && window.parent && window.parent !== window) {
+      window.parent.postMessage(
+        { source: EXTENSION_BRIDGE_SOURCE, type: 'wpp_ext_ready', payload: { version: '1.0.0' } },
+        '*',
+      );
+    }
+    return () => window.removeEventListener('message', handleBridgeMessage);
+  }, [isExtensionMode, state?.leads]);
+
+  const wppMatchedLeadId = useMemo(() => {
+    if (!wppExtContext?.active || !state?.leads?.length) return null;
+    return matchLeadIdByWhatsAppContext(state.leads, wppExtContext);
+  }, [wppExtContext, state?.leads]);
+
   if (
     surface === 'landing' ||
     surface === 'niche_advogados' ||
@@ -1249,12 +1286,14 @@ export function App() {
     surface === 'niche_ecommerce' ||
     surface === 'sales_agent_creator' ||
     surface === 'signup' ||
-    surface === 'login'
+    surface === 'login' ||
+    surface === 'reset_password'
   ) {
     if (
       !state &&
       surface !== 'signup' &&
       surface !== 'login' &&
+      surface !== 'reset_password' &&
       surface !== 'sales_agent_creator'
     ) {
       return (
@@ -1302,6 +1341,15 @@ export function App() {
           onProvisionTenant={handlePublicProvision}
           onBackToLanding={() => navigatePublicPath('/')}
           onEnterExistingWorkspace={() => navigateSurface('workspace', 'dashboard_ia')}
+        />
+      );
+    }
+
+    if (surface === 'reset_password') {
+      return (
+        <PasswordResetPage
+          onNavigateLogin={() => navigateSurface('login')}
+          onNavigateHome={() => navigatePublicPath('/')}
         />
       );
     }
@@ -1427,36 +1475,6 @@ export function App() {
       window.history.replaceState({}, '', url.pathname + url.search);
     }
   };
-
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const handleBridgeMessage = (event: MessageEvent) => {
-      const parsed = parseExtensionBridgeMessage(event.data);
-      if (!parsed) return;
-      if (parsed.type === 'wpp_ext_context') {
-        setWppExtContext(parsed.payload);
-        if (parsed.payload.active && state?.leads?.length) {
-          const matchedId = matchLeadIdByWhatsAppContext(state.leads, parsed.payload);
-          if (matchedId) {
-            setSelectedLeadId(matchedId);
-          }
-        }
-      }
-    };
-    window.addEventListener('message', handleBridgeMessage);
-    if (isExtensionMode && window.parent && window.parent !== window) {
-      window.parent.postMessage(
-        { source: EXTENSION_BRIDGE_SOURCE, type: 'wpp_ext_ready', payload: { version: '1.0.0' } },
-        '*',
-      );
-    }
-    return () => window.removeEventListener('message', handleBridgeMessage);
-  }, [isExtensionMode, state?.leads]);
-
-  const wppMatchedLeadId = useMemo(() => {
-    if (!wppExtContext?.active || !state?.leads?.length) return null;
-    return matchLeadIdByWhatsAppContext(state.leads, wppExtContext);
-  }, [wppExtContext, state?.leads]);
 
   const sendTextToWhatsAppWeb = (text: string, autoSend = false) => {
     if (typeof window === 'undefined' || !text.trim()) return;

@@ -112,6 +112,11 @@ function getOrCreateVisitorId(): { visitorId: string; isNewVisit: boolean } {
   return { visitorId: vid, isNewVisit };
 }
 
+export function getOrCreateSiteVisitorId(): string {
+  if (typeof window === 'undefined') return 'vis-ssr';
+  return getOrCreateVisitorId().visitorId;
+}
+
 export function getSavedCookieConsent(): CookieConsentStatus {
   const saved = readCookie(CONSENT_COOKIE_NAME);
   if (saved === 'aceito' || saved === 'essenciais') return saved;

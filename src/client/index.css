@@ -1033,16 +1033,38 @@ aside nav button[aria-current="page"]:hover {
 }
 
 .app-card-lift {
+  --tilt-rx: 0deg;
+  --tilt-ry: 0deg;
+  --tilt-gx: 50%;
+  --tilt-gy: 50%;
+  position: relative;
+  overflow: hidden;
   will-change: transform, box-shadow;
-  transform-origin: center bottom;
+  transform-origin: center center;
+  transform-style: preserve-3d;
   box-shadow:
     0 1px 2px rgba(15, 23, 42, 0.04),
     0 2px 6px -2px rgba(15, 23, 42, 0.03);
   transition:
-    transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
-    border-color 180ms ease,
-    box-shadow 240ms cubic-bezier(0.22, 1, 0.36, 1);
+    transform 340ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 280ms ease,
+    box-shadow 360ms cubic-bezier(0.22, 1, 0.36, 1);
   animation: app-card-mount 320ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+
+.app-card-lift::before {
+  content: '';
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  opacity: 0;
+  background: radial-gradient(
+    360px circle at var(--tilt-gx) var(--tilt-gy),
+    rgba(16, 185, 129, 0.14),
+    transparent 65%
+  );
+  transition: opacity 280ms ease;
 }
 
 .app-card-lift.cf-card-flash {
@@ -1050,15 +1072,28 @@ aside nav button[aria-current="page"]:hover {
 }
 
 .app-card-lift:hover {
-  transform: perspective(900px) translate3d(0, -4px, 0) rotateX(1.2deg) scale(1.01);
+  transform: perspective(900px) translate3d(0, -6px, 0) rotateX(var(--tilt-rx)) rotateY(var(--tilt-ry)) scale(1.032);
+  border-color: rgba(16, 185, 129, 0.55);
   box-shadow:
-    0 10px 24px -8px rgba(15, 23, 42, 0.14),
-    0 4px 10px -4px rgba(15, 23, 42, 0.08),
-    0 1px 2px rgba(15, 23, 42, 0.06);
+    0 20px 40px -12px rgba(15, 23, 42, 0.18),
+    0 0 32px -4px rgba(16, 185, 129, 0.38),
+    0 0 0 1px rgba(16, 185, 129, 0.28),
+    0 2px 6px rgba(15, 23, 42, 0.06);
+}
+
+.app-card-lift:hover::before {
+  opacity: 1;
+}
+
+.app-card-lift[data-tilting='true'] {
+  transition:
+    transform 140ms ease-out,
+    border-color 280ms ease,
+    box-shadow 360ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .app-card-lift:active {
-  transform: perspective(900px) translate3d(0, -1px, 0) rotateX(0.4deg) scale(0.996);
+  transform: perspective(900px) translate3d(0, -1px, 0) rotateX(calc(var(--tilt-rx) * 0.4)) rotateY(calc(var(--tilt-ry) * 0.4)) scale(0.996);
   box-shadow:
     0 4px 10px -4px rgba(15, 23, 42, 0.12),
     0 1px 3px rgba(15, 23, 42, 0.06);
@@ -1070,11 +1105,20 @@ html.dark .app-card-lift {
     0 2px 8px -2px rgba(0, 0, 0, 0.22);
 }
 
+html.dark .app-card-lift::before {
+  background: radial-gradient(
+    360px circle at var(--tilt-gx) var(--tilt-gy),
+    rgba(52, 211, 153, 0.18),
+    transparent 65%
+  );
+}
+
 html.dark .app-card-lift:hover {
+  border-color: rgba(52, 211, 153, 0.55);
   box-shadow:
-    0 14px 28px -10px rgba(0, 0, 0, 0.55),
-    0 6px 14px -6px rgba(0, 0, 0, 0.4),
-    0 0 0 1px rgba(148, 163, 184, 0.12);
+    0 22px 42px -12px rgba(0, 0, 0, 0.65),
+    0 0 36px -4px rgba(16, 185, 129, 0.45),
+    0 0 0 1px rgba(52, 211, 153, 0.35);
 }
 
 html.dark .app-card-lift:active {

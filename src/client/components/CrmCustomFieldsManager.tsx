@@ -878,6 +878,29 @@ export function CrmCustomFieldsManager({
                 return (
                   <article
                     key={field.id}
+                    onMouseMove={(e) => {
+                      const el = e.currentTarget;
+                      const rect = el.getBoundingClientRect();
+                      if (!rect.width || !rect.height) return;
+                      const px = (e.clientX - rect.left) / rect.width;
+                      const py = (e.clientY - rect.top) / rect.height;
+                      const maxTilt = 3.5;
+                      const rx = (0.5 - py) * maxTilt * 2;
+                      const ry = (px - 0.5) * maxTilt * 2;
+                      el.style.setProperty('--tilt-rx', `${rx.toFixed(2)}deg`);
+                      el.style.setProperty('--tilt-ry', `${ry.toFixed(2)}deg`);
+                      el.style.setProperty('--tilt-gx', `${(px * 100).toFixed(1)}%`);
+                      el.style.setProperty('--tilt-gy', `${(py * 100).toFixed(1)}%`);
+                      el.dataset.tilting = 'true';
+                    }}
+                    onMouseLeave={(e) => {
+                      const el = e.currentTarget;
+                      el.style.setProperty('--tilt-rx', '0deg');
+                      el.style.setProperty('--tilt-ry', '0deg');
+                      el.style.setProperty('--tilt-gx', '50%');
+                      el.style.setProperty('--tilt-gy', '50%');
+                      delete el.dataset.tilting;
+                    }}
                     className={`rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3 app-card-lift ${
                       flashedFieldId === field.id ? 'cf-card-flash' : ''
                     } ${

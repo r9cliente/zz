@@ -42,6 +42,10 @@ import {
   X,
 } from 'lucide-react';
 import { MascotDuo } from './BrandMascots';
+import {
+  PasswordResetModal,
+  type PasswordResetTargetUser,
+} from './PasswordResetModal';
 import type { NicheCatalogItem } from '../api';
 import { formatBRL } from '../../shared/consortium';
 import {
@@ -627,6 +631,7 @@ export function AdminLicensesView({
   onDeleteSubLicense,
 }: AdminLicensesViewProps) {
   const [activeTab, setActiveTab] = useState<AdminTabKey>('ai_command');
+  const [resetTarget, setResetTarget] = useState<PasswordResetTargetUser | null>(null);
   const [notificationsExpanded, setNotificationsExpanded] = useState<boolean>(false);
   const [telemetryEventsExpanded, setTelemetryEventsExpanded] = useState<boolean>(false);
   const [auditSummaryExpanded, setAuditSummaryExpanded] = useState<boolean>(false);
@@ -2666,6 +2671,24 @@ export function AdminLicensesView({
                           <div className="inline-flex items-center gap-1.5">
                             <button
                               type="button"
+                              data-testid={`tenant-reset-password-btn-${tenant.id}`}
+                              title={`Enviar link de redefinição de senha para ${tenant.ownerEmail}`}
+                              aria-label={`Enviar link de redefinição de senha para ${tenant.ownerName}`}
+                              onClick={() =>
+                                setResetTarget({
+                                  id: tenant.id,
+                                  companyName: tenant.companyName,
+                                  ownerName: tenant.ownerName,
+                                  ownerEmail: tenant.ownerEmail,
+                                  ownerPhone: tenant.ownerPhone,
+                                })
+                              }
+                              className="inline-flex items-center justify-center p-1.5 text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800/70 rounded-md hover:bg-amber-100 dark:hover:bg-amber-900/50 cursor-pointer"
+                            >
+                              <KeyRound className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
                               onClick={() => setSelectedTenantId(tenant.id)}
                               className="px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 rounded-md hover:bg-slate-50 dark:hover:bg-slate-700 cursor-pointer"
                             >
@@ -2843,6 +2866,24 @@ export function AdminLicensesView({
                   >
                     <RefreshCw className="w-3 h-3" />
                     Nova chave
+                  </button>
+
+                  <button
+                    type="button"
+                    data-testid="inspector-reset-password-btn"
+                    onClick={() =>
+                      setResetTarget({
+                        id: inspectedEntry.tenant.id,
+                        companyName: inspectedEntry.tenant.companyName,
+                        ownerName: inspectedEntry.tenant.ownerName,
+                        ownerEmail: inspectedEntry.tenant.ownerEmail,
+                        ownerPhone: inspectedEntry.tenant.ownerPhone,
+                      })
+                    }
+                    className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-amber-800 dark:text-amber-200 bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-800 rounded-md hover:bg-amber-100 dark:hover:bg-amber-900/50 cursor-pointer"
+                  >
+                    <KeyRound className="w-3 h-3" />
+                    Enviar link de senha
                   </button>
                 </div>
 
@@ -3113,6 +3154,13 @@ export function AdminLicensesView({
         )}
       </section>
         </>
+      )}
+
+      {resetTarget && (
+        <PasswordResetModal
+          target={resetTarget}
+          onClose={() => setResetTarget(null)}
+        />
       )}
     </div>
   );

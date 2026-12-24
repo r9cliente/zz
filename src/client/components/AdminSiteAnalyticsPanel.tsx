@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   AlertCircle,
@@ -37,6 +37,37 @@ import {
 } from '../../shared/growthSeoHardening';
 import { downloadCsvFile } from '../../shared/integrationsHardening';
 import { AdminLgpdBannerConfigurator } from './AdminLgpdBannerConfigurator';
+import {
+  AdminInstallationMap,
+  visitorEventToAlert,
+  type UnifiedLiveAlert,
+} from './AdminInstallationMap';
+import { subscribeSiteVisitorEventsStreamApi } from '../api';
+import type { SiteVisitorLiveEvent } from '../../shared/siteAnalytics';
+
+function playVisitorPingChime(isSignup: boolean) {
+  try {
+    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = isSignup ? 'triangle' : 'sine';
+    osc.frequency.setValueAtTime(isSignup ? 587 : 520, ctx.currentTime);
+    osc.frequency.exponentialRampToValueAtTime(isSignup ? 880 : 740, ctx.currentTime + 0.14);
+    gain.gain.setValueAtTime(0.07, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.35);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.36);
+    osc.onended = () => {
+      void ctx.close().catch(() => {});
+    };
+  } catch {
+    // Ignore autoplay blocks
+  }
+}
 
 interface AdminSiteAnalyticsPanelProps {
   summary: SiteAnalyticsSummary | null;
@@ -113,6 +144,97 @@ export function AdminSiteAnalyticsPanel({
   const [resetting, setResetting] = useState(false);
   const [bulkDeleting, setBulkDeleting] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  // Live visitor & tenant signup map state
+  const [liveVisitors, setLiveVisitors] = useState<SiteVisitorRecord[]>([]);
+  const [streamConnected, setStreamConnected] = useState(false);
+  const [pingingIds, setPingingIds] = useState<Record<string, number>>({});
+  const [recentAlerts, setRecentAlerts] = useState<UnifiedLiveAlert[]>([]);
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [liveToast, setLiveToast] = useState<SiteVisitorLiveEvent | null>(null);
+  const [soundEnabled, setSoundEnabled] = useState(true);
+  const soundEnabledRef = useRef(true);
+  useEffect(() => {
+    soundEnabledRef.current = soundEnabled;
+  }, [soundEnabled]);
+  const [notificationsPermission, setNotificationsPermission] = useState<
+    NotificationPermission | 'unsupported'
+  >(() =>
+    typeof window !== 'undefined' && 'Notification' in window
+      ? Notification.permission
+      : 'unsupported',
+  );
+
+  // Merge SSE live visitors with summary.visitors
+  const mergedVisitors = useMemo(() => {
+    const map = new Map<string, SiteVisitorRecord>();
+    for (const v of summary?.visitors ?? []) map.set(v.visitorId, v);
+    for (const v of liveVisitors) {
+      const prev = map.get(v.visitorId);
+      if (!prev || Date.parse(v.lastSeenAt) >= Date.parse(prev.lastSeenAt)) {
+        map.set(v.visitorId, v);
+      }
+    }
+    return Array.from(map.values()).sort(
+      (a, b) => Date.parse(b.lastSeenAt) - Date.parse(a.lastSeenAt),
+    );
+  }, [summary?.visitors, liveVisitors]);
+
+  useEffect(() => {
+    const triggerPing = (vid: string, durationMs: number) => {
+      const stamp = Date.now();
+      setPingingIds((prev) => ({ ...prev, [vid]: stamp }));
+      window.setTimeout(() => {
+        setPingingIds((prev) => {
+          if (prev[vid] !== stamp) return prev;
+          const next = { ...prev };
+          delete next[vid];
+          return next;
+        });
+      }, durationMs);
+    };
+
+    const unsubscribe = subscribeSiteVisitorEventsStreamApi({
+      onConnected: () => setStreamConnected(true),
+      onDisconnect: () => setStreamConnected(false),
+      onEvent: (ev) => {
+        setLiveVisitors((prev) => {
+          const rest = prev.filter((v) => v.visitorId !== ev.visitor.visitorId);
+          return [ev.visitor, ...rest].slice(0, 100);
+        });
+        const isSignup = ev.type === 'signup_progress';
+        triggerPing(ev.visitor.visitorId, isSignup ? 16_000 : 10_000);
+        setRecentAlerts((prev) => [visitorEventToAlert(ev), ...prev].slice(0, 20));
+        setUnreadCount((c) => c + 1);
+        setLiveToast(ev);
+        window.setTimeout(() => {
+          setLiveToast((curr) => (curr?.eventId === ev.eventId ? null : curr));
+        }, 9_000);
+        if (soundEnabledRef.current) playVisitorPingChime(isSignup);
+        if (
+          typeof window !== 'undefined' &&
+          'Notification' in window &&
+          Notification.permission === 'granted'
+        ) {
+          try {
+            new Notification(
+              isSignup ? 'Visitante preenchendo novo tenant!' : 'Visitante online no site!',
+              { body: ev.summary },
+            );
+          } catch {
+            // Ignore notification errors
+          }
+        }
+      },
+    });
+
+    return () => unsubscribe();
+  }, []);
+
+  const handleRequestNotifications = () => {
+    if (typeof window === 'undefined' || !('Notification' in window)) return;
+    void Notification.requestPermission().then((perm) => setNotificationsPermission(perm));
+  };
 
   const availablePages = useMemo(() => {
     const set = new Set<string>(KNOWN_PUBLIC_PATHS);
@@ -368,6 +490,68 @@ export function AdminSiteAnalyticsPanel({
           <span>Personalizar Banner LGPD ({lgpdBannerConfig.enabled ? 'Ativo' : 'Pausado'})</span>
         </button>
       </div>
+
+      {liveToast && (
+        <div
+          role="status"
+          data-testid="live-visitor-toast"
+          className={`px-4 py-3 rounded-xl border flex items-center justify-between gap-3 shadow-sm ${
+            liveToast.type === 'signup_progress'
+              ? 'border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/60 text-amber-950 dark:text-amber-100'
+              : 'border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/60 text-emerald-900 dark:text-emerald-100'
+          }`}
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="relative flex h-3 w-3 shrink-0">
+              <span
+                className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${
+                  liveToast.type === 'signup_progress' ? 'bg-amber-400' : 'bg-emerald-400'
+                }`}
+              />
+              <span
+                className={`relative inline-flex rounded-full h-3 w-3 ${
+                  liveToast.type === 'signup_progress' ? 'bg-amber-500' : 'bg-emerald-500'
+                }`}
+              />
+            </span>
+            <div className="min-w-0">
+              <p className="text-xs font-bold truncate">
+                {liveToast.type === 'signup_progress'
+                  ? 'Visitante preenchendo novo tenant (salvo no CRM)!'
+                  : 'Novo sinal de visitante no mapa!'}
+              </p>
+              <p className="text-[11px] opacity-90 truncate">{liveToast.summary}</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            aria-label="Dispensar alerta"
+            onClick={() => setLiveToast(null)}
+            className="p-1 rounded hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer shrink-0"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Live Visitor & Tenant Signup Map with Expandable Side Metrics Bar */}
+      <AdminInstallationMap
+        records={[]}
+        visitors={mergedVisitors}
+        pingingIds={pingingIds}
+        recentAlerts={recentAlerts}
+        unreadCount={unreadCount}
+        streamConnected={streamConnected}
+        soundEnabled={soundEnabled}
+        notificationsPermission={notificationsPermission}
+        defaultLayer="visitors"
+        defaultSidebarOpen={true}
+        title="Mapa ao Vivo — Visitantes do Site & Novos Tenants"
+        onToggleSound={() => setSoundEnabled((prev) => !prev)}
+        onRequestNotifications={handleRequestNotifications}
+        onClearUnread={() => setUnreadCount(0)}
+        onOpenVisitor={(vid) => setSelectedVisitorId(vid)}
+      />
 
       {/* Header Toolbar */}
       <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
