@@ -31,6 +31,26 @@ import {
   verifyPasswordResetToken,
 } from './server/passwordResetStore.js';
 import {
+  computeCreatorMarketplaceStats,
+  type AddonCategory,
+  type AddonPricingModel,
+} from './shared/addonMarketplace.js';
+import {
+  cancelTenantAddonSubscription,
+  createMarketplaceAddonDraft,
+  deleteMarketplaceAddon,
+  listAllAddonSubscriptions,
+  listAllMarketplaceAddons,
+  listCreatorMarketplaceAddons,
+  listPublishedMarketplaceAddons,
+  listTenantAddonSubscriptions,
+  reviewMarketplaceAddon,
+  submitMarketplaceAddonForReview,
+  subscribeTenantToAddon,
+  updateMarketplaceAddonDraft,
+  updateTenantAddonConfig,
+} from './server/addonMarketplaceStore.js';
+import {
   isRouteAllowedInLicenseOnlyMode,
 } from './shared/licenseTunnel.js';
 import {
@@ -4233,6 +4253,258 @@ export async function createApp() {
       result: tested.result,
       ...buildDevPortalResponse(req),
     });
+  });
+
+  // ── Developer Add-on Creator Studio & Marketplace ───────────────────────────
+  const toPublicAddonView = <T extends { sourceFiles?: Array<{ language: string }> }>(addon: T) => {
+    const { sourceFiles, ...rest } = addon;
+    return {
+      ...rest,
+      sourceFileCount: sourceFiles?.length ?? 0,
+      sourceLanguages: Array.from(new Set((sourceFiles || []).map((f) => f.language))),
+    };
+  };
+
+  const buildMarketplaceSummary = () => {
+    const active = getActiveTenant();
+    const published = listPublishedMarketplaceAddons().map(toPublicAddonView);
+    const subscriptions = listTenantAddonSubscriptions(active.id);
+    return { addons: published, subscriptions };
+  };
+
+  app.get('/api/marketplace/addons', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'marketplace_read', 90, 60_000)) {
+      res.status(429).json({ error: 'Muitas consultas ao Marketplace. Aguarde um instante.' });
+      return;
+    }
+    const search = typeof req.query.search === 'string' ? req.query.search : undefined;
+    const category =
+      typeof req.query.category === 'string' ? (req.query.category as AddonCategory | 'all') : 'all';
+    const pricing =
+      typeof req.query.pricing === 'string' ? (req.query.pricing as AddonPricingModel | 'all') : 'all';
+    const active = getActiveTenant();
+    const addons = listPublishedMarketplaceAddons({ search, category, pricing }).map(toPublicAddonView);
+    const subscriptions = listTenantAddonSubscriptions(active.id);
+    res.json({ addons, subscriptions });
+  });
+
+  app.get('/api/dev/marketplace/my-addons', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'marketplace_dev_read', 60, 60_000)) {
+      res.status(429).json({ error: 'Muitas consultas ao Estúdio do Dev. Aguarde um instante.' });
+      return;
+    }
+    const active = getActiveTenant();
+    const isSuperAdmin = Boolean(req.authUser?.isSuperAdmin);
+    const addons = listCreatorMarketplaceAddons(active.id, isSuperAdmin);
+    const allSubs = listAllAddonSubscriptions();
+    const stats = computeCreatorMarketplaceStats(addons, allSubs, active.id);
+    res.json({
+      addons,
+      stats,
+      isSuperAdmin,
+    });
+  });
+
+  app.post('/api/dev/marketplace/addons', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'marketplace_dev_create', 20, 60_000)) {
+      res.status(429).json({ error: 'Muitas criações de add-ons em sequência. Aguarde um minuto.' });
+      return;
+    }
+    const active = getActiveTenant();
+    const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+    const result = createMarketplaceAddonDraft({
+      ownerTenantId: active.id,
+      authorEmail: req.authUser?.email || active.ownerEmail || 'dev@parceiro.local',
+      payload: body,
+    });
+    if (!result.ok) {
+      res.status(400).json({ error: result.errors[0], errors: result.errors });
+      return;
+    }
+    res.status(201).json({
+      addon: result.addon,
+      ...buildMarketplaceSummary(),
+    });
+  });
+
+  app.patch('/api/dev/marketplace/addons/:id', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'marketplace_dev_update', 30, 60_000)) {
+      res.status(429).json({ error: 'Muitas atualizações em sequência. Aguarde um instante.' });
+      return;
+    }
+    const active = getActiveTenant();
+    const isSuperAdmin = Boolean(req.authUser?.isSuperAdmin);
+    const result = updateMarketplaceAddonDraft({
+      addonId: String(req.params.id || ''),
+      ownerTenantId: active.id,
+      isSuperAdmin,
+      payload: req.body,
+    });
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.errors[0], errors: result.errors });
+      return;
+    }
+    res.json({
+      addon: result.addon,
+      ...buildMarketplaceSummary(),
+    });
+  });
+
+  app.post('/api/dev/marketplace/addons/:id/submit', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'marketplace_dev_submit', 20, 60_000)) {
+      res.status(429).json({ error: 'Muitos envios para revisão. Aguarde um instante.' });
+      return;
+    }
+    const active = getActiveTenant();
+    const isSuperAdmin = Boolean(req.authUser?.isSuperAdmin);
+    const result = submitMarketplaceAddonForReview({
+      addonId: String(req.params.id || ''),
+      ownerTenantId: active.id,
+      isSuperAdmin,
+    });
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    res.json({
+      addon: result.addon,
+      ...buildMarketplaceSummary(),
+    });
+  });
+
+  app.delete('/api/dev/marketplace/addons/:id', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'marketplace_dev_delete', 20, 60_000)) {
+      res.status(429).json({ error: 'Muitas exclusões em sequência. Aguarde um instante.' });
+      return;
+    }
+    const active = getActiveTenant();
+    const isSuperAdmin = Boolean(req.authUser?.isSuperAdmin);
+    const result = deleteMarketplaceAddon({
+      addonId: String(req.params.id || ''),
+      ownerTenantId: active.id,
+      isSuperAdmin,
+    });
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    res.json({ deleted: true, ...buildMarketplaceSummary() });
+  });
+
+  app.post('/api/marketplace/addons/:id/subscribe', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'marketplace_subscribe', 25, 60_000)) {
+      res.status(429).json({ error: 'Muitas contratações em sequência. Aguarde um instante.' });
+      return;
+    }
+    const active = getActiveTenant();
+    const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+    const result = subscribeTenantToAddon({
+      tenantId: active.id,
+      tenantName: active.companyName,
+      addonId: String(req.params.id || ''),
+      configValues: body.configValues,
+    });
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    res.status(201).json({
+      subscription: result.subscription,
+      addon: result.addon,
+      ...buildMarketplaceSummary(),
+    });
+  });
+
+  app.patch('/api/marketplace/subscriptions/:id/config', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'marketplace_sub_config', 30, 60_000)) {
+      res.status(429).json({ error: 'Muitas alterações de configuração. Aguarde um instante.' });
+      return;
+    }
+    const active = getActiveTenant();
+    const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+    const result = updateTenantAddonConfig({
+      tenantId: active.id,
+      subscriptionId: String(req.params.id || ''),
+      configValues: body.configValues,
+    });
+    if (!result.ok) {
+      res.status(404).json({ error: result.error });
+      return;
+    }
+    res.json({
+      subscription: result.subscription,
+      ...buildMarketplaceSummary(),
+    });
+  });
+
+  app.post('/api/marketplace/subscriptions/:id/cancel', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'marketplace_sub_cancel', 20, 60_000)) {
+      res.status(429).json({ error: 'Muitos cancelamentos em sequência. Aguarde um instante.' });
+      return;
+    }
+    const active = getActiveTenant();
+    const result = cancelTenantAddonSubscription({
+      tenantId: active.id,
+      subscriptionId: String(req.params.id || ''),
+    });
+    if (!result.ok) {
+      res.status(404).json({ error: result.error });
+      return;
+    }
+    res.json({
+      subscription: result.subscription,
+      ...buildMarketplaceSummary(),
+    });
+  });
+
+  app.get('/api/admin/marketplace/addons', requireSuperAdmin, (_req: Request, res: Response) => {
+    const addons = listAllMarketplaceAddons();
+    const subscriptions = listAllAddonSubscriptions();
+    const activeSubs = subscriptions.filter((s) => s.status === 'ativa' || s.status === 'trial');
+    const platformFeeMrrBRL = Number(
+      subscriptions
+        .filter((s) => s.status === 'ativa' && s.pricingModel === 'mensal')
+        .reduce((acc, s) => acc + s.platformFeeBRL, 0)
+        .toFixed(2),
+    );
+    const grossMrrBRL = Number(
+      subscriptions
+        .filter((s) => s.status === 'ativa' && s.pricingModel === 'mensal')
+        .reduce((acc, s) => acc + s.monthlyPriceBRL, 0)
+        .toFixed(2),
+    );
+    res.json({
+      addons,
+      subscriptions,
+      totals: {
+        totalAddons: addons.length,
+        inReviewCount: addons.filter((a) => a.status === 'em_revisao').length,
+        publishedCount: addons.filter((a) => a.status === 'publicado').length,
+        activeSubscribers: activeSubs.length,
+        grossMrrBRL,
+        platformFeeMrrBRL,
+      },
+    });
+  });
+
+  app.post('/api/admin/marketplace/addons/:id/review', requireSuperAdmin, (req: Request, res: Response) => {
+    const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+    const decision = body.decision;
+    if (decision !== 'publicado' && decision !== 'rejeitado' && decision !== 'suspenso') {
+      res.status(400).json({ error: 'Decisão inválida. Use publicado, rejeitado ou suspenso.' });
+      return;
+    }
+    const result = reviewMarketplaceAddon({
+      addonId: String(req.params.id || ''),
+      decision,
+      reviewNote: typeof body.reviewNote === 'string' ? body.reviewNote : undefined,
+      featured: typeof body.featured === 'boolean' ? body.featured : undefined,
+    });
+    if (!result.ok) {
+      res.status(404).json({ error: result.error });
+      return;
+    }
+    res.json({ addon: result.addon });
   });
 
   app.post('/api/tenants/provision', async (req: Request, res: Response) => {

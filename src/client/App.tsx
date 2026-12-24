@@ -35,6 +35,7 @@ import {
   ShoppingBag,
   Smartphone,
   Sparkles,
+  Store,
   Webhook,
   X,
   Zap,
@@ -202,6 +203,7 @@ import { BroadcastCampaignsView } from './components/BroadcastCampaignsView';
 import { AgentStudioView } from './components/AgentStudioView';
 import { MascotSalesTrainerView } from './components/MascotSalesTrainerView';
 import { DevPortalView } from './components/DevPortalView';
+import { AddonMarketplaceView } from './components/AddonMarketplaceView';
 import { IntegrationsHubView } from './components/IntegrationsHubView';
 import { MessageTemplatesGalleryView } from './components/MessageTemplatesGalleryView';
 import { LeadsView } from './components/LeadsView';
@@ -291,6 +293,7 @@ type SectionKey =
   | 'chaves'
   | 'webhooks'
   | 'dev_portal'
+  | 'marketplace'
   | 'configuracoes'
   | 'apps_android'
   | 'extensao_web'
@@ -350,6 +353,7 @@ const NAV_ITEMS: Array<{
   { key: 'webhooks', label: 'Webhooks', icon: Webhook, group: 'conectar' },
   { key: 'chaves', label: 'Chaves de API', icon: KeyRound, group: 'conectar' },
   { key: 'dev_portal', label: 'Dev & Docs', icon: Code2, group: 'conectar', badge: 'API', badgeTone: 'soft' },
+  { key: 'marketplace', label: 'Marketplace', icon: Store, group: 'conectar', badge: 'NOVO', badgeTone: 'solid' },
   { key: 'configuracoes', label: 'WhatsApp e IA', icon: Settings, group: 'conectar' },
   { key: 'extensao_web', label: 'Extensão WhatsApp', icon: Puzzle, group: 'conectar', badge: 'Novo', badgeTone: 'soft' },
   { key: 'conversas', label: 'Chat', icon: MessageSquare, group: 'operacao' },
@@ -470,6 +474,9 @@ function getInitialRoute(): { surface: AppSurface; section: SectionKey } {
   if (path.startsWith('/dev') || path.startsWith('/docs')) {
     return { surface: 'workspace', section: 'dev_portal' };
   }
+  if (path.startsWith('/marketplace') || path.startsWith('/loja')) {
+    return { surface: 'workspace', section: 'marketplace' };
+  }
   if (path.startsWith('/apps-android') || path.startsWith('/apk')) {
     return { surface: 'workspace', section: 'apps_android' };
   }
@@ -484,6 +491,7 @@ function getInitialRoute(): { surface: AppSurface; section: SectionKey } {
       requestedSection === 'crm' ||
       requestedSection === 'followup' ||
       requestedSection === 'catalogo' ||
+      requestedSection === 'marketplace' ||
       requestedSection === 'extensao_web'
     ) {
       return { surface: 'workspace', section: requestedSection };
@@ -1451,11 +1459,13 @@ export function App() {
                             ? '/webhooks'
                         : target === 'dev_portal'
                           ? '/dev'
-                          : target === 'apps_android'
-                            ? '/apps-android'
-                            : target === 'extensao_web'
-                              ? '/extensao'
-                              : '/app';
+                          : target === 'marketplace'
+                            ? '/marketplace'
+                            : target === 'apps_android'
+                              ? '/apps-android'
+                              : target === 'extensao_web'
+                                ? '/extensao'
+                                : '/app';
       const nextUrlWithMode = isExtensionMode ? `${nextUrl}?mode=extension` : nextUrl;
       if (window.location.pathname + window.location.search !== nextUrlWithMode) {
         window.history.pushState({}, '', nextUrlWithMode);
@@ -2659,6 +2669,15 @@ export function App() {
                 <DevPortalView
                   tenantId={state.activeTenant.id}
                   companyName={state.activeTenant.companyName}
+                  onOpenMarketplace={() => navigateSection('marketplace')}
+                />
+              )}
+
+              {section === 'marketplace' && (
+                <AddonMarketplaceView
+                  tenantId={state.activeTenant.id}
+                  companyName={state.activeTenant.companyName}
+                  isSuperAdmin={isSuperAdmin}
                 />
               )}
 

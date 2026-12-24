@@ -4274,3 +4274,179 @@ export function subscribeSiteVisitorEventsStreamApi(handlers: {
   };
 }
 
+// ── Developer Add-on Creator Studio & Marketplace ─────────────────────────────
+export interface MarketplaceCatalogPayload {
+  addons: import('../shared/addonMarketplace').MarketplaceAddonRecord[];
+  subscriptions: import('../shared/addonMarketplace').TenantAddonSubscription[];
+}
+
+export interface CreatorMarketplaceStats {
+  totalAddons: number;
+  publishedAddons: number;
+  inReviewAddons: number;
+  activeSubscribers: number;
+  grossMrrBRL: number;
+  netCreatorMrrBRL: number;
+}
+
+export interface AdminMarketplacePayload {
+  addons: import('../shared/addonMarketplace').MarketplaceAddonRecord[];
+  subscriptions: import('../shared/addonMarketplace').TenantAddonSubscription[];
+  totals: {
+    totalAddons: number;
+    inReviewCount: number;
+    publishedCount: number;
+    activeSubscribers: number;
+    grossMrrBRL: number;
+    platformFeeMrrBRL: number;
+  };
+}
+
+export async function fetchMarketplaceAddonsApi(filters?: {
+  search?: string;
+  category?: import('../shared/addonMarketplace').AddonCategory | 'all';
+  pricing?: import('../shared/addonMarketplace').AddonPricingModel | 'all';
+}): Promise<MarketplaceCatalogPayload> {
+  const params = new URLSearchParams();
+  if (filters?.search?.trim()) params.set('search', filters.search.trim());
+  if (filters?.category && filters.category !== 'all') params.set('category', filters.category);
+  if (filters?.pricing && filters.pricing !== 'all') params.set('pricing', filters.pricing);
+  const qs = params.toString();
+  const res = await authFetch(`/api/marketplace/addons${qs ? `?${qs}` : ''}`);
+  return parseJson(res);
+}
+
+export async function fetchCreatorMarketplaceAddonsApi(): Promise<{
+  addons: import('../shared/addonMarketplace').MarketplaceAddonRecord[];
+  stats: CreatorMarketplaceStats;
+  isSuperAdmin: boolean;
+}> {
+  const res = await authFetch('/api/dev/marketplace/my-addons');
+  return parseJson(res);
+}
+
+export async function createMarketplaceAddonApi(
+  payload: import('../shared/addonMarketplace').MarketplaceAddonInput,
+): Promise<
+  MarketplaceCatalogPayload & {
+    addon: import('../shared/addonMarketplace').MarketplaceAddonRecord;
+  }
+> {
+  const res = await authFetch('/api/dev/marketplace/addons', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson(res);
+}
+
+export async function updateMarketplaceAddonApi(
+  id: string,
+  payload: Partial<import('../shared/addonMarketplace').MarketplaceAddonInput>,
+): Promise<
+  MarketplaceCatalogPayload & {
+    addon: import('../shared/addonMarketplace').MarketplaceAddonRecord;
+  }
+> {
+  const res = await authFetch(`/api/dev/marketplace/addons/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson(res);
+}
+
+export async function submitMarketplaceAddonApi(
+  id: string,
+): Promise<
+  MarketplaceCatalogPayload & {
+    addon: import('../shared/addonMarketplace').MarketplaceAddonRecord;
+  }
+> {
+  const res = await authFetch(`/api/dev/marketplace/addons/${encodeURIComponent(id)}/submit`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({}),
+  });
+  return parseJson(res);
+}
+
+export async function deleteMarketplaceAddonApi(
+  id: string,
+): Promise<MarketplaceCatalogPayload & { deleted: boolean }> {
+  const res = await authFetch(`/api/dev/marketplace/addons/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+  return parseJson(res);
+}
+
+export async function subscribeMarketplaceAddonApi(
+  addonId: string,
+  configValues: Record<string, string>,
+): Promise<
+  MarketplaceCatalogPayload & {
+    subscription: import('../shared/addonMarketplace').TenantAddonSubscription;
+    addon: import('../shared/addonMarketplace').MarketplaceAddonRecord;
+  }
+> {
+  const res = await authFetch(`/api/marketplace/addons/${encodeURIComponent(addonId)}/subscribe`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ configValues }),
+  });
+  return parseJson(res);
+}
+
+export async function updateAddonSubscriptionConfigApi(
+  subscriptionId: string,
+  configValues: Record<string, string>,
+): Promise<
+  MarketplaceCatalogPayload & {
+    subscription: import('../shared/addonMarketplace').TenantAddonSubscription;
+  }
+> {
+  const res = await authFetch(
+    `/api/marketplace/subscriptions/${encodeURIComponent(subscriptionId)}/config`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ configValues }),
+    },
+  );
+  return parseJson(res);
+}
+
+export async function cancelAddonSubscriptionApi(
+  subscriptionId: string,
+): Promise<
+  MarketplaceCatalogPayload & {
+    subscription: import('../shared/addonMarketplace').TenantAddonSubscription;
+  }
+> {
+  const res = await authFetch(
+    `/api/marketplace/subscriptions/${encodeURIComponent(subscriptionId)}/cancel`,
+    { method: 'POST' },
+  );
+  return parseJson(res);
+}
+
+export async function fetchAdminMarketplaceAddonsApi(): Promise<AdminMarketplacePayload> {
+  const res = await authFetch('/api/admin/marketplace/addons');
+  return parseJson(res);
+}
+
+export async function reviewAdminMarketplaceAddonApi(
+  id: string,
+  payload: {
+    decision: 'publicado' | 'rejeitado' | 'suspenso';
+    reviewNote?: string;
+    featured?: boolean;
+  },
+): Promise<{ addon: import('../shared/addonMarketplace').MarketplaceAddonRecord }> {
+  const res = await authFetch(`/api/admin/marketplace/addons/${encodeURIComponent(id)}/review`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson(res);
+}
