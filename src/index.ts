@@ -149,11 +149,24 @@ import { sanitizeSuppliersList } from './shared/supplierDirectory.js';
 import {
   activateSingleUseTrial,
   getAdminTrialOverview,
+  getTrialPublicRecordById,
   getTrialSigningPublicInfo,
+  listAllTrialPublicRecords,
+  markInstallationCrmSynced,
+  recordInstallationHeartbeat,
   revokeTrialLicense,
+  subscribeTrialEvents,
+  updateInstallationContact,
   updateTrialLicenseConfig,
   verifySignedTrialCertificate,
 } from './server/trialLicenseStore.js';
+import { extractRawClientIp, resolveInstallationGeo } from './server/trialGeo.js';
+import { startTrialSelfHeartbeat } from './server/trialSelfHeartbeat.js';
+import {
+  buildInstallationCrmNotes,
+  buildTrialTelemetryCsv,
+  type TrialLicensePublicRecord,
+} from './shared/trialLicense.js';
 import {
   dispatchSupplierBackorderWebhookViaAxios,
   queryExternalStockViaAxios,
@@ -6019,7 +6032,7 @@ export async function createApp() {
     res.json(getTrialSigningPublicInfo());
   });
 
-  app.post('/api/trial/activate', (req: Request, res: Response) => {
+  app.post('/api/trial/activate', async (req: Request, res: Response) => {
     if (!checkOpsRateLimit(req, 'trial_activate', 15, 60_000)) {
       res.status(429).json({
         error: 'Muitas tentativas de ativação em pouco tempo. Aguarde um minuto.',
@@ -6027,11 +6040,30 @@ export async function createApp() {
       return;
     }
     const body = (req.body ?? {}) as Record<string, unknown>;
+    const clientIp = extractRawClientIp(req.headers['x-forwarded-for'], req.ip);
+    const contactObj =
+      body.contact && typeof body.contact === 'object' && !Array.isArray(body.contact)
+        ? (body.contact as Record<string, unknown>)
+        : undefined;
+    const telemetryObj =
+      body.telemetry && typeof body.telemetry === 'object' && !Array.isArray(body.telemetry)
+        ? (body.telemetry as Record<string, unknown>)
+        : undefined;
+    const geo = await resolveInstallationGeo({
+      headers: req.headers as Record<string, unknown>,
+      clientIp,
+      cityState: typeof contactObj?.cityState === 'string' ? contactObj.cityState : undefined,
+      timezone: typeof telemetryObj?.timezone === 'string' ? telemetryObj.timezone : undefined,
+    });
     const result = activateSingleUseTrial({
       hardwareFingerprint: body.hardwareFingerprint,
       platform: body.platform,
       machineLabel: body.machineLabel,
       installerVersion: body.installerVersion,
+      contact: body.contact,
+      telemetry: body.telemetry,
+      geo,
+      clientIp,
     });
     if (!result.ok) {
       res.status(result.statusCode).json({ error: result.error });
@@ -6046,7 +6078,7 @@ export async function createApp() {
     });
   });
 
-  app.post('/api/trial/verify', (req: Request, res: Response) => {
+  app.post('/api/trial/verify', async (req: Request, res: Response) => {
     if (!checkOpsRateLimit(req, 'trial_verify', 40, 60_000)) {
       res.status(429).json({
         error: 'Muitas verificações de licença em pouco tempo. Aguarde um instante.',
@@ -6054,10 +6086,17 @@ export async function createApp() {
       return;
     }
     const body = (req.body ?? {}) as Record<string, unknown>;
+    const clientIp = extractRawClientIp(req.headers['x-forwarded-for'], req.ip);
+    const geo = await resolveInstallationGeo({
+      headers: req.headers as Record<string, unknown>,
+      clientIp,
+    });
     const result = verifySignedTrialCertificate({
       canonicalPayload: body.canonicalPayload,
       signatureBase64: body.signatureBase64,
       hardwareFingerprint: body.hardwareFingerprint,
+      geo,
+      clientIp,
     });
     if (!result.ok) {
       res.status(result.statusCode).json({ error: result.error });
@@ -6072,9 +6111,165 @@ export async function createApp() {
     });
   });
 
+  app.post('/api/trial/telemetry', async (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'trial_telemetry', 60, 60_000)) {
+      res.status(429).json({
+        error: 'Muitos eventos de telemetria em pouco tempo. Aguarde um instante.',
+      });
+      return;
+    }
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const clientIp = extractRawClientIp(req.headers['x-forwarded-for'], req.ip);
+    const contactObj =
+      body.contact && typeof body.contact === 'object' && !Array.isArray(body.contact)
+        ? (body.contact as Record<string, unknown>)
+        : undefined;
+    const telemetryObj =
+      body.telemetry && typeof body.telemetry === 'object' && !Array.isArray(body.telemetry)
+        ? (body.telemetry as Record<string, unknown>)
+        : undefined;
+    const geo = await resolveInstallationGeo({
+      headers: req.headers as Record<string, unknown>,
+      clientIp,
+      cityState: typeof contactObj?.cityState === 'string' ? contactObj.cityState : undefined,
+      timezone: typeof telemetryObj?.timezone === 'string' ? telemetryObj.timezone : undefined,
+    });
+    const result = recordInstallationHeartbeat({
+      hardwareFingerprint: body.hardwareFingerprint,
+      licenseKey: body.licenseKey,
+      telemetry: body.telemetry,
+      contact: body.contact,
+      geo,
+      installerVersion: body.installerVersion,
+      clientIp,
+    });
+    if (!result.ok) {
+      res.status(result.statusCode).json({ error: result.error });
+      return;
+    }
+    res.json({ ok: true, record: result.record });
+  });
+
+  const syncTrialRecordToCrm = (rec: TrialLicensePublicRecord, actor: string) => {
+    const nowIso = new Date().toISOString();
+    const displayName =
+      rec.contact.companyName ||
+      rec.contact.contactName ||
+      rec.machineLabel ||
+      rec.licenseKey;
+    const phone = rec.contact.phone || rec.licenseKey;
+    const notes = buildInstallationCrmNotes(rec);
+    const customFields: Record<string, string> = {
+      origem_instalador: 'Instalador Universal',
+      licenca_trial: rec.licenseKey,
+      hardware_id: rec.hardwareIdPreview,
+      sistema_operacional: `${rec.platform}${rec.telemetry.osVersion ? ` ${rec.telemetry.osVersion}` : ''}`,
+      email_contato: rec.contact.email || '',
+      cidade_uf: rec.contact.cityState || '',
+      segmento: rec.contact.segment || '',
+    };
+
+    const existing =
+      (rec.crmLeadId ? store.leads.find((l) => l.id === rec.crmLeadId) : undefined) ||
+      store.leads.find((l) => l.customFields?.licenca_trial === rec.licenseKey);
+
+    if (existing) {
+      existing.name = displayName;
+      if (rec.contact.phone) existing.phone = rec.contact.phone;
+      existing.notes = notes;
+      existing.customFields = { ...existing.customFields, ...customFields };
+      existing.lastInteraction = `Hoje, ${getTimeStampShort()}`;
+      appendLeadActivity(existing, {
+        action: 'updated',
+        summary: `Telemetria atualizada a partir da instalação ${rec.licenseKey} (${rec.hardwareIdPreview}).`,
+        actor,
+        at: nowIso,
+      });
+      markInstallationCrmSynced(rec.id, existing.id);
+      return { leadId: existing.id, created: false };
+    }
+
+    const newLeadId = `lead-trl-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+    const newLead: Lead = {
+      id: newLeadId,
+      name: displayName,
+      phone,
+      category: rec.contact.segment || 'Instalação Trial',
+      creditAmount: 0,
+      termMonths: 12,
+      stage: 'novo' as LeadStage,
+      aiPaused: true,
+      tags: ['Instalador Universal', 'Trial Hardware', rec.platform],
+      waitingSinceIso: nowIso,
+      lastClientMessageAt: nowIso,
+      lastInteraction: `Hoje, ${getTimeStampShort()}`,
+      notes,
+      customFields,
+      activityLog: [],
+      messages: [
+        {
+          id: `msg-${Date.now()}`,
+          sender: 'cliente' as const,
+          text: `Instalação trial ativada (${rec.licenseKey}) em ${rec.machineLabel} — ${rec.platform}${rec.telemetry.osVersion ? ` ${rec.telemetry.osVersion}` : ''}.`,
+          timestamp: getTimeStampShort(),
+          mediaType: 'text' as const,
+        },
+      ],
+    };
+    appendLeadActivity(newLead, {
+      action: 'created',
+      summary: `Lead importado automaticamente da telemetria do instalador (${rec.hardwareIdPreview}).`,
+      actor,
+      at: nowIso,
+    });
+    store.leads.unshift(newLead);
+    markInstallationCrmSynced(rec.id, newLead.id);
+    return { leadId: newLead.id, created: true };
+  };
+
   app.get('/api/admin/trial-licenses', requireSuperAdmin, (_req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
     res.json(getAdminTrialOverview());
+  });
+
+  app.get('/api/admin/trial-licenses/events', requireSuperAdmin, (req: Request, res: Response) => {
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders?.();
+
+    res.write(`data: ${JSON.stringify({ type: 'connected', at: new Date().toISOString() })}\n\n`);
+
+    const unsubscribe = subscribeTrialEvents((event) => {
+      try {
+        res.write(`data: ${JSON.stringify(event)}\n\n`);
+      } catch {
+        // Ignore broken stream writes
+      }
+    });
+
+    const keepalive = setInterval(() => {
+      try {
+        res.write(': keepalive\n\n');
+      } catch {
+        clearInterval(keepalive);
+      }
+    }, 20_000);
+
+    req.on('close', () => {
+      clearInterval(keepalive);
+      unsubscribe();
+      res.end();
+    });
+  });
+
+  app.get('/api/admin/trial-licenses/export.csv', requireSuperAdmin, (_req: Request, res: Response) => {
+    const csv = buildTrialTelemetryCsv(listAllTrialPublicRecords());
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="telemetria-instalacoes-crm.csv"');
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(csv);
   });
 
   app.put('/api/admin/trial-licenses/config', requireSuperAdmin, (req: Request, res: Response) => {
@@ -6084,6 +6279,43 @@ export async function createApp() {
       return;
     }
     res.json({ ok: true, ...getAdminTrialOverview() });
+  });
+
+  app.put('/api/admin/trial-licenses/:id/contact', requireSuperAdmin, (req: Request, res: Response) => {
+    const id = String(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id || '').trim();
+    const result = updateInstallationContact(id, req.body ?? {});
+    if (!result.ok) {
+      res.status(404).json({ error: result.error });
+      return;
+    }
+    res.json({ ok: true, record: result.record, ...getAdminTrialOverview() });
+  });
+
+  app.post('/api/admin/trial-licenses/:id/sync-crm', requireSuperAdmin, (req: Request, res: Response) => {
+    const id = String(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id || '').trim();
+    const rec = getTrialPublicRecordById(id);
+    if (!rec) {
+      res.status(404).json({ error: 'Instalação não encontrada.' });
+      return;
+    }
+    const actor = req.authUser?.email || 'Super Admin';
+    const syncRes = syncTrialRecordToCrm(rec, actor);
+    notifyStoreChanged();
+    res.json({ ok: true, ...syncRes, ...getAdminTrialOverview() });
+  });
+
+  app.post('/api/admin/trial-licenses/sync-crm-all', requireSuperAdmin, (req: Request, res: Response) => {
+    const actor = req.authUser?.email || 'Super Admin';
+    const records = listAllTrialPublicRecords();
+    let createdCount = 0;
+    let updatedCount = 0;
+    for (const rec of records) {
+      const r = syncTrialRecordToCrm(rec, actor);
+      if (r.created) createdCount += 1;
+      else updatedCount += 1;
+    }
+    if (records.length > 0) notifyStoreChanged();
+    res.json({ ok: true, createdCount, updatedCount, ...getAdminTrialOverview() });
   });
 
   app.post('/api/admin/trial-licenses/:id/revoke', requireSuperAdmin, (req: Request, res: Response) => {
@@ -10850,6 +11082,11 @@ createApp()
   .then((app) => {
     app.listen(PORT, '0.0.0.0', () => {
       console.log(`WhatsApp IA SaaS (Baileys Multi-Nicho) rodando em http://0.0.0.0:${PORT}`);
+      startTrialSelfHeartbeat(() => ({
+        whatsappConnected: whatsappManager.hasConnectedSession(),
+        messagesCount: store.leads.reduce((acc, l) => acc + (l.messages?.length ?? 0), 0),
+        leadsCount: store.leads.length,
+      }));
     });
   })
   .catch((err) => {

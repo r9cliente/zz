@@ -1,22 +1,82 @@
 param(
   [switch]$SkipEnvPrompt,
+  [switch]$Silent,
   [string]$LicenseServerUrl = ''
 )
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path -Parent $PSScriptRoot
 Set-Location $Root
 
-Write-Host '==> ZapSaaSPro - Instalador Universal Windows (Hardware Lock + Assinatura Digital)' -ForegroundColor Cyan
+Write-Host '==> ZapSaaSPro - Instalador Universal Windows (Dependencias Completas + Hardware Lock + Telemetria + Assinatura Digital)' -ForegroundColor Cyan
 
-if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
-  Write-Host '[ERRO] Node.js 18+ nao encontrado. Instale o Node.js 20 LTS em https://nodejs.org/' -ForegroundColor Red
-  exit 1
+function Update-SessionPath {
+  $machinePath = [Environment]::GetEnvironmentVariable('Path', 'Machine')
+  $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+  $env:Path = "$machinePath;$userPath"
 }
 
+function Install-SystemPackage {
+  param(
+    [string]$Label,
+    [string]$CommandName,
+    [string]$WingetId,
+    [string]$ChocoPkg
+  )
+  if (Get-Command $CommandName -ErrorAction SilentlyContinue) {
+    Write-Host "==> [OK] $Label ja instalado." -ForegroundColor Green
+    return $true
+  }
+  Write-Host "==> $Label nao encontrado. Instalando automaticamente..." -ForegroundColor Yellow
+  if (Get-Command winget -ErrorAction SilentlyContinue) {
+    & winget install --id $WingetId --exact --accept-source-agreements --accept-package-agreements --silent
+    Update-SessionPath
+    if (Get-Command $CommandName -ErrorAction SilentlyContinue) {
+      Write-Host "==> [OK] $Label instalado via winget." -ForegroundColor Green
+      return $true
+    }
+  }
+  if (Get-Command choco -ErrorAction SilentlyContinue) {
+    & choco install $ChocoPkg -y --no-progress
+    Update-SessionPath
+    if (Get-Command $CommandName -ErrorAction SilentlyContinue) {
+      Write-Host "==> [OK] $Label instalado via Chocolatey." -ForegroundColor Green
+      return $true
+    }
+  }
+  return $false
+}
+
+# 1. Node.js 20 LTS (required)
+$needNode = -not (Get-Command node -ErrorAction SilentlyContinue)
+if (-not $needNode) {
+  $majorCheck = [int](node -p "process.versions.node.split('.')[0]")
+  if ($majorCheck -lt 18) { $needNode = $true }
+}
+if ($needNode) {
+  $ok = Install-SystemPackage -Label 'Node.js 20 LTS' -CommandName 'node' -WingetId 'OpenJS.NodeJS.LTS' -ChocoPkg 'nodejs-lts'
+  if (-not $ok) {
+    Write-Host '[ERRO] Nao foi possivel instalar o Node.js 20 LTS automaticamente. Instale em https://nodejs.org/ e execute INSTALAR.bat novamente.' -ForegroundColor Red
+    exit 1
+  }
+}
+$nodeVersion = (node -v).Trim()
 $nodeMajor = [int](node -p "process.versions.node.split('.')[0]")
 if ($nodeMajor -lt 18) {
   Write-Host "[ERRO] Node.js $nodeMajor detectado. E necessario Node.js 18 ou superior." -ForegroundColor Red
   exit 1
+}
+Write-Host "==> [OK] Node.js $nodeVersion pronto." -ForegroundColor Green
+
+# 2. Git (required by some npm/Baileys packages and updates)
+$gitOk = Install-SystemPackage -Label 'Git' -CommandName 'git' -WingetId 'Git.Git' -ChocoPkg 'git'
+if (-not $gitOk) {
+  Write-Host '[AVISO] Git nao pode ser instalado automaticamente. Alguns pacotes opcionais podem precisar do Git (https://git-scm.com).' -ForegroundColor Yellow
+}
+
+# 3. FFmpeg (required by src/server/media.ts for WhatsApp PTT audio conversion)
+$ffmpegOk = Install-SystemPackage -Label 'FFmpeg (audio PTT WhatsApp)' -CommandName 'ffmpeg' -WingetId 'Gyan.FFmpeg' -ChocoPkg 'ffmpeg'
+if (-not $ffmpegOk) {
+  Write-Host '[AVISO] FFmpeg nao pode ser instalado automaticamente. Instale para conversao de audios PTT no WhatsApp (winget install Gyan.FFmpeg).' -ForegroundColor Yellow
 }
 
 function Get-HardwareFingerprint {
@@ -46,9 +106,68 @@ function Get-HardwareFingerprint {
   return ([System.BitConverter]::ToString($hashBytes) -replace '-', '').ToLowerInvariant()
 }
 
+function Get-SystemTelemetry {
+  $osCaption = ''
+  $cpuName = ''
+  $cpuCores = 0
+  $ramGb = 0
+  $diskFreeGb = 0
+  try {
+    $os = Get-CimInstance -ClassName Win32_OperatingSystem -ErrorAction SilentlyContinue
+    if ($os) {
+      $osCaption = "$($os.Caption) $($os.Version)".Trim()
+      $ramGb = [math]::Round(($os.TotalVisibleMemorySize / 1MB), 1)
+    }
+  } catch {}
+  try {
+    $cpu = Get-CimInstance -ClassName Win32_Processor -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($cpu) {
+      $cpuName = "$($cpu.Name)".Trim()
+      $cpuCores = [int]$cpu.NumberOfLogicalProcessors
+    }
+  } catch {}
+  try {
+    $drv = Get-PSDrive -Name C -ErrorAction SilentlyContinue
+    if ($drv) { $diskFreeGb = [math]::Round(($drv.Free / 1GB), 1) }
+  } catch {}
+  return @{
+    osVersion = $osCaption
+    arch = "$($env:PROCESSOR_ARCHITECTURE)"
+    cpuModel = $cpuName
+    cpuCores = $cpuCores
+    ramTotalGb = $ramGb
+    diskFreeGb = $diskFreeGb
+    nodeVersion = $nodeVersion
+    timezone = (Get-TimeZone).Id
+    locale = (Get-Culture).Name
+    installSource = if ($env:ZAPSAASPRO_INSTALL_SOURCE) { $env:ZAPSAASPRO_INSTALL_SOURCE } else { 'windows-installer' }
+  }
+}
+
 $hwHash = Get-HardwareFingerprint
 $hwPreview = "HW-$($hwHash.Substring(0,6).ToUpper())••••$($hwHash.Substring(60,4).ToUpper())"
+$telemetry = Get-SystemTelemetry
 Write-Host "==> Marcacao de hardware calculada: $hwPreview" -ForegroundColor Cyan
+
+# Optional CRM contact info (env vars first; interactive prompt only when not Silent/SkipEnvPrompt)
+$contact = @{
+  companyName = if ($env:ZAPSAASPRO_COMPANY_NAME) { $env:ZAPSAASPRO_COMPANY_NAME } else { '' }
+  contactName = if ($env:ZAPSAASPRO_CONTACT_NAME) { $env:ZAPSAASPRO_CONTACT_NAME } else { '' }
+  email = if ($env:ZAPSAASPRO_CONTACT_EMAIL) { $env:ZAPSAASPRO_CONTACT_EMAIL } else { '' }
+  phone = if ($env:ZAPSAASPRO_CONTACT_PHONE) { $env:ZAPSAASPRO_CONTACT_PHONE } else { '' }
+  cityState = if ($env:ZAPSAASPRO_CITY_STATE) { $env:ZAPSAASPRO_CITY_STATE } else { '' }
+  segment = if ($env:ZAPSAASPRO_SEGMENT) { $env:ZAPSAASPRO_SEGMENT } else { '' }
+}
+if (-not $Silent -and -not $SkipEnvPrompt -and -not $contact.companyName -and [Environment]::UserInteractive) {
+  Write-Host ''
+  Write-Host 'Cadastro opcional para ativar seu teste e suporte (Enter para pular):' -ForegroundColor Yellow
+  $contact.companyName = Read-Host 'Nome da empresa'
+  $contact.contactName = Read-Host 'Seu nome'
+  $contact.email = Read-Host 'E-mail comercial'
+  $contact.phone = Read-Host 'WhatsApp (DDD + numero)'
+  $contact.cityState = Read-Host 'Cidade/UF'
+  $contact.segment = Read-Host 'Segmento (ex: Autopeças, Clinica, Loja)'
+}
 
 # Resolve license server URL (param > env > build-info.json)
 $resolvedServer = $LicenseServerUrl.Trim()
@@ -65,13 +184,50 @@ if (Test-Path $buildInfoPath) {
   }
 }
 
-Write-Host '==> Instalando dependencias de producao...' -ForegroundColor Cyan
-npm install --omit=dev --no-audit --no-fund
-if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+# 4. Install ALL project dependencies (runtime + build/CLI tools)
+Write-Host '==> Instalando todas as dependencias do projeto (npm)...' -ForegroundColor Cyan
+$npmInstalled = $false
+if (Test-Path (Join-Path $Root 'package-lock.json')) {
+  npm ci --no-audit --no-fund
+  if ($LASTEXITCODE -eq 0) { $npmInstalled = $true }
+}
+if (-not $npmInstalled) {
+  npm install --no-audit --no-fund
+  if ($LASTEXITCODE -ne 0) {
+    Write-Host '[ERRO] Falha ao instalar dependencias npm. Verifique sua conexao e execute novamente.' -ForegroundColor Red
+    exit $LASTEXITCODE
+  }
+}
 
-$dataDir = Join-Path $Root '.data'
-New-Item -ItemType Directory -Path $dataDir -Force | Out-Null
+# 5. Verify critical runtime modules (and rebuild sharp if native binary needs it)
+Write-Host '==> Verificando integridade dos modulos principais...' -ForegroundColor Cyan
+$checkScript = "const mods=['express','dotenv','qrcode','pino','@whiskeysockets/baileys','@google/genai','firebase','sharp']; Promise.all(mods.map(m=>import(m))).then(()=>process.exit(0)).catch(e=>{console.error(e.message);process.exit(1);});"
+node --input-type=module -e $checkScript
+if ($LASTEXITCODE -ne 0) {
+  Write-Host '==> Recompilando modulos nativos (sharp)...' -ForegroundColor Yellow
+  npm rebuild sharp --no-audit --no-fund
+  node --input-type=module -e $checkScript
+  if ($LASTEXITCODE -ne 0) {
+    Write-Host '[ERRO] Um ou mais modulos criticos nao carregaram corretamente.' -ForegroundColor Red
+    exit 1
+  }
+}
+Write-Host '==> [OK] Todos os modulos principais validados.' -ForegroundColor Green
 
+# 6. Ensure dist/index.js exists (compile automatically if missing)
+if (-not (Test-Path (Join-Path $Root 'dist\index.js'))) {
+  Write-Host '==> Compilando frontend e backend (npm run build)...' -ForegroundColor Cyan
+  npm run build
+  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+}
+
+# 7. Ensure runtime folders exist
+foreach ($dirName in @('.data', 'sessions', 'uploads', 'media', 'logs')) {
+  $dirPath = Join-Path $Root $dirName
+  New-Item -ItemType Directory -Path $dirPath -Force | Out-Null
+}
+
+# 8. Persist hardware lock marker
 $lockDir = Join-Path $env:LOCALAPPDATA 'ZapSaaSPro'
 New-Item -ItemType Directory -Path $lockDir -Force | Out-Null
 $hwLockPath = Join-Path $lockDir 'hw-lock.json'
@@ -82,19 +238,22 @@ $hwLockPath = Join-Path $lockDir 'hw-lock.json'
   installerVersion = $installerVersion
 } | ConvertTo-Json | Out-File -FilePath $hwLockPath -Encoding utf8 -Force
 
+# 9. Activate single-use hardware-bound Ed25519 trial license + send telemetry & map ping
 if ($resolvedServer) {
   $activateUrl = "$($resolvedServer.TrimEnd('/'))/api/trial/activate"
-  Write-Host "==> Solicitando licenca de teste unica em $activateUrl ..." -ForegroundColor Cyan
+  Write-Host "==> Solicitando licenca de teste unica e enviando telemetria para $activateUrl ..." -ForegroundColor Cyan
   $body = @{
     hardwareFingerprint = $hwHash
     platform = 'windows'
     machineLabel = $env:COMPUTERNAME
     installerVersion = $installerVersion
-  } | ConvertTo-Json
+    contact = $contact
+    telemetry = $telemetry
+  } | ConvertTo-Json -Depth 5
   try {
     $resp = Invoke-RestMethod -Uri $activateUrl -Method Post -ContentType 'application/json' -Body $body -TimeoutSec 20
     if ($resp.ok -and $resp.certificate) {
-      $certPath = Join-Path $dataDir 'trial-certificate.json'
+      $certPath = Join-Path $Root '.data\trial-certificate.json'
       @{
         licenseServerUrl = $resolvedServer.TrimEnd('/')
         hardwareHash = $hwHash
@@ -122,5 +281,5 @@ if (-not (Test-Path $envFile) -and (Test-Path $envExample)) {
   Write-Host '==> Arquivo .env criado a partir de .env.example.' -ForegroundColor Yellow
 }
 
-Write-Host '==> Instalacao concluida! Use INICIAR.bat para abrir o painel.' -ForegroundColor Green
+Write-Host '==> Instalacao completa concluida! Use INICIAR.bat para abrir o painel.' -ForegroundColor Green
 exit 0

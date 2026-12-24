@@ -6,9 +6,10 @@ $ErrorActionPreference = 'Stop'
 $Root = Split-Path -Parent $PSScriptRoot
 Set-Location $Root
 
-if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
-  Write-Host '[ERRO] Node.js 18+ nao encontrado. Execute INSTALAR.bat ou instale Node.js 20 LTS.' -ForegroundColor Red
-  exit 1
+if (-not (Get-Command node -ErrorAction SilentlyContinue) -or -not (Test-Path (Join-Path $Root 'node_modules')) -or -not (Test-Path (Join-Path $Root 'dist\index.js'))) {
+  Write-Host '==> Dependencias ou build ausentes. Executando instalador completo...' -ForegroundColor Yellow
+  & (Join-Path $PSScriptRoot 'install.ps1') -SkipEnvPrompt
+  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }
 
 function Get-HardwareFingerprint {
@@ -38,7 +39,7 @@ function Get-HardwareFingerprint {
   return ([System.BitConverter]::ToString($hashBytes) -replace '-', '').ToLowerInvariant()
 }
 
-# Validate signed hardware-bound trial certificate if present
+# Validate signed hardware-bound trial certificate and send telemetry heartbeat
 $certPath = Join-Path $Root '.data\trial-certificate.json'
 if (Test-Path $certPath) {
   $saved = Get-Content $certPath -Raw | ConvertFrom-Json
@@ -48,8 +49,9 @@ if (Test-Path $certPath) {
     exit 1
   }
   if ($saved.licenseServerUrl -and $saved.certificate) {
+    $baseUrl = $saved.licenseServerUrl.TrimEnd('/')
     try {
-      $verifyUrl = "$($saved.licenseServerUrl.TrimEnd('/'))/api/trial/verify"
+      $verifyUrl = "$baseUrl/api/trial/verify"
       $body = @{
         canonicalPayload = $saved.certificate.canonicalPayload
         signatureBase64 = $saved.certificate.signatureBase64
@@ -61,6 +63,19 @@ if (Test-Path $certPath) {
         exit 1
       }
       Write-Host "==> Assinatura digital Ed25519 e hardware verificados ($($vResp.record.daysRemaining) dia(s) restante(s))." -ForegroundColor Green
+
+      # Send lightweight live telemetry heartbeat
+      $drv = Get-PSDrive -Name C -ErrorAction SilentlyContinue
+      $hbBody = @{
+        hardwareFingerprint = $currentHw
+        licenseKey = $saved.record.licenseKey
+        telemetry = @{
+          diskFreeGb = if ($drv) { [math]::Round(($drv.Free / 1GB), 1) } else { 0 }
+          nodeVersion = (node -v).Trim()
+          timezone = (Get-TimeZone).Id
+        }
+      } | ConvertTo-Json -Depth 4
+      Invoke-RestMethod -Uri "$baseUrl/api/trial/telemetry" -Method Post -ContentType 'application/json' -Body $hbBody -TimeoutSec 8 | Out-Null
     } catch {
       Write-Host '[AVISO] Servidor de licencas temporariamente indisponivel; seguindo com validacao local de hardware.' -ForegroundColor Yellow
     }

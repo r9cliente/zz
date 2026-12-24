@@ -51,7 +51,8 @@ Name: "{group}\Desinstalar {#AppName}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExeName}"; WorkingDir: "{app}"; Tasks: desktopicon
 
 [Run]
+Filename: "{app}\INSTALAR.bat"; Description: "Instalar todas as dependências e ativar licença"; Flags: postinstall shellexec waituntilterminated
 Filename: "{app}\INICIAR.bat"; Description: "Iniciar o {#AppName} agora"; Flags: postinstall shellexec skipifsilent nowait
 
 [Messages]
-FinishedLabelNoIcons=A instalação do [name] {#AppVersion} foi concluída com sucesso.%n%nAntes de iniciar pela primeira vez, execute "Instalar Dependencias" ou configure o arquivo .env com suas chaves.
+FinishedLabelNoIcons=A instalação do [name] {#AppVersion} foi concluída com sucesso.%n%nAo concluir, o assistente instalará automaticamente todas as dependências (Node.js, Git, FFmpeg e pacotes) e ativará sua licença de teste.

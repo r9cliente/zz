@@ -15,8 +15,10 @@ import type { BulkLeadAction, TeamOpsMetricsResponse } from '../shared/teamOps';
 import type { BulkInvoiceAction } from '../shared/opsHardening';
 import type { BulkToggleDeleteAction, BulkTrainingAction } from '../shared/studioHardening';
 import type {
+  InstallationContactInfo,
   TrialLicenseConfig,
   TrialLicensePublicRecord,
+  TrialLicenseStats,
 } from '../shared/trialLicense';
 import type { NichePreset } from '../shared/niches';
 import type {
@@ -4037,12 +4039,7 @@ export interface AdminTrialOverviewResponse {
   keyId: string;
   publicKeyPem: string;
   persistentKeyConfigured: boolean;
-  stats: {
-    total: number;
-    active: number;
-    expired: number;
-    revoked: number;
-  };
+  stats: TrialLicenseStats;
   records: TrialLicensePublicRecord[];
 }
 
@@ -4062,6 +4059,52 @@ export async function updateAdminTrialConfigApi(
   return parseJson(res);
 }
 
+export async function updateAdminTrialContactApi(
+  id: string,
+  contact: Partial<InstallationContactInfo>,
+): Promise<AdminTrialOverviewResponse & { ok: true; record: TrialLicensePublicRecord }> {
+  const res = await authFetch(`/api/admin/trial-licenses/${encodeURIComponent(id)}/contact`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(contact),
+  });
+  return parseJson(res);
+}
+
+export async function syncTrialInstallationToCrmApi(
+  id: string,
+): Promise<AdminTrialOverviewResponse & { ok: true; leadId: string; created: boolean }> {
+  const res = await authFetch(`/api/admin/trial-licenses/${encodeURIComponent(id)}/sync-crm`, {
+    method: 'POST',
+  });
+  return parseJson(res);
+}
+
+export async function syncAllTrialInstallationsToCrmApi(): Promise<
+  AdminTrialOverviewResponse & { ok: true; createdCount: number; updatedCount: number }
+> {
+  const res = await authFetch('/api/admin/trial-licenses/sync-crm-all', {
+    method: 'POST',
+  });
+  return parseJson(res);
+}
+
+export async function downloadTrialTelemetryCsvApi(): Promise<void> {
+  const res = await authFetch('/api/admin/trial-licenses/export.csv');
+  if (!res.ok) {
+    throw new Error(`Falha ao exportar CSV (HTTP ${res.status})`);
+  }
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'telemetria-instalacoes-crm.csv';
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+
 export async function revokeAdminTrialLicenseApi(
   id: string,
   reason?: string,
@@ -4074,11 +4117,63 @@ export async function revokeAdminTrialLicenseApi(
   return parseJson(res);
 }
 
+/**
+ * Connects to the Super Admin live installation ping stream via authenticated fetch
+ * (preserves Authorization Bearer headers without exposing tokens in query strings).
+ */
+export function subscribeTrialEventsStreamApi(handlers: {
+  onConnected?: () => void;
+  onEvent: (event: import('../shared/trialLicense').InstallationLiveEvent) => void;
+  onDisconnect?: () => void;
+}): () => void {
+  const controller = new AbortController();
+  let closed = false;
 
+  const connect = async () => {
+    try {
+      const res = await authFetch('/api/admin/trial-licenses/events', {
+        signal: controller.signal,
+        headers: { Accept: 'text/event-stream' },
+      });
+      if (!res.ok || !res.body) {
+        handlers.onDisconnect?.();
+        return;
+      }
+      handlers.onConnected?.();
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      while (!closed) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const frames = buffer.split('\n\n');
+        buffer = frames.pop() ?? '';
+        for (const frame of frames) {
+          const dataLine = frame
+            .split('\n')
+            .find((line) => line.startsWith('data:'));
+          if (!dataLine) continue;
+          const jsonStr = dataLine.slice(5).trim();
+          if (!jsonStr) continue;
+          try {
+            const parsed = JSON.parse(jsonStr) as { type?: string };
+            if (parsed.type === 'connected') continue;
+            handlers.onEvent(parsed as import('../shared/trialLicense').InstallationLiveEvent);
+          } catch {
+            // Skip malformed SSE frame
+          }
+        }
+      }
+      if (!closed) handlers.onDisconnect?.();
+    } catch {
+      if (!closed) handlers.onDisconnect?.();
+    }
+  };
 
-
-
-
-
-
-
+  void connect();
+  return () => {
+    closed = true;
+    controller.abort();
+  };
+}
