@@ -1005,6 +1005,14 @@ async function checkLocalUpdate(){
   }catch(e){ toast(e.message, true); }
 }
 
+function applyHashTab(){
+  if (!IS_PANEL) return;
+  const allowed = ['conexao','chat','crm','mascote','catalogo','followup','config'];
+  const h = (window.location.hash || '').replace(/^#/, '').trim().toLowerCase();
+  if (allowed.indexOf(h) >= 0) switchTab(h);
+}
+window.addEventListener('hashchange', applyHashTab);
+applyHashTab();
 pollStatus();
 loadWorkspace();
 setInterval(pollStatus, 2500);

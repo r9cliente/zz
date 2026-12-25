@@ -209,18 +209,36 @@ test('buildCompiledTenantInstallerExe emits a valid Windows x64 PE32+ GUI .exe w
   assert.ok(bundle.launcherVbs.includes('tray.ps1'));
   assert.ok(bundle.guiInstallerPs1.includes('Verdinho'));
   assert.ok(bundle.guiInstallerPs1.includes('Laranjinha'));
+  assert.ok(bundle.guiInstallerPs1.includes('LinearGradientBrush'));
+  assert.ok(bundle.guiInstallerPs1.includes('Sem tela preta de comando'));
+  assert.ok(bundle.guiInstallerPs1.includes('$StepLabels'));
   assert.ok(bundle.guiInstallerPs1.includes(sampleTenant.licenseKey));
   assert.ok(bundle.guiInstallerPs1.includes(sampleTenant.installSerial!));
   assert.ok(bundle.guiInstallerPs1.includes('$Shortcut.IconLocation = $IconPath + ",0"'));
+  assert.ok(bundle.guiInstallerPs1.includes('New-Object System.Text.UTF8Encoding($true)'));
+  assert.ok(bundle.trayPs1.includes('$QuickPanel'));
+  assert.ok(bundle.trayPs1.includes('New-BadgedTrayIcon'));
+  assert.ok(bundle.trayPs1.includes('DestroyIcon'));
+  assert.ok(bundle.trayPs1.includes('/painel#chat'));
+  assert.ok(bundle.trayPs1.includes('/painel#catalogo'));
+  assert.ok(bundle.trayPs1.includes('Open-DataFolder'));
+  assert.ok(bundle.agentMjs.includes('applyHashTab'));
   assert.ok(Buffer.from(bundle.iconIcoBase64, 'base64').readUInt16LE(2) === 1, 'Embedded .ico is valid');
 
   // Regression guards against Windows PowerShell 5.1 runtime issues:
   // 1. No `New-Object Type($a + $b, ...)` where PowerShell's comma operator binds tighter than `+`
-  assert.equal(
-    /New-Object\s+[A-Za-z0-9_.]+\([^)]*[+-][^)]*,/.test(bundle.guiInstallerPs1),
-    false,
-    'guiInstallerPs1 must not combine arithmetic and commas inside New-Object(...)',
-  );
+  for (const [scriptName, scriptText] of [
+    ['guiInstallerPs1', bundle.guiInstallerPs1],
+    ['trayPs1', bundle.trayPs1],
+    ['uninstallPs1', bundle.uninstallPs1],
+  ] as const) {
+    const stripped = scriptText.replace(/"(?:\\.|[^"\\])*"|'(?:''|[^'])*'/g, '""');
+    assert.equal(
+      /New-Object\s+[A-Za-z0-9_.]+\([^)]*[+-][^)]*,/.test(stripped),
+      false,
+      `${scriptName} must not combine arithmetic and commas inside New-Object(...)`,
+    );
+  }
   assert.ok(bundle.guiInstallerPs1.includes('[System.Drawing.Point]::new('));
   // 2. License validation must verify response is genuine JSON before rejecting (avoids false failures behind auth proxies)
   assert.ok(bundle.guiInstallerPs1.includes("$resp -is [PSCustomObject]"));
@@ -246,11 +264,6 @@ test('buildCompiledTenantInstallerExe emits a valid Windows x64 PE32+ GUI .exe w
   assert.ok(bundle.uninstallPs1.includes('HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\'));
   assert.ok(bundle.guiInstallerPs1.includes('uninstall.ps1'));
   assert.ok(bundle.guiInstallerPs1.includes('UninstallString'));
-  assert.equal(
-    /New-Object\s+[A-Za-z0-9_.]+\([^)]*[+-][^)]*,/.test(bundle.uninstallPs1),
-    false,
-    'uninstallPs1 must not combine arithmetic and commas inside New-Object(...)',
-  );
   assert.equal(result.metadata.standaloneMode, true);
   assert.equal(bundle.standaloneMode, true);
   assert.ok(bundle.envContent.includes('STANDALONE_MODE=true'));
@@ -656,5 +669,54 @@ test('standalone local agent extracted from .exe serves /painel, offline AI, CRM
     await new Promise((r) => setTimeout(r, 350));
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
+});
+
+test('universal Windows installer scripts use native GUI and System Tray with zero .bat references or PowerShell 5.1 pitfalls', () => {
+  const winDir = path.join(process.cwd(), 'installer', 'windows');
+  const issContent = fs.readFileSync(path.join(winDir, 'ZapSaaSPro.iss'), 'utf-8');
+  assert.equal(/\.bat\b/i.test(issContent), false, 'ZapSaaSPro.iss must not reference .bat files');
+  assert.ok(issContent.includes('ZapSaaSPro-Launcher.vbs'));
+  assert.ok(issContent.includes('ZapSaaSPro-Setup-GUI.ps1'));
+  assert.ok(issContent.includes('ZapSaaSPro-Stop.ps1'));
+  assert.ok(issContent.includes('zapsaaspro.ico'));
+
+  const vbsContent = fs.readFileSync(path.join(winDir, 'ZapSaaSPro-Launcher.vbs'), 'utf-8');
+  assert.ok(vbsContent.includes('ZapSaaSPro-Tray.ps1'));
+  assert.ok(vbsContent.includes(', 0, False'), 'Launcher VBS must run PowerShell completely hidden (window style 0)');
+
+  for (const psName of [
+    'ZapSaaSPro-Tray.ps1',
+    'ZapSaaSPro-Setup-GUI.ps1',
+    'ZapSaaSPro-Update-GUI.ps1',
+    'ZapSaaSPro-Stop.ps1',
+  ]) {
+    const content = fs.readFileSync(path.join(winDir, psName), 'utf-8');
+    assert.equal(
+      /super[\s_-]*admin/i.test(content),
+      false,
+      `Universal installer file ${psName} must not mention Super Admin`,
+    );
+    assert.equal(
+      /Read-Host\b/i.test(content),
+      false,
+      `Universal installer file ${psName} must not prompt with CMD Read-Host`,
+    );
+    const strippedContent = content.replace(/"(?:\\.|[^"\\])*"|'(?:''|[^'])*'/g, '""');
+    assert.equal(
+      /New-Object\s+[A-Za-z0-9_.]+\([^)]*[+-][^)]*,/.test(strippedContent),
+      false,
+      `Universal installer file ${psName} must not combine arithmetic and commas inside New-Object(...)`,
+    );
+  }
+
+  const trayContent = fs.readFileSync(path.join(winDir, 'ZapSaaSPro-Tray.ps1'), 'utf-8');
+  assert.ok(trayContent.includes('NotifyIcon'));
+  assert.ok(trayContent.includes('DestroyIcon'));
+  assert.ok(trayContent.includes('Mutex'));
+  assert.ok(trayContent.includes('Abrir Painel ZapSaaSPro'));
+
+  const setupContent = fs.readFileSync(path.join(winDir, 'ZapSaaSPro-Setup-GUI.ps1'), 'utf-8');
+  assert.ok(setupContent.includes('LinearGradientBrush'));
+  assert.ok(setupContent.includes('Ver detalhes'));
 });
 

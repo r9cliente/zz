@@ -3999,20 +3999,58 @@ export function App() {
               </div>
             </div>
 
-            {/* Live Windows GUI & Tray Experience Preview Strip */}
-            <div className="bg-emerald-50/70 dark:bg-emerald-950/50 border border-emerald-200/80 dark:border-emerald-800/70 rounded-lg p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="space-y-1">
-                <p className="text-xs font-semibold text-emerald-950 dark:text-emerald-100">
-                  Zero tela preta CMD · Roda em segundo plano na bandeja do Windows
+            {/* Live Windows GUI & Tray Experience Preview */}
+            <div className="bg-emerald-50/75 dark:bg-emerald-950/50 border border-emerald-200/80 dark:border-emerald-800/70 rounded-xl p-3.5 grid grid-cols-1 sm:grid-cols-[1fr_220px] gap-3.5 items-center">
+              <div className="space-y-2">
+                <div className="flex items-center gap-2">
+                  <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
+                  <p className="text-xs font-semibold text-emerald-950 dark:text-emerald-100">
+                    Instalador 100% visual · Zero tela preta de comando
+                  </p>
+                </div>
+                <p className="text-[11px] text-emerald-900/85 dark:text-emerald-200/85 leading-relaxed">
+                  Ao abrir o <span className="font-mono font-medium">.exe</span>, uma janela gráfica guiada pelos mascotes prepara tudo sozinha e deixa um ícone nativo ao lado do relógio do Windows com menu de acesso rápido.
                 </p>
-                <p className="text-[11px] text-emerald-900/80 dark:text-emerald-200/85 leading-relaxed">
-                  Ao abrir o <span className="font-mono font-medium">.exe</span>, os mascotes montam o motor WhatsApp + painel local completo em{' '}
-                  <span className="font-mono font-medium">127.0.0.1</span> e deixam tudo ativo ao lado do relógio.
-                </p>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] font-medium text-emerald-800 dark:text-emerald-300">
+                  <span>1. Validar licença</span>
+                  <span>→</span>
+                  <span>2. Preparar motor</span>
+                  <span>→</span>
+                  <span>3. Ativar na bandeja</span>
+                </div>
               </div>
-              <div className="flex items-center gap-1.5 shrink-0 bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-700 rounded-md px-2.5 py-1.5 text-[11px] font-medium text-emerald-900 dark:text-emerald-200">
-                <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                Bandeja Ativa
+
+              {/* Miniature Native Windows Tray Quick-Access Card */}
+              <div
+                aria-label="Prévia do menu rápido na bandeja do Windows"
+                className="rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-sm text-[10px]"
+              >
+                <div className="bg-emerald-700 px-2.5 py-1.5 flex items-center justify-between text-white">
+                  <div className="min-w-0">
+                    <p className="font-semibold truncate leading-tight">ZapSaaSPro Desktop</p>
+                    <p className="text-[9px] text-emerald-100 truncate">Motor ativo · sem console</p>
+                  </div>
+                  <span className="w-2 h-2 rounded-full bg-emerald-300 shrink-0" />
+                </div>
+                <div className="p-2 space-y-1 text-slate-700 dark:text-slate-200">
+                  <div className="bg-emerald-600 text-white font-semibold rounded px-2 py-1 text-center">
+                    Abrir Painel Completo
+                  </div>
+                  <div className="grid grid-cols-2 gap-1">
+                    <div className="border border-slate-200 dark:border-slate-700 rounded px-1.5 py-0.5 text-center truncate">
+                      Chat ao Vivo
+                    </div>
+                    <div className="border border-slate-200 dark:border-slate-700 rounded px-1.5 py-0.5 text-center truncate">
+                      QR Code
+                    </div>
+                    <div className="border border-slate-200 dark:border-slate-700 rounded px-1.5 py-0.5 text-center truncate">
+                      Catálogo/PIX
+                    </div>
+                    <div className="border border-slate-200 dark:border-slate-700 rounded px-1.5 py-0.5 text-center truncate">
+                      Reiniciar
+                    </div>
+                  </div>
+                </div>
               </div>
             </div>
 

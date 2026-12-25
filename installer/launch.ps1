@@ -98,9 +98,8 @@ $port = 3000
 if ($env:PORT) { $port = [int]$env:PORT }
 $env:NODE_ENV = 'production'
 
-Write-Host "==> Iniciando ZapSaaSPro em http://localhost:$port ..." -ForegroundColor Cyan
-$windowStyle = if ($Minimized) { 'Minimized' } else { 'Normal' }
-$proc = Start-Process -FilePath 'node' -ArgumentList 'dist/index.js' -WorkingDirectory $Root -WindowStyle $windowStyle -PassThru
+Write-Host "==> Iniciando ZapSaaSPro em segundo plano em http://localhost:$port ..." -ForegroundColor Cyan
+$proc = Start-Process -FilePath 'node' -ArgumentList 'dist/index.js' -WorkingDirectory $Root -WindowStyle Hidden -PassThru
 $proc.Id | Out-File -FilePath $pidFile -Encoding ascii -Force
 
 if (-not $NoBrowser) {

@@ -95,10 +95,49 @@ function stageAppFiles() {
     'installer/launch.ps1',
     'installer/update.ps1',
     'installer/stop.ps1',
+    'installer/windows/ZapSaaSPro-Launcher.vbs',
+    'installer/windows/ZapSaaSPro-Tray.ps1',
+    'installer/windows/ZapSaaSPro-Setup-GUI.ps1',
+    'installer/windows/ZapSaaSPro-Update-GUI.ps1',
+    'installer/windows/ZapSaaSPro-Stop.ps1',
     'installer/linux/install.sh',
   ];
 
   for (const rel of entries) copyIfExists(rel);
+
+  // Ensure UTF-8 BOM on staged PowerShell 5.1 scripts so Portuguese accents render cleanly
+  const psFilesToBom = [
+    'installer/windows/ZapSaaSPro-Tray.ps1',
+    'installer/windows/ZapSaaSPro-Setup-GUI.ps1',
+    'installer/windows/ZapSaaSPro-Update-GUI.ps1',
+    'installer/windows/ZapSaaSPro-Stop.ps1',
+  ];
+  for (const rel of psFilesToBom) {
+    const full = path.join(STAGE_DIR, rel);
+    if (!fs.existsSync(full)) continue;
+    const raw = fs.readFileSync(full);
+    if (raw.length >= 3 && raw[0] === 0xef && raw[1] === 0xbb && raw[2] === 0xbf) continue;
+    fs.writeFileSync(full, Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), raw]));
+  }
+
+  // Generate multi-resolution mascot .ico for Inno Setup + Windows System Tray
+  const icoOutPath = path.join(STAGE_DIR, 'installer', 'windows', 'zapsaaspro.ico');
+  fs.mkdirSync(path.dirname(icoOutPath), { recursive: true });
+  try {
+    execFileSync(
+      'npx',
+      [
+        '--yes',
+        'tsx',
+        '-e',
+        `import fs from 'node:fs'; import { getZapSaaSProWindowsIconSet } from './src/server/windowsIconBuilder.ts'; (async () => { const set = await getZapSaaSProWindowsIconSet(); fs.writeFileSync(${JSON.stringify(icoOutPath)}, set.icoBuffer); })().catch((e) => { console.error(e); process.exit(1); });`,
+      ],
+      { cwd: ROOT, stdio: 'inherit' },
+    );
+  } catch (err) {
+    console.warn('Aviso: falha ao gerar zapsaaspro.ico via sharp:', err?.message || err);
+  }
+
   const version = readPackageVersion();
   writeBuildInfo(version);
   console.log(`Staged ZapSaaSPro v${version} in ${STAGE_DIR}`);
