@@ -15,8 +15,10 @@ import {
   Save,
   Search,
   ShieldCheck,
+  SlidersHorizontal,
   Trash2,
   X,
+  Zap,
 } from 'lucide-react';
 import {
   buildEnvAuditCsv,
@@ -28,6 +30,11 @@ import {
   type EnvVarCategoryId,
   type EnvVarPublicItem,
 } from '../../shared/envConfig';
+import {
+  evaluateQuickApplySafety,
+  generateSecureEnvSecret,
+  getEnvVarQuickConfigMeta,
+} from '../../shared/envVarQuickOptions';
 import { evaluateLicenseTunnelSubdomainField } from '../../shared/licenseTunnel';
 import {
   deleteAdminEnvVarApi,
@@ -35,9 +42,11 @@ import {
   updateAdminEnvVarsApi,
   type AdminEnvSnapshotResponse,
 } from '../api';
+import { EnvVarQuickConfigModal } from './EnvVarQuickConfigModal';
 
 interface AdminEnvConfigPanelProps {
   onEnvChanged?: () => Promise<void> | void;
+  currentAdminEmail?: string;
 }
 
 const SOURCE_LABELS: Record<EnvVarPublicItem['source'], { label: string; style: string }> = {
@@ -101,12 +110,14 @@ async function safeCopyToClipboard(text: string): Promise<boolean> {
   }
 }
 
-export function AdminEnvConfigPanel({ onEnvChanged }: AdminEnvConfigPanelProps) {
+export function AdminEnvConfigPanel({ onEnvChanged, currentAdminEmail }: AdminEnvConfigPanelProps) {
   const [snapshot, setSnapshot] = useState<AdminEnvSnapshotResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [quickSavingKey, setQuickSavingKey] = useState<string | null>(null);
   const [deletingKey, setDeletingKey] = useState<string | null>(null);
   const [pendingDeleteItem, setPendingDeleteItem] = useState<EnvVarPublicItem | null>(null);
+  const [activeModalItem, setActiveModalItem] = useState<EnvVarPublicItem | null>(null);
 
   const [selectedCategory, setSelectedCategory] = useState<'all' | EnvVarCategoryId>('all');
   const [quickFilter, setQuickFilter] = useState<EnvQuickFilter>('all');
@@ -295,13 +306,92 @@ export function AdminEnvConfigPanel({ onEnvChanged }: AdminEnvConfigPanelProps) 
         e.preventDefault();
         void handleSaveAll();
       }
-      if (e.key === 'Escape' && pendingDeleteItem) {
+      if (e.key === 'Escape' && pendingDeleteItem && !activeModalItem) {
         setPendingDeleteItem(null);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   });
+
+  const quickConfigContext = useMemo(
+    () => ({
+      currentOrigin: typeof window !== 'undefined' ? window.location.origin : undefined,
+      currentAdminEmail,
+    }),
+    [currentAdminEmail],
+  );
+
+  const handleQuickApplySingle = async (item: EnvVarPublicItem, value: string) => {
+    if (saving || quickSavingKey) return;
+    setQuickSavingKey(item.key);
+    setErrorMsg(null);
+    setFeedback(null);
+    setRestartNoticeKeys([]);
+    try {
+      const res = await updateAdminEnvVarsApi({ updates: { [item.key]: value } });
+      setSnapshot({
+        envFileExists: res.envFileExists,
+        envFileUpdatedAt: res.envFileUpdatedAt,
+        categories: res.categories,
+        items: res.items,
+        summary: res.summary,
+      });
+      setDraftValues((prev) => {
+        const next = { ...prev };
+        delete next[item.key];
+        return next;
+      });
+      if (quickFilter === 'dirty') setQuickFilter('all');
+      setRestartNoticeKeys(res.requiresRestartKeys);
+      setActiveModalItem(null);
+      setFeedback(
+        `Variável ${item.key} configurada e aplicada no .env com um clique.`,
+      );
+      if (onEnvChanged) {
+        await onEnvChanged();
+      }
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : `Erro ao aplicar ${item.key} no .env.`,
+      );
+    } finally {
+      setQuickSavingKey(null);
+    }
+  };
+
+  const handleRowOneClick = async (item: EnvVarPublicItem) => {
+    const meta = getEnvVarQuickConfigMeta(item, quickConfigContext);
+    const action = meta.rowOneClick;
+    if (!action || action.kind === 'open_modal') {
+      setActiveModalItem(item);
+      return;
+    }
+
+    if (action.kind === 'generate_secret' && meta.generator) {
+      try {
+        const secret = generateSecureEnvSecret(meta.generator.kind);
+        const safety = evaluateQuickApplySafety(item, secret);
+        if (!safety.allowed || safety.requiresConfirm) {
+          setActiveModalItem(item);
+          return;
+        }
+        await handleQuickApplySingle(item, safety.normalizedValue);
+      } catch {
+        setActiveModalItem(item);
+      }
+      return;
+    }
+
+    if (action.kind === 'apply_value' && action.value !== undefined) {
+      const safety = evaluateQuickApplySafety(item, action.value);
+      if (!safety.allowed || safety.requiresConfirm) {
+        setActiveModalItem(item);
+        return;
+      }
+      await handleQuickApplySingle(item, safety.normalizedValue);
+    }
+  };
 
   const handleConfirmClearVar = async (item: EnvVarPublicItem) => {
     setDeletingKey(item.key);
@@ -322,6 +412,7 @@ export function AdminEnvConfigPanel({ onEnvChanged }: AdminEnvConfigPanelProps) 
         return next;
       });
       setPendingDeleteItem(null);
+      setActiveModalItem(null);
       setFeedback(
         item.isCustom
           ? `Variável customizada ${item.key} removida do .env.`
@@ -428,7 +519,7 @@ export function AdminEnvConfigPanel({ onEnvChanged }: AdminEnvConfigPanelProps) 
             Variáveis de Ambiente do Servidor (.env)
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400 max-w-2xl">
-            Gerencie chaves de IA, gateways, assinatura Authenticode, Supabase, licenciamento e variáveis customizadas.
+            Configure cada variável com um clique ou abra o pop-up de opções prontas (presets, gerador seguro e links oficiais).
             Segredos são gravados apenas no servidor (permissão 0600) e nunca exibidos em texto puro.
           </p>
         </div>
@@ -857,7 +948,11 @@ export function AdminEnvConfigPanel({ onEnvChanged }: AdminEnvConfigPanelProps) 
               const isDirty = dirtyKeys.includes(item.key);
               const isRevealed = Boolean(revealedDraftKeys[item.key]);
               const isDeleting = deletingKey === item.key;
+              const isQuickSaving = quickSavingKey === item.key;
               const sourceMeta = SOURCE_LABELS[item.source];
+              const quickMeta = getEnvVarQuickConfigMeta(item, quickConfigContext);
+              const rowOneClick = quickMeta.rowOneClick;
+              const showSeparateOneClick = rowOneClick && rowOneClick.kind !== 'open_modal';
 
               return (
                 <li
@@ -1106,22 +1201,48 @@ export function AdminEnvConfigPanel({ onEnvChanged }: AdminEnvConfigPanelProps) 
                         )}
                       </div>
 
-                      {(item.configured || item.isCustom) && (
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {showSeparateOneClick && (
+                          <button
+                            type="button"
+                            data-testid={`env-oneclick-${item.key}`}
+                            disabled={isQuickSaving || saving || isDeleting}
+                            title={rowOneClick.title}
+                            onClick={() => void handleRowOneClick(item)}
+                            className="inline-flex items-center gap-1 px-2.5 py-2 text-[11px] font-semibold text-white bg-[#009966] hover:bg-emerald-800 rounded-lg transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                          >
+                            <Zap className="w-3 h-3" />
+                            {isQuickSaving ? 'Aplicando...' : rowOneClick.label}
+                          </button>
+                        )}
                         <button
                           type="button"
-                          disabled={isDeleting || saving}
-                          aria-label={
-                            item.isCustom
-                              ? `Remover variável ${item.key}`
-                              : `Limpar valor de ${item.key}`
-                          }
-                          title={item.isCustom ? 'Remover variável' : 'Limpar valor no .env'}
-                          onClick={() => setPendingDeleteItem(item)}
-                          className="p-2 text-slate-400 hover:text-red-700 dark:hover:text-red-400 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:border-red-300 dark:hover:border-red-800 rounded-lg transition-colors cursor-pointer disabled:opacity-40 shrink-0"
+                          data-testid={`env-open-modal-${item.key}`}
+                          disabled={isQuickSaving || saving || isDeleting}
+                          title={`Abrir pop-up com opções para ${item.key}`}
+                          onClick={() => setActiveModalItem(item)}
+                          className="inline-flex items-center gap-1 px-2.5 py-2 text-[11px] font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 hover:border-emerald-500 hover:text-emerald-800 dark:hover:text-emerald-300 rounded-lg transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
                         >
-                          <Trash2 className="w-3.5 h-3.5" />
+                          <SlidersHorizontal className="w-3 h-3" />
+                          Opções
                         </button>
-                      )}
+                        {(item.configured || item.isCustom) && (
+                          <button
+                            type="button"
+                            disabled={isDeleting || saving || isQuickSaving}
+                            aria-label={
+                              item.isCustom
+                                ? `Remover variável ${item.key}`
+                                : `Limpar valor de ${item.key}`
+                            }
+                            title={item.isCustom ? 'Remover variável' : 'Limpar valor no .env'}
+                            onClick={() => setPendingDeleteItem(item)}
+                            className="p-2 text-slate-400 hover:text-red-700 dark:hover:text-red-400 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:border-red-300 dark:hover:border-red-800 rounded-lg transition-colors cursor-pointer disabled:opacity-40 shrink-0"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
                     </div>
                   </div>
                 </li>
@@ -1171,6 +1292,25 @@ export function AdminEnvConfigPanel({ onEnvChanged }: AdminEnvConfigPanelProps) 
           </div>
         </div>
       </section>
+
+      {/* Per-Variable 1-Click Quick Configuration Pop-Up */}
+      {activeModalItem && (
+        <EnvVarQuickConfigModal
+          item={activeModalItem}
+          meta={getEnvVarQuickConfigMeta(activeModalItem, quickConfigContext)}
+          initialDraftValue={
+            Object.prototype.hasOwnProperty.call(draftValues, activeModalItem.key)
+              ? draftValues[activeModalItem.key]
+              : undefined
+          }
+          saving={quickSavingKey === activeModalItem.key}
+          deleting={deletingKey === activeModalItem.key}
+          onClose={() => setActiveModalItem(null)}
+          onApplyValue={handleQuickApplySingle}
+          onDeleteVar={handleConfirmClearVar}
+          onCopyText={safeCopyToClipboard}
+        />
+      )}
     </div>
   );
 }
