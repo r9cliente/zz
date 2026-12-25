@@ -83,8 +83,10 @@ export function useOnlineStatus(): boolean {
 export function registerAppServiceWorker(): void {
   if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return;
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/sw.js').catch(() => {
-      // Silently ignore in restricted preview iframes
+    const base = import.meta.env.BASE_URL || '/';
+    const swUrl = `${base.endsWith('/') ? base : `${base}/`}sw.js`;
+    navigator.serviceWorker.register(swUrl).catch(() => {
+      // Silently ignore in restricted preview iframes or static hosts
     });
   });
 }

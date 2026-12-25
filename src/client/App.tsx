@@ -70,6 +70,7 @@ import {
   downloadTenantInstallerExe,
   downloadTenantInstallerZip,
   fetchAppState,
+  type NicheCatalogItem,
   fetchInvoiceById,
   fetchSupabaseSchemaSql,
   fetchTenantInstallerMetadataApi,
@@ -200,6 +201,7 @@ import { DashboardIaView } from './components/DashboardIaView';
 import { GreenMascot, MascotDuo } from './components/BrandMascots';
 import { FollowUpView } from './components/FollowUpView';
 import { computeLeadSlaStatus, getSlaThresholds } from '../shared/teamOps';
+import { NICHE_PRESETS } from '../shared/niches';
 import { BroadcastCampaignsView } from './components/BroadcastCampaignsView';
 import { AgentStudioView } from './components/AgentStudioView';
 import { MascotSalesTrainerView } from './components/MascotSalesTrainerView';
@@ -384,9 +386,39 @@ const NAV_GROUP_TITLES: Record<NavGroupKey, string | null> = {
   gestao: 'GESTÃO',
 };
 
+const APP_BASE_PATH = (() => {
+  const raw = import.meta.env.BASE_URL || '/';
+  if (raw === '/' || !raw) return '';
+  return raw.endsWith('/') ? raw.slice(0, -1) : raw;
+})();
+
+function stripAppBase(pathname: string): string {
+  if (!APP_BASE_PATH) return pathname || '/';
+  if (pathname === APP_BASE_PATH) return '/';
+  if (pathname.startsWith(`${APP_BASE_PATH}/`)) {
+    return pathname.slice(APP_BASE_PATH.length) || '/';
+  }
+  return pathname || '/';
+}
+
+function withAppBase(targetPath: string): string {
+  if (!APP_BASE_PATH) return targetPath;
+  const normalized = targetPath.startsWith('/') ? targetPath : `/${targetPath}`;
+  return normalized === '/' ? `${APP_BASE_PATH}/` : `${APP_BASE_PATH}${normalized}`;
+}
+
+const FALLBACK_NICHE_CATALOG: NicheCatalogItem[] = NICHE_PRESETS.map((preset) => {
+  const { seedLeads, seedInvoices, ...rest } = preset;
+  return {
+    ...rest,
+    seedLeadCount: seedLeads.length,
+    seedInvoiceCount: seedInvoices.length,
+  };
+});
+
 function getInitialRoute(): { surface: AppSurface; section: SectionKey } {
   if (typeof window === 'undefined') return { surface: 'landing', section: 'dashboard_ia' };
-  const path = window.location.pathname;
+  const path = stripAppBase(window.location.pathname);
   const params = new URLSearchParams(window.location.search);
   const refParam = params.get('ref')?.trim();
   if (refParam) {
@@ -1067,8 +1099,9 @@ export function App() {
                                             : (nextSection ?? section) === 'admin'
                                             ? '/admin'
                                             : '/app';
-      if (window.location.pathname !== targetPath) {
-        window.history.pushState({}, '', targetPath);
+      const fullTargetPath = withAppBase(targetPath);
+      if (window.location.pathname !== fullTargetPath) {
+        window.history.pushState({}, '', fullTargetPath);
       }
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
@@ -1349,21 +1382,8 @@ export function App() {
     surface === 'login' ||
     surface === 'reset_password'
   ) {
-    if (
-      !state &&
-      surface !== 'signup' &&
-      surface !== 'login' &&
-      surface !== 'reset_password' &&
-      surface !== 'sales_agent_creator' &&
-      surface !== 'public_freelas' &&
-      surface !== 'affiliate_sales'
-    ) {
-      return (
-        <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
-          <p className="text-sm text-slate-500">Carregando ZapSaaSPro...</p>
-        </div>
-      );
-    }
+    const publicNiches = state?.niches ?? FALLBACK_NICHE_CATALOG;
+    const publicActiveTenantName = state?.activeTenant?.companyName;
 
     const handlePublicProvision = async (payload: {
       companyName: string;
@@ -1430,13 +1450,11 @@ export function App() {
       );
     }
 
-    if (!state) return null;
-
     if (surface === 'niche_ecommerce') {
       return (
         <EcommerceSalesPage
-          niches={state.niches}
-          activeTenantName={state.activeTenant?.companyName}
+          niches={publicNiches}
+          activeTenantName={publicActiveTenantName}
           onProvisionTenant={handlePublicProvision}
           onOpenSignup={() => navigateSurface('signup')}
           onOpenWorkspace={() => navigateSurface('workspace', 'dashboard_ia')}
@@ -1468,8 +1486,8 @@ export function App() {
     if (surface === 'niche_delivery') {
       return (
         <DeliverySalesPage
-          niches={state.niches}
-          activeTenantName={state.activeTenant?.companyName}
+          niches={publicNiches}
+          activeTenantName={publicActiveTenantName}
           onProvisionTenant={handlePublicProvision}
           onOpenSignup={() => navigateSurface('signup')}
           onOpenDeliveryWorkspace={() => navigateSurface('workspace', 'delivery')}
@@ -1483,8 +1501,8 @@ export function App() {
       return (
         <NicheSalesPage
           profession={regulatedProfession}
-          niches={state.niches}
-          activeTenantName={state.activeTenant?.companyName}
+          niches={publicNiches}
+          activeTenantName={publicActiveTenantName}
           onProvisionTenant={handlePublicProvision}
           onOpenSignup={() => navigateSurface('signup')}
           onOpenWorkspace={() => navigateSurface('workspace', 'dashboard_ia')}
@@ -1495,8 +1513,8 @@ export function App() {
 
     return (
       <LandingPage
-        niches={state.niches}
-        activeTenantName={state.activeTenant?.companyName}
+        niches={publicNiches}
+        activeTenantName={publicActiveTenantName}
         onProvisionTenant={handlePublicProvision}
         onOpenSignup={() => navigateSurface('signup')}
         onOpenWorkspace={() => navigateSurface('workspace', 'dashboard_ia')}
