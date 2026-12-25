@@ -65,6 +65,29 @@ import {
   updateDeliveryOrderStatus,
 } from './server/deliveryStore.js';
 import {
+  acceptJobApplication,
+  applyToTenantJob,
+  completeTenantJob,
+  createMutualReview,
+  createTenantJob,
+  deleteTenantJob,
+  getTalentMarketplaceSnapshot,
+  upsertFreelancerProfile,
+} from './server/talentMarketplaceStore.js';
+import {
+  acceptShiftWorker,
+  applyToPublicShift,
+  createShiftRequest,
+  getAdminEscrowOverview,
+  getPublicFreelanceShifts,
+  getTenantFreelanceShiftsSnapshot,
+  markShiftCompletedIntoEscrow,
+  openShiftDispute,
+  resolveShiftDispute,
+  runEscrowAutoReleaseSweep,
+  updateAdminEscrowConfig,
+} from './server/publicFreelanceStore.js';
+import {
   isRouteAllowedInLicenseOnlyMode,
 } from './shared/licenseTunnel.js';
 import {
@@ -4469,6 +4492,301 @@ export async function createApp() {
       subscription: result.subscription,
       ...buildMarketplaceSummary(),
     });
+  });
+
+  // ── Marketplace: Vagas para Freelancers, Perfis & Avaliações Mútuas ─────────
+  app.get('/api/marketplace/talent', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'marketplace_talent_read', 90, 60_000)) {
+      res.status(429).json({ error: 'Muitas consultas ao mural de talentos. Aguarde um instante.' });
+      return;
+    }
+    const active = getActiveTenant();
+    const isSuperAdmin = Boolean(req.authUser?.isSuperAdmin);
+    const category = typeof req.query.category === 'string' ? req.query.category : undefined;
+    const search = typeof req.query.search === 'string' ? req.query.search : undefined;
+    const snapshot = getTalentMarketplaceSnapshot({
+      viewerTenantId: active.id,
+      viewerTenantName: active.companyName,
+      isSuperAdmin,
+      category,
+      search,
+    });
+    res.json(snapshot);
+  });
+
+  app.post('/api/marketplace/talent/jobs', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'marketplace_talent_job_create', 20, 60_000)) {
+      res.status(429).json({ error: 'Muitas publicações de vagas em sequência. Aguarde um minuto.' });
+      return;
+    }
+    const active = getActiveTenant();
+    const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+    const result = createTenantJob(active.id, active.companyName, body);
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    res.status(201).json({ job: result.job });
+  });
+
+  app.delete('/api/marketplace/talent/jobs/:id', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'marketplace_talent_job_delete', 20, 60_000)) {
+      res.status(429).json({ error: 'Muitas exclusões em sequência. Aguarde um instante.' });
+      return;
+    }
+    const active = getActiveTenant();
+    const isSuperAdmin = Boolean(req.authUser?.isSuperAdmin);
+    const result = deleteTenantJob(active.id, isSuperAdmin, String(req.params.id || ''));
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    res.json({ deleted: true });
+  });
+
+  app.post('/api/marketplace/talent/jobs/:id/apply', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'marketplace_talent_apply', 25, 60_000)) {
+      res.status(429).json({ error: 'Muitas candidaturas em sequência. Aguarde um minuto.' });
+      return;
+    }
+    const active = getActiveTenant();
+    const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+    const result = applyToTenantJob(active.id, String(req.params.id || ''), body);
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    res.status(201).json({ application: result.application });
+  });
+
+  app.post('/api/marketplace/talent/jobs/:id/applications/:appId/accept', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'marketplace_talent_accept', 20, 60_000)) {
+      res.status(429).json({ error: 'Muitas ações em sequência. Aguarde um instante.' });
+      return;
+    }
+    const active = getActiveTenant();
+    const isSuperAdmin = Boolean(req.authUser?.isSuperAdmin);
+    const result = acceptJobApplication(
+      active.id,
+      isSuperAdmin,
+      String(req.params.id || ''),
+      String(req.params.appId || ''),
+    );
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    res.json({ job: result.job, application: result.application });
+  });
+
+  app.post('/api/marketplace/talent/jobs/:id/complete', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'marketplace_talent_complete', 20, 60_000)) {
+      res.status(429).json({ error: 'Muitas ações em sequência. Aguarde um instante.' });
+      return;
+    }
+    const active = getActiveTenant();
+    const isSuperAdmin = Boolean(req.authUser?.isSuperAdmin);
+    const result = completeTenantJob(active.id, isSuperAdmin, String(req.params.id || ''));
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    res.json({ job: result.job });
+  });
+
+  app.post('/api/marketplace/talent/freelancers', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'marketplace_talent_profile_upsert', 20, 60_000)) {
+      res.status(429).json({ error: 'Muitas atualizações de perfil em sequência. Aguarde um minuto.' });
+      return;
+    }
+    const active = getActiveTenant();
+    const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+    const result = upsertFreelancerProfile(active.id, body);
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    res.status(result.created ? 201 : 200).json({ freelancer: result.freelancer, created: result.created });
+  });
+
+  app.post('/api/marketplace/talent/reviews', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'marketplace_talent_review_create', 25, 60_000)) {
+      res.status(429).json({ error: 'Muitas avaliações enviadas em sequência. Aguarde um minuto.' });
+      return;
+    }
+    const active = getActiveTenant();
+    const isSuperAdmin = Boolean(req.authUser?.isSuperAdmin);
+    const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+    const result = createMutualReview(active.id, active.companyName, isSuperAdmin, body);
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    res.status(201).json({ review: result.review });
+  });
+
+  // ── Marketplace Público de Freelas (Chamados Rápidos + Escrow 3 dias) ───────
+  const escrowSweepTimer = setInterval(() => {
+    try {
+      runEscrowAutoReleaseSweep();
+    } catch {
+      // ignore background sweep error
+    }
+  }, 60_000);
+  if (typeof escrowSweepTimer.unref === 'function') {
+    escrowSweepTimer.unref();
+  }
+
+  app.get('/api/public/freelance-shifts', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'public_freela_shifts_read', 120, 60_000)) {
+      res.status(429).json({ error: 'Muitas consultas ao mural público de freelas. Aguarde um instante.' });
+      return;
+    }
+    const category = typeof req.query.category === 'string' ? req.query.category : undefined;
+    const urgency = typeof req.query.urgency === 'string' ? req.query.urgency : undefined;
+    const search = typeof req.query.search === 'string' ? req.query.search : undefined;
+    res.json(getPublicFreelanceShifts({ category, urgency, search }));
+  });
+
+  app.post('/api/public/freelance-shifts/:id/apply', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'public_freela_shifts_apply', 20, 60_000)) {
+      res.status(429).json({ error: 'Muitas candidaturas em sequência. Aguarde um minuto.' });
+      return;
+    }
+    const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+    const applicantTenantId = req.authUser ? getActiveTenant().id : undefined;
+    const result = applyToPublicShift(String(req.params.id || ''), body, applicantTenantId);
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    res.status(201).json({ application: result.application });
+  });
+
+  app.get('/api/marketplace/shifts', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'marketplace_shifts_read', 90, 60_000)) {
+      res.status(429).json({ error: 'Muitas consultas de chamados. Aguarde um instante.' });
+      return;
+    }
+    const active = getActiveTenant();
+    const isSuperAdmin = Boolean(req.authUser?.isSuperAdmin);
+    const category = typeof req.query.category === 'string' ? req.query.category : undefined;
+    const search = typeof req.query.search === 'string' ? req.query.search : undefined;
+    res.json(
+      getTenantFreelanceShiftsSnapshot({
+        viewerTenantId: active.id,
+        isSuperAdmin,
+        category,
+        search,
+      }),
+    );
+  });
+
+  app.post('/api/marketplace/shifts', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'marketplace_shifts_create', 20, 60_000)) {
+      res.status(429).json({ error: 'Muitos chamados criados em sequência. Aguarde um minuto.' });
+      return;
+    }
+    const active = getActiveTenant();
+    const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+    const result = createShiftRequest(active.id, active.companyName, body);
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    res.status(201).json({ shift: result.shift });
+  });
+
+  app.post('/api/marketplace/shifts/:id/applications/:appId/accept', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'marketplace_shifts_accept', 25, 60_000)) {
+      res.status(429).json({ error: 'Muitas ações em sequência. Aguarde um instante.' });
+      return;
+    }
+    const active = getActiveTenant();
+    const isSuperAdmin = Boolean(req.authUser?.isSuperAdmin);
+    const result = acceptShiftWorker(
+      active.id,
+      isSuperAdmin,
+      String(req.params.id || ''),
+      String(req.params.appId || ''),
+    );
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    res.json({ shift: result.shift, application: result.application });
+  });
+
+  app.post('/api/marketplace/shifts/:id/complete', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'marketplace_shifts_complete', 25, 60_000)) {
+      res.status(429).json({ error: 'Muitas ações em sequência. Aguarde um instante.' });
+      return;
+    }
+    const active = getActiveTenant();
+    const isSuperAdmin = Boolean(req.authUser?.isSuperAdmin);
+    const result = markShiftCompletedIntoEscrow(
+      active.id,
+      isSuperAdmin,
+      String(req.params.id || ''),
+    );
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    res.json({ shift: result.shift });
+  });
+
+  app.post('/api/marketplace/shifts/:id/dispute', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'marketplace_shifts_dispute', 15, 60_000)) {
+      res.status(429).json({ error: 'Muitas contestações em sequência. Aguarde um minuto.' });
+      return;
+    }
+    const active = getActiveTenant();
+    const isSuperAdmin = Boolean(req.authUser?.isSuperAdmin);
+    const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+    const result = openShiftDispute(
+      active.id,
+      active.companyName,
+      isSuperAdmin,
+      String(req.params.id || ''),
+      body,
+    );
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    res.json({ shift: result.shift });
+  });
+
+  app.get('/api/admin/freelance-escrow', requireSuperAdmin, (_req: Request, res: Response) => {
+    res.json(getAdminEscrowOverview());
+  });
+
+  app.patch('/api/admin/freelance-escrow/config', requireSuperAdmin, (req: Request, res: Response) => {
+    const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+    const result = updateAdminEscrowConfig(body);
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    res.json({ config: result.config, overview: getAdminEscrowOverview() });
+  });
+
+  app.post('/api/admin/freelance-escrow/shifts/:id/resolve', requireSuperAdmin, (req: Request, res: Response) => {
+    const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+    const resolution = body.resolution as import('./shared/publicFreelanceEscrow.js').DisputeResolution;
+    const adminNote = typeof body.adminNote === 'string' ? body.adminNote : undefined;
+    const result = resolveShiftDispute(String(req.params.id || ''), resolution, adminNote);
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    res.json({ shift: result.shift, overview: getAdminEscrowOverview() });
+  });
+
+  app.post('/api/admin/freelance-escrow/run-sweep', requireSuperAdmin, (_req: Request, res: Response) => {
+    const sweep = runEscrowAutoReleaseSweep();
+    res.json({ sweep, overview: getAdminEscrowOverview() });
   });
 
   app.get('/api/admin/marketplace/addons', requireSuperAdmin, (_req: Request, res: Response) => {

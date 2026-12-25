@@ -133,6 +133,12 @@ const ROUTE_SEO_MAP: Record<
       'Venda mais no e-commerce via WhatsApp com IA: busca visual por foto do produto, estoque sincronizado, recomendação inteligente e cobrança PIX.',
     robots: 'index, follow',
   },
+  '/para-delivery': {
+    title: 'Delivery & Roteirização Automática — ZapSaaSPro',
+    description:
+      'Roteirize pedidos prontos automaticamente em até 4 paradas, despache para a fila de motoboys com GPS ao vivo e ajuste as regras conversando em português.',
+    robots: 'index, follow',
+  },
 };
 
 export function normalizeSeoPathname(rawPath: string): string {
@@ -143,6 +149,9 @@ export function normalizeSeoPathname(rawPath: string): string {
   if (trimmed.startsWith('/vender') || trimmed.startsWith('/vendas-agente')) {
     return '/criar-agente';
   }
+  if (trimmed.startsWith('/vendas-delivery') || trimmed.startsWith('/delivery-vendas')) {
+    return '/para-delivery';
+  }
   const segments = trimmed.split('/').filter(Boolean);
   return segments.length > 0 ? `/${segments[0].toLowerCase()}` : '/';
 }
@@ -152,7 +161,7 @@ export function resolveRouteSeoMeta(pathname: string, origin?: string): RouteSeo
   const entry = ROUTE_SEO_MAP[normalized];
   const isPrivateWorkspace =
     !entry &&
-    /^\/(admin|app|dashboard|followup|campanhas|modelos|adestrar-mascote|mascote|agente|integracoes|catalogo|chaves|webhooks|dev|docs)$/.test(
+    /^\/(admin|app|dashboard|delivery|rotas|followup|campanhas|modelos|adestrar-mascote|mascote|agente|integracoes|catalogo|chaves|webhooks|dev|docs|marketplace)$/.test(
       normalized,
     );
 

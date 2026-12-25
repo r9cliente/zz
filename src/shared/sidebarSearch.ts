@@ -62,7 +62,7 @@ export const SIDEBAR_NAV_KEYWORDS: Record<string, string[]> = {
   webhooks: ['evento', 'disparar', 'api', 'http', 'integracao', 'callback', 'notificacao'],
   chaves: ['api key', 'gemini', 'openai', 'token', 'credencial', 'cofre', 'chave'],
   dev_portal: ['dev', 'desenvolvedor', 'docs', 'documentacao', 'api', 'openapi', 'swagger', 'sdk', 'addons', 'add-ons', 'plugins', 'extensoes', 'conexoes', 'implementacoes', 'sandbox', 'hmac', 'mcp', 'scaffold'],
-  marketplace: ['marketplace', 'loja', 'addons', 'add-ons', 'plugins', 'publicar', 'estudio', 'dev', 'contratar', 'extensoes', 'assinatura', 'aprovacao', 'moderacao'],
+  marketplace: ['marketplace', 'loja', 'addons', 'add-ons', 'plugins', 'publicar', 'estudio', 'dev', 'contratar', 'extensoes', 'assinatura', 'aprovacao', 'moderacao', 'vagas', 'freelancer', 'freelancers', 'freela', 'talentos', 'qualificacoes', 'interesses', 'avaliacao', 'pontuacao', 'ranking', 'chamados', 'diarias', 'garcom', 'barbeiro', 'pintor', 'pedreiro', 'diarista', 'escrow', 'retencao', 'freelas'],
   configuracoes: ['whatsapp', 'numero', 'qr', 'qrcode', 'baileys', 'sessao', 'voz', 'audio', 'tts', 'instalador'],
   conversas: ['chat', 'inbox', 'mensagens', 'atendimento', 'whatsapp', 'cliente', 'lead', 'conversa'],
   crm: ['kanban', 'funil', 'pipeline', 'lead', 'leads', 'etapa', 'negocio', 'oportunidade', 'vendas'],

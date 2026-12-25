@@ -1005,6 +1005,34 @@ export function LandingPage({
                 </a>
               </div>
             </div>
+
+            <div className="mt-4 rounded-2xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/70 dark:bg-emerald-950/25 p-6 sm:p-8 flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+              <div className="space-y-2 max-w-2xl">
+                <p className="inline-flex items-center gap-2 text-xs font-bold text-emerald-700 dark:text-emerald-400 uppercase tracking-wider">
+                  <Sparkles className="w-4 h-4 shrink-0" />
+                  <span>Página Exclusiva · Delivery &amp; Roteirização Automática</span>
+                </p>
+                <h4 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-950 dark:text-white [text-wrap:balance]">
+                  Tem restaurante, pizzaria ou dark kitchen? Roteirize e despache no automático
+                </h4>
+                <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                  Duas chaves independentes (montar rotas e despachar automático), fila de motoboys
+                  com GPS ao vivo e regras ajustáveis conversando em português direto no painel.
+                </p>
+              </div>
+              <a
+                href="/para-delivery"
+                data-track-id="link-niche-delivery"
+                onClick={(e) => {
+                  e.preventDefault();
+                  onNavigatePage('/para-delivery');
+                }}
+                className="inline-flex items-center justify-center gap-2 px-5 py-3.5 text-sm font-semibold text-white bg-[#009966] hover:bg-[#007a52] rounded-xl transition-colors whitespace-nowrap shrink-0"
+              >
+                Página Exclusiva Delivery
+                <ArrowRight className="w-4 h-4" />
+              </a>
+            </div>
           </div>
         </section>
         )}
@@ -1314,6 +1342,17 @@ export function LandingPage({
               className="font-semibold text-emerald-700 dark:text-emerald-400 hover:text-emerald-800 dark:hover:text-emerald-300 transition-colors"
             >
               E-commerce
+            </a>
+            <a
+              href="/para-delivery"
+              data-track-id="footer-link-delivery"
+              onClick={(e) => {
+                e.preventDefault();
+                onNavigatePage('/para-delivery');
+              }}
+              className="font-semibold text-emerald-700 dark:text-emerald-400 hover:text-emerald-800 dark:hover:text-emerald-300 transition-colors"
+            >
+              Delivery &amp; Rotas
             </a>
             <a href="#pricing" className="hover:text-slate-900 dark:hover:text-white transition-colors">
               Preços

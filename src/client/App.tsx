@@ -222,6 +222,8 @@ import { LandingPage } from './components/LandingPage';
 import { AgentCreatorSalesPage } from './components/AgentCreatorSalesPage';
 import { NicheSalesPage, type NicheSalesProfession } from './components/NicheSalesPage';
 import { EcommerceSalesPage } from './components/EcommerceSalesPage';
+import { DeliverySalesPage } from './components/DeliverySalesPage';
+import { PublicFreelancePage } from './components/PublicFreelancePage';
 import { TenantSignupPage } from './components/TenantSignupPage';
 import { PasswordResetPage } from './components/PasswordResetPage';
 import { applyRouteSeoMeta } from '../shared/growthSeoHardening';
@@ -316,6 +318,8 @@ type AppSurface =
   | 'niche_barbeiro'
   | 'niche_lash'
   | 'niche_ecommerce'
+  | 'niche_delivery'
+  | 'public_freelas'
   | 'signup'
   | 'login'
   | 'reset_password'
@@ -441,6 +445,24 @@ function getInitialRoute(): { surface: AppSurface; section: SectionKey } {
   }
   if (path === '/ecommerce' || path.startsWith('/ecommerce/')) {
     return { surface: 'niche_ecommerce', section: 'dashboard_ia' };
+  }
+  if (
+    path === '/para-delivery' ||
+    path.startsWith('/para-delivery/') ||
+    path === '/vendas-delivery' ||
+    path.startsWith('/vendas-delivery/') ||
+    path === '/delivery-vendas' ||
+    path.startsWith('/delivery-vendas/')
+  ) {
+    return { surface: 'niche_delivery', section: 'dashboard_ia' };
+  }
+  if (
+    path === '/freelas' ||
+    path.startsWith('/freelas/') ||
+    path === '/diarias' ||
+    path.startsWith('/diarias/')
+  ) {
+    return { surface: 'public_freelas', section: 'dashboard_ia' };
   }
   if (path.startsWith('/admin')) {
     return { surface: 'workspace', section: 'admin' };
@@ -1024,9 +1046,13 @@ export function App() {
                                     ? '/lash'
                                     : nextSurface === 'niche_ecommerce'
                                       ? '/ecommerce'
-                                      : (nextSection ?? section) === 'admin'
-                                        ? '/admin'
-                                        : '/app';
+                                      : nextSurface === 'niche_delivery'
+                                        ? '/para-delivery'
+                                        : nextSurface === 'public_freelas'
+                                          ? '/freelas'
+                                          : (nextSection ?? section) === 'admin'
+                                          ? '/admin'
+                                          : '/app';
       if (window.location.pathname !== targetPath) {
         window.history.pushState({}, '', targetPath);
       }
@@ -1046,6 +1072,7 @@ export function App() {
     else if (path === '/barbeiro') navigateSurface('niche_barbeiro');
     else if (path === '/lash') navigateSurface('niche_lash');
     else if (path === '/ecommerce') navigateSurface('niche_ecommerce');
+    else if (path === '/para-delivery') navigateSurface('niche_delivery');
     else navigateSurface('landing');
   };
 
@@ -1300,6 +1327,8 @@ export function App() {
     surface === 'niche_barbeiro' ||
     surface === 'niche_lash' ||
     surface === 'niche_ecommerce' ||
+    surface === 'niche_delivery' ||
+    surface === 'public_freelas' ||
     surface === 'sales_agent_creator' ||
     surface === 'signup' ||
     surface === 'login' ||
@@ -1310,7 +1339,8 @@ export function App() {
       surface !== 'signup' &&
       surface !== 'login' &&
       surface !== 'reset_password' &&
-      surface !== 'sales_agent_creator'
+      surface !== 'sales_agent_creator' &&
+      surface !== 'public_freelas'
     ) {
       return (
         <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
@@ -1344,9 +1374,11 @@ export function App() {
         'workspace',
         payload.agentCreator?.sourceChannel === 'agent_sales_page'
           ? 'editor_agente'
-          : payload.whatsappBotMode?.mode === 'dedicated_bot'
-            ? 'configuracoes'
-            : 'dashboard_ia',
+          : payload.nicheId === 'delivery'
+            ? 'delivery'
+            : payload.whatsappBotMode?.mode === 'dedicated_bot'
+              ? 'configuracoes'
+              : 'dashboard_ia',
       );
     };
 
@@ -1392,6 +1424,28 @@ export function App() {
           onProvisionTenant={handlePublicProvision}
           onOpenSignup={() => navigateSurface('signup')}
           onOpenWorkspace={() => navigateSurface('workspace', 'dashboard_ia')}
+          onNavigateHome={() => navigatePublicPath('/')}
+        />
+      );
+    }
+
+    if (surface === 'public_freelas') {
+      return (
+        <PublicFreelancePage
+          onNavigateHome={() => navigatePublicPath('/')}
+          onOpenMarketplace={() => navigateSurface('workspace', 'marketplace')}
+        />
+      );
+    }
+
+    if (surface === 'niche_delivery') {
+      return (
+        <DeliverySalesPage
+          niches={state.niches}
+          activeTenantName={state.activeTenant?.companyName}
+          onProvisionTenant={handlePublicProvision}
+          onOpenSignup={() => navigateSurface('signup')}
+          onOpenDeliveryWorkspace={() => navigateSurface('workspace', 'delivery')}
           onNavigateHome={() => navigatePublicPath('/')}
         />
       );

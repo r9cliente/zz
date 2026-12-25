@@ -4451,6 +4451,336 @@ export async function reviewAdminMarketplaceAddonApi(
   return parseJson(res);
 }
 
+// ── Marketplace: Vagas, Freelancers & Avaliações Mútuas ───────────────────────
+export interface TalentMarketplacePayload {
+  jobs: import('../shared/talentMarketplace').TenantJobRecord[];
+  freelancers: import('../shared/talentMarketplace').FreelancerProfileRecord[];
+  applications: import('../shared/talentMarketplace').JobApplicationRecord[];
+  reviews: import('../shared/talentMarketplace').TalentReviewRecord[];
+  tenantReputations: Record<string, import('../shared/talentMarketplace').TenantReputationSummary>;
+  myFreelancerProfile: import('../shared/talentMarketplace').FreelancerProfileRecord | null;
+  myTenantReputation: import('../shared/talentMarketplace').TenantReputationSummary | null;
+  stats: {
+    openJobs: number;
+    inProgressJobs: number;
+    completedJobs: number;
+    totalFreelancers: number;
+    availableFreelancers: number;
+    totalReviews: number;
+    avgCommunityRating: number;
+  };
+}
+
+export async function fetchTalentMarketplaceApi(params?: {
+  category?: string;
+  search?: string;
+}): Promise<TalentMarketplacePayload> {
+  const qs = new URLSearchParams();
+  if (params?.category && params.category !== 'all') qs.set('category', params.category);
+  if (params?.search && params.search.trim()) qs.set('search', params.search.trim());
+  const suffix = qs.toString() ? `?${qs.toString()}` : '';
+  const res = await authFetch(`/api/marketplace/talent${suffix}`);
+  return parseJson(res);
+}
+
+export async function createTalentJobApi(payload: {
+  title: string;
+  description: string;
+  category: import('../shared/talentMarketplace').TalentCategory;
+  skills: string[];
+  budgetType: import('../shared/talentMarketplace').TalentBudgetType;
+  budgetMinBRL: number;
+  budgetMaxBRL: number;
+  deadlineDays: number;
+  workMode: import('../shared/talentMarketplace').TalentWorkMode;
+}): Promise<{ job: import('../shared/talentMarketplace').TenantJobRecord }> {
+  const res = await authFetch('/api/marketplace/talent/jobs', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson(res);
+}
+
+export async function deleteTalentJobApi(jobId: string): Promise<{ deleted: boolean }> {
+  const res = await authFetch(`/api/marketplace/talent/jobs/${encodeURIComponent(jobId)}`, {
+    method: 'DELETE',
+  });
+  return parseJson(res);
+}
+
+export async function applyToTalentJobApi(
+  jobId: string,
+  payload: { coverLetter: string; proposedBudgetBRL: number; estimatedDays: number },
+): Promise<{ application: import('../shared/talentMarketplace').JobApplicationRecord }> {
+  const res = await authFetch(`/api/marketplace/talent/jobs/${encodeURIComponent(jobId)}/apply`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson(res);
+}
+
+export async function acceptTalentJobApplicationApi(
+  jobId: string,
+  appId: string,
+): Promise<{
+  job: import('../shared/talentMarketplace').TenantJobRecord;
+  application: import('../shared/talentMarketplace').JobApplicationRecord;
+}> {
+  const res = await authFetch(
+    `/api/marketplace/talent/jobs/${encodeURIComponent(jobId)}/applications/${encodeURIComponent(appId)}/accept`,
+    { method: 'POST' },
+  );
+  return parseJson(res);
+}
+
+export async function completeTalentJobApi(
+  jobId: string,
+): Promise<{ job: import('../shared/talentMarketplace').TenantJobRecord }> {
+  const res = await authFetch(`/api/marketplace/talent/jobs/${encodeURIComponent(jobId)}/complete`, {
+    method: 'POST',
+  });
+  return parseJson(res);
+}
+
+export async function upsertFreelancerProfileApi(payload: {
+  name: string;
+  headline: string;
+  bio: string;
+  category: import('../shared/talentMarketplace').TalentCategory;
+  secondaryCategories: import('../shared/talentMarketplace').TalentCategory[];
+  qualifications: string[];
+  interests: string[];
+  skills: string[];
+  portfolioUrl: string;
+  hourlyRateBRL: number;
+  availability: import('../shared/talentMarketplace').FreelancerAvailability;
+  workMode: import('../shared/talentMarketplace').TalentWorkMode;
+  city: string;
+}): Promise<{
+  freelancer: import('../shared/talentMarketplace').FreelancerProfileRecord;
+  created: boolean;
+}> {
+  const res = await authFetch('/api/marketplace/talent/freelancers', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson(res);
+}
+
+export async function createTalentReviewApi(payload: {
+  jobId: string;
+  direction: import('../shared/talentMarketplace').ReviewDirection;
+  rating: number;
+  criteria: import('../shared/talentMarketplace').ReviewCriteriaScores;
+  comment: string;
+}): Promise<{ review: import('../shared/talentMarketplace').TalentReviewRecord }> {
+  const res = await authFetch('/api/marketplace/talent/reviews', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson(res);
+}
+
+// ── Marketplace Público de Freelas (Chamados Rápidos + Escrow 3 dias) ─────────
+export interface PublicFreelanceShiftsPayload {
+  enabled: boolean;
+  allowPublicListing: boolean;
+  holdDays: number;
+  autoReleaseEnabled: boolean;
+  shifts: Array<
+    Omit<import('../shared/publicFreelanceEscrow').ShiftRequestRecord, 'dispute'> & {
+      slotsRemaining: number;
+    }
+  >;
+  stats: {
+    openShifts: number;
+    openSlots: number;
+    paidAutomaticallyCount: number;
+  };
+}
+
+export interface TenantFreelanceShiftsPayload {
+  config: import('../shared/publicFreelanceEscrow').FreelanceEscrowConfig;
+  shifts: import('../shared/publicFreelanceEscrow').ShiftRequestRecord[];
+  applications: import('../shared/publicFreelanceEscrow').ShiftWorkerApplication[];
+  stats: {
+    openShifts: number;
+    inProgressShifts: number;
+    heldEscrowShifts: number;
+    heldEscrowAmountBRL: number;
+    disputedShifts: number;
+    releasedShifts: number;
+  };
+}
+
+export interface AdminEscrowOverviewPayload {
+  config: import('../shared/publicFreelanceEscrow').FreelanceEscrowConfig;
+  shifts: import('../shared/publicFreelanceEscrow').ShiftRequestRecord[];
+  ledger: import('../shared/publicFreelanceEscrow').EscrowLedgerEntry[];
+  totals: {
+    heldAmountBRL: number;
+    heldCount: number;
+    disputedAmountBRL: number;
+    disputedCount: number;
+    autoReleasedCount: number;
+    platformFeeRevenueBRL: number;
+    openPublicShifts: number;
+  };
+}
+
+export async function fetchPublicFreelanceShiftsApi(params?: {
+  category?: string;
+  urgency?: string;
+  search?: string;
+}): Promise<PublicFreelanceShiftsPayload> {
+  const qs = new URLSearchParams();
+  if (params?.category && params.category !== 'all') qs.set('category', params.category);
+  if (params?.urgency && params.urgency !== 'all') qs.set('urgency', params.urgency);
+  if (params?.search && params.search.trim()) qs.set('search', params.search.trim());
+  const suffix = qs.toString() ? `?${qs.toString()}` : '';
+  const res = await fetch(`/api/public/freelance-shifts${suffix}`);
+  return parseJson(res);
+}
+
+export async function applyToPublicShiftApi(
+  shiftId: string,
+  payload: {
+    workerName: string;
+    workerRole: string;
+    workerPhone: string;
+    workerCity: string;
+    experienceNote: string;
+  },
+): Promise<{ application: import('../shared/publicFreelanceEscrow').ShiftWorkerApplication }> {
+  const res = await authFetch(`/api/public/freelance-shifts/${encodeURIComponent(shiftId)}/apply`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson(res);
+}
+
+export async function fetchTenantShiftsApi(params?: {
+  category?: string;
+  search?: string;
+}): Promise<TenantFreelanceShiftsPayload> {
+  const qs = new URLSearchParams();
+  if (params?.category && params.category !== 'all') qs.set('category', params.category);
+  if (params?.search && params.search.trim()) qs.set('search', params.search.trim());
+  const suffix = qs.toString() ? `?${qs.toString()}` : '';
+  const res = await authFetch(`/api/marketplace/shifts${suffix}`);
+  return parseJson(res);
+}
+
+export async function createShiftRequestApi(payload: {
+  category: import('../shared/publicFreelanceEscrow').OnDemandTradeCategory;
+  roleTitle: string;
+  description: string;
+  quantityNeeded: number;
+  ratePerWorkerBRL: number;
+  shiftDate: string;
+  shiftHours: string;
+  city: string;
+  neighborhood: string;
+  urgency: import('../shared/publicFreelanceEscrow').ShiftUrgency;
+}): Promise<{ shift: import('../shared/publicFreelanceEscrow').ShiftRequestRecord }> {
+  const res = await authFetch('/api/marketplace/shifts', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson(res);
+}
+
+export async function acceptShiftWorkerApi(
+  shiftId: string,
+  appId: string,
+): Promise<{
+  shift: import('../shared/publicFreelanceEscrow').ShiftRequestRecord;
+  application: import('../shared/publicFreelanceEscrow').ShiftWorkerApplication;
+}> {
+  const res = await authFetch(
+    `/api/marketplace/shifts/${encodeURIComponent(shiftId)}/applications/${encodeURIComponent(appId)}/accept`,
+    { method: 'POST' },
+  );
+  return parseJson(res);
+}
+
+export async function completeShiftIntoEscrowApi(
+  shiftId: string,
+): Promise<{ shift: import('../shared/publicFreelanceEscrow').ShiftRequestRecord }> {
+  const res = await authFetch(`/api/marketplace/shifts/${encodeURIComponent(shiftId)}/complete`, {
+    method: 'POST',
+  });
+  return parseJson(res);
+}
+
+export async function openShiftDisputeApi(
+  shiftId: string,
+  reason: string,
+): Promise<{ shift: import('../shared/publicFreelanceEscrow').ShiftRequestRecord }> {
+  const res = await authFetch(`/api/marketplace/shifts/${encodeURIComponent(shiftId)}/dispute`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ reason }),
+  });
+  return parseJson(res);
+}
+
+export async function fetchAdminEscrowOverviewApi(): Promise<AdminEscrowOverviewPayload> {
+  const res = await authFetch('/api/admin/freelance-escrow');
+  return parseJson(res);
+}
+
+export async function updateAdminEscrowConfigApi(
+  patch: Partial<import('../shared/publicFreelanceEscrow').FreelanceEscrowConfig>,
+): Promise<{
+  config: import('../shared/publicFreelanceEscrow').FreelanceEscrowConfig;
+  overview: AdminEscrowOverviewPayload;
+}> {
+  const res = await authFetch('/api/admin/freelance-escrow/config', {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(patch),
+  });
+  return parseJson(res);
+}
+
+export async function resolveAdminEscrowShiftApi(
+  shiftId: string,
+  payload: {
+    resolution: import('../shared/publicFreelanceEscrow').DisputeResolution;
+    adminNote?: string;
+  },
+): Promise<{
+  shift: import('../shared/publicFreelanceEscrow').ShiftRequestRecord;
+  overview: AdminEscrowOverviewPayload;
+}> {
+  const res = await authFetch(
+    `/api/admin/freelance-escrow/shifts/${encodeURIComponent(shiftId)}/resolve`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    },
+  );
+  return parseJson(res);
+}
+
+export async function runAdminEscrowSweepApi(): Promise<{
+  sweep: { releasedCount: number; releasedIds: string[] };
+  overview: AdminEscrowOverviewPayload;
+}> {
+  const res = await authFetch('/api/admin/freelance-escrow/run-sweep', {
+    method: 'POST',
+  });
+  return parseJson(res);
+}
+
 // ── Delivery & Roteirização Automática ────────────────────────────────────────
 export interface DeliverySnapshotPayload {
   state: import('../shared/deliveryRouting').DeliveryWorkspaceState;

@@ -1,0 +1,498 @@
+{
+  "version": 1,
+  "freelancers": [
+    {
+      "id": "freela_seed_1",
+      "ownerTenantId": "tenant_freela_1",
+      "name": "Lucas Andrade",
+      "headline": "Engenheiro Full-Stack TypeScript & Integrações WhatsApp/ERP",
+      "bio": "Especialista em criar add-ons, webhooks HMAC, integrações com Bling/Tiny e automações de backend de alta disponibilidade.",
+      "category": "desenvolvimento",
+      "secondaryCategories": [
+        "ia_automacao"
+      ],
+      "qualifications": [
+        "Bacharel em Ciência da Computação",
+        "AWS Solutions Architect",
+        "6 anos com Node.js/TypeScript"
+      ],
+      "interests": [
+        "Add-ons SaaS",
+        "APIs & Webhooks",
+        "Integrações ERP/PIX",
+        "Microsserviços"
+      ],
+      "skills": [
+        "TypeScript",
+        "Node.js",
+        "REST/Webhooks",
+        "SQL",
+        "Java"
+      ],
+      "portfolioUrl": "https://github.com/lucas-andrade-dev",
+      "hourlyRateBRL": 145,
+      "availability": "disponivel",
+      "workMode": "remoto",
+      "city": "São Paulo, SP",
+      "completedJobs": 14,
+      "createdAt": "2026-09-26T14:01:52.485Z",
+      "updatedAt": "2026-12-23T14:01:52.485Z",
+      "ratingAvg": 5,
+      "reviewCount": 1,
+      "reputationScore": 828,
+      "reputationTier": "Ouro"
+    },
+    {
+      "id": "freela_seed_2",
+      "ownerTenantId": "tenant_freela_2",
+      "name": "Mariana Souza",
+      "headline": "Especialista em Agentes de IA, Prompts & Fluxos de Atendimento",
+      "bio": "Estruturo times de agentes autônomos para clínicas, imobiliárias e e-commerces com foco em conversão e atendimento humanizado.",
+      "category": "ia_automacao",
+      "secondaryCategories": [
+        "vendas_crm"
+      ],
+      "qualifications": [
+        "Pós em Ciência de Dados & IA",
+        "Certificação Google Cloud GenAI",
+        "18+ agentes em produção"
+      ],
+      "interests": [
+        "Agentes de vendas",
+        "Base RAG",
+        "Treinamento de mascotes",
+        "Automação WhatsApp"
+      ],
+      "skills": [
+        "Prompt Engineering",
+        "RAG",
+        "n8n",
+        "CRM",
+        "Copywriting IA"
+      ],
+      "portfolioUrl": "https://marianasouza.ai",
+      "hourlyRateBRL": 160,
+      "availability": "disponivel",
+      "workMode": "remoto",
+      "city": "Belo Horizonte, MG",
+      "completedJobs": 11,
+      "createdAt": "2026-10-11T14:01:52.485Z",
+      "updatedAt": "2026-12-24T14:01:52.485Z",
+      "ratingAvg": 0,
+      "reviewCount": 0,
+      "reputationScore": 320,
+      "reputationTier": "Bronze"
+    },
+    {
+      "id": "freela_seed_3",
+      "ownerTenantId": "tenant_freela_3",
+      "name": "Camila Rocha",
+      "headline": "Product Designer UI/UX para SaaS, Lojas & Páginas de Vendas",
+      "bio": "Crio interfaces limpas, páginas de alta conversão e identidades visuais para aplicativos, marketplaces e operações de delivery.",
+      "category": "design_ui",
+      "secondaryCategories": [
+        "marketing_trafego"
+      ],
+      "qualifications": [
+        "Design Digital (ESPM)",
+        "Especialista em Figma Design Systems",
+        "5 anos em SaaS B2B"
+      ],
+      "interests": [
+        "Landing pages de alta conversão",
+        "Interfaces Mobile",
+        "Cardápios digitais",
+        "Identidade visual"
+      ],
+      "skills": [
+        "Figma",
+        "UI/UX",
+        "Tailwind CSS",
+        "Design System",
+        "Prototipação"
+      ],
+      "portfolioUrl": "https://behance.net/camilarocha-ui",
+      "hourlyRateBRL": 120,
+      "availability": "parcial",
+      "workMode": "remoto",
+      "city": "Curitiba, PR",
+      "completedJobs": 9,
+      "createdAt": "2026-10-26T14:01:52.485Z",
+      "updatedAt": "2026-12-22T14:01:52.485Z",
+      "ratingAvg": 5,
+      "reviewCount": 1,
+      "reputationScore": 822,
+      "reputationTier": "Ouro"
+    },
+    {
+      "id": "freela_seed_4",
+      "ownerTenantId": "tenant_freela_4",
+      "name": "Rafael Lima",
+      "headline": "Gestor de Tráfego Pago & Funis WhatsApp para Negócios Locais",
+      "bio": "Foco em ROI direto no WhatsApp com Meta Ads, Google Ads e campanhas de reengajamento para delivery e clínicas.",
+      "category": "marketing_trafego",
+      "secondaryCategories": [
+        "vendas_crm",
+        "delivery_operacoes"
+      ],
+      "qualifications": [
+        "Meta Media Buying Professional",
+        "Google Ads Search Certified",
+        "R$ 1,2M gerenciados em mídia"
+      ],
+      "interests": [
+        "Campanhas WhatsApp",
+        "Escala para Delivery",
+        "Recuperação de carrinhos",
+        "Analytics"
+      ],
+      "skills": [
+        "Meta Ads",
+        "Google Ads",
+        "GTM/GA4",
+        "Copywriting",
+        "CRM"
+      ],
+      "portfolioUrl": "https://rafaellima.mkt.br",
+      "hourlyRateBRL": 110,
+      "availability": "disponivel",
+      "workMode": "remoto",
+      "city": "Florianópolis, SC",
+      "completedJobs": 7,
+      "createdAt": "2026-11-10T14:01:52.485Z",
+      "updatedAt": "2026-12-23T14:01:52.485Z",
+      "ratingAvg": 0,
+      "reviewCount": 0,
+      "reputationScore": 280,
+      "reputationTier": "Bronze"
+    },
+    {
+      "id": "freela_seed_5",
+      "ownerTenantId": "tenant_freela_5",
+      "name": "Henrique Alves",
+      "headline": "Consultor de Operações Delivery, Roteirização & Frota Própria",
+      "bio": "Ajudo restaurantes e dark kitchens a configurar zonas de entrega, tempos de cozinha, fila justa de motoboys e regras automáticas de despacho.",
+      "category": "delivery_operacoes",
+      "secondaryCategories": [
+        "suporte_cs"
+      ],
+      "qualifications": [
+        "Engenharia de Produção",
+        "Ex-coordenador de expedição em rede com 12 lojas",
+        "Lean Operations"
+      ],
+      "interests": [
+        "Roteirização automática",
+        "Redução de tempo de preparo",
+        "Treinamento de motoboys",
+        "KPIs logísticos"
+      ],
+      "skills": [
+        "Logística",
+        "Roteirização",
+        "KPIs",
+        "App do Motoboy",
+        "Processos"
+      ],
+      "portfolioUrl": "",
+      "hourlyRateBRL": 130,
+      "availability": "disponivel",
+      "workMode": "hibrido",
+      "city": "São Paulo, SP",
+      "completedJobs": 6,
+      "createdAt": "2026-11-20T14:01:52.485Z",
+      "updatedAt": "2026-12-24T14:01:52.485Z",
+      "ratingAvg": 0,
+      "reviewCount": 0,
+      "reputationScore": 240,
+      "reputationTier": "Bronze"
+    },
+    {
+      "id": "freela_seed_6",
+      "ownerTenantId": "tenant_freela_6",
+      "name": "Beatriz Martins",
+      "headline": "Closer Comercial B2B & Estruturação de Funil CRM",
+      "bio": "Configuro cadências de follow-up, scripts de fechamento no WhatsApp e treinamento de equipes comerciais em operações de alto ticket.",
+      "category": "vendas_crm",
+      "secondaryCategories": [
+        "suporte_cs"
+      ],
+      "qualifications": [
+        "MBA em Gestão Comercial",
+        "Especialista em Inside Sales",
+        "8 anos em vendas consultivas"
+      ],
+      "interests": [
+        "Scripts WhatsApp",
+        "Follow-up automático",
+        "Playbook comercial",
+        "Onboarding de CS"
+      ],
+      "skills": [
+        "CRM Kanban",
+        "Inside Sales",
+        "Objeções",
+        "Follow-up",
+        "CS"
+      ],
+      "portfolioUrl": "",
+      "hourlyRateBRL": 95,
+      "availability": "parcial",
+      "workMode": "remoto",
+      "city": "Porto Alegre, RS",
+      "completedJobs": 5,
+      "createdAt": "2026-11-25T14:01:52.485Z",
+      "updatedAt": "2026-12-20T14:01:52.485Z",
+      "ratingAvg": 0,
+      "reviewCount": 0,
+      "reputationScore": 200,
+      "reputationTier": "Bronze"
+    }
+  ],
+  "jobs": [
+    {
+      "id": "job_seed_1",
+      "ownerTenantId": "tenant_seed_loja",
+      "tenantName": "Loja Bot Principal Teste",
+      "title": "Criar Add-on de Sincronização Fiscal NFC-e via API",
+      "description": "Precisamos de um dev TypeScript/Node para desenvolver e publicar um add-on no Marketplace que envia pedidos pagos via PIX para emissão automática de NFC-e.",
+      "category": "desenvolvimento",
+      "skills": [
+        "TypeScript",
+        "API REST",
+        "Webhooks",
+        "PIX"
+      ],
+      "budgetType": "fixo",
+      "budgetMinBRL": 2200,
+      "budgetMaxBRL": 3500,
+      "deadlineDays": 14,
+      "workMode": "remoto",
+      "status": "aberta",
+      "applicantsCount": 1,
+      "createdAt": "2026-12-23T14:01:52.485Z",
+      "updatedAt": "2026-12-24T14:01:52.485Z"
+    },
+    {
+      "id": "job_seed_2",
+      "ownerTenantId": "tenant_seed_brasa",
+      "tenantName": "Brasa Burger Paulista",
+      "title": "Otimizar Regras de Roteirização & Tempo de Coluna Pronto",
+      "description": "Buscamos especialista em delivery para calibrar raio máximo, número de paradas por rota no horário de pico e treinar nossa equipe de expedição.",
+      "category": "delivery_operacoes",
+      "skills": [
+        "Delivery",
+        "Roteirização",
+        "KPIs",
+        "Treinamento"
+      ],
+      "budgetType": "fixo",
+      "budgetMinBRL": 900,
+      "budgetMaxBRL": 1500,
+      "deadlineDays": 7,
+      "workMode": "hibrido",
+      "status": "aberta",
+      "applicantsCount": 1,
+      "createdAt": "2026-12-22T14:01:52.485Z",
+      "updatedAt": "2026-12-23T14:01:52.485Z"
+    },
+    {
+      "id": "job_seed_3",
+      "ownerTenantId": "tenant_seed_clinica",
+      "tenantName": "Clínica Sorriso Prime",
+      "title": "Treinar Agente de IA para Triagem Odontológica e Anti-falta",
+      "description": "Precisamos configurar prompts, base de conhecimento (PDFs de convênios e procedimentos) e cadência de confirmação automática no WhatsApp.",
+      "category": "ia_automacao",
+      "skills": [
+        "Prompt Engineering",
+        "RAG",
+        "WhatsApp",
+        "CRM"
+      ],
+      "budgetType": "fixo",
+      "budgetMinBRL": 1200,
+      "budgetMaxBRL": 1800,
+      "deadlineDays": 10,
+      "workMode": "remoto",
+      "status": "aberta",
+      "applicantsCount": 0,
+      "createdAt": "2026-12-24T14:01:52.485Z",
+      "updatedAt": "2026-12-24T14:01:52.485Z"
+    },
+    {
+      "id": "job_seed_4",
+      "ownerTenantId": "tenant_seed_brasa",
+      "tenantName": "Brasa Burger Paulista",
+      "title": "Redesign de Cardápio & Página de Vendas Delivery",
+      "description": "Atualização visual completa da experiência de pedidos diretos e landing page promocional.",
+      "category": "design_ui",
+      "skills": [
+        "Figma",
+        "UI/UX",
+        "Landing Page"
+      ],
+      "budgetType": "fixo",
+      "budgetMinBRL": 1400,
+      "budgetMaxBRL": 2000,
+      "deadlineDays": 10,
+      "workMode": "remoto",
+      "status": "concluida",
+      "hiredFreelancerId": "freela_seed_3",
+      "hiredFreelancerName": "Camila Rocha",
+      "applicantsCount": 1,
+      "createdAt": "2026-12-07T14:01:52.485Z",
+      "updatedAt": "2026-12-17T14:01:52.485Z",
+      "completedAt": "2026-12-17T14:01:52.485Z"
+    },
+    {
+      "id": "job_seed_5",
+      "ownerTenantId": "tenant_seed_loja",
+      "tenantName": "Loja Bot Principal Teste",
+      "title": "Integração Webhook ERP Bling + Alertas WhatsApp",
+      "description": "Integração bidirecional de estoque e aviso automático de separação de pedidos.",
+      "category": "desenvolvimento",
+      "skills": [
+        "Node.js",
+        "Webhooks",
+        "Bling ERP"
+      ],
+      "budgetType": "fixo",
+      "budgetMinBRL": 1800,
+      "budgetMaxBRL": 2600,
+      "deadlineDays": 12,
+      "workMode": "remoto",
+      "status": "concluida",
+      "hiredFreelancerId": "freela_seed_1",
+      "hiredFreelancerName": "Lucas Andrade",
+      "applicantsCount": 1,
+      "createdAt": "2026-12-09T14:01:52.485Z",
+      "updatedAt": "2026-12-21T14:01:52.485Z",
+      "completedAt": "2026-12-21T14:01:52.485Z"
+    }
+  ],
+  "applications": [
+    {
+      "id": "app_seed_1",
+      "jobId": "job_seed_1",
+      "freelancerId": "freela_seed_1",
+      "freelancerTenantId": "tenant_freela_1",
+      "freelancerName": "Lucas Andrade",
+      "coverLetter": "Já publiquei 3 integrações fiscais com webhooks assinados HMAC e entrego com testes automatizados.",
+      "proposedBudgetBRL": 2800,
+      "estimatedDays": 12,
+      "status": "pendente",
+      "createdAt": "2026-12-24T14:01:52.485Z"
+    },
+    {
+      "id": "app_seed_2",
+      "jobId": "job_seed_2",
+      "freelancerId": "freela_seed_5",
+      "freelancerTenantId": "tenant_freela_5",
+      "freelancerName": "Henrique Alves",
+      "coverLetter": "Atendo dark kitchens na região da Paulista e posso otimizar suas regras de despacho na mesma semana.",
+      "proposedBudgetBRL": 1200,
+      "estimatedDays": 5,
+      "status": "pendente",
+      "createdAt": "2026-12-23T14:01:52.485Z"
+    },
+    {
+      "id": "app_seed_3",
+      "jobId": "job_seed_4",
+      "freelancerId": "freela_seed_3",
+      "freelancerTenantId": "tenant_freela_3",
+      "freelancerName": "Camila Rocha",
+      "coverLetter": "Proposta de redesign focada em clareza de cardápio e mobile-first.",
+      "proposedBudgetBRL": 1700,
+      "estimatedDays": 9,
+      "status": "aceita",
+      "createdAt": "2026-12-08T14:01:52.485Z"
+    },
+    {
+      "id": "app_seed_4",
+      "jobId": "job_seed_5",
+      "freelancerId": "freela_seed_1",
+      "freelancerTenantId": "tenant_freela_1",
+      "freelancerName": "Lucas Andrade",
+      "coverLetter": "Integração completa com retry exponencial e alertas em tempo real.",
+      "proposedBudgetBRL": 2200,
+      "estimatedDays": 10,
+      "status": "aceita",
+      "createdAt": "2026-12-10T14:01:52.485Z"
+    }
+  ],
+  "reviews": [
+    {
+      "id": "rev_seed_1",
+      "jobId": "job_seed_5",
+      "jobTitle": "Integração Webhook ERP Bling + Alertas WhatsApp",
+      "direction": "tenant_to_freelancer",
+      "reviewerTenantId": "tenant_seed_loja",
+      "reviewerName": "Loja Bot Principal Teste",
+      "targetId": "freela_seed_1",
+      "targetName": "Lucas Andrade",
+      "rating": 5,
+      "criteria": {
+        "primary": 5,
+        "secondary": 5,
+        "communication": 5
+      },
+      "comment": "Entregou a integração 2 dias antes do prazo, código limpo e documentação impecável.",
+      "createdAt": "2026-12-21T14:01:52.485Z"
+    },
+    {
+      "id": "rev_seed_2",
+      "jobId": "job_seed_5",
+      "jobTitle": "Integração Webhook ERP Bling + Alertas WhatsApp",
+      "direction": "freelancer_to_tenant",
+      "reviewerTenantId": "tenant_freela_1",
+      "reviewerName": "Lucas Andrade",
+      "targetId": "tenant_seed_loja",
+      "targetName": "Loja Bot Principal Teste",
+      "rating": 5,
+      "criteria": {
+        "primary": 5,
+        "secondary": 5,
+        "communication": 5
+      },
+      "comment": "Escopo muito bem definido, acessos liberados rápido e pagamento pontual na entrega.",
+      "createdAt": "2026-12-21T14:01:52.485Z"
+    },
+    {
+      "id": "rev_seed_3",
+      "jobId": "job_seed_4",
+      "jobTitle": "Redesign de Cardápio & Página de Vendas Delivery",
+      "direction": "tenant_to_freelancer",
+      "reviewerTenantId": "tenant_seed_brasa",
+      "reviewerName": "Brasa Burger Paulista",
+      "targetId": "freela_seed_3",
+      "targetName": "Camila Rocha",
+      "rating": 5,
+      "criteria": {
+        "primary": 5,
+        "secondary": 4,
+        "communication": 5
+      },
+      "comment": "Design super moderno que elevou nossa taxa de conversão em pedidos diretos logo na primeira semana.",
+      "createdAt": "2026-12-17T14:01:52.485Z"
+    },
+    {
+      "id": "rev_seed_4",
+      "jobId": "job_seed_4",
+      "jobTitle": "Redesign de Cardápio & Página de Vendas Delivery",
+      "direction": "freelancer_to_tenant",
+      "reviewerTenantId": "tenant_freela_3",
+      "reviewerName": "Camila Rocha",
+      "targetId": "tenant_seed_brasa",
+      "targetName": "Brasa Burger Paulista",
+      "rating": 4,
+      "criteria": {
+        "primary": 5,
+        "secondary": 4,
+        "communication": 4
+      },
+      "comment": "Equipe muito receptiva e feedback rápido sobre as telas propostas.",
+      "createdAt": "2026-12-18T14:01:52.485Z"
+    }
+  ],
+  "updatedAt": "2026-12-25T14:28:59.451Z"
+}

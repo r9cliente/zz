@@ -184,7 +184,7 @@
       "pixWebhookConfig": {
         "enabled": true,
         "provider": "efi",
-        "maskedSecret": "pixwh_97••••••••0b24",
+        "maskedSecret": "pixwh_b7••••••••064f",
         "secretConfigured": true,
         "autoMarkInvoicePaid": true,
         "autoMoveLeadToClosed": true,
@@ -438,7 +438,7 @@
         ],
         "mcp": {
           "enabled": true,
-          "tokenMasked": "mcp_live••••b06c",
+          "tokenMasked": "mcp_live••••eafb",
           "allowedTools": [
             "list_conversations",
             "read_messages",
@@ -2148,7 +2148,7 @@
         "executionKind": "suspend_tenant",
         "requiresApproval": true,
         "status": "pendente",
-        "createdAt": "2026-12-24T22:31:17.765Z"
+        "createdAt": "2026-12-25T14:31:43.699Z"
       },
       {
         "id": "act_watchdog_tenant_loja_bot_principal_teste_0852_off",
@@ -2166,25 +2166,25 @@
         "executionKind": "send_heartbeat_check",
         "requiresApproval": false,
         "status": "pendente",
-        "createdAt": "2026-12-24T22:31:17.765Z"
+        "createdAt": "2026-12-25T14:31:43.699Z"
       },
       {
-        "id": "act_grace_tenant_autoveloce_carencia",
-        "fingerprint": "grace:tenant-autoveloce:carencia",
-        "category": "churn_prevention",
+        "id": "act_suspend_tenant_autoveloce_expirada",
+        "fingerprint": "suspend:tenant-autoveloce:expirada",
+        "category": "compliance",
         "severity": "critico",
-        "title": "Proteger MRR de AutoVeloce Multimarcas (R$ 0,00/mês)",
-        "rationale": "AutoVeloce Multimarcas entrou em carência. Estender carência inteligente de 48h evita interrupção abrupta do atendimento enquanto o pagamento compensa.",
-        "suggestedNextStep": "Estender carência segura (+48h) e registrar alerta preventivo.",
+        "title": "Suspender licença expirada — AutoVeloce Multimarcas",
+        "rationale": "AutoVeloce Multimarcas está com a licença expirada (Licença expirada após término da carência. Renove para liberar envios e IA.). Suspender impede consumo extra de API até regularização.",
+        "suggestedNextStep": "Suspender licença e disparar link de renovação imediata.",
         "impactBRL": 0,
-        "confidencePercent": 94,
+        "confidencePercent": 97,
         "tenantId": "tenant-autoveloce",
         "tenantName": "AutoVeloce Multimarcas",
-        "mandateId": "auto_grace_vip",
-        "executionKind": "extend_grace",
-        "requiresApproval": false,
+        "mandateId": "compliance_suspend_expired",
+        "executionKind": "suspend_tenant",
+        "requiresApproval": true,
         "status": "pendente",
-        "createdAt": "2026-12-24T22:31:17.765Z"
+        "createdAt": "2026-12-25T14:31:43.699Z"
       },
       {
         "id": "act_watchdog_tenant_horizonte_imoveis_hb",
@@ -2202,7 +2202,7 @@
         "executionKind": "send_heartbeat_check",
         "requiresApproval": false,
         "status": "pendente",
-        "createdAt": "2026-12-24T22:31:17.765Z"
+        "createdAt": "2026-12-25T14:31:43.699Z"
       },
       {
         "id": "act_watchdog_tenant_loja_viva_hb",
@@ -2220,7 +2220,7 @@
         "executionKind": "send_heartbeat_check",
         "requiresApproval": false,
         "status": "pendente",
-        "createdAt": "2026-12-24T22:31:17.765Z"
+        "createdAt": "2026-12-25T14:31:43.699Z"
       },
       {
         "id": "act_watchdog_tenant_odonto_prime_hb",
@@ -2238,44 +2238,7 @@
         "executionKind": "send_heartbeat_check",
         "requiresApproval": false,
         "status": "pendente",
-        "createdAt": "2026-12-24T22:31:17.765Z"
-      },
-      {
-        "id": "act_watchdog_tenant_autoveloce_hb",
-        "fingerprint": "watchdog:tenant-autoveloce:hb",
-        "category": "stability",
-        "severity": "atencao",
-        "title": "Diagnóstico de estabilidade — AutoVeloce Multimarcas",
-        "rationale": "AutoVeloce Multimarcas não envia heartbeat há mais de 24h.",
-        "suggestedNextStep": "Executar pulso de diagnóstico & telemetria no agente.",
-        "impactBRL": 0,
-        "confidencePercent": 93,
-        "tenantId": "tenant-autoveloce",
-        "tenantName": "AutoVeloce Multimarcas",
-        "mandateId": "health_heartbeat_watchdog",
-        "executionKind": "send_heartbeat_check",
-        "requiresApproval": false,
-        "status": "pendente",
-        "createdAt": "2026-12-24T22:31:17.765Z"
-      },
-      {
-        "id": "act_trial_convert_tenant_autoveloce",
-        "fingerprint": "trial_convert:tenant-autoveloce",
-        "category": "upsell",
-        "severity": "oportunidade",
-        "title": "Converter Trial quente — AutoVeloce Multimarcas",
-        "rationale": "AutoVeloce Multimarcas já processou 185 mensagens e 27 leads no trial (0d restantes). Alta propensão para ativar o plano Pro.",
-        "suggestedNextStep": "Ativar assinatura Pro (R$ 497,00/mês) com 30 dias.",
-        "impactBRL": 497,
-        "confidencePercent": 88,
-        "tenantId": "tenant-autoveloce",
-        "tenantName": "AutoVeloce Multimarcas",
-        "targetPlanId": "pro",
-        "mandateId": "trial_conversion_coach",
-        "executionKind": "upgrade_plan",
-        "requiresApproval": true,
-        "status": "pendente",
-        "createdAt": "2026-12-24T22:31:17.765Z"
+        "createdAt": "2026-12-25T14:31:43.699Z"
       },
       {
         "id": "act_commission_comm_tx_2026_12_01",
@@ -2293,7 +2256,7 @@
         "executionKind": "approve_commission",
         "requiresApproval": false,
         "status": "pendente",
-        "createdAt": "2026-12-24T22:31:17.765Z"
+        "createdAt": "2026-12-25T14:31:43.699Z"
       },
       {
         "id": "act_commission_comm_tx_2026_12_02",
@@ -2311,7 +2274,7 @@
         "executionKind": "approve_commission",
         "requiresApproval": false,
         "status": "pendente",
-        "createdAt": "2026-12-24T22:31:17.765Z"
+        "createdAt": "2026-12-25T14:31:43.699Z"
       },
       {
         "id": "act_commission_comm_tx_2026_12_03",
@@ -2329,7 +2292,7 @@
         "executionKind": "approve_commission",
         "requiresApproval": false,
         "status": "pendente",
-        "createdAt": "2026-12-24T22:31:17.765Z"
+        "createdAt": "2026-12-25T14:31:43.699Z"
       }
     ],
     "auditLog": [],

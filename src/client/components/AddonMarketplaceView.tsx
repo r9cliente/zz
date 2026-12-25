@@ -22,6 +22,9 @@ import {
   Check,
   Settings2,
   DownloadCloud,
+  Briefcase,
+  Users,
+  Zap,
 } from 'lucide-react';
 import {
   ADDON_CATEGORIES,
@@ -40,6 +43,8 @@ import {
 import { ADDON_EXTENSION_POINT_CATALOG, type AddonExtensionPoint } from '../../shared/devPortal';
 import { ADDON_CODE_TEMPLATES, type AddonSourceFile } from '../../shared/addonCodeStudio';
 import { AddonCodeInspector, AddonCodeStudioEditor } from './AddonCodeStudioEditor';
+import { TalentMarketplacePanel } from './TalentMarketplacePanel';
+import { PublicFreelancePanel } from './PublicFreelancePanel';
 import {
   cancelAddonSubscriptionApi,
   createMarketplaceAddonApi,
@@ -47,6 +52,8 @@ import {
   fetchAdminMarketplaceAddonsApi,
   fetchCreatorMarketplaceAddonsApi,
   fetchMarketplaceAddonsApi,
+  fetchTalentMarketplaceApi,
+  fetchTenantShiftsApi,
   reviewAdminMarketplaceAddonApi,
   submitMarketplaceAddonApi,
   subscribeMarketplaceAddonApi,
@@ -56,7 +63,14 @@ import {
   type CreatorMarketplaceStats,
 } from '../api';
 
-export type MarketplaceTabKey = 'explore' | 'subscribed' | 'studio' | 'moderation';
+export type MarketplaceTabKey =
+  | 'explore'
+  | 'subscribed'
+  | 'shifts'
+  | 'jobs'
+  | 'freelancers'
+  | 'studio'
+  | 'moderation';
 
 interface AddonMarketplaceViewProps {
   tenantId: string;
@@ -204,6 +218,14 @@ export function AddonMarketplaceView({
   const [reviewNotes, setReviewNotes] = useState<Record<string, string>>({});
   const [inspectedCodeIds, setInspectedCodeIds] = useState<Record<string, boolean>>({});
 
+  // Talent marketplace counts & refresh trigger
+  const [talentStats, setTalentStats] = useState<{ openJobs: number; totalFreelancers: number }>({
+    openJobs: 0,
+    totalFreelancers: 0,
+  });
+  const [shiftStats, setShiftStats] = useState<{ openShifts: number }>({ openShifts: 0 });
+  const [talentRefreshSignal, setTalentRefreshSignal] = useState(0);
+
   const effectiveIsSuperAdmin = isSuperAdmin || serverIsSuperAdmin;
 
   const activeSubByAddonId = useMemo(() => {
@@ -249,10 +271,27 @@ export function AddonMarketplaceView({
     setAdminData(res);
   }, [effectiveIsSuperAdmin]);
 
+  const loadTalentCounts = useCallback(async () => {
+    try {
+      const [snap, shiftSnap] = await Promise.all([
+        fetchTalentMarketplaceApi(),
+        fetchTenantShiftsApi(),
+      ]);
+      setTalentStats({
+        openJobs: snap.stats.openJobs,
+        totalFreelancers: snap.stats.totalFreelancers,
+      });
+      setShiftStats({ openShifts: shiftSnap.stats.openShifts });
+    } catch {
+      // non-fatal for initial badge counts
+    }
+  }, []);
+
   const refreshAll = useCallback(async () => {
     setLoading(true);
     try {
-      await Promise.all([loadCatalog(), loadCreator()]);
+      await Promise.all([loadCatalog(), loadCreator(), loadTalentCounts()]);
+      setTalentRefreshSignal((n) => n + 1);
       if (effectiveIsSuperAdmin) {
         await loadAdminModeration();
       }
@@ -262,7 +301,7 @@ export function AddonMarketplaceView({
     } finally {
       setLoading(false);
     }
-  }, [effectiveIsSuperAdmin, loadAdminModeration, loadCatalog, loadCreator, showToast]);
+  }, [effectiveIsSuperAdmin, loadAdminModeration, loadCatalog, loadCreator, loadTalentCounts, showToast]);
 
   useEffect(() => {
     void refreshAll();
@@ -554,7 +593,7 @@ export function AddonMarketplaceView({
               Marketplace & Estúdio do Dev
             </h1>
             <p className="text-sm text-slate-600 dark:text-slate-400 max-w-2xl">
-              Explore extensões prontas para turbinar seus agentes e CRM, ou crie e publique seus próprios add-ons com repasse de <strong className="text-slate-900 dark:text-slate-100">{100 - DEFAULT_PLATFORM_FEE_PERCENT}% para o desenvolvedor</strong>.
+              Add-ons prontos com repasse de <strong className="text-slate-900 dark:text-slate-100">{100 - DEFAULT_PLATFORM_FEE_PERCENT}% para o dev</strong>, mural de vagas para freelancers e perfis avaliados mutuamente por categoria.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
@@ -585,13 +624,16 @@ export function AddonMarketplaceView({
         <div
           role="tablist"
           aria-label="Seções do Marketplace de Add-ons"
-          className="flex items-center gap-1.5 mt-6 pt-4 border-t border-slate-100 dark:border-slate-800 overflow-x-auto"
+          className="flex flex-wrap items-center gap-1.5 mt-6 pt-4 border-t border-slate-100 dark:border-slate-800"
         >
           {(
             [
-              { key: 'explore', label: 'Explorar Marketplace', icon: Store, count: addons.length },
-              { key: 'subscribed', label: 'Meus Contratados', icon: CheckCircle2, count: activeSubs.length },
-              { key: 'studio', label: 'Estúdio do Dev', icon: Wand2, count: myAddons.length },
+              { key: 'explore', label: 'Add-ons', icon: Store, count: addons.length },
+              { key: 'subscribed', label: 'Contratados', icon: CheckCircle2, count: activeSubs.length },
+              { key: 'shifts', label: 'Chamados', icon: Zap, count: shiftStats.openShifts },
+              { key: 'jobs', label: 'Vagas', icon: Briefcase, count: talentStats.openJobs },
+              { key: 'freelancers', label: 'Freelancers', icon: Users, count: talentStats.totalFreelancers },
+              { key: 'studio', label: 'Estúdio Dev', icon: Wand2, count: myAddons.length },
               ...(effectiveIsSuperAdmin
                 ? [{ key: 'moderation' as const, label: 'Moderação', icon: ShieldCheck, count: pendingReviewCount }]
                 : []),
@@ -1453,6 +1495,31 @@ export function AddonMarketplaceView({
             );
           })()}
         </div>
+      )}
+
+      {/* TAB: CHAMADOS RÁPIDOS (DIÁRIAS & ESCROW) */}
+      {tab === 'shifts' && (
+        <PublicFreelancePanel
+          tenantId={tenantId}
+          companyName={companyName}
+          isSuperAdmin={effectiveIsSuperAdmin}
+          refreshSignal={talentRefreshSignal}
+          onStatsChange={setShiftStats}
+          onNotify={showToast}
+        />
+      )}
+
+      {/* TABS: VAGAS & FREELANCERS */}
+      {(tab === 'jobs' || tab === 'freelancers') && (
+        <TalentMarketplacePanel
+          mode={tab}
+          tenantId={tenantId}
+          companyName={companyName}
+          isSuperAdmin={effectiveIsSuperAdmin}
+          refreshSignal={talentRefreshSignal}
+          onStatsChange={setTalentStats}
+          onNotify={showToast}
+        />
       )}
 
       {/* MODAL: DETALHE & CONTRATAR ADD-ON */}

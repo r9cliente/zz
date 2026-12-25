@@ -12,11 +12,12 @@ export type PublicVerticalPath =
   | '/nail-design'
   | '/barbeiro'
   | '/lash'
-  | '/ecommerce';
+  | '/ecommerce'
+  | '/para-delivery';
 
 export interface RegulatedVerticalLinkItem {
   key: ProfessionKey;
-  path: Exclude<PublicVerticalPath, '/' | '/ecommerce'>;
+  path: Exclude<PublicVerticalPath, '/' | '/ecommerce' | '/para-delivery'>;
   shortLabel: string;
   councilTag: string;
   tagline: string;
@@ -922,6 +923,7 @@ export function resolvePublicVerticalPath(pathname: string): PublicVerticalPath 
     '/barbeiro',
     '/lash',
     '/ecommerce',
+    '/para-delivery',
   ];
   return (valid.find((p) => p === clean) ?? null);
 }

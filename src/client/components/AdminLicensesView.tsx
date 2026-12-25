@@ -87,6 +87,7 @@ import { AdminProductionControlPanel } from './AdminProductionControlPanel';
 import { AdminToolsPanel } from './AdminToolsPanel';
 import { AdminGlobalTelemetryPanel } from './AdminGlobalTelemetryPanel';
 import { AdminAutomationsAlertsPanel } from './AdminAutomationsAlertsPanel';
+import { AdminFreelanceEscrowPanel } from './AdminFreelanceEscrowPanel';
 import {
   CompanyIntelligenceFields,
   createEmptyCompanyIntelligenceDraft,
@@ -150,6 +151,7 @@ type AdminTabKey =
   | 'mrr'
   | 'gateways'
   | 'comissoes'
+  | 'freelance_escrow'
   | 'instalador'
   | 'env_config';
 
@@ -188,6 +190,7 @@ const ADMIN_TAB_GROUPS: Array<{
       { key: 'mrr', label: 'Faturamento (MRR)', shortLabel: 'MRR', icon: TrendingUp },
       { key: 'gateways', label: 'Gateways', icon: CreditCard },
       { key: 'comissoes', label: 'Comissões & Parceiros', shortLabel: 'Comissões', icon: Handshake },
+      { key: 'freelance_escrow', label: 'Freelas & Escrow', shortLabel: 'Escrow', icon: ShieldAlert },
     ],
   },
   {
@@ -1903,6 +1906,10 @@ export function AdminLicensesView({
           onUpdateCommissionStatus={onUpdateCommissionStatus}
           onBulkUpdateCommissions={onBulkUpdateCommissions}
         />
+      )}
+
+      {activeTab === 'freelance_escrow' && (
+        <AdminFreelanceEscrowPanel />
       )}
 
       {activeTab === 'instalador' && (

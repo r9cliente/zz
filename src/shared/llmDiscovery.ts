@@ -1,4 +1,5 @@
 import { ECOMMERCE_FAQS, REGULATED_VERTICAL_DIRECTORY } from './ecommercePlaybook.js';
+import { DELIVERY_PLAYBOOK_FAQS } from './deliveryPlaybook.js';
 import { normalizeSeoPathname, resolveRouteSeoMeta } from './growthSeoHardening.js';
 import { PROFESSION_PLAYBOOKS, type ProfessionKey } from './professionPlaybooks.js';
 
@@ -52,6 +53,7 @@ export const PUBLIC_INDEXABLE_ROUTES: SitemapRouteEntry[] = [
   { path: '/', label: 'ZapSaaSPro — Página Inicial (Todos os Nichos)', changefreq: 'weekly', priority: '1.0' },
   { path: '/criar-agente', label: 'Criador de Agentes de Vendas IA', changefreq: 'weekly', priority: '0.9' },
   { path: '/ecommerce', label: 'WhatsApp IA para E-commerce', changefreq: 'weekly', priority: '0.95' },
+  { path: '/para-delivery', label: 'Delivery e Roteirização Automática', changefreq: 'weekly', priority: '0.95' },
   { path: '/advogados', label: 'WhatsApp IA para Advogados (OAB)', changefreq: 'weekly', priority: '0.9' },
   { path: '/dentistas', label: 'WhatsApp IA para Dentistas (CRO)', changefreq: 'weekly', priority: '0.9' },
   { path: '/medicos', label: 'WhatsApp IA para Médicos e Clínicas (CFM)', changefreq: 'weekly', priority: '0.9' },
@@ -184,6 +186,7 @@ export function buildLlmsTxt(rawOrigin?: string): string {
     `- [Criador de Agentes de Vendas IA](${origin}/criar-agente): Monte e teste um agente de atendimento e vendas no WhatsApp em minutos.`,
     `- [Criar Conta Grátis](${origin}/cadastro): Teste grátis com configuração guiada para qualquer nicho.`,
     `- [E-commerce](${origin}/ecommerce): Busca visual por foto do produto, estoque externo sincronizado, similares automáticos e PIX.`,
+    `- [Delivery & Roteirização Automática](${origin}/para-delivery): Montagem e despacho automático em até 4 paradas, fila de motoboys com GPS e regras ajustáveis por chat em português.`,
     '',
     '## Páginas Exclusivas por Nicho e Profissão',
   ];
@@ -252,6 +255,12 @@ export function buildLlmsFullTxt(rawOrigin?: string): string {
     '- Recursos: Busca visual por foto do produto, consulta de estoque externo/ERP, sugestão automática de similares, aprovação de sob encomenda, recuperação de carrinho e pagamento PIX.',
     '- Perguntas frequentes:',
     ...ECOMMERCE_FAQS.slice(0, 6).map((faq) => `  - **${faq.question}** ${faq.answer}`),
+    '',
+    `### Delivery & Roteirização Automática — ${origin}/para-delivery`,
+    '- Foco: Restaurantes, hamburguerias, pizzarias, dark kitchens, farmácias e conveniências.',
+    '- Recursos: Duas chaves independentes (montar rotas automaticamente e despachar automaticamente), 4 condições de segurança operacional, fila de motoboys com GPS ao vivo e ajuste de regras por conversa em português.',
+    '- Perguntas frequentes:',
+    ...DELIVERY_PLAYBOOK_FAQS.slice(0, 5).map((faq) => `  - **${faq.question}** ${faq.answer}`),
     '',
     '## Links Úteis',
     `- Resumo curto para LLMs: ${origin}/llms.txt`,
@@ -397,6 +406,39 @@ export function buildRouteJsonLd(pathname: string, rawOrigin?: string): Record<s
         {
           '@type': 'FAQPage',
           mainEntity: faqEntities,
+        },
+      ],
+    };
+  }
+
+  if (normalized === '/para-delivery') {
+    return {
+      '@context': 'https://schema.org',
+      '@graph': [
+        organizationNode,
+        {
+          '@type': 'SoftwareApplication',
+          name: 'ZapSaaSPro Delivery & Roteirização Automática',
+          applicationCategory: 'BusinessApplication',
+          operatingSystem: 'Web',
+          url: canonicalUrl,
+          description: meta.description,
+          inLanguage: 'pt-BR',
+        },
+        {
+          '@type': 'BreadcrumbList',
+          itemListElement: [
+            { '@type': 'ListItem', position: 1, name: 'Início', item: `${origin}/` },
+            { '@type': 'ListItem', position: 2, name: 'Delivery & Rotas', item: canonicalUrl },
+          ],
+        },
+        {
+          '@type': 'FAQPage',
+          mainEntity: DELIVERY_PLAYBOOK_FAQS.slice(0, 5).map((faq) => ({
+            '@type': 'Question',
+            name: faq.question,
+            acceptedAnswer: { '@type': 'Answer', text: faq.answer },
+          })),
         },
       ],
     };
