@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   Calendar,
   CheckCircle2,
+  Flag,
   Lock,
   MapPin,
   Search,
@@ -23,6 +24,7 @@ import {
   fetchPublicFreelanceShiftsApi,
   type PublicFreelanceShiftsPayload,
 } from '../api';
+import { ReportContentModal, type ReportContentTarget } from './ReportContentModal';
 import { ThemeToggleButton } from './ThemeProvider';
 
 export interface PublicFreelancePageProps {
@@ -47,6 +49,7 @@ export const PublicFreelancePage: React.FC<PublicFreelancePageProps> = ({
   const [search, setSearch] = useState('');
 
   const [applyShift, setApplyShift] = useState<PublicFreelanceShiftsPayload['shifts'][number] | null>(null);
+  const [reportTarget, setReportTarget] = useState<ReportContentTarget | null>(null);
   const [workerName, setWorkerName] = useState('');
   const [workerRole, setWorkerRole] = useState('');
   const [workerPhone, setWorkerPhone] = useState('');
@@ -324,11 +327,28 @@ export const PublicFreelancePage: React.FC<PublicFreelancePageProps> = ({
                       {shift.shiftDate} · {shift.shiftHours}
                     </span>
                   </div>
-                  <div className="pt-2 mt-auto border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
-                      <Lock className="w-3 h-3" />
-                      Retido {shift.holdDaysApplied}d · pago auto
-                    </span>
+                  <div className="pt-2 mt-auto border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-3">
+                      <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
+                        <Lock className="w-3 h-3" />
+                        Retido {shift.holdDaysApplied}d · pago auto
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setReportTarget({
+                            targetType: 'shift',
+                            targetId: shift.id,
+                            targetLabel: `${shift.roleTitle} — ${shift.tenantName}`,
+                          })
+                        }
+                        className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-400 hover:text-amber-600 cursor-pointer"
+                        title="Denunciar chamado suspeito"
+                      >
+                        <Flag className="w-3 h-3" />
+                        <span>Denunciar</span>
+                      </button>
+                    </div>
                     <button
                       type="button"
                       onClick={() => setApplyShift(shift)}
@@ -436,6 +456,19 @@ export const PublicFreelancePage: React.FC<PublicFreelancePageProps> = ({
             </div>
           </form>
         </div>
+      )}
+
+      {reportTarget && (
+        <ReportContentModal
+          target={reportTarget}
+          onClose={() => setReportTarget(null)}
+          onSubmitted={({ message, quarantined }) => {
+            setFeedback({ tone: 'ok', text: message });
+            if (quarantined) {
+              void loadShifts();
+            }
+          }}
+        />
       )}
     </div>
   );

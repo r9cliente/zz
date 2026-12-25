@@ -127,11 +127,12 @@ export const AdminFreelanceEscrowPanel: React.FC = () => {
     try {
       const res = await runAdminEscrowSweepApi();
       setData(res.overview);
+      const heldCount = res.sweep.heldForRiskIds?.length ?? 0;
       setNotice({
-        tone: 'ok',
+        tone: heldCount > 0 ? 'error' : 'ok',
         text:
-          res.sweep.releasedCount > 0
-            ? `${res.sweep.releasedCount} pagamento(s) vencido(s) liberado(s) automaticamente!`
+          res.sweep.releasedCount > 0 || heldCount > 0
+            ? `${res.sweep.releasedCount} pagamento(s) liberado(s) automaticamente e ${heldCount} retido(s) por alto risco para revisão manual.`
             : 'Nenhum pagamento vencido aguardando liberação no momento.',
       });
     } catch (err) {
@@ -333,23 +334,43 @@ export const AdminFreelanceEscrowPanel: React.FC = () => {
                       {s.tenantName} · Bruto {formatBRL(s.grossTotalBRL)} · Repasse {formatBRL(s.netPayoutBRL)}
                     </p>
                   </div>
-                  <span
-                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold ${
-                      s.escrowStatus === 'em_disputa'
-                        ? 'bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300'
-                        : 'bg-amber-100 text-amber-900 dark:bg-amber-950/60 dark:text-amber-300'
-                    }`}
-                  >
-                    {s.escrowStatus === 'em_disputa' ? (
-                      <>
-                        <AlertTriangle className="w-3.5 h-3.5" />
-                        <span>Em disputa</span>
-                      </>
-                    ) : (
-                      <span>{getEscrowCountdownLabel(s.holdReleaseAt) || 'Retido'}</span>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {s.riskAssessment && (
+                      <span
+                        className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold font-mono ${
+                          s.riskAssessment.level === 'alto'
+                            ? 'bg-red-100 text-red-800 dark:bg-red-950/70 dark:text-red-300'
+                            : s.riskAssessment.level === 'medio'
+                              ? 'bg-amber-100 text-amber-900 dark:bg-amber-950/60 dark:text-amber-300'
+                              : 'bg-emerald-50 text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300'
+                        }`}
+                      >
+                        Risco {s.riskAssessment.score}/100 ({s.riskAssessment.level})
+                      </span>
                     )}
-                  </span>
+                    <span
+                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold ${
+                        s.escrowStatus === 'em_disputa'
+                          ? 'bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300'
+                          : 'bg-amber-100 text-amber-900 dark:bg-amber-950/60 dark:text-amber-300'
+                      }`}
+                    >
+                      {s.escrowStatus === 'em_disputa' ? (
+                        <>
+                          <AlertTriangle className="w-3.5 h-3.5" />
+                          <span>Em disputa</span>
+                        </>
+                      ) : (
+                        <span>{getEscrowCountdownLabel(s.holdReleaseAt) || 'Retido'}</span>
+                      )}
+                    </span>
+                  </div>
                 </div>
+                {s.riskAssessment && s.riskAssessment.reasons.length > 0 && (
+                  <p className="text-[11px] bg-slate-50 dark:bg-slate-800/60 text-slate-600 dark:text-slate-300 rounded-lg px-3 py-1.5">
+                    <strong>Sinais de risco:</strong> {s.riskAssessment.reasons.join(' · ')}
+                  </p>
+                )}
                 {s.dispute?.reason && (
                   <p className="text-xs bg-rose-50 dark:bg-rose-950/40 text-rose-800 dark:text-rose-200 rounded-lg px-3 py-2">
                     <strong>Motivo ({s.dispute.openedBy}):</strong> {s.dispute.reason}

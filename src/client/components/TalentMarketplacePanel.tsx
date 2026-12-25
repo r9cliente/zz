@@ -266,6 +266,14 @@ export const TalentMarketplacePanel: React.FC<TalentMarketplacePanelProps> = ({
   const [reviewSecondary, setReviewSecondary] = useState(5);
   const [reviewComm, setReviewComm] = useState(5);
   const [reviewComment, setReviewComment] = useState('');
+  const [selectedQualifications, setSelectedQualifications] = useState<string[]>([]);
+
+  const toggleQualificationHighlight = useCallback((qualification: string) => {
+    const key = qualification.trim().toLowerCase();
+    setSelectedQualifications((prev) =>
+      prev.includes(key) ? prev.filter((item) => item !== key) : [...prev, key],
+    );
+  }, []);
 
   // Create Job form
   const [jobTitle, setJobTitle] = useState('');
@@ -1005,11 +1013,19 @@ export const TalentMarketplacePanel: React.FC<TalentMarketplacePanelProps> = ({
                 const cat = TALENT_CATEGORY_MAP[f.category];
                 const avMeta = AVAILABILITY_META[f.availability];
                 const safePortfolio = f.portfolioUrl && isSafeHttpUrl(f.portfolioUrl) ? f.portfolioUrl : '';
+                const hasSelectedQualification = f.qualifications.some((q) =>
+                  selectedQualifications.includes(q.trim().toLowerCase()),
+                );
                 return (
                   <article
                     key={f.id}
                     data-testid={`talent-freela-card-${f.id}`}
-                    className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 flex flex-col gap-3.5 hover:border-emerald-400/60 transition-colors"
+                    data-selected={hasSelectedQualification ? 'true' : 'false'}
+                    className={`freelancer-card rounded-2xl border bg-white dark:bg-slate-900 p-5 flex flex-col gap-3.5 transition-all duration-300 ease-out transform-gpu hover:-translate-y-1 hover:shadow-lg hover:shadow-emerald-950/10 dark:hover:shadow-emerald-500/10 ${
+                      hasSelectedQualification
+                        ? 'border-emerald-500 dark:border-emerald-400 ring-2 ring-emerald-500/20 dark:ring-emerald-400/25 shadow-md shadow-emerald-950/10 dark:shadow-emerald-500/10'
+                        : 'border-slate-200 dark:border-slate-800 hover:border-emerald-400/70 dark:hover:border-emerald-500/60'
+                    }`}
                   >
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0 space-y-1">
@@ -1073,12 +1089,30 @@ export const TalentMarketplacePanel: React.FC<TalentMarketplacePanelProps> = ({
                         <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Qualificações</p>
                         <ul className="space-y-1">
                           {f.qualifications.length > 0 ? (
-                            f.qualifications.slice(0, 3).map((q) => (
-                              <li key={q} className="text-[11px] text-slate-700 dark:text-slate-300 flex items-start gap-1.5">
-                                <CheckCircle2 className="w-3 h-3 text-emerald-500 shrink-0 mt-0.5" />
-                                <span className="leading-tight">{q}</span>
-                              </li>
-                            ))
+                            f.qualifications.slice(0, 3).map((q) => {
+                              const isSelected = selectedQualifications.includes(q.trim().toLowerCase());
+                              return (
+                                <li key={q}>
+                                  <button
+                                    type="button"
+                                    aria-pressed={isSelected}
+                                    onClick={() => toggleQualificationHighlight(q)}
+                                    className={`w-full text-left text-[11px] flex items-start gap-1.5 rounded-md px-1.5 py-1 border transition-all duration-200 ease-out cursor-pointer ${
+                                      isSelected
+                                        ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-400 dark:border-emerald-500 text-emerald-900 dark:text-emerald-200 font-semibold shadow-sm translate-x-0.5'
+                                        : 'bg-transparent border-transparent text-slate-700 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800/80 hover:border-emerald-200 dark:hover:border-emerald-800'
+                                    }`}
+                                  >
+                                    <CheckCircle2
+                                      className={`w-3 h-3 shrink-0 mt-0.5 transition-transform duration-200 ease-out ${
+                                        isSelected ? 'text-emerald-600 dark:text-emerald-400 scale-110' : 'text-emerald-500'
+                                      }`}
+                                    />
+                                    <span className="leading-tight">{q}</span>
+                                  </button>
+                                </li>
+                              );
+                            })
                           ) : (
                             <li className="text-[11px] text-slate-400">Não informado</li>
                           )}

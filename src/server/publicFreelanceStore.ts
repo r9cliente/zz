@@ -23,7 +23,7 @@ import {
   evaluateShiftApplicationAntiFraud,
   inspectTextContentSafety,
 } from '../shared/contentSafety.js';
-import { scoreShiftEscrowRisk } from '../shared/escrowRisk.js';
+import { scoreShiftEscrowRisk, type EscrowRiskAssessment } from '../shared/escrowRisk.js';
 import { getQuarantinedIds, recordSecurityEvent } from './securityGuard.js';
 
 const DATA_DIR = path.resolve(process.cwd(), '.data');
@@ -698,7 +698,7 @@ export function resolveShiftDispute(
 
 export function getAdminEscrowOverview(): {
   config: FreelanceEscrowConfig;
-  shifts: ShiftRequestRecord[];
+  shifts: Array<ShiftRequestRecord & { riskAssessment: EscrowRiskAssessment }>;
   ledger: EscrowLedgerEntry[];
   totals: {
     heldAmountBRL: number;
@@ -708,6 +708,7 @@ export function getAdminEscrowOverview(): {
     autoReleasedCount: number;
     platformFeeRevenueBRL: number;
     openPublicShifts: number;
+    highRiskCount: number;
   };
 } {
   runEscrowAutoReleaseSweep();
@@ -726,9 +727,32 @@ export function getAdminEscrowOverview(): {
     ).toFixed(2),
   );
 
+  const enrichedShifts = [...state.shifts]
+    .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
+    .map((shift) => {
+      const tenantShifts = state.shifts.filter((s) => s.ownerTenantId === shift.ownerTenantId);
+      const priorDisputesByTenant = tenantShifts.filter(
+        (s) => s.id !== shift.id && (s.status === 'em_disputa' || Boolean(s.dispute)),
+      ).length;
+      const riskAssessment = scoreShiftEscrowRisk(
+        {
+          grossTotalBRL: shift.grossTotalBRL,
+          quantityNeeded: shift.quantityNeeded,
+          urgency: shift.urgency,
+          roleTitle: shift.roleTitle,
+          description: shift.description,
+        },
+        {
+          priorDisputesByTenant,
+          totalShiftsByTenant: tenantShifts.length,
+        },
+      );
+      return { ...shift, riskAssessment };
+    });
+
   return {
     config: { ...state.config },
-    shifts: [...state.shifts].sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt)),
+    shifts: enrichedShifts,
     ledger: state.ledger.slice(0, 60),
     totals: {
       heldAmountBRL: Number(held.reduce((sum, s) => sum + s.grossTotalBRL, 0).toFixed(2)),
@@ -738,6 +762,11 @@ export function getAdminEscrowOverview(): {
       autoReleasedCount: state.shifts.filter((s) => s.escrowStatus === 'liberado_auto').length,
       platformFeeRevenueBRL,
       openPublicShifts: state.shifts.filter((s) => s.status === 'aberto').length,
+      highRiskCount: enrichedShifts.filter(
+        (s) =>
+          (s.escrowStatus === 'retido' || s.escrowStatus === 'em_disputa') &&
+          s.riskAssessment.level === 'alto',
+      ).length,
     },
   };
 }

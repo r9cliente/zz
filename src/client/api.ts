@@ -4644,9 +4644,20 @@ export interface TenantFreelanceShiftsPayload {
   };
 }
 
+export interface AdminEscrowShiftRiskAssessment {
+  score: number;
+  level: 'baixo' | 'medio' | 'alto';
+  shouldHoldAutoRelease: boolean;
+  reasons: string[];
+}
+
 export interface AdminEscrowOverviewPayload {
   config: import('../shared/publicFreelanceEscrow').FreelanceEscrowConfig;
-  shifts: import('../shared/publicFreelanceEscrow').ShiftRequestRecord[];
+  shifts: Array<
+    import('../shared/publicFreelanceEscrow').ShiftRequestRecord & {
+      riskAssessment?: AdminEscrowShiftRiskAssessment;
+    }
+  >;
   ledger: import('../shared/publicFreelanceEscrow').EscrowLedgerEntry[];
   totals: {
     heldAmountBRL: number;
@@ -4656,6 +4667,7 @@ export interface AdminEscrowOverviewPayload {
     autoReleasedCount: number;
     platformFeeRevenueBRL: number;
     openPublicShifts: number;
+    highRiskCount?: number;
   };
 }
 
@@ -4799,11 +4811,32 @@ export async function resolveAdminEscrowShiftApi(
 }
 
 export async function runAdminEscrowSweepApi(): Promise<{
-  sweep: { releasedCount: number; releasedIds: string[] };
+  sweep: { releasedCount: number; releasedIds: string[]; heldForRiskIds?: string[] };
   overview: AdminEscrowOverviewPayload;
 }> {
   const res = await authFetch('/api/admin/freelance-escrow/run-sweep', {
     method: 'POST',
+  });
+  return parseJson(res);
+}
+
+export async function submitMarketplaceReportApi(payload: {
+  targetType: 'job' | 'freelancer' | 'shift';
+  targetId: string;
+  targetLabel: string;
+  reason: string;
+  details: string;
+}): Promise<{
+  ok: true;
+  duplicate: boolean;
+  quarantined: boolean;
+  reportId: string;
+  message: string;
+}> {
+  const res = await authFetch('/api/marketplace/reports', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
   });
   return parseJson(res);
 }
