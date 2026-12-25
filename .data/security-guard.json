@@ -1,13 +1,23 @@
 {
-  "version": 1,
+  "version": 2,
   "config": {
     "autoBlockEnabled": true,
     "autoBlockThreshold": 8,
     "autoBlockDurationMinutes": 15,
-    "windowMinutes": 10
+    "windowMinutes": 10,
+    "autoQuarantineThreshold": 3
   },
   "blockedIps": [],
   "events": [
+    {
+      "id": "sec_my37b0kv_ds0x",
+      "kind": "blocked_content",
+      "severity": "warning",
+      "ip": "127.0.0.1",
+      "route": "/api/marketplace/reports",
+      "summary": "Link apontando diretamente para endereço IP não é permitido.",
+      "createdAt": "2026-12-25T16:24:39.343Z"
+    },
     {
       "id": "sec_my36wmib_q7s2",
       "kind": "blocked_content",
@@ -27,5 +37,22 @@
       "createdAt": "2026-12-25T16:13:27.836Z"
     }
   ],
-  "updatedAt": "2026-12-25T16:13:27.923Z"
+  "auditChain": [
+    {
+      "seq": 1,
+      "id": "sec_my37b0kv_ds0x",
+      "kind": "blocked_content",
+      "severity": "warning",
+      "ip": "127.0.0.1",
+      "route": "/api/marketplace/reports",
+      "summary": "Link apontando diretamente para endereço IP não é permitido.",
+      "createdAt": "2026-12-25T16:24:39.343Z",
+      "prevHash": "GENESIS",
+      "hash": "77cd5d971c1ae35eff76af4dae7d4daabc3157c129179547eba4a4860c375fd2"
+    }
+  ],
+  "chainAnchorHash": "GENESIS",
+  "reports": [],
+  "quarantinedTargets": {},
+  "updatedAt": "2026-12-25T16:24:39.343Z"
 }

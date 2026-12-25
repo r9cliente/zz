@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { getQuarantinedIds } from './securityGuard.js';
 import { inspectTextContentSafety } from '../shared/contentSafety.js';
 import {
   ALLOWED_TALENT_CATEGORIES,
@@ -147,8 +148,12 @@ export function getTalentMarketplaceSnapshot(options?: {
       : null;
   const searchNorm = (options?.search || '').trim().toLowerCase();
 
-  let jobs = [...state.jobs];
-  let freelancers = [...state.freelancers];
+  const quarantinedJobs = getQuarantinedIds('job');
+  const quarantinedFreelancers = getQuarantinedIds('freelancer');
+  let jobs = state.jobs.filter((j) => options?.isSuperAdmin || !quarantinedJobs.has(j.id));
+  let freelancers = state.freelancers.filter(
+    (f) => options?.isSuperAdmin || !quarantinedFreelancers.has(f.id),
+  );
 
   if (catFilter) {
     jobs = jobs.filter((j) => j.category === catFilter);

@@ -5120,12 +5120,37 @@ export async function updateAdminServiceSubscriptionApi(
 }
 
 // ── Central de Segurança & Antifraude (Super Admin) ──────────────────────────
+export interface AdminAuditChainVerification {
+  valid: boolean;
+  checkedCount: number;
+  anchorHash: string;
+  headHash: string;
+  brokenAtSeq?: number;
+  brokenAtId?: string;
+}
+
+export interface AdminSecurityReportItem {
+  id: string;
+  targetType: 'job' | 'freelancer' | 'shift';
+  targetId: string;
+  targetLabel: string;
+  reason: string;
+  details: string;
+  reporterKey: string;
+  reporterIp: string;
+  status: 'open' | 'approved_kept' | 'removed';
+  quarantined: boolean;
+  createdAt: string;
+  resolvedAt?: string;
+}
+
 export interface AdminSecurityOverviewPayload {
   config: {
     autoBlockEnabled: boolean;
     autoBlockThreshold: number;
     autoBlockDurationMinutes: number;
     windowMinutes: number;
+    autoQuarantineThreshold: number;
   };
   blockedIps: Array<{
     ip: string;
@@ -5144,12 +5169,18 @@ export interface AdminSecurityOverviewPayload {
     summary: string;
     createdAt: string;
   }>;
+  auditChainStatus: AdminAuditChainVerification;
+  reports: AdminSecurityReportItem[];
+  quarantinedKeys: string[];
   stats: {
     activeBlocks: number;
     eventsLast24h: number;
     criticalEventsLast24h: number;
     blockedContentLast24h: number;
     invalidLicensesLast24h: number;
+    openReports: number;
+    quarantinedItems: number;
+    heldForRiskLast24h: number;
   };
 }
 
@@ -5202,4 +5233,29 @@ export async function scanAdminTextSafetyApi(
   return parseJson(res);
 }
 
+export async function verifyAdminAuditChainApi(): Promise<AdminAuditChainVerification> {
+  const res = await authFetch('/api/admin/security/audit/verify');
+  return parseJson(res);
+}
 
+export async function fetchAdminSecurityReportsApi(): Promise<{
+  reports: AdminSecurityReportItem[];
+  quarantinedKeys: string[];
+  openCount: number;
+  quarantinedCount: number;
+}> {
+  const res = await authFetch('/api/admin/security/reports');
+  return parseJson(res);
+}
+
+export async function resolveAdminSecurityReportApi(
+  reportId: string,
+  decision: 'approve' | 'remove',
+): Promise<{ ok: true; report: AdminSecurityReportItem; quarantined: boolean; overview: AdminSecurityOverviewPayload }> {
+  const res = await authFetch(`/api/admin/security/reports/${encodeURIComponent(reportId)}/resolve`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ decision }),
+  });
+  return parseJson(res);
+}

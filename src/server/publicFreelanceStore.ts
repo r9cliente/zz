@@ -23,6 +23,8 @@ import {
   evaluateShiftApplicationAntiFraud,
   inspectTextContentSafety,
 } from '../shared/contentSafety.js';
+import { scoreShiftEscrowRisk } from '../shared/escrowRisk.js';
+import { getQuarantinedIds, recordSecurityEvent } from './securityGuard.js';
 
 const DATA_DIR = path.resolve(process.cwd(), '.data');
 const DATA_FILE = path.join(DATA_DIR, 'public-freelance-escrow.json');
@@ -80,16 +82,72 @@ function appendLedger(state: PublicFreelanceState, entry: Omit<EscrowLedgerEntry
   return created;
 }
 
-export function runEscrowAutoReleaseSweep(nowMs = Date.now()): { releasedCount: number; releasedIds: string[] } {
+export function runEscrowAutoReleaseSweep(nowMs = Date.now()): {
+  releasedCount: number;
+  releasedIds: string[];
+  heldForRiskIds: string[];
+} {
   const state = loadState();
   if (!state.config.autoReleaseEnabled) {
-    return { releasedCount: 0, releasedIds: [] };
+    return { releasedCount: 0, releasedIds: [], heldForRiskIds: [] };
   }
   const releasedIds: string[] = [];
+  const heldForRiskIds: string[] = [];
   const nowIso = new Date(nowMs).toISOString();
 
   for (const shift of state.shifts) {
     if (isShiftDueForAutoRelease(shift, state.config, nowMs)) {
+      const tenantShifts = state.shifts.filter((s) => s.ownerTenantId === shift.ownerTenantId);
+      const priorDisputesByTenant = tenantShifts.filter(
+        (s) => s.id !== shift.id && (s.status === 'em_disputa' || Boolean(s.dispute)),
+      ).length;
+      const risk = scoreShiftEscrowRisk(
+        {
+          grossTotalBRL: shift.grossTotalBRL,
+          quantityNeeded: shift.quantityNeeded,
+          urgency: shift.urgency,
+          roleTitle: shift.roleTitle,
+          description: shift.description,
+        },
+        {
+          priorDisputesByTenant,
+          totalShiftsByTenant: tenantShifts.length,
+        },
+      );
+
+      if (risk.shouldHoldAutoRelease) {
+        shift.status = 'em_disputa';
+        shift.escrowStatus = 'em_disputa';
+        shift.updatedAt = nowIso;
+        shift.dispute = shift.dispute ?? {
+          openedAt: nowIso,
+          openedBy: 'empresa',
+          openedByName: 'Antifraude Automático',
+          reason: `Revisão automática de risco (nota ${risk.score}/100): ${risk.reasons.join(' ')}`.slice(0, 320),
+        };
+        heldForRiskIds.push(shift.id);
+        appendLedger(state, {
+          shiftId: shift.id,
+          shiftTitle: shift.roleTitle,
+          tenantName: shift.tenantName,
+          type: 'disputa_aberta',
+          grossAmountBRL: shift.grossTotalBRL,
+          platformFeeBRL: shift.platformFeeBRL,
+          netToWorkersBRL: shift.netPayoutBRL,
+          note: `Liberação automática pausada pelo antifraude (risco ${risk.score}/100) para revisão manual do Super Admin.`,
+          createdAt: nowIso,
+        });
+        recordSecurityEvent({
+          kind: 'escrow_risk_hold',
+          severity: 'critical',
+          ip: 'system',
+          route: 'escrow_auto_release_sweep',
+          summary: `Escrow ${shift.id} retido para revisão manual (risco ${risk.score}/100): ${risk.reasons[0] || 'alto risco'}.`,
+          nowMs,
+        });
+        continue;
+      }
+
       shift.status = 'liberado';
       shift.escrowStatus = 'liberado_auto';
       shift.releasedAt = nowIso;
@@ -103,17 +161,17 @@ export function runEscrowAutoReleaseSweep(nowMs = Date.now()): { releasedCount: 
         grossAmountBRL: shift.grossTotalBRL,
         platformFeeBRL: shift.platformFeeBRL,
         netToWorkersBRL: shift.netPayoutBRL,
-        note: `Prazo de ${shift.holdDaysApplied} dia(s) encerrado sem disputa. Pagamento liberado automaticamente.`,
+        note: `Prazo de ${shift.holdDaysApplied} dia(s) encerrado sem disputa (risco ${risk.score}/100). Pagamento liberado automaticamente.`,
         createdAt: nowIso,
       });
     }
   }
 
-  if (releasedIds.length > 0) {
+  if (releasedIds.length > 0 || heldForRiskIds.length > 0) {
     state.updatedAt = nowIso;
     saveState();
   }
-  return { releasedCount: releasedIds.length, releasedIds };
+  return { releasedCount: releasedIds.length, releasedIds, heldForRiskIds };
 }
 
 export function getPublicFreelanceConfig(): FreelanceEscrowConfig {
@@ -151,8 +209,11 @@ export function getPublicFreelanceShifts(options?: {
       : null;
   const q = (options?.search || '').trim().toLowerCase();
 
+  const quarantinedShiftIds = getQuarantinedIds('shift');
   let list = state.config.enabled && state.config.allowPublicListing
-    ? state.shifts.filter((s) => s.status === 'aberto' && s.acceptedCount < s.quantityNeeded)
+    ? state.shifts.filter(
+        (s) => s.status === 'aberto' && s.acceptedCount < s.quantityNeeded && !quarantinedShiftIds.has(s.id),
+      )
     : [];
 
   if (catFilter) list = list.filter((s) => s.category === catFilter);

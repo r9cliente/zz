@@ -99,10 +99,21 @@ import {
   blockIpManual,
   getSecurityOverview,
   isIpBlocked,
+  listContentReports,
   recordSecurityEvent,
+  resolveContentReport,
+  submitContentReport,
   unblockIp,
   updateSecurityGuardConfig,
+  verifySecurityAuditChain,
+  type ReportTargetType,
 } from './server/securityGuard.js';
+import {
+  consumeStepUpProof,
+  createStepUpChallenge,
+  isValidStepUpAction,
+  verifyStepUpChallenge,
+} from './server/stepUpGuard.js';
 import {
   buildProviderDeployFile,
   isValidDeployProviderId,
@@ -3146,6 +3157,19 @@ export async function createApp() {
       return;
     }
 
+    if (typeof body.stepUpProofToken === 'string' && body.stepUpProofToken.trim()) {
+      const actorKey = req.authUser?.uid || req.ip || 'anon';
+      const proofCheck = consumeStepUpProof({
+        proofToken: body.stepUpProofToken,
+        actorKey,
+        action: 'pix_webhook_config',
+      });
+      if (!proofCheck.ok) {
+        res.status(403).json({ error: proofCheck.error });
+        return;
+      }
+    }
+
     const result = updateTenantPixWebhookConfig(store.activeTenantId, {
       enabled: typeof body.enabled === 'boolean' ? body.enabled : undefined,
       provider: isValidPixWebhookProvider(body.provider) ? body.provider : undefined,
@@ -3160,6 +3184,14 @@ export async function createApp() {
       strictAmountCheck:
         typeof body.strictAmountCheck === 'boolean' ? body.strictAmountCheck : undefined,
       customSecret,
+    });
+
+    recordSecurityEvent({
+      kind: 'pix_config_change',
+      severity: customSecret || result.rotatedSecret ? 'critical' : 'warning',
+      ip: req.ip,
+      route: '/api/pix/webhook/config',
+      summary: `Configuração de webhook PIX atualizada (provedor: ${result.config.provider}, ativo: ${result.config.enabled ? 'sim' : 'não'}${result.rotatedSecret ? ', segredo rotacionado' : ''}).`,
     });
 
     res.json({
@@ -7149,10 +7181,32 @@ export async function createApp() {
       res.status(400).json({ error: check.error });
       return;
     }
+    const bodyRaw = (req.body ?? {}) as Record<string, unknown>;
+    if (typeof bodyRaw.stepUpProofToken === 'string' && bodyRaw.stepUpProofToken.trim()) {
+      const actorKey = req.authUser?.uid || req.ip || 'anon';
+      const proofCheck = consumeStepUpProof({
+        proofToken: bodyRaw.stepUpProofToken,
+        actorKey,
+        action: 'partner_payout_change',
+      });
+      if (!proofCheck.ok) {
+        res.status(403).json({ error: proofCheck.error });
+        return;
+      }
+    }
     const updated = updatePartnerAffiliate(partnerId, check.data);
     if (!updated) {
       res.status(404).json({ error: 'Parceiro não encontrado.' });
       return;
+    }
+    if (check.data.pixKey !== undefined || check.data.commissionRatePercent !== undefined) {
+      recordSecurityEvent({
+        kind: 'partner_payout_change',
+        severity: 'critical',
+        ip: req.ip,
+        route: `/api/admin/partners/${partnerId}`,
+        summary: `Dados de pagamento/comissão do parceiro ${updated.name || partnerId} alterados pelo Super Admin.`,
+      });
     }
     res.json({ partner: updated, state: buildStatePayload({ isSuperAdmin: true }) });
   });
@@ -9602,6 +9656,8 @@ export async function createApp() {
       autoBlockDurationMinutes:
         typeof body.autoBlockDurationMinutes === 'number' ? body.autoBlockDurationMinutes : undefined,
       windowMinutes: typeof body.windowMinutes === 'number' ? body.windowMinutes : undefined,
+      autoQuarantineThreshold:
+        typeof body.autoQuarantineThreshold === 'number' ? body.autoQuarantineThreshold : undefined,
     });
     res.json({ config, overview: getSecurityOverview() });
   });
@@ -9640,6 +9696,154 @@ export async function createApp() {
     const body = (req.body ?? {}) as Record<string, unknown>;
     const text = typeof body.text === 'string' ? body.text.slice(0, 5000) : '';
     res.json(inspectTextContentSafety(text));
+  });
+
+  // Security Phase 2: Hash-chained audit integrity verification
+  app.get('/api/admin/security/audit/verify', requireSuperAdmin, (_req: Request, res: Response) => {
+    res.json(verifySecurityAuditChain());
+  });
+
+  // Security Phase 2: Community reports & automatic quarantine
+  app.post('/api/marketplace/reports', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'marketplace_report', 10, 60_000)) {
+      res.status(429).json({ error: 'Muitas denúncias enviadas em sequência. Aguarde um minuto.' });
+      return;
+    }
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const rawType = typeof body.targetType === 'string' ? body.targetType.trim() : '';
+    if (rawType !== 'job' && rawType !== 'freelancer' && rawType !== 'shift') {
+      res.status(400).json({ error: 'Tipo de denúncia inválido. Use job, freelancer ou shift.' });
+      return;
+    }
+    const targetId = typeof body.targetId === 'string' ? body.targetId.trim() : '';
+    if (!targetId || targetId.length > 120) {
+      res.status(400).json({ error: 'Informe um identificador válido para o item denunciado.' });
+      return;
+    }
+    const targetLabel = typeof body.targetLabel === 'string' ? body.targetLabel.trim().slice(0, 140) : targetId;
+    const reason = typeof body.reason === 'string' ? body.reason.trim().slice(0, 120) : '';
+    const details = typeof body.details === 'string' ? body.details.trim().slice(0, 500) : '';
+    if (details) {
+      const safety = inspectTextContentSafety(details);
+      if (safety.blocked) {
+        recordSecurityEvent({
+          kind: 'blocked_content',
+          severity: 'warning',
+          ip: req.ip,
+          route: '/api/marketplace/reports',
+          summary: safety.primaryMessage || 'Texto suspeito bloqueado no formulário de denúncia.',
+          countsAsViolation: true,
+        });
+        res.status(400).json({ error: safety.primaryMessage || 'Conteúdo não permitido na descrição.' });
+        return;
+      }
+    }
+
+    const reporterKey = req.authUser?.uid || `ip:${req.ip || 'anon'}`;
+    const result = submitContentReport({
+      targetType: rawType as ReportTargetType,
+      targetId,
+      targetLabel,
+      reason,
+      details,
+      reporterKey,
+      reporterIp: req.ip,
+    });
+    res.status(result.duplicate ? 200 : 201).json({
+      ok: true,
+      duplicate: result.duplicate,
+      quarantined: result.quarantined,
+      reportId: result.report.id,
+      message: result.duplicate
+        ? 'Sua denúncia para este item já está registrada e em análise.'
+        : result.newlyQuarantined
+          ? 'Denúncia registrada. O item foi ocultado temporariamente para revisão de segurança.'
+          : 'Denúncia registrada com sucesso. Nossa equipe irá revisar.',
+    });
+  });
+
+  app.get('/api/admin/security/reports', requireSuperAdmin, (_req: Request, res: Response) => {
+    res.json(listContentReports());
+  });
+
+  app.post('/api/admin/security/reports/:id/resolve', requireSuperAdmin, (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'admin_security_reports', 30, 60_000)) {
+      res.status(429).json({ error: 'Muitas ações de moderação em sequência. Aguarde um minuto.' });
+      return;
+    }
+    const reportId = (Array.isArray(req.params.id) ? req.params.id[0] : req.params.id) ?? '';
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const decision = body.decision === 'approve' ? 'approve' : body.decision === 'remove' ? 'remove' : null;
+    if (!decision) {
+      res.status(400).json({ error: 'Decisão inválida. Use approve ou remove.' });
+      return;
+    }
+    const resolved = resolveContentReport(reportId, decision, req.ip);
+    if (!resolved.ok) {
+      res.status(404).json({ error: resolved.error });
+      return;
+    }
+    res.json({ ...resolved, overview: getSecurityOverview() });
+  });
+
+  // Security Phase 2: Step-up confirmation for critical financial/PIX actions
+  app.post('/api/security/step-up/request', (req: Request, res: Response) => {
+    if (!req.authUser) {
+      res.status(401).json({ error: 'Autenticação necessária para solicitar confirmação extra.' });
+      return;
+    }
+    if (!checkOpsRateLimit(req, 'step_up_request', 6, 10 * 60_000)) {
+      res.status(429).json({ error: 'Muitas solicitações de código em sequência. Aguarde alguns minutos.' });
+      return;
+    }
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    if (!isValidStepUpAction(body.action)) {
+      res.status(400).json({ error: 'Ação de confirmação inválida.' });
+      return;
+    }
+    const challenge = createStepUpChallenge(req.authUser.uid, body.action);
+    res.status(201).json({
+      challengeId: challenge.challengeId,
+      action: challenge.action,
+      expiresAtIso: challenge.expiresAtIso,
+      maxAttempts: challenge.maxAttempts,
+      deliveryChannel: 'conta_autenticada',
+    });
+  });
+
+  app.post('/api/security/step-up/verify', (req: Request, res: Response) => {
+    if (!req.authUser) {
+      res.status(401).json({ error: 'Autenticação necessária para validar a confirmação extra.' });
+      return;
+    }
+    if (!checkOpsRateLimit(req, 'step_up_verify', 15, 10 * 60_000)) {
+      res.status(429).json({ error: 'Muitas tentativas de confirmação. Aguarde alguns minutos.' });
+      return;
+    }
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const challengeId = typeof body.challengeId === 'string' ? body.challengeId : '';
+    const code = typeof body.code === 'string' ? body.code : '';
+    if (!challengeId || !code) {
+      res.status(400).json({ error: 'Informe o identificador do desafio e o código de 6 dígitos.' });
+      return;
+    }
+    const action = isValidStepUpAction(body.action) ? body.action : undefined;
+    const result = verifyStepUpChallenge({
+      challengeId,
+      code,
+      actorKey: req.authUser.uid,
+      action,
+    });
+    if (!result.ok) {
+      res.status(400).json({ error: result.error, remainingAttempts: result.remainingAttempts });
+      return;
+    }
+    res.json({
+      ok: true,
+      proofToken: result.proofToken,
+      action: result.action,
+      expiresAtIso: result.expiresAtIso,
+    });
   });
 
   // Super Admin: Cloudflare Tunnel & Company Machines (License-Only Node)
