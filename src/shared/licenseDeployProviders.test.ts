@@ -70,3 +70,39 @@ test('buildProviderDeployFile generates every target safely with subdomain and L
   assert.ok(awsSam.content.includes('AWS::Serverless::Function'));
   assert.ok(awsSam.content.includes('https://painel.minhaempresa.com.br'));
 });
+
+test('buildProviderOneClickConnectInfo builds safe 1-click links and never leaks secrets', async () => {
+  const { buildProviderOneClickConnectInfo, buildProviderReadmeText } = await import(
+    './licenseDeployProviders'
+  );
+  const base = createDefaultLicenseTunnelConfig();
+  const cfg = {
+    ...base,
+    subdomain: 'licencas.minhaempresa.com.br',
+    syncSuperAdminUrl: 'https://painel.minhaempresa.com.br',
+    repoUrl: 'https://github.com/r9cliente/zz',
+    requireNodeToken: true,
+  };
+
+  const vercel = buildProviderOneClickConnectInfo(cfg, 'vercel');
+  assert.equal(vercel.easeLevel, 'facil');
+  assert.equal(vercel.usesRepoClone, true);
+  assert.ok(vercel.primaryActionUrl.startsWith('https://vercel.com/new/clone?'));
+  assert.ok(vercel.primaryActionUrl.includes(encodeURIComponent('https://github.com/r9cliente/zz')));
+  assert.ok(vercel.envPairs.every((p) => !p.value.includes('ibk_')));
+
+  const netlify = buildProviderOneClickConnectInfo(cfg, 'netlify');
+  assert.equal(netlify.usesRepoClone, true);
+  assert.ok(netlify.primaryActionUrl.startsWith('https://app.netlify.com/start/deploy?'));
+
+  const unsafeRepo = { ...cfg, repoUrl: 'javascript:alert(1)' };
+  const vercelUnsafe = buildProviderOneClickConnectInfo(unsafeRepo, 'vercel');
+  assert.equal(vercelUnsafe.usesRepoClone, false);
+  assert.equal(vercelUnsafe.primaryActionUrl, 'https://vercel.com/new');
+
+  const readme = buildProviderReadmeText(cfg, 'cloudflare_workers');
+  assert.ok(readme.includes('LICENSE_ONLY_MODE=true'));
+  assert.ok(readme.includes('licencas.minhaempresa.com.br'));
+  assert.ok(readme.includes('COLE_AQUI_O_TOKEN_GERADO_NO_SUPER_ADMIN'));
+});
+

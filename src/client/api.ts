@@ -2763,6 +2763,33 @@ export async function downloadLicenseNodeScriptApi(
   return parseJson(res);
 }
 
+export async function downloadLicenseProviderKitZipApi(
+  providerId: import('../shared/licenseDeployProviders').LicenseDeployProviderId,
+): Promise<void> {
+  const res = await authFetch(
+    `/api/admin/license-tunnel/deploy-kit/${encodeURIComponent(providerId)}/zip`,
+  );
+  if (!res.ok) {
+    let errMsg = `Erro ao gerar kit ZIP (HTTP ${res.status})`;
+    try {
+      const json = (await res.json()) as { error?: string };
+      if (json?.error) errMsg = json.error;
+    } catch {
+      // ignore non-JSON body
+    }
+    throw new Error(errMsg);
+  }
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `kit-licencas-${providerId}.zip`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
 export async function fetchInstaboxStatusApi(
   live = true,
 ): Promise<import('../shared/instabox').InstaboxStatusResponse> {

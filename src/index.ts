@@ -640,6 +640,10 @@ import {
 import { attachAuthMiddleware, requireSuperAdmin } from './server/auth.js';
 import { buildZipBuffer } from './server/zipBuilder.js';
 import {
+  buildProviderReadmeText,
+  getLicenseDeployProviderSpec,
+} from './shared/licenseDeployProviders.js';
+import {
   ALLOWED_APK_ICON_SIZES,
   MAX_APK_BUILDS_PER_TENANT,
   buildAssetLinksEntries,
@@ -9582,6 +9586,33 @@ export async function createApp() {
       return;
     }
     res.json(generated);
+  });
+
+  app.get('/api/admin/license-tunnel/deploy-kit/:providerId/zip', requireSuperAdmin, (req: Request, res: Response) => {
+    const rawProvider = String(req.params.providerId ?? '').trim();
+    if (!isValidDeployProviderId(rawProvider)) {
+      res.status(400).json({ error: 'Provedor de deploy inválido.' });
+      return;
+    }
+    const cfg = getLicenseTunnelRawConfig();
+    const spec = getLicenseDeployProviderSpec(rawProvider);
+    const entries = spec.files.map((fileSpec) => {
+      const built = buildProviderDeployFile(cfg, fileSpec.target);
+      return {
+        name: built.filename,
+        content: built.content,
+        compress: true,
+      };
+    });
+    entries.push({
+      name: 'LEIA-ME.txt',
+      content: buildProviderReadmeText(cfg, rawProvider),
+      compress: true,
+    });
+    const zipBuffer = buildZipBuffer(entries);
+    res.setHeader('Content-Type', 'application/zip');
+    res.setHeader('Content-Disposition', `attachment; filename="kit-licencas-${rawProvider}.zip"`);
+    res.send(zipBuffer);
   });
 
   // Super Admin: Instabox On-Demand Machine Lifecycle (Start / Stop / Validate with Auto-Shutdown)

@@ -940,3 +940,287 @@ export function buildProviderDeployFile(
     content,
   };
 }
+
+export type ProviderEaseLevel = 'facil' | 'medio' | 'avancado';
+
+export interface ProviderOneClickConnectInfo {
+  providerId: LicenseDeployProviderId;
+  easeLevel: ProviderEaseLevel;
+  easeLabel: 'Mais fácil' | 'Intermediário' | 'Avançado';
+  setupTimeLabel: string;
+  primaryActionLabel: string;
+  primaryActionUrl: string;
+  dashboardUrl: string;
+  usesRepoClone: boolean;
+  supportsRepoPreFill: boolean;
+  quickCommand: string;
+  envPairs: Array<{ key: string; value: string; note: string }>;
+  oneClickTip: string;
+}
+
+const PROVIDER_EASE_META: Record<
+  LicenseDeployProviderId,
+  {
+    easeLevel: ProviderEaseLevel;
+    easeLabel: 'Mais fácil' | 'Intermediário' | 'Avançado';
+    setupTimeLabel: string;
+    dashboardUrl: string;
+    supportsRepoPreFill: boolean;
+  }
+> = {
+  vercel: {
+    easeLevel: 'facil',
+    easeLabel: 'Mais fácil',
+    setupTimeLabel: '~1 min',
+    dashboardUrl: 'https://vercel.com/new',
+    supportsRepoPreFill: true,
+  },
+  netlify: {
+    easeLevel: 'facil',
+    easeLabel: 'Mais fácil',
+    setupTimeLabel: '~1 min',
+    dashboardUrl: 'https://app.netlify.com/start',
+    supportsRepoPreFill: true,
+  },
+  cloudflare_workers: {
+    easeLevel: 'facil',
+    easeLabel: 'Mais fácil',
+    setupTimeLabel: '~2 min',
+    dashboardUrl: 'https://dash.cloudflare.com/?to=/:account/workers-and-pages/create',
+    supportsRepoPreFill: false,
+  },
+  instabox: {
+    easeLevel: 'facil',
+    easeLabel: 'Mais fácil',
+    setupTimeLabel: '~1 min',
+    dashboardUrl: 'https://dash.cloudflare.com/',
+    supportsRepoPreFill: false,
+  },
+  cloud_run: {
+    easeLevel: 'medio',
+    easeLabel: 'Intermediário',
+    setupTimeLabel: '~3 min',
+    dashboardUrl: 'https://console.cloud.google.com/run/create',
+    supportsRepoPreFill: true,
+  },
+  fly_io: {
+    easeLevel: 'medio',
+    easeLabel: 'Intermediário',
+    setupTimeLabel: '~3 min',
+    dashboardUrl: 'https://fly.io/dashboard',
+    supportsRepoPreFill: false,
+  },
+  company_machine: {
+    easeLevel: 'medio',
+    easeLabel: 'Intermediário',
+    setupTimeLabel: '~3 min',
+    dashboardUrl: 'https://one.dash.cloudflare.com/',
+    supportsRepoPreFill: false,
+  },
+  oracle_cloud: {
+    easeLevel: 'avancado',
+    easeLabel: 'Avançado',
+    setupTimeLabel: '~8 min',
+    dashboardUrl: 'https://cloud.oracle.com/compute/instances',
+    supportsRepoPreFill: false,
+  },
+  aws_lambda: {
+    easeLevel: 'avancado',
+    easeLabel: 'Avançado',
+    setupTimeLabel: '~8 min',
+    dashboardUrl: 'https://console.aws.amazon.com/lambda/home',
+    supportsRepoPreFill: false,
+  },
+};
+
+export function getProviderEaseMeta(providerId: LicenseDeployProviderId) {
+  return PROVIDER_EASE_META[providerId];
+}
+
+function getValidatedHttpsRepoUrl(rawRepoUrl: string | undefined): string | null {
+  const check = validateSafeHttpsUrl(String(rawRepoUrl ?? '').trim(), 'Repositório Git');
+  if (!check.valid || !check.url) return null;
+  try {
+    const parsed = new URL(check.url);
+    if (parsed.protocol !== 'https:') return null;
+    if (!parsed.pathname || parsed.pathname === '/') return null;
+    return parsed.toString().replace(/\/+$/, '');
+  } catch {
+    return null;
+  }
+}
+
+export function buildProviderOneClickConnectInfo(
+  config: LicenseTunnelConfig,
+  providerId: LicenseDeployProviderId,
+): ProviderOneClickConnectInfo {
+  const { safeSubdomain, safeUpstreamUrl, strictModeStr, requireTokenStr } =
+    resolveSafeValues(config);
+  const meta = PROVIDER_EASE_META[providerId];
+  const validRepo = getValidatedHttpsRepoUrl(config.repoUrl);
+
+  const envPairs: Array<{ key: string; value: string; note: string }> = [
+    {
+      key: 'LICENSE_ONLY_MODE',
+      value: strictModeStr,
+      note: 'Isola o servidor apenas para validar licenças',
+    },
+    {
+      key: 'LICENSE_TUNNEL_SUBDOMAIN',
+      value: safeSubdomain,
+      note: 'Subdomínio público do nó',
+    },
+    {
+      key: 'LICENSE_UPSTREAM_URL',
+      value: safeUpstreamUrl,
+      note: 'URL segura do seu painel Super Admin',
+    },
+  ];
+  if (config.requireNodeToken) {
+    envPairs.push({
+      key: 'LICENSE_NODE_REQUIRE_TOKEN',
+      value: requireTokenStr,
+      note: 'Exige o token gerado acima (configure LICENSE_NODE_TOKEN no provedor)',
+    });
+  }
+
+  let primaryActionLabel = 'Abrir painel do provedor';
+  let primaryActionUrl = meta.dashboardUrl;
+  let usesRepoClone = false;
+  let quickCommand = '';
+  let oneClickTip =
+    'Baixe o kit completo (.zip) ou abra o provedor direto pelo botão ao lado.';
+
+  if (providerId === 'vercel') {
+    if (validRepo) {
+      const envKeys = config.requireNodeToken
+        ? 'LICENSE_ONLY_MODE,LICENSE_TUNNEL_SUBDOMAIN,LICENSE_UPSTREAM_URL,LICENSE_NODE_TOKEN'
+        : 'LICENSE_ONLY_MODE,LICENSE_TUNNEL_SUBDOMAIN,LICENSE_UPSTREAM_URL';
+      primaryActionUrl = `https://vercel.com/new/clone?repository-url=${encodeURIComponent(validRepo)}&env=${encodeURIComponent(envKeys)}&project-name=${encodeURIComponent('zap-licencas')}`;
+      primaryActionLabel = 'Deploy 1 Clique na Vercel';
+      usesRepoClone = true;
+      oneClickTip =
+        'Ao clicar, a Vercel já abre seu repositório pronto para conectar e pede apenas as variáveis.';
+    } else {
+      primaryActionLabel = 'Abrir deploy na Vercel';
+      primaryActionUrl = 'https://vercel.com/new';
+      oneClickTip =
+        'Cole o link HTTPS do seu repositório GitHub abaixo para liberar o clone automático em 1 clique.';
+    }
+    quickCommand = 'npx vercel --prod';
+  } else if (providerId === 'netlify') {
+    if (validRepo) {
+      primaryActionUrl = `https://app.netlify.com/start/deploy?repository=${encodeURIComponent(validRepo)}`;
+      primaryActionLabel = 'Deploy 1 Clique no Netlify';
+      usesRepoClone = true;
+      oneClickTip =
+        'Ao clicar, o Netlify importa seu repositório automaticamente e publica com HTTPS pronto.';
+    } else {
+      primaryActionLabel = 'Abrir deploy no Netlify';
+      primaryActionUrl = 'https://app.netlify.com/start';
+      oneClickTip =
+        'Cole o link HTTPS do seu repositório GitHub abaixo para ativar o botão de deploy em 1 clique.';
+    }
+    quickCommand = 'npx netlify deploy --prod';
+  } else if (providerId === 'cloudflare_workers') {
+    primaryActionLabel = 'Abrir Cloudflare Workers';
+    primaryActionUrl = meta.dashboardUrl;
+    quickCommand = 'npx wrangler deploy';
+    oneClickTip =
+      'Grátis até 100 mil validações/dia direto na Cloudflare, sem precisar de servidor ligado.';
+  } else if (providerId === 'cloud_run') {
+    if (validRepo) {
+      primaryActionUrl = `https://shell.cloud.google.com/cloudshell/editor?cloudshell_git_repo=${encodeURIComponent(validRepo)}`;
+      primaryActionLabel = 'Abrir no Google Cloud Shell';
+      usesRepoClone = true;
+      oneClickTip =
+        'Abre o editor do Google Cloud já com o seu repositório clonado — basta rodar bash deploy-cloud-run.sh.';
+    } else {
+      primaryActionLabel = 'Abrir Google Cloud Run';
+      primaryActionUrl = meta.dashboardUrl;
+      oneClickTip =
+        'Cole seu repositório GitHub abaixo para abrir direto no Google Cloud Shell em 1 clique.';
+    }
+    quickCommand = 'bash deploy-cloud-run.sh';
+  } else if (providerId === 'fly_io') {
+    primaryActionLabel = 'Abrir painel Fly.io';
+    quickCommand = 'fly launch --no-deploy && fly deploy';
+    oneClickTip =
+      'Liga em ~1s apenas quando chega validação e desliga sozinho quando ocioso.';
+  } else if (providerId === 'company_machine') {
+    primaryActionLabel = 'Abrir Cloudflare Zero Trust';
+    quickCommand = 'powershell -ExecutionPolicy Bypass -File .\\iniciar-licencas-tunnel.ps1';
+    oneClickTip =
+      'Crie o túnel em 1 minuto no Cloudflare Zero Trust e rode o arquivo do kit .zip no seu PC ou VPS.';
+  } else if (providerId === 'instabox') {
+    primaryActionLabel = 'Gerenciar via painel acima';
+    quickCommand = 'bash iniciar-licencas-tunnel.sh';
+    oneClickTip =
+      'No Instabox você controla tudo pelos botões Ligar/Desligar e Validar nesta mesma tela.';
+  } else if (providerId === 'oracle_cloud') {
+    primaryActionLabel = 'Abrir Oracle Cloud';
+    quickCommand = 'bash setup-oracle-oci.sh';
+    oneClickTip =
+      'Ideal se você já usa uma VM gratuita Always Free da Oracle protegida pelo Cloudflare Tunnel.';
+  } else if (providerId === 'aws_lambda') {
+    primaryActionLabel = 'Abrir AWS Lambda';
+    quickCommand = 'sam build && sam deploy --guided';
+    oneClickTip =
+      'Baixe o kit .zip com template.yaml e handler-license.mjs prontos para subir na AWS.';
+  }
+
+  return {
+    providerId,
+    easeLevel: meta.easeLevel,
+    easeLabel: meta.easeLabel,
+    setupTimeLabel: meta.setupTimeLabel,
+    primaryActionLabel,
+    primaryActionUrl,
+    dashboardUrl: meta.dashboardUrl,
+    usesRepoClone,
+    supportsRepoPreFill: meta.supportsRepoPreFill,
+    quickCommand,
+    envPairs,
+    oneClickTip,
+  };
+}
+
+export function buildProviderReadmeText(
+  config: LicenseTunnelConfig,
+  providerId: LicenseDeployProviderId,
+): string {
+  const spec = getLicenseDeployProviderSpec(providerId);
+  const info = buildProviderOneClickConnectInfo(config, providerId);
+  const envBlock = info.envPairs.map((item) => `${item.key}=${item.value}`).join('\n');
+
+  return [
+    `Kit de Deploy — ${spec.name} (Apuração de Licenças ZapSaaSPro)`,
+    `================================================================`,
+    ``,
+    `Nível: ${info.easeLabel} · Tempo estimado: ${info.setupTimeLabel}`,
+    `Custo: ${spec.costSummary}`,
+    ``,
+    `1. Painel / Deploy em 1 clique:`,
+    `   ${info.primaryActionUrl}`,
+    ``,
+    `2. Passo a passo rápido:`,
+    ...spec.quickSteps.map((step, i) => `   ${i + 1}. ${step}`),
+    ``,
+    `3. Variáveis de ambiente (sem segredos embutidos):`,
+    envBlock,
+    ...(config.requireNodeToken
+      ? [`LICENSE_NODE_TOKEN=COLE_AQUI_O_TOKEN_GERADO_NO_SUPER_ADMIN`]
+      : []),
+    ...(spec.needsCloudflareTunnel
+      ? [`CLOUDFLARE_TUNNEL_TOKEN=COLE_AQUI_O_TOKEN_DO_TUNNEL_CLOUDFLARE`]
+      : []),
+    ``,
+    `4. Comando único (caso prefira terminal):`,
+    `   ${info.quickCommand}`,
+    ``,
+    `5. Depois de publicar:`,
+    `   Volte ao Super Admin -> Tunnel (Licenças) e clique em "Salvar & Testar Conexão".`,
+    ``,
+  ].join('\n');
+}
+

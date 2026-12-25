@@ -5,13 +5,17 @@ import {
   AlertTriangle,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Cloud,
   Copy,
   Download,
+  ExternalLink,
   Globe,
   Info,
   KeyRound,
   Laptop,
+  Package,
   Play,
   Plus,
   Power,
@@ -27,6 +31,7 @@ import {
 import {
   addCompanyLicenseMachineApi,
   deleteCompanyLicenseMachineApi,
+  downloadLicenseProviderKitZipApi,
   fetchInstaboxStatusApi,
   fetchLicenseFleetAuditApi,
   fetchLicenseTunnelConfigApi,
@@ -52,7 +57,9 @@ import {
 } from '../../shared/licenseTunnel';
 import {
   buildProviderDeployFile,
+  buildProviderOneClickConnectInfo,
   getLicenseDeployProviderSpec,
+  getProviderEaseMeta,
   isValidDeployProviderId,
   LICENSE_DEPLOY_PROVIDERS,
   type ExtendedLicenseScriptTarget,
@@ -141,6 +148,9 @@ export function AdminLicenseTunnelPanel({
   // Script viewer state
   const [scriptTab, setScriptTab] = useState<ExtendedLicenseScriptTarget>('windows_ps1');
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [showAdvancedFiles, setShowAdvancedFiles] = useState(false);
+  const [downloadingZip, setDownloadingZip] = useState(false);
+  const [savingAndProbing, setSavingAndProbing] = useState(false);
 
   // Instabox on-demand validation form
   const [instaboxLicenseKey, setInstaboxLicenseKey] = useState(sampleLicenseKey ?? '');
@@ -271,6 +281,14 @@ export function AdminLicenseTunnelPanel({
     () => buildProviderDeployFile(draftConfig, scriptTab),
     [draftConfig, scriptTab],
   );
+  const oneClickInfo = useMemo(
+    () => buildProviderOneClickConnectInfo(draftConfig, deployProvider),
+    [draftConfig, deployProvider],
+  );
+  const envBlockText = useMemo(
+    () => oneClickInfo.envPairs.map((item) => `${item.key}=${item.value}`).join('\n'),
+    [oneClickInfo.envPairs],
+  );
 
   async function copyText(id: string, text: string) {
     const ok = await safeCopyToClipboard(text);
@@ -370,6 +388,82 @@ export function AdminLicenseTunnelPanel({
       });
     } finally {
       setProbing(false);
+    }
+  }
+
+  async function handleDownloadKitZip() {
+    setDownloadingZip(true);
+    setBanner(null);
+    try {
+      await downloadLicenseProviderKitZipApi(deployProvider);
+      setBanner({
+        type: 'success',
+        message: `Kit completo (.zip) para ${activeProviderSpec.name} baixado sem segredos embutidos.`,
+      });
+    } catch (err) {
+      setBanner({
+        type: 'error',
+        message: err instanceof Error ? err.message : 'Falha ao baixar o kit completo (.zip).',
+      });
+    } finally {
+      setDownloadingZip(false);
+    }
+  }
+
+  async function handleSaveAndProbe() {
+    setSubdomainTouched(true);
+    if (subdomainEvaluation.state === 'invalid') {
+      setBanner({
+        type: 'error',
+        message: subdomainEvaluation.message ?? 'Subdomínio Cloudflare inválido.',
+      });
+      subdomainInputRef.current?.focus();
+      return;
+    }
+    setSavingAndProbing(true);
+    setBanner(null);
+    try {
+      const normalizedSub = subdomainEvaluation.normalizedHostname || subdomain.trim();
+      const updated = await saveLicenseTunnelConfigApi({
+        enabled,
+        hostMode,
+        deployProvider,
+        subdomain: normalizedSub,
+        tunnelAuthMode,
+        tunnelName: tunnelName.trim() || 'zap-licencas',
+        localPort: Number(localPort) || 3090,
+        licenseOnlyMode,
+        requireNodeToken,
+        autoStopAfterValidation,
+        repoUrl: repoUrl.trim(),
+        syncSuperAdminUrl: syncSuperAdminUrl.trim(),
+        ...(cloudflareTokenInput.trim() ? { cloudflareTunnelToken: cloudflareTokenInput.trim() } : {}),
+      });
+      hydrateFormFromSnapshot(updated);
+      setCloudflareTokenInput('');
+
+      if (!normalizedSub) {
+        setBanner({
+          type: 'success',
+          message:
+            'Provedor salvo! Agora informe o subdomínio acima quando quiser testar a conexão HTTPS.',
+        });
+        return;
+      }
+
+      const res = await probeLicenseTunnelSubdomainApi(normalizedSub);
+      hydrateFormFromSnapshot(res.snapshot);
+      setBanner({
+        type: res.probe.ok ? 'success' : 'error',
+        message: res.probe.message,
+      });
+    } catch (err) {
+      setBanner({
+        type: 'error',
+        message: err instanceof Error ? err.message : 'Falha ao salvar e testar a conexão.',
+      });
+    } finally {
+      setSavingAndProbing(false);
     }
   }
 
@@ -1467,43 +1561,30 @@ export function AdminLicenseTunnelPanel({
             </section>
           </div>
 
-          {/* Multi-Provider Deploy Kit Generator Card */}
-          <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-4 dark:bg-slate-900 dark:border-slate-700/80">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          {/* Multi-Provider 1-Click Deploy Kit Generator Card */}
+          <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-5 dark:bg-slate-900 dark:border-slate-700/80">
+            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
               <div>
                 <div className="flex items-center gap-2">
-                  <Terminal className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
+                  <Zap className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
                   <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
                     4. Provedores de Nuvem & Kits Prontos de Deploy (Apuração de Licenças)
                   </h3>
                 </div>
-                <p className="text-xs text-slate-500 mt-0.5 dark:text-slate-400">
+                <p className="text-xs text-slate-500 mt-1 dark:text-slate-400">
                   Escolha onde publicar o nó exclusivo de licenças (subdomínio{' '}
                   <span className="font-mono font-semibold text-slate-700 dark:text-slate-300">
                     {subdomain.trim() || 'licencas.seudominio.com.br'}
                   </span>
-                  ). Os arquivos abaixo são gerados em tempo real sem embutir segredos.
+                  ). Comece pelos provedores marcados como <span className="font-semibold text-emerald-700 dark:text-emerald-400">Mais fácil</span> — sem precisar digitar código.
                 </p>
               </div>
-
-              <div className="flex items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => void copyText('script', generatedScript.content)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-800 bg-slate-100 hover:bg-slate-200 cursor-pointer dark:text-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700"
-                >
-                  {copiedId === 'script' ? <Check className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-                  {copiedId === 'script' ? 'Copiado!' : 'Copiar arquivo'}
-                </button>
-                <button
-                  type="button"
-                  onClick={downloadScriptLocally}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-white bg-[#009966] hover:bg-[#007a55] cursor-pointer"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  Baixar {generatedScript.filename}
-                </button>
-              </div>
+              {previewUrls.healthUrl && (
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-mono text-slate-600 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1 shrink-0 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-300">
+                  <Globe className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                  {previewUrls.healthUrl}
+                </span>
+              )}
             </div>
 
             {/* 9-Provider Selector Grid */}
@@ -1514,6 +1595,13 @@ export function AdminLicenseTunnelPanel({
             >
               {LICENSE_DEPLOY_PROVIDERS.map((provider) => {
                 const selected = deployProvider === provider.id;
+                const easeMeta = getProviderEaseMeta(provider.id);
+                const easeTextColor =
+                  easeMeta.easeLevel === 'facil'
+                    ? 'text-emerald-700 dark:text-emerald-400'
+                    : easeMeta.easeLevel === 'medio'
+                      ? 'text-amber-700 dark:text-amber-400'
+                      : 'text-slate-500 dark:text-slate-400';
                 return (
                   <button
                     key={provider.id}
@@ -1529,18 +1617,8 @@ export function AdminLicenseTunnelPanel({
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-xs font-bold text-slate-900 dark:text-slate-100">{provider.name}</span>
-                      <span
-                        className={`rounded-md px-1.5 py-0.5 text-[10px] font-semibold shrink-0 ${
-                          selected
-                            ? 'bg-emerald-700 text-white'
-                            : provider.category === 'serverless'
-                              ? 'bg-sky-50 text-sky-800 border border-sky-200 dark:bg-sky-950/50 dark:text-sky-300 dark:border-sky-800/80'
-                              : provider.category === 'auto_stop'
-                                ? 'bg-emerald-50 text-emerald-800 border border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800/80'
-                                : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
-                        }`}
-                      >
-                        {provider.shortBadge}
+                      <span className={`text-[11px] font-semibold shrink-0 ${easeTextColor}`}>
+                        {easeMeta.easeLabel} · {easeMeta.setupTimeLabel}
                       </span>
                     </div>
                     <p className="text-[11px] text-slate-600 mt-1 dark:text-slate-300">{provider.costSummary}</p>
@@ -1554,16 +1632,168 @@ export function AdminLicenseTunnelPanel({
               })}
             </div>
 
-            {/* Selected Provider Summary + 3 Quick Steps */}
-            <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 space-y-2 dark:bg-slate-950/60 dark:border-slate-700/80">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-xs font-bold text-slate-900 dark:text-slate-100">
-                  {activeProviderSpec.name} — {activeProviderSpec.description}
-                </p>
-                <span className="text-[11px] font-mono text-emerald-700 font-semibold dark:text-emerald-400">
+            {/* Assistente de Conexão Rápida (1 Clique) */}
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50/45 p-4 space-y-4 dark:border-emerald-900/70 dark:bg-emerald-950/25">
+              <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-3">
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                      Conexão Rápida — {activeProviderSpec.name}
+                    </span>
+                    <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+                      {oneClickInfo.easeLabel} ({oneClickInfo.setupTimeLabel})
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-600 dark:text-slate-300">
+                    {oneClickInfo.oneClickTip}
+                  </p>
+                </div>
+                <span className="text-[11px] font-mono text-slate-600 shrink-0 dark:text-slate-300">
                   {activeProviderSpec.needsCloudflareTunnel ? 'Com Cloudflare Tunnel' : 'HTTPS Direto'}
                 </span>
               </div>
+
+              {oneClickInfo.supportsRepoPreFill && (
+                <div className="space-y-1">
+                  <label
+                    htmlFor="one-click-repo-url"
+                    className="block text-[11px] font-semibold text-slate-700 dark:text-slate-200"
+                  >
+                    Link do repositório GitHub (opcional para clonar em 1 clique)
+                  </label>
+                  <input
+                    id="one-click-repo-url"
+                    type="url"
+                    value={repoUrl}
+                    onChange={(e) => setRepoUrl(e.target.value)}
+                    placeholder="https://github.com/usuario/repositorio"
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:border-emerald-600 focus:outline-none focus:ring-1 focus:ring-emerald-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                  />
+                </div>
+              )}
+
+              {/* 3 Primary 1-Click Actions */}
+              <div className="flex flex-wrap items-center gap-2.5">
+                {deployProvider === 'instabox' ? (
+                  <button
+                    type="button"
+                    onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold text-white bg-[#009966] hover:bg-[#007a55] cursor-pointer"
+                  >
+                    <Zap className="w-3.5 h-3.5" />
+                    {oneClickInfo.primaryActionLabel}
+                  </button>
+                ) : (
+                  <a
+                    href={oneClickInfo.primaryActionUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold text-white bg-[#009966] hover:bg-[#007a55]"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    {oneClickInfo.primaryActionLabel}
+                  </a>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => void handleDownloadKitZip()}
+                  disabled={downloadingZip}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold text-slate-900 bg-white border border-slate-300 hover:bg-slate-50 disabled:opacity-50 cursor-pointer dark:bg-slate-900 dark:border-slate-700 dark:text-slate-100 dark:hover:bg-slate-800"
+                >
+                  <Package className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
+                  {downloadingZip ? 'Gerando .zip...' : 'Baixar Kit Completo (.zip)'}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => void handleSaveAndProbe()}
+                  disabled={savingAndProbing || saving || probing}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-50 cursor-pointer dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-white"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${savingAndProbing ? 'animate-spin' : ''}`} />
+                  {savingAndProbing ? 'Salvando e testando...' : 'Salvar & Testar Conexão'}
+                </button>
+              </div>
+
+              {/* Variáveis prontas (1 clique para copiar) */}
+              <div className="rounded-lg bg-white border border-slate-200 p-3 space-y-2.5 dark:bg-slate-900 dark:border-slate-700/80">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-[11px] font-bold text-slate-800 dark:text-slate-200">
+                    Variáveis prontas (nenhum segredo incluído)
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => void copyText('env-all', envBlockText)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 cursor-pointer dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                  >
+                    {copiedId === 'env-all' ? (
+                      <Check className="w-3 h-3 text-emerald-700 dark:text-emerald-400" />
+                    ) : (
+                      <Copy className="w-3 h-3" />
+                    )}
+                    {copiedId === 'env-all' ? 'Todas copiadas!' : 'Copiar todas (.env)'}
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                  {oneClickInfo.envPairs.map((pair) => {
+                    const pairCopyId = `env-${pair.key}`;
+                    return (
+                      <div
+                        key={pair.key}
+                        className="flex items-center justify-between gap-2 rounded-lg bg-slate-50 border border-slate-200/80 px-2.5 py-1.5 dark:bg-slate-950/60 dark:border-slate-800"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-[10px] font-mono font-semibold text-slate-700 truncate dark:text-slate-200">
+                            {pair.key}
+                          </p>
+                          <p className="text-[10px] font-mono text-slate-500 truncate dark:text-slate-400">
+                            {pair.value}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => void copyText(pairCopyId, pair.value)}
+                          title={`Copiar valor de ${pair.key}`}
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded text-[10px] font-semibold text-slate-600 hover:bg-slate-200 shrink-0 cursor-pointer dark:text-slate-300 dark:hover:bg-slate-800"
+                        >
+                          {copiedId === pairCopyId ? (
+                            <Check className="w-3 h-3 text-emerald-700 dark:text-emerald-400" />
+                          ) : (
+                            <Copy className="w-3 h-3" />
+                          )}
+                          {copiedId === pairCopyId ? 'Ok' : 'Copiar'}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {oneClickInfo.quickCommand && (
+                  <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <Terminal className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                      <code className="text-[11px] font-mono text-slate-700 truncate dark:text-slate-300">
+                        {oneClickInfo.quickCommand}
+                      </code>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void copyText('quick-cmd', oneClickInfo.quickCommand)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[10px] font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 shrink-0 cursor-pointer dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                    >
+                      {copiedId === 'quick-cmd' ? (
+                        <Check className="w-3 h-3 text-emerald-700 dark:text-emerald-400" />
+                      ) : (
+                        <Copy className="w-3 h-3" />
+                      )}
+                      {copiedId === 'quick-cmd' ? 'Copiado' : 'Copiar comando'}
+                    </button>
+                  </div>
+                )}
+              </div>
+
               <ol className="list-decimal list-inside space-y-1 text-[11px] text-slate-600 dark:text-slate-300">
                 {activeProviderSpec.quickSteps.map((step, idx) => (
                   <li key={idx}>{step}</li>
@@ -1571,33 +1801,74 @@ export function AdminLicenseTunnelPanel({
               </ol>
             </div>
 
-            {/* Provider File Tabs */}
-            <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-200 pb-2 dark:border-slate-700/80">
-              {activeProviderSpec.files.map((fileSpec) => (
-                <button
-                  key={fileSpec.target}
-                  type="button"
-                  onClick={() => setScriptTab(fileSpec.target)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
-                    scriptTab === fileSpec.target
-                      ? 'bg-slate-900 text-white'
-                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
-                  }`}
-                >
-                  {fileSpec.label}
-                </button>
-              ))}
-              {previewUrls.healthUrl && (
-                <span className="ml-auto inline-flex items-center gap-1 text-[11px] font-mono text-slate-500 dark:text-slate-400">
-                  <Globe className="w-3.5 h-3.5 text-emerald-600" />
-                  Health: {previewUrls.healthUrl}
+            {/* Progressive Disclosure: Technical Files & Code Viewer */}
+            <div className="border-t border-slate-200 pt-3 dark:border-slate-700/80">
+              <button
+                type="button"
+                aria-expanded={showAdvancedFiles}
+                onClick={() => setShowAdvancedFiles((open) => !open)}
+                className="w-full flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-xs font-semibold text-slate-700 bg-slate-50 hover:bg-slate-100 transition-colors cursor-pointer dark:bg-slate-800/70 dark:text-slate-200 dark:hover:bg-slate-800"
+              >
+                <span className="inline-flex items-center gap-2">
+                  <Terminal className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
+                  Ver arquivos técnicos e código avançado ({activeProviderSpec.files.length} arquivos)
                 </span>
+                {showAdvancedFiles ? (
+                  <ChevronUp className="w-4 h-4 text-slate-500" />
+                ) : (
+                  <ChevronDown className="w-4 h-4 text-slate-500" />
+                )}
+              </button>
+
+              {showAdvancedFiles && (
+                <div className="mt-3 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2 dark:border-slate-700/80">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {activeProviderSpec.files.map((fileSpec) => (
+                        <button
+                          key={fileSpec.target}
+                          type="button"
+                          onClick={() => setScriptTab(fileSpec.target)}
+                          className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                            scriptTab === fileSpec.target
+                              ? 'bg-slate-900 text-white'
+                              : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
+                          }`}
+                        >
+                          {fileSpec.label}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => void copyText('script', generatedScript.content)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-800 bg-slate-100 hover:bg-slate-200 cursor-pointer dark:text-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700"
+                      >
+                        {copiedId === 'script' ? (
+                          <Check className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
+                        ) : (
+                          <Copy className="w-3.5 h-3.5" />
+                        )}
+                        {copiedId === 'script' ? 'Copiado!' : 'Copiar arquivo'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={downloadScriptLocally}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-white bg-[#009966] hover:bg-[#007a55] cursor-pointer"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        Baixar {generatedScript.filename}
+                      </button>
+                    </div>
+                  </div>
+
+                  <pre className="rounded-xl bg-slate-950 text-slate-100 p-4 text-[11px] font-mono leading-relaxed overflow-x-auto max-h-96">
+                    <code>{generatedScript.content}</code>
+                  </pre>
+                </div>
               )}
             </div>
-
-            <pre className="rounded-xl bg-slate-950 text-slate-100 p-4 text-[11px] font-mono leading-relaxed overflow-x-auto max-h-96">
-              <code>{generatedScript.content}</code>
-            </pre>
           </section>
         </>
       )}
