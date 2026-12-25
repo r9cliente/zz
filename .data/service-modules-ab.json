@@ -1,0 +1,422 @@
+{
+  "version": 1,
+  "modules": [
+    {
+      "id": "contabilidade",
+      "name": "Módulo Contador",
+      "categoryLabel": "Contabilidade & Fiscal",
+      "enabled": true,
+      "experimentMode": "ab_test",
+      "inHouseSplitPercent": 50,
+      "experimentStartedAt": "2026-12-04T14:55:28.986Z",
+      "inHouse": {
+        "offerTitle": "Contabilidade Integrada ao seu Plano",
+        "offerSubtitle": "Abertura, emissão de guias, folha e balancete com nosso contador interno — tudo em uma única fatura.",
+        "monthlyPriceBRL": 297,
+        "fixedMonthlyCostBRL": 3500,
+        "variableCostPerTenantBRL": 65,
+        "leadAccountantName": "Dr. Henrique Vasconcelos",
+        "leadAccountantCrc": "CRC-SP 312490/O",
+        "maxTenantsPerAccountant": 35,
+        "includedFeatures": [
+          "Atendimento direto com nossa equipe contábil dentro do painel",
+          "Fechamento mensal do Simples Nacional ou MEI e guias no WhatsApp",
+          "Emissão assistida de notas fiscais e revisão de pró-labore",
+          "Cobrança unificada com sua assinatura ZapSaaSPro"
+        ]
+      },
+      "partnerBridge": {
+        "offerTitle": "Conecte-se a um Escritório Contábil Parceiro",
+        "offerSubtitle": "Escolha um contador homologado na plataforma, negocie direto e mantenha suas entregas fiscais em dia.",
+        "partnerMonthlyPriceBRL": 249,
+        "platformCommissionPercent": 20,
+        "payoutReleaseDays": 7,
+        "includedFeatures": [
+          "Curadoria de escritórios contábeis verificados na rede",
+          "Sem fidelidade com a plataforma — contratação direta com o parceiro",
+          "Envio organizado de faturamento e recibos pelo ZapSaaSPro",
+          "Troca de escritório assistida se sua operação mudar de porte"
+        ]
+      }
+    }
+  ],
+  "partners": [
+    {
+      "id": "srv-partner-atlas",
+      "moduleId": "contabilidade",
+      "name": "Atlas Contábil Digital",
+      "crcOrLicense": "CRC-SP 024810/O",
+      "city": "São Paulo - SP",
+      "whatsapp": "11991002233",
+      "specialties": [
+        "Simples Nacional",
+        "E-commerce",
+        "Delivery"
+      ],
+      "active": true,
+      "createdAt": "2026-11-25T14:55:28.986Z"
+    },
+    {
+      "id": "srv-partner-prisma",
+      "moduleId": "contabilidade",
+      "name": "Prisma Fiscal & Saúde",
+      "crcOrLicense": "CRC-MG 019442/O",
+      "city": "Belo Horizonte - MG",
+      "whatsapp": "31994445566",
+      "specialties": [
+        "Clínicas",
+        "Advogados",
+        "Lucro Presumido"
+      ],
+      "active": true,
+      "createdAt": "2026-12-07T14:55:28.986Z"
+    }
+  ],
+  "overrides": {},
+  "impressions": [
+    {
+      "moduleId": "contabilidade",
+      "tenantId": "seed-ih-imp-0",
+      "mode": "in_house",
+      "recordedAt": "2026-12-05T14:55:28.986Z"
+    },
+    {
+      "moduleId": "contabilidade",
+      "tenantId": "seed-ih-imp-1",
+      "mode": "in_house",
+      "recordedAt": "2026-12-06T14:55:28.986Z"
+    },
+    {
+      "moduleId": "contabilidade",
+      "tenantId": "seed-ih-imp-2",
+      "mode": "in_house",
+      "recordedAt": "2026-12-07T14:55:28.986Z"
+    },
+    {
+      "moduleId": "contabilidade",
+      "tenantId": "seed-ih-imp-3",
+      "mode": "in_house",
+      "recordedAt": "2026-12-08T14:55:28.986Z"
+    },
+    {
+      "moduleId": "contabilidade",
+      "tenantId": "seed-ih-imp-4",
+      "mode": "in_house",
+      "recordedAt": "2026-12-09T14:55:28.986Z"
+    },
+    {
+      "moduleId": "contabilidade",
+      "tenantId": "seed-ih-imp-5",
+      "mode": "in_house",
+      "recordedAt": "2026-12-10T14:55:28.986Z"
+    },
+    {
+      "moduleId": "contabilidade",
+      "tenantId": "seed-ih-imp-6",
+      "mode": "in_house",
+      "recordedAt": "2026-12-11T14:55:28.986Z"
+    },
+    {
+      "moduleId": "contabilidade",
+      "tenantId": "seed-ih-imp-7",
+      "mode": "in_house",
+      "recordedAt": "2026-12-12T14:55:28.986Z"
+    },
+    {
+      "moduleId": "contabilidade",
+      "tenantId": "seed-ih-imp-8",
+      "mode": "in_house",
+      "recordedAt": "2026-12-13T14:55:28.986Z"
+    },
+    {
+      "moduleId": "contabilidade",
+      "tenantId": "seed-ih-imp-9",
+      "mode": "in_house",
+      "recordedAt": "2026-12-14T14:55:28.986Z"
+    },
+    {
+      "moduleId": "contabilidade",
+      "tenantId": "seed-ih-imp-10",
+      "mode": "in_house",
+      "recordedAt": "2026-12-15T14:55:28.986Z"
+    },
+    {
+      "moduleId": "contabilidade",
+      "tenantId": "seed-ih-imp-11",
+      "mode": "in_house",
+      "recordedAt": "2026-12-16T14:55:28.986Z"
+    },
+    {
+      "moduleId": "contabilidade",
+      "tenantId": "seed-ih-imp-12",
+      "mode": "in_house",
+      "recordedAt": "2026-12-17T14:55:28.986Z"
+    },
+    {
+      "moduleId": "contabilidade",
+      "tenantId": "seed-ih-imp-13",
+      "mode": "in_house",
+      "recordedAt": "2026-12-18T14:55:28.986Z"
+    },
+    {
+      "moduleId": "contabilidade",
+      "tenantId": "seed-ih-imp-14",
+      "mode": "in_house",
+      "recordedAt": "2026-12-19T14:55:28.986Z"
+    },
+    {
+      "moduleId": "contabilidade",
+      "tenantId": "seed-ih-imp-15",
+      "mode": "in_house",
+      "recordedAt": "2026-12-05T14:55:28.986Z"
+    },
+    {
+      "moduleId": "contabilidade",
+      "tenantId": "seed-ih-imp-16",
+      "mode": "in_house",
+      "recordedAt": "2026-12-06T14:55:28.986Z"
+    },
+    {
+      "moduleId": "contabilidade",
+      "tenantId": "seed-ih-imp-17",
+      "mode": "in_house",
+      "recordedAt": "2026-12-07T14:55:28.986Z"
+    },
+    {
+      "moduleId": "contabilidade",
+      "tenantId": "seed-pb-imp-0",
+      "mode": "partner_bridge",
+      "recordedAt": "2026-12-05T14:55:28.986Z"
+    },
+    {
+      "moduleId": "contabilidade",
+      "tenantId": "seed-pb-imp-1",
+      "mode": "partner_bridge",
+      "recordedAt": "2026-12-06T14:55:28.986Z"
+    },
+    {
+      "moduleId": "contabilidade",
+      "tenantId": "seed-pb-imp-2",
+      "mode": "partner_bridge",
+      "recordedAt": "2026-12-07T14:55:28.986Z"
+    },
+    {
+      "moduleId": "contabilidade",
+      "tenantId": "seed-pb-imp-3",
+      "mode": "partner_bridge",
+      "recordedAt": "2026-12-08T14:55:28.986Z"
+    },
+    {
+      "moduleId": "contabilidade",
+      "tenantId": "seed-pb-imp-4",
+      "mode": "partner_bridge",
+      "recordedAt": "2026-12-09T14:55:28.986Z"
+    },
+    {
+      "moduleId": "contabilidade",
+      "tenantId": "seed-pb-imp-5",
+      "mode": "partner_bridge",
+      "recordedAt": "2026-12-10T14:55:28.986Z"
+    },
+    {
+      "moduleId": "contabilidade",
+      "tenantId": "seed-pb-imp-6",
+      "mode": "partner_bridge",
+      "recordedAt": "2026-12-11T14:55:28.986Z"
+    },
+    {
+      "moduleId": "contabilidade",
+      "tenantId": "seed-pb-imp-7",
+      "mode": "partner_bridge",
+      "recordedAt": "2026-12-12T14:55:28.986Z"
+    },
+    {
+      "moduleId": "contabilidade",
+      "tenantId": "seed-pb-imp-8",
+      "mode": "partner_bridge",
+      "recordedAt": "2026-12-13T14:55:28.986Z"
+    },
+    {
+      "moduleId": "contabilidade",
+      "tenantId": "seed-pb-imp-9",
+      "mode": "partner_bridge",
+      "recordedAt": "2026-12-14T14:55:28.986Z"
+    },
+    {
+      "moduleId": "contabilidade",
+      "tenantId": "seed-pb-imp-10",
+      "mode": "partner_bridge",
+      "recordedAt": "2026-12-15T14:55:28.986Z"
+    },
+    {
+      "moduleId": "contabilidade",
+      "tenantId": "seed-pb-imp-11",
+      "mode": "partner_bridge",
+      "recordedAt": "2026-12-16T14:55:28.986Z"
+    },
+    {
+      "moduleId": "contabilidade",
+      "tenantId": "seed-pb-imp-12",
+      "mode": "partner_bridge",
+      "recordedAt": "2026-12-17T14:55:28.986Z"
+    },
+    {
+      "moduleId": "contabilidade",
+      "tenantId": "seed-pb-imp-13",
+      "mode": "partner_bridge",
+      "recordedAt": "2026-12-18T14:55:28.986Z"
+    },
+    {
+      "moduleId": "contabilidade",
+      "tenantId": "seed-pb-imp-14",
+      "mode": "partner_bridge",
+      "recordedAt": "2026-12-19T14:55:28.986Z"
+    },
+    {
+      "moduleId": "contabilidade",
+      "tenantId": "seed-pb-imp-15",
+      "mode": "partner_bridge",
+      "recordedAt": "2026-12-05T14:55:28.986Z"
+    },
+    {
+      "moduleId": "contabilidade",
+      "tenantId": "seed-pb-imp-16",
+      "mode": "partner_bridge",
+      "recordedAt": "2026-12-06T14:55:28.986Z"
+    },
+    {
+      "moduleId": "contabilidade",
+      "tenantId": "seed-pb-imp-17",
+      "mode": "partner_bridge",
+      "recordedAt": "2026-12-07T14:55:28.986Z"
+    },
+    {
+      "moduleId": "contabilidade",
+      "tenantId": "seed-pb-imp-18",
+      "mode": "partner_bridge",
+      "recordedAt": "2026-12-08T14:55:28.986Z"
+    },
+    {
+      "moduleId": "contabilidade",
+      "tenantId": "seed-pb-imp-19",
+      "mode": "partner_bridge",
+      "recordedAt": "2026-12-09T14:55:28.986Z"
+    },
+    {
+      "moduleId": "contabilidade",
+      "tenantId": "seed-pb-imp-20",
+      "mode": "partner_bridge",
+      "recordedAt": "2026-12-10T14:55:28.986Z"
+    },
+    {
+      "moduleId": "contabilidade",
+      "tenantId": "tenant-loja-bot-principal-teste-0852",
+      "mode": "in_house",
+      "recordedAt": "2026-12-25T14:55:28.987Z"
+    }
+  ],
+  "subscriptions": [
+    {
+      "id": "srv-sub-seed-1",
+      "moduleId": "contabilidade",
+      "tenantId": "seed-tenant-burger",
+      "companyName": "Bistro da Esquina Delivery",
+      "assignedMode": "in_house",
+      "status": "ativo",
+      "taxRegime": "simples",
+      "cnpjMasked": "38.***.***/0001-42",
+      "contactWhatsapp": "11988223311",
+      "notes": "Precisa fechar DAS todo dia 15 e integrar notas do delivery.",
+      "monthlyPriceBRL": 297,
+      "platformGrossRevenueBRL": 297,
+      "variableCostBRL": 65,
+      "commissionPercentSnapshot": 0,
+      "assignedInternalLead": "Dr. Henrique Vasconcelos",
+      "createdAt": "2026-12-09T14:55:28.986Z",
+      "updatedAt": "2026-12-11T14:55:28.986Z",
+      "activatedAt": "2026-12-11T14:55:28.986Z"
+    },
+    {
+      "id": "srv-sub-seed-2",
+      "moduleId": "contabilidade",
+      "tenantId": "seed-tenant-barber",
+      "companyName": "Barbearia Corte Fino",
+      "assignedMode": "in_house",
+      "status": "ativo",
+      "taxRegime": "mei",
+      "cnpjMasked": "44.***.***/0001-19",
+      "contactWhatsapp": "11977334422",
+      "notes": "Migrar de MEI para Simples ainda neste semestre.",
+      "monthlyPriceBRL": 297,
+      "platformGrossRevenueBRL": 297,
+      "variableCostBRL": 65,
+      "commissionPercentSnapshot": 0,
+      "assignedInternalLead": "Dr. Henrique Vasconcelos",
+      "createdAt": "2026-12-14T14:55:28.986Z",
+      "updatedAt": "2026-12-16T14:55:28.986Z",
+      "activatedAt": "2026-12-16T14:55:28.986Z"
+    },
+    {
+      "id": "srv-sub-seed-3",
+      "moduleId": "contabilidade",
+      "tenantId": "seed-tenant-clinic",
+      "companyName": "Odonto Sorriso Paulista",
+      "assignedMode": "partner_bridge",
+      "status": "ativo",
+      "taxRegime": "simples",
+      "cnpjMasked": "29.***.***/0001-88",
+      "contactWhatsapp": "11966445533",
+      "notes": "Busca escritório especializado em clínicas odontológicas.",
+      "monthlyPriceBRL": 249,
+      "platformGrossRevenueBRL": 49.8,
+      "variableCostBRL": 0,
+      "commissionPercentSnapshot": 20,
+      "assignedPartnerId": "srv-partner-prisma",
+      "assignedPartnerName": "Prisma Fiscal & Saúde",
+      "createdAt": "2026-12-11T14:55:28.986Z",
+      "updatedAt": "2026-12-13T14:55:28.986Z",
+      "activatedAt": "2026-12-13T14:55:28.986Z"
+    },
+    {
+      "id": "srv-sub-seed-4",
+      "moduleId": "contabilidade",
+      "tenantId": "seed-tenant-auto",
+      "companyName": "Studio Estética Lumina",
+      "assignedMode": "partner_bridge",
+      "status": "ativo",
+      "taxRegime": "simples",
+      "cnpjMasked": "51.***.***/0001-04",
+      "contactWhatsapp": "31985554433",
+      "notes": "Quer manter relação direta com contador parceiro sem fidelidade.",
+      "monthlyPriceBRL": 249,
+      "platformGrossRevenueBRL": 49.8,
+      "variableCostBRL": 0,
+      "commissionPercentSnapshot": 20,
+      "assignedPartnerId": "srv-partner-atlas",
+      "assignedPartnerName": "Atlas Contábil Digital",
+      "createdAt": "2026-12-17T14:55:28.986Z",
+      "updatedAt": "2026-12-19T14:55:28.986Z",
+      "activatedAt": "2026-12-19T14:55:28.986Z"
+    },
+    {
+      "id": "srv-sub-seed-5",
+      "moduleId": "contabilidade",
+      "tenantId": "seed-tenant-law",
+      "companyName": "Oliveira Advocacia",
+      "assignedMode": "partner_bridge",
+      "status": "solicitado",
+      "taxRegime": "lucro_presumido",
+      "cnpjMasked": "40.***.***/0001-67",
+      "contactWhatsapp": "21999112244",
+      "notes": "Aguardando contato inicial para comparar honorários.",
+      "monthlyPriceBRL": 249,
+      "platformGrossRevenueBRL": 49.8,
+      "variableCostBRL": 0,
+      "commissionPercentSnapshot": 20,
+      "assignedPartnerId": "srv-partner-prisma",
+      "assignedPartnerName": "Prisma Fiscal & Saúde",
+      "createdAt": "2026-12-23T14:55:28.986Z",
+      "updatedAt": "2026-12-23T14:55:28.986Z"
+    }
+  ]
+}

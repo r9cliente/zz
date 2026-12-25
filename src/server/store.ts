@@ -2021,6 +2021,9 @@ export function addPartnerAffiliate(input: {
   referralCode: string;
   commissionRatePercent: number;
   pixKey: string;
+  whatsapp?: string;
+  city?: string;
+  source?: 'admin' | 'self_service';
 }): PartnerAffiliateRecord {
   const duplicate = store.partners.find(
     (p) => p.referralCode.toUpperCase() === input.referralCode.toUpperCase(),
@@ -2037,6 +2040,9 @@ export function addPartnerAffiliate(input: {
     commissionRatePercent: input.commissionRatePercent,
     pixKey: input.pixKey,
     status: 'ativo',
+    whatsapp: input.whatsapp,
+    city: input.city,
+    source: input.source ?? 'admin',
     createdAt: new Date().toISOString(),
   };
   store.partners.unshift(record);

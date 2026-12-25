@@ -58,6 +58,9 @@ export interface PartnerAffiliateRecord {
   commissionRatePercent: number;
   pixKey: string;
   status: PartnerStatus;
+  whatsapp?: string;
+  city?: string;
+  source?: 'admin' | 'self_service';
   createdAt: string;
 }
 

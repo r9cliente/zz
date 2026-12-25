@@ -27,6 +27,7 @@ import {
   Radar,
   RefreshCw,
   Rocket,
+  Scale,
   Search,
   Server,
   ShieldAlert,
@@ -88,6 +89,7 @@ import { AdminToolsPanel } from './AdminToolsPanel';
 import { AdminGlobalTelemetryPanel } from './AdminGlobalTelemetryPanel';
 import { AdminAutomationsAlertsPanel } from './AdminAutomationsAlertsPanel';
 import { AdminFreelanceEscrowPanel } from './AdminFreelanceEscrowPanel';
+import { AdminServiceModulesPanel } from './AdminServiceModulesPanel';
 import {
   CompanyIntelligenceFields,
   createEmptyCompanyIntelligenceDraft,
@@ -152,6 +154,7 @@ type AdminTabKey =
   | 'gateways'
   | 'comissoes'
   | 'freelance_escrow'
+  | 'service_modules'
   | 'instalador'
   | 'env_config';
 
@@ -191,6 +194,7 @@ const ADMIN_TAB_GROUPS: Array<{
       { key: 'gateways', label: 'Gateways', icon: CreditCard },
       { key: 'comissoes', label: 'Comissões & Parceiros', shortLabel: 'Comissões', icon: Handshake },
       { key: 'freelance_escrow', label: 'Freelas & Escrow', shortLabel: 'Escrow', icon: ShieldAlert },
+      { key: 'service_modules', label: 'Módulos & A/B', shortLabel: 'A/B', icon: Scale },
     ],
   },
   {
@@ -1910,6 +1914,10 @@ export function AdminLicensesView({
 
       {activeTab === 'freelance_escrow' && (
         <AdminFreelanceEscrowPanel />
+      )}
+
+      {activeTab === 'service_modules' && (
+        <AdminServiceModulesPanel tenants={tenants} />
       )}
 
       {activeTab === 'instalador' && (

@@ -139,6 +139,12 @@ const ROUTE_SEO_MAP: Record<
       'Roteirize pedidos prontos automaticamente em até 4 paradas, despache para a fila de motoboys com GPS ao vivo e ajuste as regras conversando em português.',
     robots: 'index, follow',
   },
+  '/afiliados': {
+    title: 'Programa de Afiliados — Lucre como Dev sem Programar | ZapSaaSPro',
+    description:
+      'Indique o ZapSaaSPro para pequenos comércios, pintores, advogados e clínicas da sua cidade e receba de 20% a 35% de comissão recorrente mensal via PIX.',
+    robots: 'index, follow',
+  },
 };
 
 export function normalizeSeoPathname(rawPath: string): string {
@@ -151,6 +157,9 @@ export function normalizeSeoPathname(rawPath: string): string {
   }
   if (trimmed.startsWith('/vendas-delivery') || trimmed.startsWith('/delivery-vendas')) {
     return '/para-delivery';
+  }
+  if (trimmed.startsWith('/parceiros') || trimmed.startsWith('/lucrar-como-dev')) {
+    return '/afiliados';
   }
   const segments = trimmed.split('/').filter(Boolean);
   return segments.length > 0 ? `/${segments[0].toLowerCase()}` : '/';

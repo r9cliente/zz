@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  Building2,
   CheckCircle2,
   Clock3,
   Code2,
@@ -45,6 +46,7 @@ import { ADDON_CODE_TEMPLATES, type AddonSourceFile } from '../../shared/addonCo
 import { AddonCodeInspector, AddonCodeStudioEditor } from './AddonCodeStudioEditor';
 import { TalentMarketplacePanel } from './TalentMarketplacePanel';
 import { PublicFreelancePanel } from './PublicFreelancePanel';
+import { TenantServiceModulesPanel } from './TenantServiceModulesPanel';
 import {
   cancelAddonSubscriptionApi,
   createMarketplaceAddonApi,
@@ -66,6 +68,7 @@ import {
 export type MarketplaceTabKey =
   | 'explore'
   | 'subscribed'
+  | 'services'
   | 'shifts'
   | 'jobs'
   | 'freelancers'
@@ -624,16 +627,17 @@ export function AddonMarketplaceView({
         <div
           role="tablist"
           aria-label="Seções do Marketplace de Add-ons"
-          className="flex flex-wrap items-center gap-1.5 mt-6 pt-4 border-t border-slate-100 dark:border-slate-800"
+          className="flex flex-wrap items-center gap-1 mt-6 pt-4 border-t border-slate-100 dark:border-slate-800"
         >
           {(
             [
               { key: 'explore', label: 'Add-ons', icon: Store, count: addons.length },
               { key: 'subscribed', label: 'Contratados', icon: CheckCircle2, count: activeSubs.length },
+              { key: 'services', label: 'Serviços', icon: Building2 },
               { key: 'shifts', label: 'Chamados', icon: Zap, count: shiftStats.openShifts },
               { key: 'jobs', label: 'Vagas', icon: Briefcase, count: talentStats.openJobs },
               { key: 'freelancers', label: 'Freelancers', icon: Users, count: talentStats.totalFreelancers },
-              { key: 'studio', label: 'Estúdio Dev', icon: Wand2, count: myAddons.length },
+              { key: 'studio', label: 'Estúdio', icon: Wand2, count: myAddons.length },
               ...(effectiveIsSuperAdmin
                 ? [{ key: 'moderation' as const, label: 'Moderação', icon: ShieldCheck, count: pendingReviewCount }]
                 : []),
@@ -649,7 +653,7 @@ export function AddonMarketplaceView({
                 aria-selected={active}
                 data-testid={`marketplace-tab-${item.key}`}
                 onClick={() => setTab(item.key)}
-                className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+                className={`inline-flex items-center gap-1.5 px-2.5 py-2 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
                   active
                     ? 'bg-emerald-600 text-white shadow-sm'
                     : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'
@@ -1495,6 +1499,11 @@ export function AddonMarketplaceView({
             );
           })()}
         </div>
+      )}
+
+      {/* TAB: SERVIÇOS (CONTADOR · PRÓPRIA VS PONTE A/B) */}
+      {tab === 'services' && (
+        <TenantServiceModulesPanel onNotify={(msg) => showToast('ok', msg)} />
       )}
 
       {/* TAB: CHAMADOS RÁPIDOS (DIÁRIAS & ESCROW) */}

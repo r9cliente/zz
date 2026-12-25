@@ -83,6 +83,7 @@ interface LandingPageProps {
   onOpenSignup: () => void;
   onOpenWorkspace: () => void;
   onOpenAgentSalesPage?: () => void;
+  onOpenAffiliatePage?: () => void;
   onNavigatePage: (path: PublicVerticalPath) => void;
 }
 
@@ -207,6 +208,7 @@ export function LandingPage({
   onOpenSignup,
   onOpenWorkspace,
   onOpenAgentSalesPage,
+  onOpenAffiliatePage,
   onNavigatePage,
 }: LandingPageProps) {
   const { consent, updateConsent } = useSiteAnalyticsTracker('/', true);
@@ -1353,6 +1355,19 @@ export function LandingPage({
               className="font-semibold text-emerald-700 dark:text-emerald-400 hover:text-emerald-800 dark:hover:text-emerald-300 transition-colors"
             >
               Delivery &amp; Rotas
+            </a>
+            <a
+              href="/afiliados"
+              data-track-id="footer-link-afiliados"
+              onClick={(e) => {
+                if (onOpenAffiliatePage) {
+                  e.preventDefault();
+                  onOpenAffiliatePage();
+                }
+              }}
+              className="font-semibold text-emerald-700 dark:text-emerald-400 hover:text-emerald-800 dark:hover:text-emerald-300 transition-colors"
+            >
+              Afiliados
             </a>
             <a href="#pricing" className="hover:text-slate-900 dark:hover:text-white transition-colors">
               Preços

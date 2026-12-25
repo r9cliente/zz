@@ -4937,3 +4937,158 @@ export async function pingDeliveryCourierApi(
   return parseJson(res);
 }
 
+export async function fetchPublicAffiliateProgramApi(): Promise<
+  import('../shared/affiliateProgram').PublicAffiliateProgramPayload
+> {
+  const res = await fetch('/api/public/affiliates/program');
+  return parseJson(res);
+}
+
+export async function registerPublicAffiliateApi(payload: {
+  name: string;
+  email: string;
+  whatsapp: string;
+  city: string;
+  pixKey: string;
+  preferredCode?: string;
+}): Promise<import('../shared/affiliateProgram').PublicAffiliateRegistrationResponse> {
+  const res = await fetch('/api/public/affiliates/register', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson(res);
+}
+
+export interface AdminServiceModulesPayload {
+  modules: import('../shared/serviceModuleExperiments').ServiceModuleConfig[];
+  partners: import('../shared/serviceModuleExperiments').ServicePartnerFirm[];
+  subscriptions: import('../shared/serviceModuleExperiments').ServiceModuleSubscription[];
+  overrides: Record<string, import('../shared/serviceModuleExperiments').ServiceFulfillmentMode>;
+  scorecards: import('../shared/serviceModuleExperiments').ExperimentComparisonSummary[];
+}
+
+export async function fetchTenantServiceOffersApi(): Promise<{
+  offers: import('../shared/serviceModuleExperiments').TenantServiceOfferPublic[];
+}> {
+  const res = await authFetch('/api/marketplace/services');
+  return parseJson(res);
+}
+
+export async function subscribeTenantServiceModuleApi(
+  moduleId: import('../shared/serviceModuleExperiments').ServiceModuleId,
+  payload: {
+    taxRegime: import('../shared/serviceModuleExperiments').TaxRegimeType;
+    cnpj?: string;
+    contactWhatsapp: string;
+    preferredPartnerId?: string;
+    notes?: string;
+  },
+): Promise<{
+  subscription: {
+    id: string;
+    status: import('../shared/serviceModuleExperiments').ServiceSubscriptionStatus;
+  };
+  offer: import('../shared/serviceModuleExperiments').TenantServiceOfferPublic;
+}> {
+  const res = await authFetch(`/api/marketplace/services/${encodeURIComponent(moduleId)}/subscribe`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson(res);
+}
+
+export async function fetchAdminServiceModulesApi(): Promise<AdminServiceModulesPayload> {
+  const res = await authFetch('/api/admin/service-modules');
+  return parseJson(res);
+}
+
+export async function updateAdminServiceModuleConfigApi(
+  moduleId: import('../shared/serviceModuleExperiments').ServiceModuleId,
+  patch: Record<string, unknown>,
+): Promise<AdminServiceModulesPayload> {
+  const res = await authFetch(`/api/admin/service-modules/${encodeURIComponent(moduleId)}/config`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(patch),
+  });
+  return parseJson(res);
+}
+
+export async function addAdminServicePartnerApi(
+  moduleId: import('../shared/serviceModuleExperiments').ServiceModuleId,
+  payload: {
+    name: string;
+    crcOrLicense: string;
+    city: string;
+    whatsapp: string;
+    specialties: string;
+  },
+): Promise<AdminServiceModulesPayload> {
+  const res = await authFetch(`/api/admin/service-modules/${encodeURIComponent(moduleId)}/partners`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson(res);
+}
+
+export async function toggleAdminServicePartnerApi(
+  moduleId: import('../shared/serviceModuleExperiments').ServiceModuleId,
+  partnerId: string,
+  active: boolean,
+): Promise<AdminServiceModulesPayload> {
+  const res = await authFetch(
+    `/api/admin/service-modules/${encodeURIComponent(moduleId)}/partners/${encodeURIComponent(partnerId)}`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ active }),
+    },
+  );
+  return parseJson(res);
+}
+
+export async function deleteAdminServicePartnerApi(
+  moduleId: import('../shared/serviceModuleExperiments').ServiceModuleId,
+  partnerId: string,
+): Promise<AdminServiceModulesPayload> {
+  const res = await authFetch(
+    `/api/admin/service-modules/${encodeURIComponent(moduleId)}/partners/${encodeURIComponent(partnerId)}`,
+    { method: 'DELETE' },
+  );
+  return parseJson(res);
+}
+
+export async function setAdminTenantServiceOverrideApi(
+  moduleId: import('../shared/serviceModuleExperiments').ServiceModuleId,
+  tenantId: string,
+  mode: import('../shared/serviceModuleExperiments').ServiceFulfillmentMode | 'auto',
+): Promise<AdminServiceModulesPayload> {
+  const res = await authFetch(
+    `/api/admin/service-modules/${encodeURIComponent(moduleId)}/overrides/${encodeURIComponent(tenantId)}`,
+    {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mode }),
+    },
+  );
+  return parseJson(res);
+}
+
+export async function updateAdminServiceSubscriptionApi(
+  subId: string,
+  patch: {
+    status?: import('../shared/serviceModuleExperiments').ServiceSubscriptionStatus;
+    assignedPartnerId?: string;
+  },
+): Promise<AdminServiceModulesPayload> {
+  const res = await authFetch(`/api/admin/service-modules/subscriptions/${encodeURIComponent(subId)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(patch),
+  });
+  return parseJson(res);
+}
+

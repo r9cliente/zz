@@ -224,6 +224,7 @@ import { NicheSalesPage, type NicheSalesProfession } from './components/NicheSal
 import { EcommerceSalesPage } from './components/EcommerceSalesPage';
 import { DeliverySalesPage } from './components/DeliverySalesPage';
 import { PublicFreelancePage } from './components/PublicFreelancePage';
+import { AffiliateSalesPage } from './components/AffiliateSalesPage';
 import { TenantSignupPage } from './components/TenantSignupPage';
 import { PasswordResetPage } from './components/PasswordResetPage';
 import { applyRouteSeoMeta } from '../shared/growthSeoHardening';
@@ -320,6 +321,7 @@ type AppSurface =
   | 'niche_ecommerce'
   | 'niche_delivery'
   | 'public_freelas'
+  | 'affiliate_sales'
   | 'signup'
   | 'login'
   | 'reset_password'
@@ -463,6 +465,16 @@ function getInitialRoute(): { surface: AppSurface; section: SectionKey } {
     path.startsWith('/diarias/')
   ) {
     return { surface: 'public_freelas', section: 'dashboard_ia' };
+  }
+  if (
+    path === '/afiliados' ||
+    path.startsWith('/afiliados/') ||
+    path === '/parceiros' ||
+    path.startsWith('/parceiros/') ||
+    path === '/lucrar-como-dev' ||
+    path.startsWith('/lucrar-como-dev/')
+  ) {
+    return { surface: 'affiliate_sales', section: 'dashboard_ia' };
   }
   if (path.startsWith('/admin')) {
     return { surface: 'workspace', section: 'admin' };
@@ -1050,9 +1062,11 @@ export function App() {
                                         ? '/para-delivery'
                                         : nextSurface === 'public_freelas'
                                           ? '/freelas'
-                                          : (nextSection ?? section) === 'admin'
-                                          ? '/admin'
-                                          : '/app';
+                                          : nextSurface === 'affiliate_sales'
+                                            ? '/afiliados'
+                                            : (nextSection ?? section) === 'admin'
+                                            ? '/admin'
+                                            : '/app';
       if (window.location.pathname !== targetPath) {
         window.history.pushState({}, '', targetPath);
       }
@@ -1329,6 +1343,7 @@ export function App() {
     surface === 'niche_ecommerce' ||
     surface === 'niche_delivery' ||
     surface === 'public_freelas' ||
+    surface === 'affiliate_sales' ||
     surface === 'sales_agent_creator' ||
     surface === 'signup' ||
     surface === 'login' ||
@@ -1340,7 +1355,8 @@ export function App() {
       surface !== 'login' &&
       surface !== 'reset_password' &&
       surface !== 'sales_agent_creator' &&
-      surface !== 'public_freelas'
+      surface !== 'public_freelas' &&
+      surface !== 'affiliate_sales'
     ) {
       return (
         <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
@@ -1438,6 +1454,17 @@ export function App() {
       );
     }
 
+    if (surface === 'affiliate_sales') {
+      return (
+        <AffiliateSalesPage
+          onNavigateHome={() => navigatePublicPath('/')}
+          onNavigateDelivery={() => navigateSurface('niche_delivery')}
+          onNavigateFreelas={() => navigateSurface('public_freelas')}
+          onOpenSignup={() => navigateSurface('signup')}
+        />
+      );
+    }
+
     if (surface === 'niche_delivery') {
       return (
         <DeliverySalesPage
@@ -1474,6 +1501,7 @@ export function App() {
         onOpenSignup={() => navigateSurface('signup')}
         onOpenWorkspace={() => navigateSurface('workspace', 'dashboard_ia')}
         onOpenAgentSalesPage={() => navigateSurface('sales_agent_creator')}
+        onOpenAffiliatePage={() => navigateSurface('affiliate_sales')}
         onNavigatePage={navigatePublicPath}
       />
     );

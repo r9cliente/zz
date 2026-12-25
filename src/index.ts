@@ -300,6 +300,26 @@ import type {
   TenantSignupChannel,
 } from './shared/adminNotifications.js';
 import {
+  AFFILIATE_TIERS,
+  slugifyAffiliateCode,
+  validatePublicAffiliateRegistration,
+} from './shared/affiliateProgram.js';
+import {
+  addServicePartnerFirm,
+  createTenantServiceSubscription,
+  deleteServicePartnerFirm,
+  getAdminServiceModulesSnapshot,
+  getTenantServiceOffers,
+  setTenantServiceOverride,
+  toggleServicePartnerFirm,
+  updateServiceModuleConfig,
+  updateServiceSubscriptionStatus,
+} from './server/serviceModuleStore.js';
+import type {
+  ServiceFulfillmentMode,
+  ServiceModuleId,
+} from './shared/serviceModuleExperiments.js';
+import {
   activateTenantWorkspace,
   addPartnerAffiliate,
   addTenantAiKey,
@@ -4637,6 +4657,96 @@ export async function createApp() {
     escrowSweepTimer.unref();
   }
 
+  app.get('/api/public/affiliates/program', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'public_affiliates_read', 120, 60_000)) {
+      res.status(429).json({ error: 'Muitas consultas ao programa de afiliados. Aguarde um instante.' });
+      return;
+    }
+    const activePartnersCount = store.partners.filter((p) => p.status === 'ativo').length;
+    res.json({
+      tiers: AFFILIATE_TIERS,
+      activePartnersCount,
+      startingCommissionPercent: AFFILIATE_TIERS[0].commissionRatePercent,
+      maxCommissionPercent: AFFILIATE_TIERS[AFFILIATE_TIERS.length - 1].commissionRatePercent,
+      payoutMethod: 'PIX mensal',
+      cookieAttributionNote: 'Vínculo registrado via parâmetro ?ref=CODIGO na visita e no cadastro.',
+    });
+  });
+
+  app.post('/api/public/affiliates/register', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'public_affiliates_register', 10, 60_000)) {
+      res.status(429).json({ error: 'Muitas tentativas de cadastro em sequência. Aguarde um minuto.' });
+      return;
+    }
+    const check = validatePublicAffiliateRegistration(req.body);
+    if (!check.valid) {
+      res.status(400).json({ error: check.error });
+      return;
+    }
+
+    const emailExists = store.partners.some(
+      (p) => p.email.trim().toLowerCase() === check.data.email,
+    );
+    if (emailExists) {
+      res.status(409).json({
+        error: 'Este e-mail já possui cadastro de afiliado ativo. Fale com o suporte para recuperar seu link.',
+      });
+      return;
+    }
+
+    const finalCode = check.data.referralCode || slugifyAffiliateCode('', check.data.name);
+    const codeExists = store.partners.some(
+      (p) => p.referralCode.trim().toUpperCase() === finalCode.toUpperCase(),
+    );
+    if (codeExists) {
+      res.status(409).json({
+        error: `O código ${finalCode} já está em uso por outro afiliado. Escolha outro código.`,
+      });
+      return;
+    }
+
+    const startingTier = AFFILIATE_TIERS[0];
+    try {
+      const created = addPartnerAffiliate({
+        name: check.data.name,
+        email: check.data.email,
+        referralCode: finalCode,
+        commissionRatePercent: startingTier.commissionRatePercent,
+        pixKey: check.data.pixKey,
+        whatsapp: check.data.whatsapp,
+        city: check.data.city,
+        source: 'self_service',
+      });
+
+      const forwardedProto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim();
+      const proto = forwardedProto === 'https' || forwardedProto === 'http' ? forwardedProto : req.protocol;
+      const host = String(req.headers['x-forwarded-host'] || req.get('host') || '').split(',')[0].trim();
+      const safeOrigin = host && /^[a-zA-Z0-9.:-]+$/.test(host) ? `${proto}://${host}` : '';
+      const referralUrl = safeOrigin
+        ? `${safeOrigin}/?ref=${encodeURIComponent(created.referralCode)}`
+        : `/?ref=${encodeURIComponent(created.referralCode)}`;
+
+      res.status(201).json({
+        partner: {
+          id: created.id,
+          name: created.name,
+          referralCode: created.referralCode,
+          referralUrl,
+          commissionRatePercent: created.commissionRatePercent,
+          status: created.status,
+          tier: startingTier,
+          createdAt: created.createdAt,
+        },
+        tiers: AFFILIATE_TIERS,
+        message: 'Cadastro concluído! Seu link de afiliado já está pronto para divulgar.',
+      });
+    } catch (err) {
+      res.status(409).json({
+        error: err instanceof Error ? err.message : 'Não foi possível concluir o cadastro.',
+      });
+    }
+  });
+
   app.get('/api/public/freelance-shifts', (req: Request, res: Response) => {
     if (!checkOpsRateLimit(req, 'public_freela_shifts_read', 120, 60_000)) {
       res.status(429).json({ error: 'Muitas consultas ao mural público de freelas. Aguarde um instante.' });
@@ -4787,6 +4897,116 @@ export async function createApp() {
   app.post('/api/admin/freelance-escrow/run-sweep', requireSuperAdmin, (_req: Request, res: Response) => {
     const sweep = runEscrowAutoReleaseSweep();
     res.json({ sweep, overview: getAdminEscrowOverview() });
+  });
+
+  // ── Módulos de Serviço Dual-Mode (Operação Própria vs Ponte / Teste A/B) ───
+  app.get('/api/marketplace/services', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'marketplace_services_read', 90, 60_000)) {
+      res.status(429).json({ error: 'Muitas consultas aos módulos de serviço. Aguarde um instante.' });
+      return;
+    }
+    const active = getActiveTenant();
+    res.json(getTenantServiceOffers(active.id));
+  });
+
+  app.post('/api/marketplace/services/:moduleId/subscribe', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'marketplace_services_sub', 15, 60_000)) {
+      res.status(429).json({ error: 'Muitas solicitações em sequência. Aguarde um minuto.' });
+      return;
+    }
+    const active = getActiveTenant();
+    const moduleId = String(req.params.moduleId || '') as ServiceModuleId;
+    const result = createTenantServiceSubscription(active.id, active.companyName, moduleId, req.body);
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    res.status(201).json({
+      subscription: {
+        id: result.subscription.id,
+        status: result.subscription.status,
+        taxRegime: result.subscription.taxRegime,
+        monthlyPriceBRL: result.subscription.monthlyPriceBRL,
+        assignedPartnerName: result.subscription.assignedPartnerName,
+        createdAt: result.subscription.createdAt,
+      },
+      offer: result.offer,
+    });
+  });
+
+  app.get('/api/admin/service-modules', requireSuperAdmin, (_req: Request, res: Response) => {
+    res.json(getAdminServiceModulesSnapshot());
+  });
+
+  app.patch('/api/admin/service-modules/:moduleId/config', requireSuperAdmin, (req: Request, res: Response) => {
+    const moduleId = String(req.params.moduleId || '') as ServiceModuleId;
+    const result = updateServiceModuleConfig(moduleId, req.body);
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    res.json(result.payload);
+  });
+
+  app.post('/api/admin/service-modules/:moduleId/partners', requireSuperAdmin, (req: Request, res: Response) => {
+    const moduleId = String(req.params.moduleId || '') as ServiceModuleId;
+    const result = addServicePartnerFirm(moduleId, req.body);
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    res.status(201).json(result.payload);
+  });
+
+  app.patch('/api/admin/service-modules/:moduleId/partners/:partnerId', requireSuperAdmin, (req: Request, res: Response) => {
+    const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+    const result = toggleServicePartnerFirm(String(req.params.partnerId || ''), Boolean(body.active));
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    res.json(result.payload);
+  });
+
+  app.delete('/api/admin/service-modules/:moduleId/partners/:partnerId', requireSuperAdmin, (req: Request, res: Response) => {
+    const result = deleteServicePartnerFirm(String(req.params.partnerId || ''));
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    res.json(result.payload);
+  });
+
+  app.put('/api/admin/service-modules/:moduleId/overrides/:tenantId', requireSuperAdmin, (req: Request, res: Response) => {
+    const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+    const rawMode = body.mode;
+    const mode: ServiceFulfillmentMode | null =
+      rawMode === null || rawMode === 'auto' || rawMode === ''
+        ? null
+        : (rawMode as ServiceFulfillmentMode);
+    const result = setTenantServiceOverride(
+      String(req.params.moduleId || '') as ServiceModuleId,
+      String(req.params.tenantId || ''),
+      mode,
+    );
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    res.json(result.payload);
+  });
+
+  app.patch('/api/admin/service-modules/subscriptions/:subId', requireSuperAdmin, (req: Request, res: Response) => {
+    const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+    const result = updateServiceSubscriptionStatus(String(req.params.subId || ''), {
+      status: body.status,
+      assignedPartnerId: body.assignedPartnerId,
+    });
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    res.json(result.payload);
   });
 
   app.get('/api/admin/marketplace/addons', requireSuperAdmin, (_req: Request, res: Response) => {
