@@ -19,6 +19,10 @@ import {
   type ShiftUrgency,
   type ShiftWorkerApplication,
 } from '../shared/publicFreelanceEscrow.js';
+import {
+  evaluateShiftApplicationAntiFraud,
+  inspectTextContentSafety,
+} from '../shared/contentSafety.js';
 
 const DATA_DIR = path.resolve(process.cwd(), '.data');
 const DATA_FILE = path.join(DATA_DIR, 'public-freelance-escrow.json');
@@ -296,6 +300,14 @@ export function createShiftRequest(
   if (city.length < 2) {
     return { ok: false, status: 400, error: 'Informe a cidade onde o colaborador vai atuar.' };
   }
+  const shiftSafety = inspectTextContentSafety(`${roleTitle}\n${description}`);
+  if (shiftSafety.blocked) {
+    return {
+      ok: false,
+      status: 400,
+      error: shiftSafety.primaryMessage || 'Descrição do chamado bloqueada por segurança.',
+    };
+  }
 
   const qtyRaw = Number(payload.quantityNeeded ?? 1);
   if (!Number.isFinite(qtyRaw) || qtyRaw < 1 || qtyRaw > state.config.maxWorkersPerRequest) {
@@ -379,6 +391,20 @@ export function applyToPublicShift(
   if (workerName.length < 2) return { ok: false, status: 400, error: 'Informe seu nome completo.' };
   if (phoneDigits.length < 8) return { ok: false, status: 400, error: 'Informe um WhatsApp/telefone válido para confirmação.' };
   if (experienceNote.length < 8) return { ok: false, status: 400, error: 'Conte rapidamente sua experiência (mínimo 8 caracteres).' };
+
+  const antiFraud = evaluateShiftApplicationAntiFraud({
+    ownerTenantId: shift.ownerTenantId,
+    applicantTenantId,
+    workerName,
+    experienceNote,
+  });
+  if (!antiFraud.allowed) {
+    return {
+      ok: false,
+      status: 400,
+      error: antiFraud.error || 'Candidatura bloqueada por segurança.',
+    };
+  }
 
   const duplicate = state.applications.find(
     (a) => a.shiftId === shiftId && a.workerPhone.replace(/\D/g, '') === phoneDigits,

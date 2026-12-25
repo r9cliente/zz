@@ -91,6 +91,19 @@ import {
   isRouteAllowedInLicenseOnlyMode,
 } from './shared/licenseTunnel.js';
 import {
+  evaluateAffiliateAntiFraud,
+  inspectTextContentSafety,
+  sanitizeNonceToken,
+} from './shared/contentSafety.js';
+import {
+  blockIpManual,
+  getSecurityOverview,
+  isIpBlocked,
+  recordSecurityEvent,
+  unblockIp,
+  updateSecurityGuardConfig,
+} from './server/securityGuard.js';
+import {
   buildProviderDeployFile,
   isValidDeployProviderId,
   isValidExtendedScriptTarget,
@@ -977,15 +990,45 @@ export async function createApp() {
     createRateLimitMiddleware(externalStockLookupLimiter, 'varredura de loja virtual'),
   );
 
+  const captureRawBody = (req: Request, _res: Response, buf: Buffer) => {
+    req.rawBody = buf;
+  };
+  const largeJsonParser = express.json({ limit: '25mb', verify: captureRawBody });
   app.use(
-    express.json({
-      limit: '25mb',
-      verify: (req, _res, buf) => {
-        (req as Request).rawBody = buf;
-      },
-    }),
+    [
+      '/api/ecommerce/visual-search',
+      '/api/mascot-brain/materials/file',
+      '/api/leads/:id/messages',
+      '/api/dev-portal/addons',
+      '/api/dev/marketplace/addons',
+      '/api/catalog/items',
+      '/api/settings',
+    ],
+    largeJsonParser,
   );
+  app.use(express.json({ limit: '2mb', verify: captureRawBody }));
   app.use(attachAuthMiddleware);
+
+  // Automatic & manual IP blocklist guard (never locks out authenticated Super Admin)
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    if (!req.path.startsWith('/api/') || req.authUser?.isSuperAdmin) {
+      next();
+      return;
+    }
+    if (req.path === '/api/health' || req.path === '/api/license-node/health') {
+      next();
+      return;
+    }
+    const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+    const blocked = isIpBlocked(clientIp);
+    if (blocked) {
+      res.status(403).json({
+        error: 'Acesso temporariamente bloqueado por política de segurança.',
+      });
+      return;
+    }
+    next();
+  });
 
   // Strict License-Only Node isolation: when LICENSE_ONLY_MODE=true (company machine / Cloudflare Tunnel),
   // block all SaaS, CRM, WhatsApp, AI, and Admin UI routes so ONLY license validation & health respond.
@@ -4677,27 +4720,75 @@ export async function createApp() {
     });
   });
 
+  const affiliateRegistrationIps = new Map<string, { ip: string; createdAt: string }>();
+
   app.post('/api/public/affiliates/register', (req: Request, res: Response) => {
     if (!checkOpsRateLimit(req, 'public_affiliates_register', 10, 60_000)) {
       res.status(429).json({ error: 'Muitas tentativas de cadastro em sequência. Aguarde um minuto.' });
       return;
     }
+    const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
     const check = validatePublicAffiliateRegistration(req.body);
     if (!check.valid) {
       res.status(400).json({ error: check.error });
       return;
     }
 
-    const emailExists = store.partners.some(
-      (p) => p.email.trim().toLowerCase() === check.data.email,
+    const contentCheck = inspectTextContentSafety(
+      `${check.data.name}\n${check.data.city || ''}\n${check.data.referralCode || ''}`,
     );
-    if (emailExists) {
-      res.status(409).json({
-        error: 'Este e-mail já possui cadastro de afiliado ativo. Fale com o suporte para recuperar seu link.',
+    if (contentCheck.blocked) {
+      recordSecurityEvent({
+        kind: 'blocked_content',
+        severity: 'warning',
+        ip: clientIp,
+        route: '/api/public/affiliates/register',
+        summary: contentCheck.primaryMessage || 'Texto bloqueado no cadastro de afiliado.',
+        countsAsViolation: true,
+      });
+      res.status(400).json({ error: contentCheck.primaryMessage || 'Dados inválidos.' });
+      return;
+    }
+
+    const fraudCheck = evaluateAffiliateAntiFraud(
+      {
+        email: check.data.email,
+        whatsapp: check.data.whatsapp,
+        pixKey: check.data.pixKey,
+        clientIp,
+      },
+      store.partners.map((p) => {
+        const meta = affiliateRegistrationIps.get(p.email.trim().toLowerCase());
+        return {
+          email: p.email,
+          whatsapp: p.whatsapp,
+          pixKey: p.pixKey,
+          registeredIp: meta?.ip,
+          createdAt: meta?.createdAt || p.createdAt,
+        };
+      }),
+    );
+    if (!fraudCheck.allowed) {
+      if (fraudCheck.code !== 'duplicate_email') {
+        recordSecurityEvent({
+          kind: 'anti_fraud_block',
+          severity: 'warning',
+          ip: clientIp,
+          route: '/api/public/affiliates/register',
+          summary: `Autoindicação/duplicidade bloqueada (${fraudCheck.code}).`,
+          countsAsViolation: fraudCheck.code === 'ip_velocity',
+        });
+      }
+      res.status(fraudCheck.code === 'ip_velocity' ? 429 : 409).json({
+        error: fraudCheck.reason || 'Cadastro bloqueado por política antifraude.',
       });
       return;
     }
 
+    affiliateRegistrationIps.set(check.data.email, {
+      ip: clientIp,
+      createdAt: new Date().toISOString(),
+    });
     const finalCode = check.data.referralCode || slugifyAffiliateCode('', check.data.name);
     const codeExists = store.partners.some(
       (p) => p.referralCode.trim().toUpperCase() === finalCode.toUpperCase(),
@@ -9417,6 +9508,38 @@ export async function createApp() {
       return;
     }
 
+    const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+    const nonce = sanitizeNonceToken(body.nonce);
+    const finalizeLicenseResponse = <T extends Record<string, unknown>>(payload: T) => {
+      const serverEpochMs = Date.now();
+      const serverTimeIso = new Date(serverEpochMs).toISOString();
+      if (payload.found === false) {
+        recordSecurityEvent({
+          kind: 'invalid_license',
+          severity: 'warning',
+          ip: clientIp,
+          route: '/api/licenses/validate',
+          summary: `Tentativa de validação com chave não encontrada (${rawKey.slice(0, 6)}...).`,
+          countsAsViolation: true,
+        });
+      }
+      const sigSecret = (process.env.LICENSE_NODE_TOKEN || process.env.TENANT_KEY_ENCRYPTION_SECRET || '').trim();
+      const responseSig =
+        nonce && sigSecret
+          ? crypto
+              .createHmac('sha256', sigSecret)
+              .update(`${nonce}:${serverEpochMs}:${rawKey}:${String(Boolean((payload as { validation?: { allowed?: boolean } }).validation?.allowed))}`)
+              .digest('hex')
+          : undefined;
+      return {
+        ...payload,
+        serverTimeIso,
+        serverEpochMs,
+        ...(nonce ? { nonce } : {}),
+        ...(responseSig ? { responseSig } : {}),
+      };
+    };
+
     const isSuperAdmin = Boolean(req.authUser?.isSuperAdmin);
     const explicitlyRequestedInstabox = body.useInstabox === true;
     const shouldUseInstabox =
@@ -9429,7 +9552,7 @@ export async function createApp() {
           async () => evaluateLicenseValidationPayload(rawKey, rawSerial, isSuperAdmin),
           { forceImmediateStop: true, reason: 'api_licenses_validate' },
         );
-        res.json({ ...result, instabox: receipt });
+        res.json(finalizeLicenseResponse({ ...result, instabox: receipt }));
         return;
       } catch (err) {
         if (explicitlyRequestedInstabox) {
@@ -9442,22 +9565,81 @@ export async function createApp() {
           return;
         }
         const fallback = evaluateLicenseValidationPayload(rawKey, rawSerial, isSuperAdmin);
-        res.json({
-          ...fallback,
-          instabox: {
-            enabled: true,
-            configured: instaboxLicenseManager.getPublicConfig().configured,
-            started: false,
-            stopped: false,
-            autoStopped: false,
-            error: err instanceof Error ? err.message : 'Erro ao comunicar com Instabox.',
-          },
-        });
+        res.json(
+          finalizeLicenseResponse({
+            ...fallback,
+            instabox: {
+              enabled: true,
+              configured: instaboxLicenseManager.getPublicConfig().configured,
+              started: false,
+              stopped: false,
+              autoStopped: false,
+              error: err instanceof Error ? err.message : 'Erro ao comunicar com Instabox.',
+            },
+          }),
+        );
         return;
       }
     }
 
-    res.json(evaluateLicenseValidationPayload(rawKey, rawSerial, isSuperAdmin));
+    res.json(finalizeLicenseResponse(evaluateLicenseValidationPayload(rawKey, rawSerial, isSuperAdmin)));
+  });
+
+  // Super Admin: Security Center (IP Blocklist, Anti-Fraud Events & Live Content Scanner)
+  app.get('/api/admin/security/overview', requireSuperAdmin, (_req: Request, res: Response) => {
+    res.json(getSecurityOverview());
+  });
+
+  app.patch('/api/admin/security/config', requireSuperAdmin, (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'admin_security_cfg', 20, 60_000)) {
+      res.status(429).json({ error: 'Muitas alterações de segurança em sequência. Aguarde um minuto.' });
+      return;
+    }
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const config = updateSecurityGuardConfig({
+      autoBlockEnabled: typeof body.autoBlockEnabled === 'boolean' ? body.autoBlockEnabled : undefined,
+      autoBlockThreshold: typeof body.autoBlockThreshold === 'number' ? body.autoBlockThreshold : undefined,
+      autoBlockDurationMinutes:
+        typeof body.autoBlockDurationMinutes === 'number' ? body.autoBlockDurationMinutes : undefined,
+      windowMinutes: typeof body.windowMinutes === 'number' ? body.windowMinutes : undefined,
+    });
+    res.json({ config, overview: getSecurityOverview() });
+  });
+
+  app.post('/api/admin/security/ip-blocks', requireSuperAdmin, (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'admin_security_block', 30, 60_000)) {
+      res.status(429).json({ error: 'Muitas operações de bloqueio em sequência. Aguarde um minuto.' });
+      return;
+    }
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const ip = typeof body.ip === 'string' ? body.ip : '';
+    const reason = typeof body.reason === 'string' ? body.reason : '';
+    const durationMinutes =
+      typeof body.durationMinutes === 'number' && Number.isFinite(body.durationMinutes)
+        ? body.durationMinutes
+        : null;
+    const result = blockIpManual(ip, reason, durationMinutes);
+    if (!result.ok) {
+      res.status(400).json({ error: result.error });
+      return;
+    }
+    res.status(201).json({ entry: result.entry, overview: getSecurityOverview() });
+  });
+
+  app.delete('/api/admin/security/ip-blocks/:ip', requireSuperAdmin, (req: Request, res: Response) => {
+    const rawIp = Array.isArray(req.params.ip) ? req.params.ip[0] : req.params.ip;
+    const result = unblockIp(decodeURIComponent(rawIp || ''));
+    res.json({ ...result, overview: getSecurityOverview() });
+  });
+
+  app.post('/api/admin/security/scan-text', requireSuperAdmin, (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'admin_security_scan', 60, 60_000)) {
+      res.status(429).json({ error: 'Muitas análises em sequência. Aguarde um instante.' });
+      return;
+    }
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const text = typeof body.text === 'string' ? body.text.slice(0, 5000) : '';
+    res.json(inspectTextContentSafety(text));
   });
 
   // Super Admin: Cloudflare Tunnel & Company Machines (License-Only Node)

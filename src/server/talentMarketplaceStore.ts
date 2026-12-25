@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { inspectTextContentSafety } from '../shared/contentSafety.js';
 import {
   ALLOWED_TALENT_CATEGORIES,
   computeReputationStats,
@@ -260,6 +261,14 @@ export function createTenantJob(
   if (!ALLOWED_TALENT_CATEGORIES.has(category)) {
     return { ok: false, status: 400, error: 'Escolha uma categoria válida para a vaga.' };
   }
+  const jobSafety = inspectTextContentSafety(`${title}\n${description}`);
+  if (jobSafety.blocked) {
+    return {
+      ok: false,
+      status: 400,
+      error: jobSafety.primaryMessage || 'Conteúdo da vaga bloqueado por segurança.',
+    };
+  }
 
   const budgetMinRaw = Number(payload.budgetMinBRL ?? 0);
   const budgetMaxRaw = Number(payload.budgetMaxBRL ?? budgetMinRaw);
@@ -346,6 +355,14 @@ export function upsertFreelancerProfile(
   if (!ALLOWED_TALENT_CATEGORIES.has(category)) return { ok: false, status: 400, error: 'Selecione uma categoria principal válida.' };
   if (!isSafeHttpUrl(portfolioUrl)) {
     return { ok: false, status: 400, error: 'A URL do portfólio deve começar com https:// ou http://.' };
+  }
+  const profileSafety = inspectTextContentSafety(`${name}\n${headline}\n${bio}`);
+  if (profileSafety.blocked) {
+    return {
+      ok: false,
+      status: 400,
+      error: profileSafety.primaryMessage || 'Conteúdo do perfil bloqueado por segurança.',
+    };
   }
 
   const hourlyRaw = Number(payload.hourlyRateBRL ?? 100);

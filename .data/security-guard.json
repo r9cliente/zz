@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "config": {
+    "autoBlockEnabled": true,
+    "autoBlockThreshold": 8,
+    "autoBlockDurationMinutes": 15,
+    "windowMinutes": 10
+  },
+  "blockedIps": [],
+  "events": [
+    {
+      "id": "sec_my36wmib_q7s2",
+      "kind": "blocked_content",
+      "severity": "warning",
+      "ip": "127.0.0.1",
+      "route": "/api/public/affiliates/register",
+      "summary": "Possível fraude financeira ou promessa de retorno enganoso.",
+      "createdAt": "2026-12-25T16:13:27.923Z"
+    },
+    {
+      "id": "sec_my36wmfw_dq02",
+      "kind": "invalid_license",
+      "severity": "warning",
+      "ip": "127.0.0.1",
+      "route": "/api/licenses/validate",
+      "summary": "Tentativa de validação com chave não encontrada (ZAP-FA...).",
+      "createdAt": "2026-12-25T16:13:27.836Z"
+    }
+  ],
+  "updatedAt": "2026-12-25T16:13:27.923Z"
+}

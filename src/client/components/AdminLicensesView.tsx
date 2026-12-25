@@ -90,6 +90,7 @@ import { AdminGlobalTelemetryPanel } from './AdminGlobalTelemetryPanel';
 import { AdminAutomationsAlertsPanel } from './AdminAutomationsAlertsPanel';
 import { AdminFreelanceEscrowPanel } from './AdminFreelanceEscrowPanel';
 import { AdminServiceModulesPanel } from './AdminServiceModulesPanel';
+import { AdminSecurityCenterPanel } from './AdminSecurityCenterPanel';
 import {
   CompanyIntelligenceFields,
   createEmptyCompanyIntelligenceDraft,
@@ -156,7 +157,8 @@ type AdminTabKey =
   | 'freelance_escrow'
   | 'service_modules'
   | 'instalador'
-  | 'env_config';
+  | 'env_config'
+  | 'security_center';
 
 type AdminGroupKey = 'comando' | 'negocio' | 'crescimento' | 'infra';
 
@@ -215,6 +217,7 @@ const ADMIN_TAB_GROUPS: Array<{
       { key: 'license_tunnel', label: 'Tunnel (Licenças)', shortLabel: 'Tunnel', icon: Cloud },
       { key: 'instalador', label: 'Instalador & Supabase', shortLabel: 'Instalador', icon: Laptop },
       { key: 'env_config', label: 'Variáveis (.env)', shortLabel: '.env', icon: FileCode2 },
+      { key: 'security_center', label: 'Segurança', shortLabel: 'Segurança', icon: ShieldAlert },
     ],
   },
 ];
@@ -1936,6 +1939,8 @@ export function AdminLicensesView({
       {activeTab === 'env_config' && (
         <AdminEnvConfigPanel onEnvChanged={onRefreshState} />
       )}
+
+      {activeTab === 'security_center' && <AdminSecurityCenterPanel />}
 
       {activeTab === 'license_tunnel' && (
         <AdminLicenseTunnelPanel

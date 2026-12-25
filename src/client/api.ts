@@ -5119,3 +5119,87 @@ export async function updateAdminServiceSubscriptionApi(
   return parseJson(res);
 }
 
+// ── Central de Segurança & Antifraude (Super Admin) ──────────────────────────
+export interface AdminSecurityOverviewPayload {
+  config: {
+    autoBlockEnabled: boolean;
+    autoBlockThreshold: number;
+    autoBlockDurationMinutes: number;
+    windowMinutes: number;
+  };
+  blockedIps: Array<{
+    ip: string;
+    reason: string;
+    source: 'auto' | 'manual';
+    blockedAt: string;
+    expiresAt: string | null;
+    violationCount: number;
+  }>;
+  events: Array<{
+    id: string;
+    kind: string;
+    severity: 'info' | 'warning' | 'critical';
+    ip: string;
+    route: string;
+    summary: string;
+    createdAt: string;
+  }>;
+  stats: {
+    activeBlocks: number;
+    eventsLast24h: number;
+    criticalEventsLast24h: number;
+    blockedContentLast24h: number;
+    invalidLicensesLast24h: number;
+  };
+}
+
+export async function fetchAdminSecurityOverviewApi(): Promise<AdminSecurityOverviewPayload> {
+  const res = await authFetch('/api/admin/security/overview');
+  return parseJson(res);
+}
+
+export async function updateAdminSecurityConfigApi(
+  patch: Partial<AdminSecurityOverviewPayload['config']>,
+): Promise<{ config: AdminSecurityOverviewPayload['config']; overview: AdminSecurityOverviewPayload }> {
+  const res = await authFetch('/api/admin/security/config', {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(patch),
+  });
+  return parseJson(res);
+}
+
+export async function blockAdminIpApi(payload: {
+  ip: string;
+  reason: string;
+  durationMinutes: number | null;
+}): Promise<{ entry: AdminSecurityOverviewPayload['blockedIps'][number]; overview: AdminSecurityOverviewPayload }> {
+  const res = await authFetch('/api/admin/security/ip-blocks', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson(res);
+}
+
+export async function unblockAdminIpApi(
+  ip: string,
+): Promise<{ ok: boolean; removed: boolean; overview: AdminSecurityOverviewPayload }> {
+  const res = await authFetch(`/api/admin/security/ip-blocks/${encodeURIComponent(ip)}`, {
+    method: 'DELETE',
+  });
+  return parseJson(res);
+}
+
+export async function scanAdminTextSafetyApi(
+  text: string,
+): Promise<import('../shared/contentSafety').ContentSafetyReport> {
+  const res = await authFetch('/api/admin/security/scan-text', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text }),
+  });
+  return parseJson(res);
+}
+
+
