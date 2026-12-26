@@ -108,6 +108,70 @@ test('canCallerAccessTenant blocks cross-tenant access for non-admins and allows
   );
 });
 
+test('canCallerAccessTenant enforces verified owner email in strict multi-tenant mode', () => {
+  // Strict mode blocks anonymous callers even on activeTenantId
+  assert.equal(
+    canCallerAccessTenant({
+      isSuperAdmin: false,
+      activeTenantId: 'tenant-alpha',
+      targetTenantId: 'tenant-alpha',
+      targetOwnerEmail: 'ana@alpha.med.br',
+      enforceExplicitAuth: true,
+    }),
+    false,
+  );
+  // Strict mode blocks unverified matching email
+  assert.equal(
+    canCallerAccessTenant({
+      isSuperAdmin: false,
+      activeTenantId: 'tenant-alpha',
+      targetTenantId: 'tenant-alpha',
+      callerEmail: 'ana@alpha.med.br',
+      callerEmailVerified: false,
+      targetOwnerEmail: 'ana@alpha.med.br',
+      enforceExplicitAuth: true,
+    }),
+    false,
+  );
+  // Strict mode blocks verified different email
+  assert.equal(
+    canCallerAccessTenant({
+      isSuperAdmin: false,
+      activeTenantId: 'tenant-alpha',
+      targetTenantId: 'tenant-alpha',
+      callerEmail: 'intruder@evil.test',
+      callerEmailVerified: true,
+      targetOwnerEmail: 'ana@alpha.med.br',
+      enforceExplicitAuth: true,
+    }),
+    false,
+  );
+  // Strict mode allows verified owner email (case-insensitive)
+  assert.equal(
+    canCallerAccessTenant({
+      isSuperAdmin: false,
+      activeTenantId: 'tenant-other',
+      targetTenantId: 'tenant-alpha',
+      callerEmail: 'ANA@alpha.med.br',
+      callerEmailVerified: true,
+      targetOwnerEmail: 'ana@alpha.med.br',
+      enforceExplicitAuth: true,
+    }),
+    true,
+  );
+  // Strict mode still allows Super Admin unconditionally
+  assert.equal(
+    canCallerAccessTenant({
+      isSuperAdmin: true,
+      activeTenantId: 'tenant-other',
+      targetTenantId: 'tenant-alpha',
+      targetOwnerEmail: 'ana@alpha.med.br',
+      enforceExplicitAuth: true,
+    }),
+    true,
+  );
+});
+
 test('sanitizePublicLicenseValidationTenant strips PII, keys, webhooks and licenseKey for non-admin callers', () => {
   const tenant = makeTenant();
   const publicView = sanitizePublicLicenseValidationTenant(tenant, false) as unknown as Record<

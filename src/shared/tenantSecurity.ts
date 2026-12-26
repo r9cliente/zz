@@ -5,12 +5,27 @@ export interface TenantAccessCheckInput {
   isSuperAdmin: boolean;
   activeTenantId: string;
   targetTenantId: string | undefined;
+  callerEmail?: string | null;
+  callerEmailVerified?: boolean;
+  targetOwnerEmail?: string | null;
+  enforceExplicitAuth?: boolean;
 }
 
 export function canCallerAccessTenant(input: TenantAccessCheckInput): boolean {
   const target = (input.targetTenantId ?? '').trim();
   if (!target) return false;
   if (input.isSuperAdmin) return true;
+
+  const callerEmail = (input.callerEmail ?? '').trim().toLowerCase();
+  const ownerEmail = (input.targetOwnerEmail ?? '').trim().toLowerCase();
+  const hasVerifiedOwnerMatch =
+    Boolean(input.callerEmailVerified) && Boolean(callerEmail) && Boolean(ownerEmail) && callerEmail === ownerEmail;
+
+  if (input.enforceExplicitAuth) {
+    return hasVerifiedOwnerMatch;
+  }
+
+  if (hasVerifiedOwnerMatch) return true;
   return target === input.activeTenantId;
 }
 

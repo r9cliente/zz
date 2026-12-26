@@ -59,5 +59,8 @@ test('Dirty Dozen security invariants are strictly enforced', () => {
   assert.match(rulesContent, /match \/adminControlSnapshots\/\{snapshotId\}[\s\S]*?isValidAdminControlSnapshot\(incoming\(\)\)/);
   assert.match(rulesContent, /match \/automationBlueprints\/\{blueprintId\}[\s\S]*?isValidAutomationBlueprint\(incoming\(\)\)/);
   assert.match(rulesContent, /data\.targetTenantIds\.size\(\) <= 100/);
+  assert.match(rulesContent, /data\.scope != 'all_tenants' \|\| data\.targetTenantIds\.size\(\) == 0/);
+  assert.match(rulesContent, /isValidId\(data\.targetTenantIds\[data\.targetTenantIds\.size\(\) - 1\]\)/);
   assert.match(rulesContent, /data\.configMap is map && data\.configMap\.size\(\) <= 40/);
+  assert.doesNotMatch(rulesContent, /\|\|\s*isAdmin\(\)\s*\)\s*&&\s*incoming\(\)\.diff\(existing\(\)\)\.affectedKeys\(\)\.hasOnly\(\['status', 'updatedAt'\]\)/);
 });

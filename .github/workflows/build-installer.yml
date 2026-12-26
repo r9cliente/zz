@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Versão da release (ex: 1.0.1). Deixe vazio para usar package.json'
+        description: 'Versão da release (ex: 1.0.25). Deixe vazio para gerar versão única automática (major.minor.<build>)'
         required: false
         type: string
 
@@ -21,8 +21,70 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  resolve-version:
+    name: Resolve Release Version & Tag
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+      tag: ${{ steps.ver.outputs.tag }}
+    steps:
+      - name: Checkout repository (with tags)
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Compute unique version & tag
+        id: ver
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          TAG_REF: ${{ github.ref_name }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          PKG_VER=$(node -p "require('./package.json').version" | sed 's/^v//')
+          BASE_MM=$(echo "$PKG_VER" | awk -F. '{print ($1 ~ /^[0-9]+$/ ? $1 : "1") "." ($2 ~ /^[0-9]+$/ ? $2 : "0")}')
+          SOURCE=""
+
+          if [ -n "${INPUT_VERSION// /}" ]; then
+            VER="${INPUT_VERSION#v}"
+            VER=$(echo "$VER" | xargs)
+            SOURCE="workflow_dispatch"
+          elif echo "$TAG_REF" | grep -qE '^v[0-9]'; then
+            VER="${TAG_REF#v}"
+            SOURCE="git_tag"
+          else
+            git fetch --tags --force 2>/dev/null || true
+            MAX_TAG_PATCH=$(git tag -l "v${BASE_MM}.*" \
+              | sed "s/^v${BASE_MM}\.//" \
+              | grep -E '^[0-9]+$' \
+              | sort -n \
+              | tail -n 1 || true)
+            NEXT_PATCH=$(( ${RUN_NUMBER:-1} ))
+            if [ -n "$MAX_TAG_PATCH" ] && [ "$MAX_TAG_PATCH" -ge "$NEXT_PATCH" ]; then
+              NEXT_PATCH=$(( MAX_TAG_PATCH + 1 ))
+            fi
+            VER="${BASE_MM}.${NEXT_PATCH}"
+            while git rev-parse -q --verify "refs/tags/v${VER}" >/dev/null 2>&1; do
+              NEXT_PATCH=$(( NEXT_PATCH + 1 ))
+              VER="${BASE_MM}.${NEXT_PATCH}"
+            done
+            SOURCE="auto_monotonic"
+          fi
+
+          if ! echo "$VER" | grep -qE '^[0-9]+(\.[0-9]+)+(-[a-zA-Z0-9.-]+)?$'; then
+            echo "::error::Versão inválida resolvida: '$VER'. Use formato SemVer (ex: 1.0.25)."
+            exit 1
+          fi
+
+          TAG="v${VER}"
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "Resolved release version=$VER tag=$TAG (source=$SOURCE, base=$BASE_MM, run=$RUN_NUMBER)"
+
   build-windows:
     name: Windows Installer (.exe + .zip)
+    needs: [resolve-version]
     runs-on: windows-latest
     steps:
       - name: Checkout repository
@@ -36,30 +98,17 @@ jobs:
       - name: Install dependencies
         run: npm install --no-audit --no-fund --legacy-peer-deps
 
-      - name: Resolve version
-        id: ver
-        shell: pwsh
+      - name: Show resolved version
         env:
-          INPUT_VERSION: ${{ inputs.version }}
-          TAG_REF: ${{ github.ref_name }}
-        run: |
-          $pkgVer = (Get-Content package.json -Raw | ConvertFrom-Json).version
-          if ($env:INPUT_VERSION) {
-            $ver = $env:INPUT_VERSION.Trim().TrimStart('v')
-          } elseif ($env:TAG_REF -match '^v\d') {
-            $ver = $env:TAG_REF.TrimStart('v')
-          } else {
-            $ver = $pkgVer
-          }
-          "version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
-          Write-Host "Building version: $ver"
+          RELEASE_VERSION: ${{ needs.resolve-version.outputs.version }}
+        run: echo "Building Windows version: $RELEASE_VERSION"
 
       - name: Build frontend & backend
         run: npm run build
 
       - name: Stage release & build Windows Portable ZIP
         env:
-          RELEASE_VERSION: ${{ steps.ver.outputs.version }}
+          RELEASE_VERSION: ${{ needs.resolve-version.outputs.version }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           GITHUB_SHA: ${{ github.sha }}
           LICENSE_SERVER_URL: ${{ vars.LICENSE_SERVER_URL }}
@@ -95,7 +144,7 @@ jobs:
       - name: Compile Windows Installer (.exe)
         shell: pwsh
         env:
-          APP_VERSION: ${{ steps.ver.outputs.version }}
+          APP_VERSION: ${{ needs.resolve-version.outputs.version }}
         run: |
           $icoPath = "release\stage\installer\windows\zapsaaspro.ico"
           if (-not (Test-Path $icoPath)) {
@@ -149,6 +198,7 @@ jobs:
 
   build-linux:
     name: Linux Package (.tar.gz) & Extensão WhatsApp (.zip)
+    needs: [resolve-version]
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -168,29 +218,17 @@ jobs:
       - name: Run trial license unit tests
         run: node node_modules/tsx/dist/cli.mjs --test src/shared/trialLicense.test.ts src/server/trialLicenseStore.test.ts src/shared/githubRelease.test.ts
 
-      - name: Resolve version
-        id: ver
+      - name: Show resolved version
         env:
-          INPUT_VERSION: ${{ inputs.version }}
-          TAG_REF: ${{ github.ref_name }}
-        run: |
-          PKG_VER=$(node -p "require('./package.json').version")
-          if [ -n "$INPUT_VERSION" ]; then
-            VER="${INPUT_VERSION#v}"
-          elif echo "$TAG_REF" | grep -qE '^v[0-9]'; then
-            VER="${TAG_REF#v}"
-          else
-            VER="$PKG_VER"
-          fi
-          echo "version=$VER" >> "$GITHUB_OUTPUT"
-          echo "Building version: $VER"
+          RELEASE_VERSION: ${{ needs.resolve-version.outputs.version }}
+        run: echo "Building Linux & Extension version: $RELEASE_VERSION"
 
       - name: Build frontend & backend
         run: npm run build
 
       - name: Build Linux tar.gz bundle
         env:
-          RELEASE_VERSION: ${{ steps.ver.outputs.version }}
+          RELEASE_VERSION: ${{ needs.resolve-version.outputs.version }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           GITHUB_SHA: ${{ github.sha }}
           LICENSE_SERVER_URL: ${{ vars.LICENSE_SERVER_URL }}
@@ -198,7 +236,7 @@ jobs:
 
       - name: Build WhatsApp Web Browser Extension ZIP
         env:
-          RELEASE_VERSION: ${{ steps.ver.outputs.version }}
+          RELEASE_VERSION: ${{ needs.resolve-version.outputs.version }}
         run: node node_modules/tsx/dist/cli.mjs scripts/build-extension-release.ts
 
       - name: Upload Linux & Extension artifacts
@@ -212,7 +250,7 @@ jobs:
 
   release:
     name: Publish GitHub Release (latest)
-    needs: [build-windows, build-linux]
+    needs: [resolve-version, build-windows, build-linux]
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -264,31 +302,15 @@ jobs:
           openssl pkey -in "$TMP_KEY" -pubout -out release/release-public-key.pem
           openssl pkeyutl -sign -inkey "$TMP_KEY" -rawin -in release/SHA256SUMS.txt -out release/SHA256SUMS.txt.sig
 
-      - name: Determine release tag
-        id: tag
-        env:
-          INPUT_VERSION: ${{ inputs.version }}
-          TAG_REF: ${{ github.ref_name }}
-        run: |
-          PKG_VER=$(node -p "require('./package.json').version")
-          if [ -n "$INPUT_VERSION" ]; then
-            TAG="v${INPUT_VERSION#v}"
-          elif echo "$TAG_REF" | grep -qE '^v[0-9]'; then
-            TAG="$TAG_REF"
-          else
-            TAG="v${PKG_VER}"
-          fi
-          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-
       - name: Publish Release with Direct Download Links
         uses: softprops/action-gh-release@v3
         with:
-          tag_name: ${{ steps.tag.outputs.tag }}
-          name: ZapSaaSPro ${{ steps.tag.outputs.tag }}
+          tag_name: ${{ needs.resolve-version.outputs.tag }}
+          name: ZapSaaSPro ${{ needs.resolve-version.outputs.tag }}
           make_latest: 'true'
           fail_on_unmatched_files: false
           body: |
-            ## Downloads Diretos (Última Versão)
+            ## Downloads Diretos (${{ needs.resolve-version.outputs.tag }})
 
             Instalador universal com **licença de teste única por equipamento**, **marcação de hardware SHA-256** e suporte a **assinatura digital (Ed25519 + Authenticode Windows)**.
 
@@ -298,7 +320,7 @@ jobs:
             - **Extensão WhatsApp Web (.zip)**: https://github.com/${{ github.repository }}/releases/latest/download/ZapSaaSPro-Extensao-WhatsApp.zip
             - **Checksums SHA-256**: https://github.com/${{ github.repository }}/releases/latest/download/SHA256SUMS.txt
 
-            Build gerado automaticamente pelo commit `${{ github.sha }}`.
+            Versão `${{ needs.resolve-version.outputs.tag }}` (build #${{ github.run_number }}) gerada automaticamente pelo commit `${{ github.sha }}`.
           files: |
             release/ZapSaaSPro-Setup-Windows.exe
             release/ZapSaaSPro-Windows-Portable.zip

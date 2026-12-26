@@ -715,6 +715,8 @@ import {
   listSuperAdminEnvVars,
   updateSuperAdminEnvVars,
 } from './server/envManager.js';
+import { getDataStackSnapshot, probeDataStackProvider } from './server/dataStackService.js';
+import { isDataStackProviderId } from './shared/dataStackConfig.js';
 import { whatsappManager } from './server/whatsapp.js';
 import {
   buildCloudSyncBundleForSuperAdmin,
@@ -1133,12 +1135,24 @@ export async function createApp() {
   });
 
   function assertTenantAccess(req: Request, res: Response, tenantId: string | undefined): boolean {
+    const enforceExplicitAuth = process.env.ENFORCE_TENANT_AUTH === 'true';
+    const targetTenant = tenantId ? store.tenants.find((t) => t.id === tenantId) : undefined;
     const allowed = canCallerAccessTenant({
       isSuperAdmin: Boolean(req.authUser?.isSuperAdmin),
       activeTenantId: store.activeTenantId,
       targetTenantId: tenantId,
+      callerEmail: req.authUser?.email ?? null,
+      callerEmailVerified: Boolean(req.authUser?.emailVerified),
+      targetOwnerEmail: targetTenant?.ownerEmail ?? null,
+      enforceExplicitAuth,
     });
     if (!allowed) {
+      if (enforceExplicitAuth && !req.authUser) {
+        res.status(401).json({
+          error: 'Autenticação necessária para acessar ou alterar recursos deste tenant.',
+        });
+        return false;
+      }
       res.status(403).json({
         error: 'Sem permissão para acessar ou alterar recursos de outro tenant.',
       });
@@ -5378,6 +5392,10 @@ export async function createApp() {
   });
 
   app.post('/api/tenants/provision', async (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'tenant_provision', 20, 60_000)) {
+      res.status(429).json({ error: 'Muitas tentativas de provisionamento em sequência. Aguarde um minuto.' });
+      return;
+    }
     const body = req.body as Record<string, unknown>;
     const validation = validateTenantSignupInput({
       companyName: typeof body.companyName === 'string' ? body.companyName : '',
@@ -5543,8 +5561,7 @@ export async function createApp() {
     }
     const tenantId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
     const isAdminCaller = Boolean(req.authUser?.isSuperAdmin);
-    if (!tenantId || (!isAdminCaller && tenantId !== store.activeTenantId)) {
-      res.status(403).json({ error: 'Sem permissão para alterar a inteligência deste tenant.' });
+    if (!assertTenantAccess(req, res, tenantId)) {
       return;
     }
 
@@ -5609,8 +5626,7 @@ export async function createApp() {
     }
     const tenantId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
     const isAdminCaller = Boolean(req.authUser?.isSuperAdmin);
-    if (!tenantId || (!isAdminCaller && tenantId !== store.activeTenantId)) {
-      res.status(403).json({ error: 'Sem permissão para executar varredura neste tenant.' });
+    if (!assertTenantAccess(req, res, tenantId)) {
       return;
     }
 
@@ -5662,8 +5678,7 @@ export async function createApp() {
     const tenantId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
     const sourceId = Array.isArray(req.params.sourceId) ? req.params.sourceId[0] : req.params.sourceId;
     const isAdminCaller = Boolean(req.authUser?.isSuperAdmin);
-    if (!tenantId || (!isAdminCaller && tenantId !== store.activeTenantId)) {
-      res.status(403).json({ error: 'Sem permissão para remover fontes deste tenant.' });
+    if (!assertTenantAccess(req, res, tenantId)) {
       return;
     }
     const tenant = store.tenants.find((t) => t.id === tenantId);
@@ -5703,8 +5718,7 @@ export async function createApp() {
     }
     const tenantId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
     const isAdminCaller = Boolean(req.authUser?.isSuperAdmin);
-    if (!tenantId || (!isAdminCaller && tenantId !== store.activeTenantId)) {
-      res.status(403).json({ error: 'Sem permissão para limpar fontes deste tenant.' });
+    if (!assertTenantAccess(req, res, tenantId)) {
       return;
     }
     const tenant = store.tenants.find((t) => t.id === tenantId);
@@ -6504,12 +6518,7 @@ export async function createApp() {
       return;
     }
     const tenantId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
-    const activeTenant = getActiveTenant();
-    const isAdmin = Boolean(req.authUser?.isSuperAdmin);
-    if (!canCallerAccessTenant({ isSuperAdmin: isAdmin, activeTenantId: activeTenant.id, targetTenantId: tenantId })) {
-      res.status(403).json({
-        error: 'Você só pode editar a configuração Android do seu próprio tenant.',
-      });
+    if (!assertTenantAccess(req, res, tenantId)) {
       return;
     }
     const tenant = store.tenants.find((t) => t.id === tenantId);
@@ -6537,10 +6546,7 @@ export async function createApp() {
       return;
     }
     const tenantId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
-    const activeTenant = getActiveTenant();
-    const isAdmin = Boolean(req.authUser?.isSuperAdmin);
-    if (!canCallerAccessTenant({ isSuperAdmin: isAdmin, activeTenantId: activeTenant.id, targetTenantId: tenantId })) {
-      res.status(403).json({ error: 'Você só pode consultar a extensão do seu próprio tenant.' });
+    if (!assertTenantAccess(req, res, tenantId)) {
       return;
     }
     const tenant = store.tenants.find((t) => t.id === tenantId);
@@ -6568,10 +6574,7 @@ export async function createApp() {
       return;
     }
     const tenantId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
-    const activeTenant = getActiveTenant();
-    const isAdmin = Boolean(req.authUser?.isSuperAdmin);
-    if (!canCallerAccessTenant({ isSuperAdmin: isAdmin, activeTenantId: activeTenant.id, targetTenantId: tenantId })) {
-      res.status(403).json({ error: 'Você só pode editar a extensão do seu próprio tenant.' });
+    if (!assertTenantAccess(req, res, tenantId)) {
       return;
     }
     const tenant = store.tenants.find((t) => t.id === tenantId);
@@ -6709,12 +6712,7 @@ export async function createApp() {
       return;
     }
     const tenantId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
-    const activeTenant = getActiveTenant();
-    const isAdmin = Boolean(req.authUser?.isSuperAdmin);
-    if (!canCallerAccessTenant({ isSuperAdmin: isAdmin, activeTenantId: activeTenant.id, targetTenantId: tenantId })) {
-      res.status(403).json({
-        error: 'Você só pode criar builds Android no seu próprio tenant.',
-      });
+    if (!assertTenantAccess(req, res, tenantId)) {
       return;
     }
     const tenant = store.tenants.find((t) => t.id === tenantId);
@@ -6762,12 +6760,7 @@ export async function createApp() {
     }
     const tenantId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
     const buildId = Array.isArray(req.params.buildId) ? req.params.buildId[0] : req.params.buildId;
-    const activeTenant = getActiveTenant();
-    const isAdmin = Boolean(req.authUser?.isSuperAdmin);
-    if (!canCallerAccessTenant({ isSuperAdmin: isAdmin, activeTenantId: activeTenant.id, targetTenantId: tenantId })) {
-      res.status(403).json({
-        error: 'Você só pode editar builds Android do seu próprio tenant.',
-      });
+    if (!assertTenantAccess(req, res, tenantId)) {
       return;
     }
     const tenant = store.tenants.find((t) => t.id === tenantId);
@@ -6836,12 +6829,7 @@ export async function createApp() {
     }
     const tenantId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
     const buildId = Array.isArray(req.params.buildId) ? req.params.buildId[0] : req.params.buildId;
-    const activeTenant = getActiveTenant();
-    const isAdmin = Boolean(req.authUser?.isSuperAdmin);
-    if (!canCallerAccessTenant({ isSuperAdmin: isAdmin, activeTenantId: activeTenant.id, targetTenantId: tenantId })) {
-      res.status(403).json({
-        error: 'Você só pode excluir builds Android do seu próprio tenant.',
-      });
+    if (!assertTenantAccess(req, res, tenantId)) {
       return;
     }
     const tenant = store.tenants.find((t) => t.id === tenantId);
@@ -6872,10 +6860,7 @@ export async function createApp() {
     }
     const tenantId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
     const buildId = Array.isArray(req.params.buildId) ? req.params.buildId[0] : req.params.buildId;
-    const activeTenant = getActiveTenant();
-    const isAdmin = Boolean(req.authUser?.isSuperAdmin);
-    if (!canCallerAccessTenant({ isSuperAdmin: isAdmin, activeTenantId: activeTenant.id, targetTenantId: tenantId })) {
-      res.status(403).json({ error: 'Acesso negado para este tenant.' });
+    if (!assertTenantAccess(req, res, tenantId)) {
       return;
     }
     const tenant = store.tenants.find((t) => t.id === tenantId);
@@ -7062,6 +7047,24 @@ export async function createApp() {
       ...result.snapshot,
       state: buildStatePayload({ isSuperAdmin: true }),
     });
+  });
+
+  app.get('/api/admin/data-stack', requireSuperAdmin, (_req: Request, res: Response) => {
+    res.json(getDataStackSnapshot());
+  });
+
+  app.post('/api/admin/data-stack/probe', requireSuperAdmin, async (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'admin_data_stack_probe', 20, 60_000)) {
+      res.status(429).json({ error: 'Muitos testes de conexão em sequência. Aguarde um minuto.' });
+      return;
+    }
+    const rawProvider = (req.body as Record<string, unknown> | undefined)?.providerId;
+    if (typeof rawProvider !== 'string' || !isDataStackProviderId(rawProvider)) {
+      res.status(400).json({ error: 'Provedor inválido para teste de conexão.' });
+      return;
+    }
+    const result = await probeDataStackProvider(rawProvider);
+    res.json(result);
   });
 
   app.put('/api/admin/billing/gateways/:id', requireSuperAdmin, (req: Request, res: Response) => {

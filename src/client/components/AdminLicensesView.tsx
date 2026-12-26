@@ -14,6 +14,7 @@ import {
   Copy,
   Cpu,
   CreditCard,
+  Database,
   Download,
   ExternalLink,
   FileCode2,
@@ -83,6 +84,7 @@ import { AdminAiCommandCenter } from './AdminAiCommandCenter';
 import { AdminSiteAnalyticsPanel } from './AdminSiteAnalyticsPanel';
 import { AdminStudioSuite } from './AdminStudioSuite';
 import { AdminEnvConfigPanel } from './AdminEnvConfigPanel';
+import { AdminDataStackPanel } from './AdminDataStackPanel';
 import { AdminLicenseTunnelPanel } from './AdminLicenseTunnelPanel';
 import { AdminProductionControlPanel } from './AdminProductionControlPanel';
 import { AdminToolsPanel } from './AdminToolsPanel';
@@ -157,6 +159,7 @@ type AdminTabKey =
   | 'freelance_escrow'
   | 'service_modules'
   | 'instalador'
+  | 'data_stack'
   | 'env_config'
   | 'security_center';
 
@@ -216,6 +219,7 @@ const ADMIN_TAB_GROUPS: Array<{
       { key: 'studio', label: 'Studio & VPS', icon: Rocket },
       { key: 'license_tunnel', label: 'Tunnel (Licenças)', shortLabel: 'Tunnel', icon: Cloud },
       { key: 'instalador', label: 'Instalador & Supabase', shortLabel: 'Instalador', icon: Laptop },
+      { key: 'data_stack', label: 'Stack & Bancos', shortLabel: 'Bancos', icon: Database },
       { key: 'env_config', label: 'Variáveis (.env)', shortLabel: '.env', icon: FileCode2 },
       { key: 'security_center', label: 'Segurança', shortLabel: 'Segurança', icon: ShieldAlert },
     ],
@@ -1934,6 +1938,14 @@ export function AdminLicensesView({
           onDownloadInstallerZip={onDownloadInstallerZip}
           onFetchInstallerMetadata={onFetchInstallerMetadata}
           onFetchSupabaseSql={onFetchSupabaseSql}
+        />
+      )}
+
+      {activeTab === 'data_stack' && (
+        <AdminDataStackPanel
+          onEnvChanged={onRefreshState}
+          onOpenEnvTab={() => setActiveTab('env_config')}
+          onOpenSupabaseTab={() => setActiveTab('instalador')}
         />
       )}
 

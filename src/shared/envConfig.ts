@@ -494,6 +494,16 @@ export const ENV_VAR_SPECS: EnvVarSpec[] = [
     placeholder: 'admin@empresa.com.br,socio@empresa.com.br',
   },
   {
+    key: 'ENFORCE_TENANT_AUTH',
+    label: 'Exigir Autenticação Estrita por Tenant',
+    description: 'Quando true, bloqueia alterações em /api/tenants/:id/* sem Super Admin ou e-mail Google verificado igual ao ownerEmail do tenant.',
+    category: 'security',
+    isSecret: false,
+    inputType: 'boolean',
+    defaultValue: 'false',
+    placeholder: 'false',
+  },
+  {
     key: 'TENANT_KEY_ENCRYPTION_SECRET',
     label: 'Chave Mestra de Criptografia (Cofre AES-256)',
     description: 'Segredo de no mínimo 16 caracteres usado para criptografar chaves e segredos de webhooks em disco.',
@@ -588,6 +598,361 @@ export const ENV_VAR_SPECS: EnvVarSpec[] = [
     isSecret: true,
     inputType: 'password',
     placeholder: 'ghp_... ou github_pat_...',
+  },
+  // Hybrid Data Stack Routing & Firestore
+  {
+    key: 'PRIMARY_DATA_BACKEND',
+    label: 'Backend Principal de Dados',
+    description: 'Define o motor principal de persistência para tenants, licenças e operações SaaS.',
+    category: 'database_deploy',
+    isSecret: false,
+    inputType: 'select',
+    options: [
+      { value: 'hybrid', label: 'Híbrido (Firestore + SQL/Local)' },
+      { value: 'firestore', label: 'Firebase Firestore' },
+      { value: 'supabase', label: 'Supabase (PostgreSQL + RLS)' },
+      { value: 'postgres', label: 'PostgreSQL / Cloud SQL / Neon' },
+      { value: 'mongodb', label: 'MongoDB Atlas' },
+      { value: 'local_json', label: 'Local (.data JSON)' },
+    ],
+    defaultValue: 'hybrid',
+    placeholder: 'hybrid',
+  },
+  {
+    key: 'ANALYTICS_DB_BACKEND',
+    label: 'Backend de Relatórios & Analytics',
+    description: 'Banco usado para métricas financeiras, telemetria agregada e consultas pesadas.',
+    category: 'database_deploy',
+    isSecret: false,
+    inputType: 'select',
+    options: [
+      { value: 'local_json', label: 'Local (data/ + .data/)' },
+      { value: 'postgres', label: 'PostgreSQL / Cloud SQL / Neon' },
+      { value: 'supabase', label: 'Supabase (PostgreSQL)' },
+      { value: 'firestore', label: 'Firebase Firestore' },
+      { value: 'mongodb', label: 'MongoDB Atlas' },
+    ],
+    defaultValue: 'local_json',
+    placeholder: 'local_json',
+  },
+  {
+    key: 'FIRESTORE_DATABASE_ID',
+    label: 'Firestore Database ID',
+    description: 'Identificador da instância do banco Firestore Enterprise/Standard sincronizada pelo painel.',
+    category: 'database_deploy',
+    isSecret: false,
+    inputType: 'text',
+    defaultValue: 'ai-studio-vendazap-863acfe1-2362-42ea-8946-55d91d21dec2',
+    placeholder: 'ai-studio-...',
+  },
+  {
+    key: 'FIRESTORE_SYNC_ENABLED',
+    label: 'Sincronização Firestore Ativa',
+    description: 'Habilita espelhamento de snapshots e blueprints do Super Admin com o Firestore.',
+    category: 'database_deploy',
+    isSecret: false,
+    inputType: 'boolean',
+    defaultValue: 'true',
+    placeholder: 'true',
+  },
+  // Cloud SQL / PostgreSQL / Neon
+  {
+    key: 'DATABASE_URL',
+    label: 'URL de Conexão PostgreSQL / Neon / Cloud SQL',
+    description: 'Connection string secreta (postgresql://usuario:senha@host:5432/banco?sslmode=require).',
+    category: 'database_deploy',
+    isSecret: true,
+    inputType: 'password',
+    placeholder: 'postgresql://user:pass@host:5432/db?sslmode=require',
+    requiresRestart: true,
+  },
+  {
+    key: 'CLOUD_SQL_INSTANCE_CONNECTION_NAME',
+    label: 'Cloud SQL Instance Connection Name',
+    description: 'Identificador do Google Cloud SQL no formato projeto:regiao:instancia.',
+    category: 'database_deploy',
+    isSecret: false,
+    inputType: 'text',
+    defaultValue: '',
+    placeholder: 'gen-lang-client-000:us-west2:zapsaas-pg',
+    requiresRestart: true,
+  },
+  {
+    key: 'DB_POOL_MAX',
+    label: 'Pool Máximo de Conexões SQL',
+    description: 'Limite de conexões simultâneas no pool PostgreSQL/Cloud SQL.',
+    category: 'database_deploy',
+    isSecret: false,
+    inputType: 'number',
+    defaultValue: '10',
+    placeholder: '10',
+    minNumber: 1,
+    maxNumber: 100,
+    requiresRestart: true,
+  },
+  {
+    key: 'DB_SSL_MODE',
+    label: 'Modo SSL do PostgreSQL',
+    description: 'Política TLS aplicada na conexão com PostgreSQL, Cloud SQL ou Neon.',
+    category: 'database_deploy',
+    isSecret: false,
+    inputType: 'select',
+    options: [
+      { value: 'require', label: 'require (Recomendado)' },
+      { value: 'verify-full', label: 'verify-full (TLS estrito)' },
+      { value: 'prefer', label: 'prefer' },
+      { value: 'disable', label: 'disable (Apenas local)' },
+    ],
+    defaultValue: 'require',
+    placeholder: 'require',
+    requiresRestart: true,
+  },
+  // Object Storage (GCS / R2 / S3 / Supabase Storage)
+  {
+    key: 'STORAGE_PROVIDER',
+    label: 'Provedor de Storage (Arquivos & Backups)',
+    description: 'Define onde áudios, imagens, PDFs, APKs e backups serão armazenados.',
+    category: 'database_deploy',
+    isSecret: false,
+    inputType: 'select',
+    options: [
+      { value: 'local', label: 'Local (data/media & data/backups)' },
+      { value: 'supabase', label: 'Supabase Storage' },
+      { value: 'r2', label: 'Cloudflare R2 (S3-compatível)' },
+      { value: 'gcs', label: 'Google Cloud Storage' },
+      { value: 's3', label: 'Amazon S3 / MinIO' },
+    ],
+    defaultValue: 'local',
+    placeholder: 'local',
+  },
+  {
+    key: 'STORAGE_BUCKET',
+    label: 'Nome do Bucket de Storage',
+    description: 'Bucket usado para mídias de atendimento, instaladores e backups.',
+    category: 'database_deploy',
+    isSecret: false,
+    inputType: 'text',
+    defaultValue: '',
+    placeholder: 'zapsaaspro-media',
+  },
+  {
+    key: 'STORAGE_ENDPOINT',
+    label: 'Endpoint S3 / R2 / MinIO',
+    description: 'Endpoint HTTPS customizado (obrigatório para Cloudflare R2 e MinIO).',
+    category: 'database_deploy',
+    isSecret: false,
+    inputType: 'url',
+    defaultValue: '',
+    placeholder: 'https://<account>.r2.cloudflarestorage.com',
+  },
+  {
+    key: 'STORAGE_REGION',
+    label: 'Região do Storage',
+    description: 'Região do bucket (use "auto" para Cloudflare R2 ou sa-east-1 para S3/GCS).',
+    category: 'database_deploy',
+    isSecret: false,
+    inputType: 'text',
+    defaultValue: 'auto',
+    placeholder: 'auto',
+  },
+  {
+    key: 'STORAGE_ACCESS_KEY_ID',
+    label: 'Storage Access Key ID',
+    description: 'Identificador da chave de acesso S3 / R2 / GCS HMAC.',
+    category: 'database_deploy',
+    isSecret: true,
+    inputType: 'password',
+    placeholder: 'AKIA... ou R2 Access Key',
+  },
+  {
+    key: 'STORAGE_SECRET_ACCESS_KEY',
+    label: 'Storage Secret Access Key',
+    description: 'Segredo privado para assinar uploads e downloads no bucket.',
+    category: 'database_deploy',
+    isSecret: true,
+    inputType: 'password',
+    placeholder: 'Chave secreta do Storage',
+  },
+  {
+    key: 'STORAGE_PUBLIC_BASE_URL',
+    label: 'URL Pública / CDN do Storage',
+    description: 'Domínio público opcional (CDN ou bucket público) para servir imagens e arquivos.',
+    category: 'database_deploy',
+    isSecret: false,
+    inputType: 'url',
+    defaultValue: '',
+    placeholder: 'https://cdn.seudominio.com.br',
+  },
+  // Cache & Queues (Redis / Upstash)
+  {
+    key: 'CACHE_PROVIDER',
+    label: 'Provedor de Cache & Filas',
+    description: 'Motor usado para rate limit distribuído, filas de disparo e cache de sessões.',
+    category: 'database_deploy',
+    isSecret: false,
+    inputType: 'select',
+    options: [
+      { value: 'memory', label: 'Memória Local (Node.js)' },
+      { value: 'upstash', label: 'Upstash Redis (REST Serverless)' },
+      { value: 'redis', label: 'Redis Dedicado (TCP/TLS)' },
+    ],
+    defaultValue: 'memory',
+    placeholder: 'memory',
+  },
+  {
+    key: 'REDIS_URL',
+    label: 'Redis URL (TCP/TLS)',
+    description: 'Endereço secreto redis:// ou rediss:// do servidor Redis.',
+    category: 'database_deploy',
+    isSecret: true,
+    inputType: 'password',
+    placeholder: 'rediss://default:senha@host:6379',
+    requiresRestart: true,
+  },
+  {
+    key: 'UPSTASH_REDIS_REST_URL',
+    label: 'Upstash Redis REST URL',
+    description: 'URL HTTPS serverless fornecida pelo painel Upstash.',
+    category: 'database_deploy',
+    isSecret: false,
+    inputType: 'url',
+    defaultValue: '',
+    placeholder: 'https://xxxx.upstash.io',
+  },
+  {
+    key: 'UPSTASH_REDIS_REST_TOKEN',
+    label: 'Upstash Redis REST Token',
+    description: 'Token Bearer secreto para autenticar chamadas REST ao Upstash Redis.',
+    category: 'database_deploy',
+    isSecret: true,
+    inputType: 'password',
+    placeholder: 'AX...',
+  },
+  {
+    key: 'CACHE_TTL_SECONDS',
+    label: 'TTL Padrão de Cache (segundos)',
+    description: 'Tempo de expiração padrão das chaves em cache (5 a 86400 segundos).',
+    category: 'database_deploy',
+    isSecret: false,
+    inputType: 'number',
+    defaultValue: '300',
+    placeholder: '300',
+    minNumber: 5,
+    maxNumber: 86400,
+  },
+  // Dedicated Search (Meilisearch / Typesense / Algolia)
+  {
+    key: 'SEARCH_PROVIDER',
+    label: 'Motor de Busca Dedicado',
+    description: 'Provedor para pesquisa instantânea em catálogo, leads e histórico de mensagens.',
+    category: 'database_deploy',
+    isSecret: false,
+    inputType: 'select',
+    options: [
+      { value: 'local', label: 'Busca Local (Em memória)' },
+      { value: 'meilisearch', label: 'Meilisearch' },
+      { value: 'typesense', label: 'Typesense' },
+      { value: 'algolia', label: 'Algolia' },
+    ],
+    defaultValue: 'local',
+    placeholder: 'local',
+  },
+  {
+    key: 'SEARCH_HOST',
+    label: 'Host do Motor de Busca',
+    description: 'URL HTTPS do servidor Meilisearch, Typesense ou endpoint Algolia.',
+    category: 'database_deploy',
+    isSecret: false,
+    inputType: 'url',
+    defaultValue: '',
+    placeholder: 'https://busca.seudominio.com.br',
+  },
+  {
+    key: 'SEARCH_API_KEY',
+    label: 'API Key do Motor de Busca',
+    description: 'Chave secreta para indexação e busca em Meilisearch, Typesense ou Algolia.',
+    category: 'database_deploy',
+    isSecret: true,
+    inputType: 'password',
+    placeholder: 'masterKey / Admin API Key',
+  },
+  {
+    key: 'SEARCH_INDEX_PREFIX',
+    label: 'Prefixo dos Índices de Busca',
+    description: 'Prefixo usado para isolar índices por ambiente ou instância.',
+    category: 'database_deploy',
+    isSecret: false,
+    inputType: 'text',
+    defaultValue: 'zapsaas_',
+    placeholder: 'zapsaas_',
+  },
+  // MongoDB Atlas
+  {
+    key: 'MONGODB_URI',
+    label: 'MongoDB Atlas URI',
+    description: 'String secreta mongodb+srv:// para uso como banco documental alternativo.',
+    category: 'database_deploy',
+    isSecret: true,
+    inputType: 'password',
+    placeholder: 'mongodb+srv://user:pass@cluster.mongodb.net',
+    requiresRestart: true,
+  },
+  {
+    key: 'MONGODB_DB_NAME',
+    label: 'Nome do Banco MongoDB',
+    description: 'Database alvo dentro do cluster MongoDB Atlas.',
+    category: 'database_deploy',
+    isSecret: false,
+    inputType: 'text',
+    defaultValue: 'zapsaaspro',
+    placeholder: 'zapsaaspro',
+  },
+  // SQLite / LibSQL (Turso) Desktop / Local
+  {
+    key: 'DESKTOP_DB_ENGINE',
+    label: 'Motor Local (Modo Instalador Desktop)',
+    description: 'Banco embarcado usado nas instalações locais (.exe / Linux).',
+    category: 'database_deploy',
+    isSecret: false,
+    inputType: 'select',
+    options: [
+      { value: 'json', label: 'Arquivos JSON (.data/)' },
+      { value: 'sqlite', label: 'SQLite Local (arquivo único)' },
+      { value: 'libsql', label: 'LibSQL / Turso (Edge sync)' },
+    ],
+    defaultValue: 'json',
+    placeholder: 'json',
+    requiresRestart: true,
+  },
+  {
+    key: 'SQLITE_DATABASE_PATH',
+    label: 'Caminho do Arquivo SQLite',
+    description: 'Caminho relativo seguro para o banco SQLite local (sem "..").',
+    category: 'database_deploy',
+    isSecret: false,
+    inputType: 'text',
+    defaultValue: '.data/zapsaaspro.sqlite',
+    placeholder: '.data/zapsaaspro.sqlite',
+    requiresRestart: true,
+  },
+  {
+    key: 'LIBSQL_URL',
+    label: 'LibSQL / Turso URL',
+    description: 'Endpoint libsql:// ou https:// do banco Turso para sincronização na borda.',
+    category: 'database_deploy',
+    isSecret: false,
+    inputType: 'text',
+    defaultValue: '',
+    placeholder: 'libsql://seu-banco-org.turso.io',
+  },
+  {
+    key: 'LIBSQL_AUTH_TOKEN',
+    label: 'LibSQL / Turso Auth Token',
+    description: 'Token JWT secreto de autenticação do banco LibSQL / Turso.',
+    category: 'database_deploy',
+    isSecret: true,
+    inputType: 'password',
+    placeholder: 'eyJhbGciOi...',
   },
 
   // Windows Code Signing (Authenticode)
@@ -843,13 +1208,51 @@ export function validateEnvVarValue(
     };
   }
 
-  if (key === 'CODESIGN_CERT_FILE' || key === 'CODESIGN_KEY_FILE') {
+  if (key === 'CODESIGN_CERT_FILE' || key === 'CODESIGN_KEY_FILE' || key === 'SQLITE_DATABASE_PATH') {
     if (/(^|[\\/])\.\.([\\/]|$)/.test(value) || /[\r\n]/.test(value)) {
       return {
         valid: false,
         error: `${key} não pode conter sequências de navegação ".." ou quebras de linha.`,
       };
     }
+  }
+
+  if (key === 'DATABASE_URL' && !/^postgres(ql)?:\/\//i.test(value)) {
+    return {
+      valid: false,
+      error: 'DATABASE_URL deve começar com postgresql:// ou postgres://.',
+    };
+  }
+
+  if (key === 'REDIS_URL' && !/^rediss?:\/\//i.test(value)) {
+    return {
+      valid: false,
+      error: 'REDIS_URL deve começar com redis:// ou rediss://.',
+    };
+  }
+
+  if (key === 'MONGODB_URI' && !/^mongodb(\+srv)?:\/\//i.test(value)) {
+    return {
+      valid: false,
+      error: 'MONGODB_URI deve começar com mongodb:// ou mongodb+srv://.',
+    };
+  }
+
+  if (key === 'LIBSQL_URL' && !/^(libsql|https?):\/\//i.test(value)) {
+    return {
+      valid: false,
+      error: 'LIBSQL_URL deve começar com libsql://, https:// ou http://.',
+    };
+  }
+
+  if (
+    key === 'CLOUD_SQL_INSTANCE_CONNECTION_NAME' &&
+    !/^[a-z0-9-]+:[a-z0-9-]+:[a-z0-9-]+$/i.test(value)
+  ) {
+    return {
+      valid: false,
+      error: 'CLOUD_SQL_INSTANCE_CONNECTION_NAME deve seguir o formato projeto:regiao:instancia.',
+    };
   }
 
   return { valid: true, value };

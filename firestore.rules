@@ -247,7 +247,9 @@ service cloud.firestore {
         data.scope in ['all_tenants', 'selected_tenants'] &&
         data.targetTenantIds is list &&
         data.targetTenantIds.size() <= 100 &&
+        (data.scope != 'all_tenants' || data.targetTenantIds.size() == 0) &&
         (data.targetTenantIds.size() == 0 || isValidId(data.targetTenantIds[0])) &&
+        (data.targetTenantIds.size() <= 1 || isValidId(data.targetTenantIds[data.targetTenantIds.size() - 1])) &&
         data.deployedCount is int && data.deployedCount >= 0 && data.deployedCount <= 10000 &&
         data.autoProvisionNewTenants is bool &&
         data.offerTier in ['incluso', 'addon_pro', 'enterprise'] &&
@@ -383,10 +385,7 @@ service cloud.firestore {
               'status', 'gatewayFeeBRL', 'netAmountBRL', 'commissionAmountBRL', 'updatedAt'
             ])
           ) ||
-          (
-            isAdmin() &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
-          )
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
         );
 
       allow delete: if isAdmin() && isValidId(transactionId);
@@ -444,7 +443,7 @@ service cloud.firestore {
         (
           (existing().status == 'pendente' && incoming().status in ['aprovada', 'paga', 'cancelada']) ||
           (existing().status == 'aprovada' && incoming().status in ['paga', 'cancelada']) ||
-          isAdmin()
+          incoming().status == existing().status
         ) &&
         incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
 

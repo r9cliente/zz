@@ -32,7 +32,20 @@ import {
 } from './productionControlStore.js';
 
 const DATA_DIR = path.resolve(process.cwd(), 'data');
+const DOT_DATA_DIR = path.resolve(process.cwd(), '.data');
 const BACKUPS_DIR = path.join(DATA_DIR, 'backups');
+
+const SENSITIVE_STORAGE_PATTERNS = [
+  'vault',
+  'env-overrides',
+  'tenant-keys',
+  'password-resets',
+];
+
+function isHiddenStorageFile(name: string): boolean {
+  const lower = name.toLowerCase();
+  return SENSITIVE_STORAGE_PATTERNS.some((pattern) => lower.includes(pattern));
+}
 
 function scanStorageFiles(): {
   dataDirBytes: number;
@@ -54,11 +67,25 @@ function scanStorageFiles(): {
       for (const entry of fs.readdirSync(DATA_DIR, { withFileTypes: true })) {
         if (!entry.isFile()) continue;
         // Never surface vault or raw secret files in diagnostics table
-        if (entry.name.includes('vault') || entry.name.includes('env-overrides')) continue;
+        if (isHiddenStorageFile(entry.name)) continue;
         const stat = fs.statSync(path.join(DATA_DIR, entry.name));
         dataDirBytes += stat.size;
         files.push({
           name: entry.name,
+          category: 'data',
+          sizeBytes: stat.size,
+          updatedAt: stat.mtime.toISOString(),
+        });
+      }
+    }
+    if (fs.existsSync(DOT_DATA_DIR)) {
+      for (const entry of fs.readdirSync(DOT_DATA_DIR, { withFileTypes: true })) {
+        if (!entry.isFile()) continue;
+        if (isHiddenStorageFile(entry.name)) continue;
+        const stat = fs.statSync(path.join(DOT_DATA_DIR, entry.name));
+        dataDirBytes += stat.size;
+        files.push({
+          name: `.data/${entry.name}`,
           category: 'data',
           sizeBytes: stat.size,
           updatedAt: stat.mtime.toISOString(),

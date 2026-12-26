@@ -2662,6 +2662,52 @@ export async function deleteAdminEnvVarApi(
   return parseJson(res);
 }
 
+export interface DataStackSnapshotResponse {
+  envFileExists: boolean;
+  envFileUpdatedAt: string | null;
+  routing: Record<string, string>;
+  providers: Array<
+    import('../shared/dataStackConfig').DataStackProviderMeta & {
+      evaluation: import('../shared/dataStackConfig').ProviderEvaluation;
+    }
+  >;
+  presets: import('../shared/dataStackConfig').DataStackPreset[];
+  itemsByKey: Record<string, import('../shared/envConfig').EnvVarPublicItem>;
+  firebaseMeta: {
+    projectId: string | null;
+    firestoreDatabaseId: string | null;
+  };
+  localStorageStats: {
+    dotDataFiles: number;
+    dotDataBytes: number;
+    dataFiles: number;
+    backupsCount: number;
+  };
+  summary: {
+    totalProviders: number;
+    readyCount: number;
+    localDefaultCount: number;
+    partialCount: number;
+    unconfiguredCount: number;
+  };
+}
+
+export async function fetchAdminDataStackApi(): Promise<DataStackSnapshotResponse> {
+  const res = await authFetch('/api/admin/data-stack');
+  return parseJson<DataStackSnapshotResponse>(res);
+}
+
+export async function probeAdminDataStackApi(
+  providerId: import('../shared/dataStackConfig').DataStackProviderId,
+): Promise<import('../shared/dataStackConfig').DataStackProbeResult> {
+  const res = await authFetch('/api/admin/data-stack/probe', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ providerId }),
+  });
+  return parseJson(res);
+}
+
 export interface LicenseTunnelSnapshotResponse {
   config: import('../shared/licenseTunnel').LicenseTunnelPublicConfig;
   machines: import('../shared/licenseTunnel').CompanyLicenseMachine[];
