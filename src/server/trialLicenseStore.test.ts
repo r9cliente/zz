@@ -10,6 +10,7 @@ import {
   markInstallationCrmSynced,
   recordInstallationHeartbeat,
   rejectTrialExtensionRequest,
+  reloadTrialSigningConfig,
   requestTrialExtension,
   revokeTrialLicense,
   subscribeTrialEvents,
@@ -291,5 +292,29 @@ test('extension request, immediate extension re-signing, rejection, and paid key
     assert.equal(lookedUp.certificate.payload.paidPlanId, 'pro');
   } finally {
     unsubscribe();
+  }
+});
+
+test('reloadTrialSigningConfig activates Ed25519 key from env immediately without restart', () => {
+  const prevKey = process.env.TRIAL_SIGNING_PRIVATE_KEY_PEM;
+  const prevPepper = process.env.TRIAL_HMAC_PEPPER;
+  try {
+    const pair = crypto.generateKeyPairSync('ed25519');
+    const privPem = pair.privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
+    const pubPem = pair.publicKey.export({ type: 'spki', format: 'pem' }).toString();
+    const expectedKeyId = `ed25519-${crypto.createHash('sha256').update(pubPem).digest('hex').slice(0, 12)}`;
+
+    process.env.TRIAL_SIGNING_PRIVATE_KEY_PEM = privPem;
+    process.env.TRIAL_HMAC_PEPPER = 'a'.repeat(64);
+
+    const reloaded = reloadTrialSigningConfig();
+    assert.equal(reloaded.persistentKeyConfigured, true);
+    assert.equal(reloaded.keyId, expectedKeyId);
+  } finally {
+    if (prevKey === undefined) delete process.env.TRIAL_SIGNING_PRIVATE_KEY_PEM;
+    else process.env.TRIAL_SIGNING_PRIVATE_KEY_PEM = prevKey;
+    if (prevPepper === undefined) delete process.env.TRIAL_HMAC_PEPPER;
+    else process.env.TRIAL_HMAC_PEPPER = prevPepper;
+    reloadTrialSigningConfig();
   }
 });

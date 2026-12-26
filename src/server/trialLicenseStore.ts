@@ -80,10 +80,15 @@ const DATA_DIR = path.resolve(process.cwd(), '.data');
 const STORE_FILE = path.join(DATA_DIR, 'trial-licenses.json');
 const MAX_EVENTS_PER_RECORD = 30;
 
-const HMAC_PEPPER =
-  process.env.TRIAL_HMAC_PEPPER?.trim() ||
-  process.env.TENANT_KEY_ENCRYPTION_SECRET?.trim() ||
-  crypto.randomBytes(32).toString('hex');
+function resolveHmacPepper(): string {
+  return (
+    process.env.TRIAL_HMAC_PEPPER?.trim() ||
+    process.env.TENANT_KEY_ENCRYPTION_SECRET?.trim() ||
+    crypto.randomBytes(32).toString('hex')
+  );
+}
+
+let hmacPepper = resolveHmacPepper();
 
 interface SigningKeyState {
   privateKey: crypto.KeyObject;
@@ -114,8 +119,29 @@ function initSigningKeys(): SigningKeyState {
   return { privateKey, publicKey, publicKeyPem, keyId, persistentFromEnv };
 }
 
-const signingKeys = initSigningKeys();
+let signingKeys = initSigningKeys();
 let stateCache: TrialStoreState | null = null;
+
+/** Reloads Ed25519 signing key and HMAC pepper after Super Admin updates .env at runtime. */
+export function reloadTrialSigningConfig(): {
+  keyId: string;
+  persistentKeyConfigured: boolean;
+} {
+  try {
+    signingKeys = initSigningKeys();
+  } catch {
+    // Keep previous valid signing key if new env PEM is temporarily malformed
+  }
+  const envPepper =
+    process.env.TRIAL_HMAC_PEPPER?.trim() || process.env.TENANT_KEY_ENCRYPTION_SECRET?.trim();
+  if (envPepper) {
+    hmacPepper = envPepper;
+  }
+  return {
+    keyId: signingKeys.keyId,
+    persistentKeyConfigured: signingKeys.persistentFromEnv,
+  };
+}
 
 function loadStore(): TrialStoreState {
   if (stateCache) return stateCache;
@@ -209,7 +235,7 @@ function resolveEffectiveGeo(
 }
 
 function hashHardwareFingerprint(normalizedHex: string): string {
-  return crypto.createHmac('sha256', HMAC_PEPPER).update(normalizedHex).digest('hex');
+  return crypto.createHmac('sha256', hmacPepper).update(normalizedHex).digest('hex');
 }
 
 function generateTrialLicenseKey(): string {

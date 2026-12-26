@@ -17,6 +17,7 @@ import {
 } from '../shared/envConfig.js';
 import { resetFirebaseProjectIdCache } from './auth.js';
 import { notifyStoreChanged, store } from './store.js';
+import { reloadTrialSigningConfig } from './trialLicenseStore.js';
 
 const WORKSPACE_ROOT = path.resolve(process.cwd());
 const ENV_FILE_PATH = path.resolve(WORKSPACE_ROOT, '.env');
@@ -186,12 +187,26 @@ function syncRuntimeSideEffects(changedKeys: Set<string>): void {
   if (changedKeys.has('SUPER_ADMIN_URL') && process.env.SUPER_ADMIN_URL?.trim()) {
     store.settings.publicBaseUrl = process.env.SUPER_ADMIN_URL.trim();
     storeMutated = true;
+  } else if (
+    changedKeys.has('APP_URL') &&
+    !process.env.SUPER_ADMIN_URL?.trim() &&
+    process.env.APP_URL?.trim()
+  ) {
+    store.settings.publicBaseUrl = process.env.APP_URL.trim();
+    storeMutated = true;
   }
   if (changedKeys.has('GEMINI_PROMPT') && process.env.GEMINI_PROMPT !== undefined) {
     if (process.env.GEMINI_PROMPT.trim()) {
       store.settings.systemPrompt = process.env.GEMINI_PROMPT;
       storeMutated = true;
     }
+  }
+  if (
+    changedKeys.has('TRIAL_SIGNING_PRIVATE_KEY_PEM') ||
+    changedKeys.has('TRIAL_HMAC_PEPPER') ||
+    changedKeys.has('TENANT_KEY_ENCRYPTION_SECRET')
+  ) {
+    reloadTrialSigningConfig();
   }
   if (storeMutated) {
     notifyStoreChanged();

@@ -164,6 +164,10 @@ const STATIC_QUICK_META: Record<string, Omit<EnvVarQuickConfigMeta, 'key' | 'row
     presets: [],
     quickTip: 'Use a URL HTTPS pública final do seu painel para que instaladores e webhooks apontem corretamente.',
   },
+  APP_URL: {
+    presets: [],
+    quickTip: 'Define a origem pública principal usada em CORS, links de retorno e webhooks da API.',
+  },
   FIREBASE_PROJECT_ID: {
     presets: [],
     externalLink: {
@@ -209,6 +213,14 @@ const STATIC_QUICK_META: Record<string, Omit<EnvVarQuickConfigMeta, 'key' | 'row
       url: 'https://aistudio.google.com/apikey',
     },
     quickTip: 'Crie sua chave no Google AI Studio e cole aqui. Ela será gravada apenas no servidor (permissão 0600).',
+  },
+  GEMINI_KEY: {
+    presets: [],
+    externalLink: {
+      label: 'Gerar chave no Google AI Studio',
+      url: 'https://aistudio.google.com/apikey',
+    },
+    quickTip: 'Alias legado opcional. Se GEMINI_API_KEY já estiver preenchida, não precisa repetir aqui.',
   },
   GEMINI_MODEL: {
     presets: [
@@ -349,6 +361,24 @@ const STATIC_QUICK_META: Record<string, Omit<EnvVarQuickConfigMeta, 'key' | 'row
       url: 'https://one.dash.cloudflare.com/',
     },
     quickTip: 'Troque "suaempresa.com.br" pelo seu domínio real configurado no Cloudflare Tunnel (sem https://).',
+  },
+  LICENSE_SERVER_URL: {
+    presets: [],
+    quickTip: 'Copie este mesmo valor para a variável LICENSE_SERVER_URL no GitHub Actions antes de compilar o .exe público.',
+  },
+  ZAPSAASPRO_LICENSE_SERVER_URL: {
+    presets: [],
+    quickTip: 'Aponta o heartbeat e o portal /licenca desta instalação para o seu servidor central do Super Admin.',
+  },
+  LICENSE_UPSTREAM_URL: {
+    presets: [],
+    quickTip: 'Informe a URL HTTPS do Super Admin principal usada pelos nós serverless de validação de licenças.',
+  },
+  EXTENSION_BASE_URL: {
+    presets: [
+      { id: 'ext_def', label: 'https://zapsaaspro.com.br', value: 'https://zapsaaspro.com.br', description: 'URL padrão da extensão WhatsApp Web.' },
+    ],
+    quickTip: 'Define a URL pré-preenchida ao gerar o pacote ZIP da extensão do WhatsApp Web.',
   },
   CLOUDFLARE_TUNNEL_TOKEN: {
     presets: [],
@@ -560,9 +590,9 @@ const STATIC_QUICK_META: Record<string, Omit<EnvVarQuickConfigMeta, 'key' | 'row
     generator: {
       kind: 'ed25519_pem',
       buttonLabel: 'Gerar Ed25519 no servidor',
-      helperText: 'Gera um par de chaves Ed25519 (PKCS#8) diretamente no servidor e salva no .env sem expor a chave privada no navegador.',
+      helperText: 'Gera um par de chaves Ed25519 (PKCS#8) diretamente no servidor, salva no .env e ativa imediatamente sem expor a chave privada no navegador.',
     },
-    quickTip: 'Use o botão de 1 clique para gravar uma chave Ed25519 permanente e manter assinaturas válidas após reinicializações.',
+    quickTip: 'Use o botão de 1 clique para gravar e ativar na hora uma chave Ed25519 permanente para testes e licenças da loja.',
   },
   TRIAL_HMAC_PEPPER: {
     presets: [],
@@ -571,7 +601,16 @@ const STATIC_QUICK_META: Record<string, Omit<EnvVarQuickConfigMeta, 'key' | 'row
       buttonLabel: 'Gerar Pepper 64 hex',
       helperText: 'Gera um segredo hexadecimal de 256 bits para proteger fingerprints de licenças de teste.',
     },
-    quickTip: 'Gere com 1 clique junto com TRIAL_SIGNING_PRIVATE_KEY_PEM para estabilizar o módulo de testes grátis.',
+    quickTip: 'Gere com 1 clique junto com TRIAL_SIGNING_PRIVATE_KEY_PEM para ativar imediatamente no servidor.',
+  },
+  ZAPSAAS_ADDON_SECRET: {
+    presets: [],
+    generator: {
+      kind: 'hex48',
+      buttonLabel: 'Gerar segredo HMAC (48 hex)',
+      helperText: 'Gera uma chave forte para assinar integrações e pacotes do Portal de Desenvolvedores.',
+    },
+    quickTip: 'Mantenha exclusivamente no servidor e replique apenas nos serviços confiáveis que validam add-ons.',
   },
 };
 
@@ -582,8 +621,16 @@ export function getEnvVarQuickConfigMeta(
   const base = STATIC_QUICK_META[item.key];
   const presets: EnvQuickPresetOption[] = base ? [...base.presets] : [];
 
-  // Dynamic smart presets for SUPER_ADMIN_URL
-  if (item.key === 'SUPER_ADMIN_URL' && context.currentOrigin) {
+  // Dynamic smart presets for panel, app, license server, upstream & extension URLs
+  const ORIGIN_PRESET_KEYS = new Set([
+    'SUPER_ADMIN_URL',
+    'APP_URL',
+    'LICENSE_SERVER_URL',
+    'ZAPSAASPRO_LICENSE_SERVER_URL',
+    'LICENSE_UPSTREAM_URL',
+    'EXTENSION_BASE_URL',
+  ]);
+  if (ORIGIN_PRESET_KEYS.has(item.key) && context.currentOrigin) {
     try {
       const originUrl = new URL(context.currentOrigin);
       if (originUrl.protocol === 'https:' || originUrl.protocol === 'http:') {
@@ -723,7 +770,15 @@ export function getEnvVarQuickConfigMeta(
       value: item.defaultValue,
       title: `Aplicar valor padrão (${item.defaultValue}) com um clique`,
     };
-  } else if (!item.configured && item.key === 'SUPER_ADMIN_URL' && presets.length > 0) {
+  } else if (
+    !item.configured &&
+    (item.key === 'SUPER_ADMIN_URL' ||
+      item.key === 'APP_URL' ||
+      item.key === 'LICENSE_SERVER_URL' ||
+      item.key === 'ZAPSAASPRO_LICENSE_SERVER_URL' ||
+      item.key === 'LICENSE_UPSTREAM_URL') &&
+    presets.length > 0
+  ) {
     rowOneClick = {
       label: 'Usar URL',
       kind: 'apply_value',

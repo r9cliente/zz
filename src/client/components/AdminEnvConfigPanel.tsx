@@ -382,7 +382,9 @@ export function AdminEnvConfigPanel({ onEnvChanged, currentAdminEmail }: AdminEn
       setRestartNoticeKeys(res.requiresRestartKeys);
       setActiveModalItem(null);
       setFeedback(
-        `Chave Ed25519 permanente gerada no servidor e salva em ${item.key} (impressão digital: ${res.publicKeyFingerprint}). Reinicie o servidor para ativar.`,
+        res.requiresRestartKeys.length > 0
+          ? `Chave Ed25519 permanente gerada no servidor e salva em ${item.key} (impressão digital: ${res.publicKeyFingerprint}). Reinicie o servidor para ativar.`
+          : `Chave Ed25519 permanente gerada no servidor, salva em ${item.key} e ativada imediatamente (impressão digital: ${res.publicKeyFingerprint}).`,
       );
       if (onEnvChanged) {
         await onEnvChanged();
@@ -540,6 +542,28 @@ export function AdminEnvConfigPanel({ onEnvChanged, currentAdminEmail }: AdminEn
     setFeedback(`${filteredItems.length} variável(is) exportada(s) em CSV seguro (segredos mascarados).`);
   };
 
+  const handleCopyGitHubBuildVars = async () => {
+    if (!snapshot) return;
+    const findVal = (key: string) => snapshot.items.find((i) => i.key === key)?.value?.trim() || '';
+    const licenseUrl =
+      findVal('LICENSE_SERVER_URL') ||
+      findVal('SUPER_ADMIN_URL') ||
+      findVal('APP_URL') ||
+      (typeof window !== 'undefined' ? window.location.origin : '');
+    const extUrl = findVal('EXTENSION_BASE_URL') || licenseUrl;
+    const lines = [
+      '# Variáveis públicas (não secretas) para GitHub Actions → Settings → Variables → Actions',
+      `LICENSE_SERVER_URL=${licenseUrl}`,
+      `EXTENSION_BASE_URL=${extUrl}`,
+    ];
+    const ok = await safeCopyToClipboard(`${lines.join('\n')}\n`);
+    if (ok) {
+      setFeedback('Variáveis públicas de build (.exe / extensão) copiadas para colar no GitHub Actions (sem expor segredos).');
+    } else {
+      setErrorMsg('Não foi possível copiar automaticamente as variáveis de build.');
+    }
+  };
+
   return (
     <div className="space-y-5" data-testid="admin-env-config-panel">
       {/* Header */}
@@ -597,6 +621,18 @@ export function AdminEnvConfigPanel({ onEnvChanged, currentAdminEmail }: AdminEn
               <Copy className="w-3.5 h-3.5" />
             )}
             {copiedTemplate ? 'Template copiado' : 'Copiar .env mascarado'}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void handleCopyGitHubBuildVars()}
+            disabled={!snapshot}
+            data-testid="copy-github-build-vars"
+            title="Copia apenas variáveis públicas de build (sem segredos) para o GitHub Actions"
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-emerald-900 dark:text-emerald-200 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 rounded-lg transition-colors cursor-pointer disabled:opacity-50"
+          >
+            <Zap className="w-3.5 h-3.5" />
+            Vars GitHub Actions
           </button>
 
           <button

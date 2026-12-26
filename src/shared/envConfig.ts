@@ -74,7 +74,7 @@ export const ENV_CATEGORY_LIST: EnvCategoryMeta[] = [
   {
     id: 'whatsapp_license',
     label: 'WhatsApp & Licenças',
-    description: 'Sessões padrão Baileys, política de licença e período de carência.',
+    description: 'Sessões padrão Baileys, política de licença, instalador .exe, túnel e extensão.',
   },
   {
     id: 'security',
@@ -140,6 +140,16 @@ export const ENV_VAR_SPECS: EnvVarSpec[] = [
     placeholder: 'https://painel.seudominio.com.br',
   },
   {
+    key: 'APP_URL',
+    label: 'URL Base da Aplicação (APP_URL)',
+    description: 'Origem pública principal usada em CORS, links de checkout, OAuth e callbacks da API.',
+    category: 'server',
+    isSecret: false,
+    inputType: 'url',
+    defaultValue: '',
+    placeholder: 'https://app.seudominio.com.br',
+  },
+  {
     key: 'FIREBASE_PROJECT_ID',
     label: 'Firebase Project ID',
     description: 'Identificador do projeto Firebase para validação de tokens de login Google.',
@@ -183,6 +193,15 @@ export const ENV_VAR_SPECS: EnvVarSpec[] = [
     isSecret: true,
     inputType: 'password',
     placeholder: 'AIza...',
+  },
+  {
+    key: 'GEMINI_KEY',
+    label: 'Chave API Gemini (Alias Legado)',
+    description: 'Opcional. Usada apenas como reserva caso GEMINI_API_KEY esteja vazia.',
+    category: 'ai',
+    isSecret: true,
+    inputType: 'password',
+    placeholder: 'AIza... (opcional)',
   },
   {
     key: 'GEMINI_MODEL',
@@ -298,6 +317,50 @@ export const ENV_VAR_SPECS: EnvVarSpec[] = [
     inputType: 'text',
     defaultValue: '',
     placeholder: 'licencas.suaempresa.com.br',
+  },
+  {
+    key: 'LICENSE_SERVER_URL',
+    label: 'URL Central do Servidor de Licenças (Build .exe)',
+    description:
+      'Endereço HTTPS embutido no instalador público (.exe) durante o build para sincronizar testes, compras e telemetria.',
+    category: 'whatsapp_license',
+    isSecret: false,
+    inputType: 'url',
+    defaultValue: '',
+    placeholder: 'https://painel.seudominio.com.br',
+  },
+  {
+    key: 'ZAPSAASPRO_LICENSE_SERVER_URL',
+    label: 'URL do Servidor de Licenças (Cliente Local)',
+    description:
+      'Sobrescreve o servidor central usado pelo heartbeat local desta instância para validar e renovar licenças.',
+    category: 'whatsapp_license',
+    isSecret: false,
+    inputType: 'url',
+    defaultValue: '',
+    placeholder: 'https://painel.seudominio.com.br',
+  },
+  {
+    key: 'LICENSE_UPSTREAM_URL',
+    label: 'URL Upstream de Licenças (Nós Serverless)',
+    description:
+      'Endereço do Super Admin principal encaminhado por proxies em Cloudflare Workers, Vercel, Netlify ou Lambda.',
+    category: 'whatsapp_license',
+    isSecret: false,
+    inputType: 'url',
+    defaultValue: '',
+    placeholder: 'https://painel.seudominio.com.br',
+  },
+  {
+    key: 'EXTENSION_BASE_URL',
+    label: 'URL Base da Extensão WhatsApp Web',
+    description:
+      'Domínio padrão empacotado no build da extensão do navegador para conectar ao seu painel.',
+    category: 'whatsapp_license',
+    isSecret: false,
+    inputType: 'url',
+    defaultValue: 'https://zapsaaspro.com.br',
+    placeholder: 'https://painel.seudominio.com.br',
   },
   {
     key: 'CLOUDFLARE_TUNNEL_TOKEN',
@@ -581,23 +644,31 @@ export const ENV_VAR_SPECS: EnvVarSpec[] = [
     key: 'TRIAL_SIGNING_PRIVATE_KEY_PEM',
     label: 'Chave Privada Ed25519 (Testes Grátis)',
     description:
-      'Chave privada PKCS#8 em PEM usada para assinar licenças de teste de forma permanente entre reinicializações.',
+      'Chave privada PKCS#8 em PEM usada para assinar licenças de teste e loja. Ativada imediatamente sem reiniciar.',
     category: 'security',
     isSecret: true,
     inputType: 'textarea',
     placeholder: '-----BEGIN PRIVATE KEY-----',
-    requiresRestart: true,
   },
   {
     key: 'TRIAL_HMAC_PEPPER',
     label: 'Pepper HMAC (Testes Grátis)',
     description:
-      'Segredo aleatório usado para proteger o vínculo de hardware/fingerprint em licenças de teste.',
+      'Segredo aleatório usado para proteger o vínculo de hardware/fingerprint em licenças de teste. Ativado imediatamente.',
     category: 'security',
     isSecret: true,
     inputType: 'password',
     placeholder: 'String hexadecimal longa gerada com 1 clique',
-    requiresRestart: true,
+  },
+  {
+    key: 'ZAPSAAS_ADDON_SECRET',
+    label: 'Segredo HMAC de Add-ons (Portal Dev)',
+    description:
+      'Chave secreta usada para assinar webhooks e pacotes de add-ons publicados pelo Portal de Desenvolvedores.',
+    category: 'security',
+    isSecret: true,
+    inputType: 'password',
+    placeholder: 'Segredo HMAC gerado com 1 clique',
   },
 ];
 

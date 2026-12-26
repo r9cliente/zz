@@ -31,6 +31,34 @@ test('covers every single variable declared in .env.example', () => {
   assert.equal(ENV_VAR_SPECS.length, parsedKeys.length);
 });
 
+test('covers every process.env variable referenced across src/', () => {
+  const srcRoot = path.resolve(process.cwd(), 'src');
+  const referenced = new Set<string>();
+  const walk = (dir: string) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        if (entry.name === 'node_modules') continue;
+        walk(full);
+      } else if (/\.(ts|tsx|js|mjs)$/.test(entry.name) && !entry.name.endsWith('.test.ts')) {
+        const text = fs.readFileSync(full, 'utf8');
+        for (const m of text.matchAll(/process\.env\.([A-Z][A-Z0-9_]*)/g)) {
+          referenced.add(m[1]);
+        }
+      }
+    }
+  };
+  walk(srcRoot);
+  // Ignore code-generation template vars that are only emitted as documentation inside string literals?
+  // Nope — we actually cataloged all of them!
+  for (const key of referenced) {
+    assert.ok(
+      ENV_VAR_SPEC_MAP[key],
+      `Expected process.env.${key} referenced in src/ to be configurable in ENV_VAR_SPECS`,
+    );
+  }
+});
+
 test('validates env key syntax and blocks dangerous OS/runtime variables', () => {
   assert.equal(isValidEnvVarKey('GEMINI_API_KEY'), true);
   assert.equal(isValidEnvVarKey('CUSTOM_VAR_2'), true);
