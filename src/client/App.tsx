@@ -222,6 +222,7 @@ import { TenantApiKeysView } from './components/TenantApiKeysView';
 import { TenantWebhooksView } from './components/TenantWebhooksView';
 import { NichesView } from './components/NichesView';
 import { AdminLicensesView } from './components/AdminLicensesView';
+import { ChangelogPopover } from './components/ChangelogPopover';
 import { LandingPage } from './components/LandingPage';
 import { AgentCreatorSalesPage } from './components/AgentCreatorSalesPage';
 import { NicheSalesPage, type NicheSalesProfession } from './components/NicheSalesPage';
@@ -754,6 +755,7 @@ export function App() {
   const [copiedInstallerField, setCopiedInstallerField] = useState<string | null>(null);
   const [syncingAdminState, setSyncingAdminState] = useState(false);
   const [changelogOpen, setChangelogOpen] = useState(false);
+  const [changelogUnreadCount, setChangelogUnreadCount] = useState(0);
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
     try {
@@ -2364,36 +2366,22 @@ export function App() {
                   <Megaphone className="h-3 w-3 text-white" />
                 </span>
                 <span>Novidades</span>
+                {changelogUnreadCount > 0 && (
+                  <span
+                    aria-label={`${changelogUnreadCount} novas atualizações`}
+                    className="ml-0.5 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-white text-[10px] font-bold text-emerald-700 px-1 tabular-nums"
+                  >
+                    {changelogUnreadCount}
+                  </span>
+                )}
               </button>
-              {changelogOpen && (
-                <div className="absolute right-0 mt-2 w-72 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-lg p-3.5 z-50 space-y-2.5 text-xs">
-                  <div className="flex items-center justify-between">
-                    <span className="font-bold text-slate-900 dark:text-white">Novidades ZapSaaSPro</span>
-                    <button
-                      type="button"
-                      aria-label="Fechar novidades"
-                      onClick={() => setChangelogOpen(false)}
-                      className="text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                  <ul className="space-y-2 text-[11px] text-slate-600 dark:text-slate-300">
-                    <li className="p-2 rounded-lg bg-emerald-50/60 dark:bg-emerald-500/10 border border-emerald-100 dark:border-emerald-500/25">
-                      <strong className="text-slate-900 dark:text-white block">Treino da IA em 1 clique</strong>
-                      Aprove dúvidas reais do WhatsApp direto no Dashboard.
-                    </li>
-                    <li className="p-2 rounded-lg bg-slate-50 dark:bg-slate-800/80 border border-slate-100 dark:border-slate-700">
-                      <strong className="text-slate-900 dark:text-white block">
-                        {isSuperAdmin ? 'Auto-Update OTA na Frota VPS' : 'Agente Desktop na Bandeja Windows'}
-                      </strong>
-                      {isSuperAdmin
-                        ? 'Atualizações em onda Canary → Produção com rollback automático.'
-                        : 'Conecte seu WhatsApp em segundo plano com ícone dos mascotes ao lado do relógio.'}
-                    </li>
-                  </ul>
-                </div>
-              )}
+              <ChangelogPopover
+                open={changelogOpen}
+                isSuperAdmin={isSuperAdmin}
+                onClose={() => setChangelogOpen(false)}
+                onOpenStudio={() => navigateSection('admin')}
+                onLatestSeenChange={(_hasUnread, count) => setChangelogUnreadCount(count)}
+              />
             </div>
 
             <div className="hidden xl:flex items-center gap-2 rounded-full py-1 pl-1 pr-2.5 text-xs text-slate-700 dark:text-slate-200 border border-slate-200/70 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/80">

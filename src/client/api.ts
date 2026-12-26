@@ -2959,6 +2959,22 @@ export async function updateSupportShiftApi(
   return parseJson(res);
 }
 
+export async function fetchChangelogFeedApi(
+  filter: 'all' | 'feature' | 'fix' = 'all',
+): Promise<import('../shared/changelog').ChangelogFeedResponse> {
+  const res = await authFetch(`/api/changelog?filter=${encodeURIComponent(filter)}`);
+  return parseJson<import('../shared/changelog').ChangelogFeedResponse>(res);
+}
+
+export async function refreshChangelogFeedApi(
+  filter: 'all' | 'feature' | 'fix' = 'all',
+): Promise<import('../shared/changelog').ChangelogFeedResponse> {
+  const res = await authFetch(`/api/changelog/refresh?filter=${encodeURIComponent(filter)}`, {
+    method: 'POST',
+  });
+  return parseJson<import('../shared/changelog').ChangelogFeedResponse>(res);
+}
+
 export async function fetchAdminSupportProgramApi(): Promise<AdminSupportProgramSnapshotResponse> {
   const res = await authFetch('/api/admin/support-program');
   return parseJson<AdminSupportProgramSnapshotResponse>(res);

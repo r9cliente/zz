@@ -109,6 +109,10 @@ function resolveGitHubToken(): string | null {
   return fromEnv || null;
 }
 
+export function getGitHubTokenForInternalSync(): string | null {
+  return resolveGitHubToken();
+}
+
 function maskToken(token: string | null): string {
   if (!token) return '';
   if (token.length <= 8) return '••••••';

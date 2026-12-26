@@ -759,6 +759,7 @@ import {
   updateSupportTicketStatus,
 } from './server/supportTicketsStore.js';
 import type { SupportShiftStatus, SupportTicketStatus } from './shared/supportTickets.js';
+import { getChangelogFeed } from './server/changelogService.js';
 import { whatsappManager } from './server/whatsapp.js';
 import {
   buildCloudSyncBundleForSuperAdmin,
@@ -7253,6 +7254,36 @@ export async function createApp() {
       return;
     }
     res.json(result);
+  });
+
+  // Real-time Changelog / Novidades feed (GitHub live + local git + Studio + platform milestones)
+  app.get('/api/changelog', async (req: Request, res: Response) => {
+    const rawFilter = typeof req.query.filter === 'string' ? req.query.filter : 'all';
+    const filter: 'all' | 'feature' | 'fix' =
+      rawFilter === 'feature' || rawFilter === 'fix' ? rawFilter : 'all';
+    const forceRefresh = req.query.refresh === '1' || req.query.refresh === 'true';
+    const feed = await getChangelogFeed({
+      isSuperAdmin: Boolean(req.authUser?.isSuperAdmin),
+      forceRefresh,
+      filter,
+    });
+    res.json(feed);
+  });
+
+  app.post('/api/changelog/refresh', async (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'changelog_refresh', 12, 60_000)) {
+      res.status(429).json({ error: 'Aguarde alguns segundos antes de atualizar novamente.' });
+      return;
+    }
+    const rawFilter = typeof req.query.filter === 'string' ? req.query.filter : 'all';
+    const filter: 'all' | 'feature' | 'fix' =
+      rawFilter === 'feature' || rawFilter === 'fix' ? rawFilter : 'all';
+    const feed = await getChangelogFeed({
+      isSuperAdmin: Boolean(req.authUser?.isSuperAdmin),
+      forceRefresh: true,
+      filter,
+    });
+    res.json(feed);
   });
 
   app.get('/api/admin/support-program', requireSuperAdmin, (_req: Request, res: Response) => {
