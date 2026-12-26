@@ -30,6 +30,7 @@ import {
   type PixWebhookSummary,
 } from '../../shared/pixWebhook';
 import { safeCopyToClipboard } from '../utils/clipboard';
+import { StepUpConfirmModal } from './StepUpConfirmModal';
 
 interface PixInstantWebhookPanelProps {
   tenantSlug: string;
@@ -48,6 +49,7 @@ interface PixInstantWebhookPanelProps {
       autoSendWhatsAppReceipt: boolean;
       strictAmountCheck: boolean;
       customSecret: string;
+      stepUpProofToken: string;
     }>,
   ) => Promise<{ rotatedSecret?: string }>;
   onRotateSecret: () => Promise<string>;
@@ -123,6 +125,7 @@ export function PixInstantWebhookPanel({
   const [logSearch, setLogSearch] = useState('');
   const [showAllLogs, setShowAllLogs] = useState(false);
   const [pendingClearMode, setPendingClearMode] = useState<'simulated' | 'all' | null>(null);
+  const [pendingSecretStepUp, setPendingSecretStepUp] = useState<string | null>(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ kind: 'success' | 'error'; text: string } | null>(
     null,
@@ -292,10 +295,17 @@ export function PixInstantWebhookPanel({
       });
       return;
     }
+    setPendingSecretStepUp(trimmed);
+  };
+
+  const commitCustomSecret = async (trimmed: string, proofToken?: string) => {
+    setPendingSecretStepUp(null);
     await runUpdate(
       'custom-secret',
-      { customSecret: trimmed },
-      'Segredo personalizado do PSP salvo no cofre criptografado.',
+      proofToken ? { customSecret: trimmed, stepUpProofToken: proofToken } : { customSecret: trimmed },
+      proofToken
+        ? 'Segredo personalizado salvo com confirmação extra registrada na auditoria.'
+        : 'Segredo personalizado do PSP salvo no cofre criptografado.',
     );
     setCustomSecretInput('');
     setShowCustomSecret(false);
@@ -989,6 +999,17 @@ export function PixInstantWebhookPanel({
           )}
         </div>
       </div>
+
+      {pendingSecretStepUp !== null && (
+        <StepUpConfirmModal
+          action="pix_webhook_config"
+          title="Confirmar alteração do segredo PIX"
+          description="Você está substituindo o token secreto de autenticação do webhook PIX. Deseja validar esta troca com um código único de 6 dígitos?"
+          confirmLabel="Salvar segredo"
+          onCancel={() => setPendingSecretStepUp(null)}
+          onProceed={(proofToken) => commitCustomSecret(pendingSecretStepUp, proofToken)}
+        />
+      )}
     </section>
   );
 }

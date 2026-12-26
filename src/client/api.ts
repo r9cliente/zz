@@ -593,6 +593,7 @@ export async function updatePartnerApi(
     commissionRatePercent: number;
     pixKey: string;
     status: PartnerStatus;
+    stepUpProofToken: string;
   }>,
 ): Promise<{ partner: PartnerAffiliateRecord; state: AppStateResponse }> {
   const res = await authFetch(`/api/admin/partners/${encodeURIComponent(partnerId)}`, {
@@ -1448,6 +1449,7 @@ export async function updatePixWebhookConfigApi(
     autoSendWhatsAppReceipt: boolean;
     strictAmountCheck: boolean;
     customSecret: string;
+    stepUpProofToken: string;
   }>,
 ): Promise<{ config: PixWebhookConfig; rotatedSecret?: string; state: AppStateResponse }> {
   const res = await authFetch('/api/pix/webhook/config', {
@@ -5292,3 +5294,56 @@ export async function resolveAdminSecurityReportApi(
   });
   return parseJson(res);
 }
+
+export type StepUpClientAction =
+  | 'pix_webhook_config'
+  | 'partner_payout_change'
+  | 'security_config'
+  | 'escrow_manual_release';
+
+export async function requestStepUpChallengeApi(action: StepUpClientAction): Promise<{
+  challengeId: string;
+  action: StepUpClientAction;
+  expiresAtIso: string;
+  maxAttempts: number;
+  deliveryChannel: string;
+}> {
+  const res = await authFetch('/api/security/step-up/request', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action }),
+  });
+  return parseJson(res);
+}
+
+export async function verifyStepUpChallengeApi(payload: {
+  challengeId: string;
+  code: string;
+  action?: StepUpClientAction;
+}): Promise<{
+  ok: true;
+  proofToken: string;
+  action: StepUpClientAction;
+  expiresAtIso: string;
+}> {
+  const res = await authFetch('/api/security/step-up/verify', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson(res);
+}
+
+export async function generateAdminTrialEd25519KeyApi(): Promise<
+  AdminEnvSnapshotResponse & {
+    appliedKeys: string[];
+    requiresRestartKeys: string[];
+    publicKeyFingerprint: string;
+  }
+> {
+  const res = await authFetch('/api/admin/env/generate-ed25519', {
+    method: 'POST',
+  });
+  return parseJson(res);
+}
+

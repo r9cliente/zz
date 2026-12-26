@@ -6999,6 +6999,42 @@ export async function createApp() {
     });
   });
 
+  app.post('/api/admin/env/generate-ed25519', requireSuperAdmin, (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'admin_env_ed25519', 10, 60_000)) {
+      res.status(429).json({ error: 'Muitas gerações de chave em sequência. Aguarde um minuto.' });
+      return;
+    }
+    try {
+      const { privateKey, publicKey } = crypto.generateKeyPairSync('ed25519');
+      const privatePem = privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
+      const publicPem = publicKey.export({ type: 'spki', format: 'pem' }).toString();
+      const result = updateSuperAdminEnvVars({
+        updates: { TRIAL_SIGNING_PRIVATE_KEY_PEM: privatePem },
+      });
+      if (!result.ok) {
+        res.status(400).json({ error: result.error });
+        return;
+      }
+      recordSecurityEvent({
+        kind: 'pix_config_change',
+        severity: 'critical',
+        ip: req.ip,
+        route: '/api/admin/env/generate-ed25519',
+        summary: 'Nova chave Ed25519 gerada e gravada em TRIAL_SIGNING_PRIVATE_KEY_PEM pelo Super Admin.',
+      });
+      res.status(201).json({
+        ...result.snapshot,
+        appliedKeys: result.appliedKeys,
+        requiresRestartKeys: result.requiresRestartKeys,
+        publicKeyFingerprint: crypto.createHash('sha256').update(publicPem).digest('hex').slice(0, 16),
+      });
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Erro ao gerar chave Ed25519 no servidor.',
+      });
+    }
+  });
+
   app.delete('/api/admin/env/:key', requireSuperAdmin, (req: Request, res: Response) => {
     if (!checkOpsRateLimit(req, 'admin_env_write', 25, 60_000)) {
       res.status(429).json({ error: 'Muitas remoções no .env em sequência. Aguarde um minuto.' });

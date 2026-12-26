@@ -1,0 +1,358 @@
+{
+  "config": {
+    "enabled": true,
+    "trialDays": 7,
+    "enforceHardwareLock": true,
+    "requireDigitalSignature": true,
+    "installerPublicUrl": "",
+    "updatedAt": "2026-12-25T18:58:15.726Z"
+  },
+  "records": [
+    {
+      "id": "trl-a1578f1c",
+      "licenseKey": "TRIAL-692A-0373-EEF4-2B98",
+      "hardwareHash": "ccb50d1ddc7b3de44149687d0094489d60bd5244a1763049cea9dee3754bfee4",
+      "hardwareIdPreview": "HW-4B57F0••••F2C2",
+      "platform": "linux",
+      "machineLabel": "VPS-SP",
+      "installerVersion": "1.0.0",
+      "issuedAt": "2026-12-26T11:36:52.664Z",
+      "expiresAt": "2027-01-02T11:36:52.664Z",
+      "firstSeenAt": "2026-12-26T11:36:52.664Z",
+      "lastLaunchAt": "2026-12-26T11:36:52.667Z",
+      "lastVerifiedAt": "2026-12-26T11:36:52.667Z",
+      "signatureKeyId": "ed25519-7c18dfad96cc",
+      "signatureBase64": "rBAq2/Pq3FFzAx5jOSeXzSW9H/q3Gy1W+Fbq/R8bYA6xqGe5y766mMOlc0ZSPVYfcr7ALL3Dzvt0LpQmI/IBCw==",
+      "canonicalPayload": "{\"algorithm\":\"Ed25519\",\"expiresAt\":\"2027-01-02T11:36:52.664Z\",\"hardwareHash\":\"ccb50d1ddc7b3de44149687d0094489d60bd5244a1763049cea9dee3754bfee4\",\"hardwareIdPreview\":\"HW-4B57F0••••F2C2\",\"installerVersion\":\"1.0.0\",\"issuedAt\":\"2026-12-26T11:36:52.664Z\",\"keyId\":\"ed25519-7c18dfad96cc\",\"licenseKey\":\"TRIAL-692A-0373-EEF4-2B98\",\"platform\":\"linux\",\"singleUsePerHardware\":true,\"trialId\":\"trl-a1578f1c\"}",
+      "activationCount": 1,
+      "heartbeatCount": 0,
+      "contact": {
+        "companyName": "Loja Verde",
+        "contactName": "",
+        "email": "",
+        "phone": "",
+        "cityState": "Curitiba/PR",
+        "segment": "",
+        "notes": ""
+      },
+      "telemetry": {
+        "osVersion": "",
+        "arch": "",
+        "cpuModel": "",
+        "cpuCores": 0,
+        "ramTotalGb": 0,
+        "diskFreeGb": 0,
+        "nodeVersion": "",
+        "timezone": "America/Sao_Paulo",
+        "locale": "",
+        "installSource": "direct",
+        "uptimeMinutes": 0,
+        "whatsappConnected": false,
+        "messagesCount": 0,
+        "leadsCount": 0,
+        "ipMasked": ""
+      },
+      "geo": {
+        "lat": -25.4284,
+        "lng": -49.2733,
+        "city": "Curitiba",
+        "region": "PR",
+        "country": "Brasil",
+        "countryCode": "BR",
+        "source": "city_fallback",
+        "updatedAt": "2026-12-26T11:36:52.667Z"
+      },
+      "recentEvents": [
+        {
+          "at": "2026-12-26T11:36:52.667Z",
+          "type": "verified",
+          "summary": "Certificado Ed25519 e hardware verificados na inicialização."
+        },
+        {
+          "at": "2026-12-26T11:36:52.664Z",
+          "type": "activated",
+          "summary": "Primeira ativação em VPS-SP (linux · Curitiba/PR)."
+        }
+      ]
+    },
+    {
+      "id": "trl-a5f0a71c",
+      "licenseKey": "TRIAL-C022-14CA-797B-7248",
+      "hardwareHash": "6c728797553f19be5b3a868c72a2b62c80d9752b969112bf176d7500ddd9f332",
+      "hardwareIdPreview": "HW-DBB940••••E1FC",
+      "platform": "windows",
+      "machineLabel": "PC-TESTE-UNIT",
+      "installerVersion": "1.2.0",
+      "issuedAt": "2026-12-26T11:36:52.645Z",
+      "expiresAt": "2027-01-02T11:36:52.645Z",
+      "firstSeenAt": "2026-12-26T11:36:52.645Z",
+      "lastLaunchAt": "2026-12-26T11:36:52.662Z",
+      "lastVerifiedAt": "2026-12-26T11:36:52.662Z",
+      "signatureKeyId": "ed25519-7c18dfad96cc",
+      "signatureBase64": "6a2bAxwUMwLPWdyFsdKVzVc4/9Wf33XBQMbz+Ndv8SvLDihb/GxO4DPKbXOUQk+tpPEZz1EudzsQUKknnSvyAw==",
+      "canonicalPayload": "{\"algorithm\":\"Ed25519\",\"expiresAt\":\"2027-01-02T11:36:52.645Z\",\"hardwareHash\":\"6c728797553f19be5b3a868c72a2b62c80d9752b969112bf176d7500ddd9f332\",\"hardwareIdPreview\":\"HW-DBB940••••E1FC\",\"installerVersion\":\"1.2.0\",\"issuedAt\":\"2026-12-26T11:36:52.645Z\",\"keyId\":\"ed25519-7c18dfad96cc\",\"licenseKey\":\"TRIAL-C022-14CA-797B-7248\",\"platform\":\"windows\",\"singleUsePerHardware\":true,\"trialId\":\"trl-a5f0a71c\"}",
+      "activationCount": 3,
+      "heartbeatCount": 1,
+      "contact": {
+        "companyName": "Oficina Alfa",
+        "contactName": "João Souza",
+        "email": "joao@alfa.com",
+        "phone": "11988887777",
+        "cityState": "Campinas/SP",
+        "segment": "Autopeças",
+        "notes": "Quer plano Pro"
+      },
+      "telemetry": {
+        "osVersion": "Windows 11 Pro",
+        "arch": "x64",
+        "cpuModel": "Intel i5-12400",
+        "cpuCores": 6,
+        "ramTotalGb": 16,
+        "diskFreeGb": 250.5,
+        "nodeVersion": "v20.18.0",
+        "timezone": "America/Sao_Paulo",
+        "locale": "",
+        "installSource": "direct",
+        "uptimeMinutes": 120,
+        "whatsappConnected": true,
+        "messagesCount": 35,
+        "leadsCount": 6,
+        "ipMasked": "200.150.10.xxx"
+      },
+      "geo": {
+        "lat": -23.5505,
+        "lng": -46.6333,
+        "city": "São Paulo",
+        "region": "SP",
+        "country": "Brasil",
+        "countryCode": "BR",
+        "source": "city_fallback",
+        "updatedAt": "2026-12-26T11:36:52.662Z"
+      },
+      "recentEvents": [
+        {
+          "at": "2026-12-26T11:36:52.662Z",
+          "type": "blocked_revoked",
+          "summary": "Nova tentativa de ativação bloqueada (licença revogada)."
+        },
+        {
+          "at": "2026-12-26T11:36:52.662Z",
+          "type": "blocked_revoked",
+          "summary": "Licença revogada: Teste automatizado."
+        },
+        {
+          "at": "2026-12-26T11:36:52.661Z",
+          "type": "blocked_hardware",
+          "summary": "Tentativa de uso em hardware divergente bloqueada."
+        },
+        {
+          "at": "2026-12-26T11:36:52.659Z",
+          "type": "verified",
+          "summary": "Certificado Ed25519 e hardware verificados na inicialização."
+        },
+        {
+          "at": "2026-12-26T11:36:52.654Z",
+          "type": "reactivated",
+          "summary": "Mesmo hardware reutilizou certificado original (tentativa #2)."
+        },
+        {
+          "at": "2026-12-26T11:36:52.653Z",
+          "type": "synced_crm",
+          "summary": "Sincronizado com o CRM interno (Lead lead-999)."
+        },
+        {
+          "at": "2026-12-26T11:36:52.650Z",
+          "type": "contact_updated",
+          "summary": "Dados de contato/CRM atualizados pelo Super Admin."
+        },
+        {
+          "at": "2026-12-26T11:36:52.649Z",
+          "type": "heartbeat",
+          "summary": "Telemetria recebida: 35 msg(s), 6 lead(s), WhatsApp online."
+        },
+        {
+          "at": "2026-12-26T11:36:52.645Z",
+          "type": "activated",
+          "summary": "Primeira ativação em PC-TESTE-UNIT (windows · Windows 11 Pro · São Paulo/SP)."
+        }
+      ],
+      "crmLeadId": "lead-999",
+      "crmSyncedAt": "2026-12-26T11:36:52.653Z",
+      "revokedAt": "2026-12-26T11:36:52.662Z",
+      "revokeReason": "Teste automatizado"
+    },
+    {
+      "id": "trl-492428dd",
+      "licenseKey": "TRIAL-BD1B-0718-4BC9-565C",
+      "hardwareHash": "62ce9ba3afdf7916cfa8df373e84653e6827033a0438690583b8adf1f03b2688",
+      "hardwareIdPreview": "HW-1730E7••••8C0D",
+      "platform": "linux",
+      "machineLabel": "VPS-SP",
+      "installerVersion": "1.0.0",
+      "issuedAt": "2026-12-25T18:58:15.744Z",
+      "expiresAt": "2027-01-01T18:58:15.744Z",
+      "firstSeenAt": "2026-12-25T18:58:15.744Z",
+      "lastLaunchAt": "2026-12-25T18:58:15.747Z",
+      "lastVerifiedAt": "2026-12-25T18:58:15.747Z",
+      "signatureKeyId": "ed25519-031f218116cc",
+      "signatureBase64": "809ExFRw2dIc/ibTsegV/5XZ4ZAFkAxB5uT7xBTqO+Q08YYfwZuxyLp1I/U4r6NWir1nW8N/029f1mINyaxpDQ==",
+      "canonicalPayload": "{\"algorithm\":\"Ed25519\",\"expiresAt\":\"2027-01-01T18:58:15.744Z\",\"hardwareHash\":\"62ce9ba3afdf7916cfa8df373e84653e6827033a0438690583b8adf1f03b2688\",\"hardwareIdPreview\":\"HW-1730E7••••8C0D\",\"installerVersion\":\"1.0.0\",\"issuedAt\":\"2026-12-25T18:58:15.744Z\",\"keyId\":\"ed25519-031f218116cc\",\"licenseKey\":\"TRIAL-BD1B-0718-4BC9-565C\",\"platform\":\"linux\",\"singleUsePerHardware\":true,\"trialId\":\"trl-492428dd\"}",
+      "activationCount": 1,
+      "heartbeatCount": 0,
+      "contact": {
+        "companyName": "Loja Verde",
+        "contactName": "",
+        "email": "",
+        "phone": "",
+        "cityState": "Curitiba/PR",
+        "segment": "",
+        "notes": ""
+      },
+      "telemetry": {
+        "osVersion": "",
+        "arch": "",
+        "cpuModel": "",
+        "cpuCores": 0,
+        "ramTotalGb": 0,
+        "diskFreeGb": 0,
+        "nodeVersion": "",
+        "timezone": "America/Sao_Paulo",
+        "locale": "",
+        "installSource": "direct",
+        "uptimeMinutes": 0,
+        "whatsappConnected": false,
+        "messagesCount": 0,
+        "leadsCount": 0,
+        "ipMasked": ""
+      },
+      "geo": {
+        "lat": -25.4284,
+        "lng": -49.2733,
+        "city": "Curitiba",
+        "region": "PR",
+        "country": "Brasil",
+        "countryCode": "BR",
+        "source": "city_fallback",
+        "updatedAt": "2026-12-25T18:58:15.747Z"
+      },
+      "recentEvents": [
+        {
+          "at": "2026-12-25T18:58:15.747Z",
+          "type": "verified",
+          "summary": "Certificado Ed25519 e hardware verificados na inicialização."
+        },
+        {
+          "at": "2026-12-25T18:58:15.744Z",
+          "type": "activated",
+          "summary": "Primeira ativação em VPS-SP (linux · Curitiba/PR)."
+        }
+      ]
+    },
+    {
+      "id": "trl-69bc5c4d",
+      "licenseKey": "TRIAL-EACB-3B33-791F-E516",
+      "hardwareHash": "64ac22406851f57e91f6ab89490d343e855e8e577d46519dc2493bd8ca12bfcd",
+      "hardwareIdPreview": "HW-727EED••••CDF1",
+      "platform": "windows",
+      "machineLabel": "PC-TESTE-UNIT",
+      "installerVersion": "1.2.0",
+      "issuedAt": "2026-12-25T18:58:15.728Z",
+      "expiresAt": "2027-01-01T18:58:15.728Z",
+      "firstSeenAt": "2026-12-25T18:58:15.728Z",
+      "lastLaunchAt": "2026-12-25T18:58:15.738Z",
+      "lastVerifiedAt": "2026-12-25T18:58:15.738Z",
+      "signatureKeyId": "ed25519-031f218116cc",
+      "signatureBase64": "QKnHydrvXijyu4eLsyT2kGFQ+TYO3e3nSzmnuzYDF3mzw1wVfCoMnYE3WiaEwwFFLAK2q+rQrrUQFbxCWnvUDw==",
+      "canonicalPayload": "{\"algorithm\":\"Ed25519\",\"expiresAt\":\"2027-01-01T18:58:15.728Z\",\"hardwareHash\":\"64ac22406851f57e91f6ab89490d343e855e8e577d46519dc2493bd8ca12bfcd\",\"hardwareIdPreview\":\"HW-727EED••••CDF1\",\"installerVersion\":\"1.2.0\",\"issuedAt\":\"2026-12-25T18:58:15.728Z\",\"keyId\":\"ed25519-031f218116cc\",\"licenseKey\":\"TRIAL-EACB-3B33-791F-E516\",\"platform\":\"windows\",\"singleUsePerHardware\":true,\"trialId\":\"trl-69bc5c4d\"}",
+      "activationCount": 3,
+      "heartbeatCount": 1,
+      "contact": {
+        "companyName": "Oficina Alfa",
+        "contactName": "João Souza",
+        "email": "joao@alfa.com",
+        "phone": "11988887777",
+        "cityState": "Campinas/SP",
+        "segment": "Autopeças",
+        "notes": "Quer plano Pro"
+      },
+      "telemetry": {
+        "osVersion": "Windows 11 Pro",
+        "arch": "x64",
+        "cpuModel": "Intel i5-12400",
+        "cpuCores": 6,
+        "ramTotalGb": 16,
+        "diskFreeGb": 250.5,
+        "nodeVersion": "v20.18.0",
+        "timezone": "America/Sao_Paulo",
+        "locale": "",
+        "installSource": "direct",
+        "uptimeMinutes": 120,
+        "whatsappConnected": true,
+        "messagesCount": 35,
+        "leadsCount": 6,
+        "ipMasked": "200.150.10.xxx"
+      },
+      "geo": {
+        "lat": -23.5505,
+        "lng": -46.6333,
+        "city": "São Paulo",
+        "region": "SP",
+        "country": "Brasil",
+        "countryCode": "BR",
+        "source": "city_fallback",
+        "updatedAt": "2026-12-25T18:58:15.738Z"
+      },
+      "recentEvents": [
+        {
+          "at": "2026-12-25T18:58:15.738Z",
+          "type": "blocked_revoked",
+          "summary": "Nova tentativa de ativação bloqueada (licença revogada)."
+        },
+        {
+          "at": "2026-12-25T18:58:15.738Z",
+          "type": "blocked_revoked",
+          "summary": "Licença revogada: Teste automatizado."
+        },
+        {
+          "at": "2026-12-25T18:58:15.737Z",
+          "type": "blocked_hardware",
+          "summary": "Tentativa de uso em hardware divergente bloqueada."
+        },
+        {
+          "at": "2026-12-25T18:58:15.736Z",
+          "type": "verified",
+          "summary": "Certificado Ed25519 e hardware verificados na inicialização."
+        },
+        {
+          "at": "2026-12-25T18:58:15.735Z",
+          "type": "reactivated",
+          "summary": "Mesmo hardware reutilizou certificado original (tentativa #2)."
+        },
+        {
+          "at": "2026-12-25T18:58:15.734Z",
+          "type": "synced_crm",
+          "summary": "Sincronizado com o CRM interno (Lead lead-999)."
+        },
+        {
+          "at": "2026-12-25T18:58:15.734Z",
+          "type": "contact_updated",
+          "summary": "Dados de contato/CRM atualizados pelo Super Admin."
+        },
+        {
+          "at": "2026-12-25T18:58:15.733Z",
+          "type": "heartbeat",
+          "summary": "Telemetria recebida: 35 msg(s), 6 lead(s), WhatsApp online."
+        },
+        {
+          "at": "2026-12-25T18:58:15.728Z",
+          "type": "activated",
+          "summary": "Primeira ativação em PC-TESTE-UNIT (windows · Windows 11 Pro · São Paulo/SP)."
+        }
+      ],
+      "crmLeadId": "lead-999",
+      "crmSyncedAt": "2026-12-25T18:58:15.734Z",
+      "revokedAt": "2026-12-25T18:58:15.738Z",
+      "revokeReason": "Teste automatizado"
+    }
+  ]
+}

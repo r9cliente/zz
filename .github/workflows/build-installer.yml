@@ -28,25 +28,26 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js 20
+      - name: Setup Node.js 22
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
 
       - name: Install dependencies
-        run: npm install --no-audit --no-fund
+        run: npm install --no-audit --no-fund --legacy-peer-deps
 
       - name: Resolve version
         id: ver
         shell: pwsh
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          TAG_REF: ${{ github.ref_name }}
         run: |
           $pkgVer = (Get-Content package.json -Raw | ConvertFrom-Json).version
-          $inputVer = "${{ inputs.version }}"
-          $tagRef = "${{ github.ref_name }}"
-          if ($inputVer) {
-            $ver = $inputVer.TrimStart('v')
-          } elseif ($tagRef -match '^v\d') {
-            $ver = $tagRef.TrimStart('v')
+          if ($env:INPUT_VERSION) {
+            $ver = $env:INPUT_VERSION.Trim().TrimStart('v')
+          } elseif ($env:TAG_REF -match '^v\d') {
+            $ver = $env:TAG_REF.TrimStart('v')
           } else {
             $ver = $pkgVer
           }
@@ -67,20 +68,46 @@ jobs:
       - name: Ensure Inno Setup (ISCC) is available
         shell: pwsh
         run: |
-          $iscc = Get-Command iscc -ErrorAction SilentlyContinue
-          if (-not $iscc -and -not (Test-Path "C:\Program Files (x86)\Inno Setup 6\ISCC.exe")) {
-            choco install innosetup -y --no-progress
+          function Find-Iscc {
+            $cmd = Get-Command iscc -ErrorAction SilentlyContinue
+            if ($cmd -and $cmd.Source -and (Test-Path $cmd.Source)) { return $cmd.Source }
+            foreach ($p in @(
+              "C:\Program Files (x86)\Inno Setup 6\ISCC.exe",
+              "C:\Program Files\Inno Setup 6\ISCC.exe"
+            )) {
+              if (Test-Path $p) { return $p }
+            }
+            return $null
           }
+          $iscc = Find-Iscc
+          if (-not $iscc) {
+            Write-Host "Inno Setup nao encontrado; instalando via Chocolatey..."
+            choco install innosetup -y --no-progress
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $iscc = Find-Iscc
+          }
+          if (-not $iscc) {
+            throw "ISCC.exe nao encontrado apos tentativa de instalacao do Inno Setup."
+          }
+          "ISCC_PATH=$iscc" | Out-File -FilePath $env:GITHUB_ENV -Append
+          Write-Host "Using ISCC: $iscc"
 
       - name: Compile Windows Installer (.exe)
         shell: pwsh
+        env:
+          APP_VERSION: ${{ steps.ver.outputs.version }}
         run: |
-          $isccPath = (Get-Command iscc -ErrorAction SilentlyContinue)?.Source
-          if (-not $isccPath) {
-            $isccPath = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          $icoPath = "release\stage\installer\windows\zapsaaspro.ico"
+          if (-not (Test-Path $icoPath)) {
+            throw "Arquivo de icone ausente: $icoPath"
           }
-          & $isccPath "/DAppVersion=${{ steps.ver.outputs.version }}" "installer\windows\ZapSaaSPro.iss"
+          & $env:ISCC_PATH "/DAppVersion=$($env:APP_VERSION)" "installer\windows\ZapSaaSPro.iss"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Test-Path "release\ZapSaaSPro-Setup-Windows.exe")) {
+            throw "Compilacao terminou sem gerar release\ZapSaaSPro-Setup-Windows.exe"
+          }
+          $size = (Get-Item "release\ZapSaaSPro-Setup-Windows.exe").Length
+          Write-Host "Compiled release\ZapSaaSPro-Setup-Windows.exe ($size bytes)"
 
       - name: Sign Windows Installer with Authenticode (if certificate secrets configured)
         shell: pwsh
@@ -127,28 +154,29 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js 20
+      - name: Setup Node.js 22
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
 
       - name: Install dependencies
-        run: npm install --no-audit --no-fund
+        run: npm install --no-audit --no-fund --legacy-peer-deps
 
       - name: Type-check
         run: npm run lint
 
       - name: Run trial license unit tests
-        run: npx --yes tsx --test src/shared/trialLicense.test.ts src/server/trialLicenseStore.test.ts src/shared/githubRelease.test.ts
+        run: node node_modules/tsx/dist/cli.mjs --test src/shared/trialLicense.test.ts src/server/trialLicenseStore.test.ts src/shared/githubRelease.test.ts
 
       - name: Resolve version
         id: ver
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          TAG_REF: ${{ github.ref_name }}
         run: |
           PKG_VER=$(node -p "require('./package.json').version")
-          INPUT_VER="${{ inputs.version }}"
-          TAG_REF="${{ github.ref_name }}"
-          if [ -n "$INPUT_VER" ]; then
-            VER="${INPUT_VER#v}"
+          if [ -n "$INPUT_VERSION" ]; then
+            VER="${INPUT_VERSION#v}"
           elif echo "$TAG_REF" | grep -qE '^v[0-9]'; then
             VER="${TAG_REF#v}"
           else
@@ -171,7 +199,7 @@ jobs:
       - name: Build WhatsApp Web Browser Extension ZIP
         env:
           RELEASE_VERSION: ${{ steps.ver.outputs.version }}
-        run: npx --yes tsx scripts/build-extension-release.ts
+        run: node node_modules/tsx/dist/cli.mjs scripts/build-extension-release.ts
 
       - name: Upload Linux & Extension artifacts
         uses: actions/upload-artifact@v4
@@ -190,10 +218,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js 20
+      - name: Setup Node.js 22
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
 
       - name: Download Windows artifacts
         uses: actions/download-artifact@v4
@@ -209,6 +237,18 @@ jobs:
 
       - name: Generate SHA256SUMS.txt
         run: node scripts/build-release-assets.mjs --checksums-only
+
+      - name: Verify required release assets
+        run: |
+          for f in \
+            release/ZapSaaSPro-Setup-Windows.exe \
+            release/ZapSaaSPro-Windows-Portable.zip \
+            release/ZapSaaSPro-Linux.tar.gz \
+            release/ZapSaaSPro-Extensao-WhatsApp.zip \
+            release/SHA256SUMS.txt; do
+            test -s "$f" || { echo "Arquivo obrigatório ausente ou vazio: $f"; exit 1; }
+          done
+          ls -lh release/
 
       - name: Sign SHA256SUMS.txt with Ed25519 (if secret configured)
         env:
@@ -226,12 +266,13 @@ jobs:
 
       - name: Determine release tag
         id: tag
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          TAG_REF: ${{ github.ref_name }}
         run: |
           PKG_VER=$(node -p "require('./package.json').version")
-          INPUT_VER="${{ inputs.version }}"
-          TAG_REF="${{ github.ref_name }}"
-          if [ -n "$INPUT_VER" ]; then
-            TAG="v${INPUT_VER#v}"
+          if [ -n "$INPUT_VERSION" ]; then
+            TAG="v${INPUT_VERSION#v}"
           elif echo "$TAG_REF" | grep -qE '^v[0-9]'; then
             TAG="$TAG_REF"
           else
@@ -245,6 +286,7 @@ jobs:
           tag_name: ${{ steps.tag.outputs.tag }}
           name: ZapSaaSPro ${{ steps.tag.outputs.tag }}
           make_latest: 'true'
+          fail_on_unmatched_files: false
           body: |
             ## Downloads Diretos (Última Versão)
 

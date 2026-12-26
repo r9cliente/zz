@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   Clock,
   ExternalLink,
+  Flag,
   MapPin,
   MessageSquare,
   Plus,
@@ -19,6 +20,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { ReportContentModal, type ReportContentTarget } from './ReportContentModal';
 import {
   TALENT_CATEGORIES,
   TALENT_CATEGORY_MAP,
@@ -267,11 +269,16 @@ export const TalentMarketplacePanel: React.FC<TalentMarketplacePanelProps> = ({
   const [reviewComm, setReviewComm] = useState(5);
   const [reviewComment, setReviewComment] = useState('');
   const [selectedQualifications, setSelectedQualifications] = useState<string[]>([]);
+  const [reportTarget, setReportTarget] = useState<ReportContentTarget | null>(null);
 
   const toggleQualificationHighlight = useCallback((qualification: string) => {
-    const key = qualification.trim().toLowerCase();
+    const cleanLabel = qualification.trim();
+    const key = cleanLabel.toLowerCase();
+    if (!key) return;
     setSelectedQualifications((prev) =>
-      prev.includes(key) ? prev.filter((item) => item !== key) : [...prev, key],
+      prev.some((item) => item.toLowerCase() === key)
+        ? prev.filter((item) => item.toLowerCase() !== key)
+        : [...prev, cleanLabel],
     );
   }, []);
 
@@ -542,11 +549,24 @@ export const TalentMarketplacePanel: React.FC<TalentMarketplacePanelProps> = ({
     return all.filter((j) => j.status === jobStatusFilter);
   }, [data, jobStatusFilter]);
 
-  const filteredFreelancers = useMemo(() => {
+  const selectedQualKeys = useMemo(
+    () => selectedQualifications.map((q) => q.trim().toLowerCase()),
+    [selectedQualifications],
+  );
+
+  const baseAvailableFreelancers = useMemo(() => {
     const all = data?.freelancers ?? [];
     if (availabilityFilter === 'all') return all;
     return all.filter((f) => f.availability === availabilityFilter);
   }, [data, availabilityFilter]);
+
+  const filteredFreelancers = useMemo(() => {
+    if (selectedQualKeys.length === 0) return baseAvailableFreelancers;
+    return baseAvailableFreelancers.filter((f) => {
+      const fQuals = f.qualifications.map((q) => q.trim().toLowerCase());
+      return selectedQualKeys.every((sk) => fQuals.includes(sk));
+    });
+  }, [baseAvailableFreelancers, selectedQualKeys]);
 
   const topTenants = useMemo(() => {
     const reps = Object.values(data?.tenantReputations ?? {});
@@ -892,16 +912,35 @@ export const TalentMarketplacePanel: React.FC<TalentMarketplacePanelProps> = ({
                         </span>
                       </button>
 
-                      {job.hiredFreelancerName && (job.status === 'concluida' || job.status === 'em_andamento') && (
-                        <button
-                          type="button"
-                          onClick={() => openJobDetails(job)}
-                          className="inline-flex items-center gap-1 text-xs font-semibold text-amber-600 dark:text-amber-400 hover:underline cursor-pointer"
-                        >
-                          <Star className="w-3.5 h-3.5 fill-amber-500" />
-                          <span>Avaliar</span>
-                        </button>
-                      )}
+                      <div className="flex items-center gap-3">
+                        {!isOwner && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setReportTarget({
+                                targetType: 'job',
+                                targetId: job.id,
+                                targetLabel: `${job.title} — ${job.tenantName}`,
+                              })
+                            }
+                            className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-400 hover:text-amber-600 cursor-pointer"
+                            title="Denunciar vaga suspeita"
+                          >
+                            <Flag className="w-3 h-3" />
+                            <span>Denunciar</span>
+                          </button>
+                        )}
+                        {job.hiredFreelancerName && (job.status === 'concluida' || job.status === 'em_andamento') && (
+                          <button
+                            type="button"
+                            onClick={() => openJobDetails(job)}
+                            className="inline-flex items-center gap-1 text-xs font-semibold text-amber-600 dark:text-amber-400 hover:underline cursor-pointer"
+                          >
+                            <Star className="w-3.5 h-3.5 fill-amber-500" />
+                            <span>Avaliar</span>
+                          </button>
+                        )}
+                      </div>
                     </div>
                   </article>
                 );
@@ -991,6 +1030,43 @@ export const TalentMarketplacePanel: React.FC<TalentMarketplacePanelProps> = ({
             </div>
           </div>
 
+          {selectedQualifications.length > 0 && (
+            <div
+              data-testid="talent-qualification-filter-bar"
+              className="rounded-xl border border-emerald-200 dark:border-emerald-800/80 bg-emerald-50/70 dark:bg-emerald-950/40 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2.5"
+            >
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-800 dark:text-emerald-300">
+                  Qualificações ativas:
+                </span>
+                {selectedQualifications.map((qLabel) => (
+                  <button
+                    key={qLabel}
+                    type="button"
+                    onClick={() => toggleQualificationHighlight(qLabel)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white dark:bg-slate-900 border border-emerald-300 dark:border-emerald-700 text-[11px] font-semibold text-emerald-900 dark:text-emerald-200 hover:bg-emerald-100/70 transition-colors cursor-pointer"
+                    title="Remover filtro"
+                  >
+                    <span>{qLabel}</span>
+                    <X className="w-3 h-3" />
+                  </button>
+                ))}
+              </div>
+              <div className="flex items-center gap-3 shrink-0">
+                <span className="text-[11px] font-mono text-emerald-800 dark:text-emerald-300">
+                  {filteredFreelancers.length} de {baseAvailableFreelancers.length} profissiona{baseAvailableFreelancers.length === 1 ? 'l' : 'is'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setSelectedQualifications([])}
+                  className="text-[11px] font-semibold text-emerald-900 dark:text-emerald-200 hover:underline cursor-pointer"
+                >
+                  Limpar filtros
+                </button>
+              </div>
+            </div>
+          )}
+
           {loading && !data ? (
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
               {[0, 1, 2, 3].map((i) => (
@@ -1014,7 +1090,7 @@ export const TalentMarketplacePanel: React.FC<TalentMarketplacePanelProps> = ({
                 const avMeta = AVAILABILITY_META[f.availability];
                 const safePortfolio = f.portfolioUrl && isSafeHttpUrl(f.portfolioUrl) ? f.portfolioUrl : '';
                 const hasSelectedQualification = f.qualifications.some((q) =>
-                  selectedQualifications.includes(q.trim().toLowerCase()),
+                  selectedQualKeys.includes(q.trim().toLowerCase()),
                 );
                 return (
                   <article
@@ -1090,7 +1166,7 @@ export const TalentMarketplacePanel: React.FC<TalentMarketplacePanelProps> = ({
                         <ul className="space-y-1">
                           {f.qualifications.length > 0 ? (
                             f.qualifications.slice(0, 3).map((q) => {
-                              const isSelected = selectedQualifications.includes(q.trim().toLowerCase());
+                              const isSelected = selectedQualKeys.includes(q.trim().toLowerCase());
                               return (
                                 <li key={q}>
                                   <button
@@ -1147,17 +1223,34 @@ export const TalentMarketplacePanel: React.FC<TalentMarketplacePanelProps> = ({
                         <Award className="w-3.5 h-3.5" />
                         <span>Ver Perfil & Avaliações</span>
                       </button>
-                      {safePortfolio && (
-                        <a
-                          href={safePortfolio}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:underline"
+                      <div className="flex items-center gap-3">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setReportTarget({
+                              targetType: 'freelancer',
+                              targetId: f.id,
+                              targetLabel: f.name,
+                            })
+                          }
+                          className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-400 hover:text-amber-600 cursor-pointer"
+                          title="Denunciar perfil suspeito"
                         >
-                          <span>Portfólio</span>
-                          <ExternalLink className="w-3.5 h-3.5" />
-                        </a>
-                      )}
+                          <Flag className="w-3 h-3" />
+                          <span>Denunciar</span>
+                        </button>
+                        {safePortfolio && (
+                          <a
+                            href={safePortfolio}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:underline"
+                          >
+                            <span>Portfólio</span>
+                            <ExternalLink className="w-3.5 h-3.5" />
+                          </a>
+                        )}
+                      </div>
                     </div>
                   </article>
                 );
@@ -2113,6 +2206,18 @@ export const TalentMarketplacePanel: React.FC<TalentMarketplacePanelProps> = ({
             </div>
           </form>
         </div>
+      )}
+      {reportTarget && (
+        <ReportContentModal
+          target={reportTarget}
+          onClose={() => setReportTarget(null)}
+          onSubmitted={({ message, quarantined }) => {
+            notify('ok', message);
+            if (quarantined) {
+              void loadData();
+            }
+          }}
+        />
       )}
         </>,
         document.body,

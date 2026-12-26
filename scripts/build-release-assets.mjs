@@ -122,20 +122,26 @@ function stageAppFiles() {
 
   // Generate multi-resolution mascot .ico for Inno Setup + Windows System Tray
   const icoOutPath = path.join(STAGE_DIR, 'installer', 'windows', 'zapsaaspro.ico');
+  const tsxCliPath = path.join(ROOT, 'node_modules', 'tsx', 'dist', 'cli.mjs');
+  const iconScriptPath = path.join(ROOT, 'scripts', 'build-windows-icon.ts');
   fs.mkdirSync(path.dirname(icoOutPath), { recursive: true });
   try {
-    execFileSync(
-      'npx',
-      [
-        '--yes',
-        'tsx',
-        '-e',
-        `import fs from 'node:fs'; import { getZapSaaSProWindowsIconSet } from './src/server/windowsIconBuilder.ts'; (async () => { const set = await getZapSaaSProWindowsIconSet(); fs.writeFileSync(${JSON.stringify(icoOutPath)}, set.icoBuffer); })().catch((e) => { console.error(e); process.exit(1); });`,
-      ],
-      { cwd: ROOT, stdio: 'inherit' },
-    );
+    if (!fs.existsSync(tsxCliPath)) {
+      throw new Error(`tsx CLI não encontrado em ${tsxCliPath}. Execute npm install antes.`);
+    }
+    execFileSync(process.execPath, [tsxCliPath, iconScriptPath, icoOutPath], {
+      cwd: ROOT,
+      stdio: 'inherit',
+    });
+    if (!fs.existsSync(icoOutPath) || fs.statSync(icoOutPath).size === 0) {
+      throw new Error(`Ícone não foi criado ou está vazio em ${icoOutPath}.`);
+    }
   } catch (err) {
-    console.warn('Aviso: falha ao gerar zapsaaspro.ico via sharp:', err?.message || err);
+    const msg = err instanceof Error ? err.message : String(err);
+    if (buildWindows) {
+      throw new Error(`Falha obrigatória ao gerar zapsaaspro.ico para o instalador Windows: ${msg}`);
+    }
+    console.warn('Aviso: falha ao gerar zapsaaspro.ico via sharp:', msg);
   }
 
   const version = readPackageVersion();
@@ -152,10 +158,18 @@ function createWindowsPortableZip() {
       'powershell.exe',
       [
         '-NoProfile',
+        '-NonInteractive',
         '-Command',
-        `Compress-Archive -Path '${STAGE_DIR}\\*' -DestinationPath '${outZip}' -CompressionLevel Optimal -Force`,
+        'Add-Type -AssemblyName System.IO.Compression.FileSystem; [System.IO.Compression.ZipFile]::CreateFromDirectory($env:ZSP_STAGE_DIR, $env:ZSP_OUT_ZIP, [System.IO.Compression.CompressionLevel]::Optimal, $false)',
       ],
-      { stdio: 'inherit' },
+      {
+        stdio: 'inherit',
+        env: {
+          ...process.env,
+          ZSP_STAGE_DIR: STAGE_DIR,
+          ZSP_OUT_ZIP: outZip,
+        },
+      },
     );
   } else {
     execFileSync('zip', ['-r', '-q', outZip, '.'], { cwd: STAGE_DIR, stdio: 'inherit' });

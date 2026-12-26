@@ -39,6 +39,7 @@ import { evaluateLicenseTunnelSubdomainField } from '../../shared/licenseTunnel'
 import {
   deleteAdminEnvVarApi,
   fetchAdminEnvVarsApi,
+  generateAdminTrialEd25519KeyApi,
   updateAdminEnvVarsApi,
   type AdminEnvSnapshotResponse,
 } from '../api';
@@ -360,6 +361,41 @@ export function AdminEnvConfigPanel({ onEnvChanged, currentAdminEmail }: AdminEn
     }
   };
 
+  const handleGenerateEd25519Server = async (item: EnvVarPublicItem) => {
+    setQuickSavingKey(item.key);
+    setErrorMsg(null);
+    setFeedback(null);
+    try {
+      const res = await generateAdminTrialEd25519KeyApi();
+      setSnapshot({
+        envFileExists: res.envFileExists,
+        envFileUpdatedAt: res.envFileUpdatedAt,
+        categories: res.categories,
+        items: res.items,
+        summary: res.summary,
+      });
+      setDraftValues((prev) => {
+        const next = { ...prev };
+        delete next[item.key];
+        return next;
+      });
+      setRestartNoticeKeys(res.requiresRestartKeys);
+      setActiveModalItem(null);
+      setFeedback(
+        `Chave Ed25519 permanente gerada no servidor e salva em ${item.key} (impressão digital: ${res.publicKeyFingerprint}). Reinicie o servidor para ativar.`,
+      );
+      if (onEnvChanged) {
+        await onEnvChanged();
+      }
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Erro ao gerar chave Ed25519 no servidor.',
+      );
+    } finally {
+      setQuickSavingKey(null);
+    }
+  };
+
   const handleRowOneClick = async (item: EnvVarPublicItem) => {
     const meta = getEnvVarQuickConfigMeta(item, quickConfigContext);
     const action = meta.rowOneClick;
@@ -369,6 +405,10 @@ export function AdminEnvConfigPanel({ onEnvChanged, currentAdminEmail }: AdminEn
     }
 
     if (action.kind === 'generate_secret' && meta.generator) {
+      if (meta.generator.kind === 'ed25519_pem') {
+        await handleGenerateEd25519Server(item);
+        return;
+      }
       try {
         const secret = generateSecureEnvSecret(meta.generator.kind);
         const safety = evaluateQuickApplySafety(item, secret);
@@ -1307,6 +1347,7 @@ export function AdminEnvConfigPanel({ onEnvChanged, currentAdminEmail }: AdminEn
           deleting={deletingKey === activeModalItem.key}
           onClose={() => setActiveModalItem(null)}
           onApplyValue={handleQuickApplySingle}
+          onServerGenerateEd25519={handleGenerateEd25519Server}
           onDeleteVar={handleConfirmClearVar}
           onCopyText={safeCopyToClipboard}
         />

@@ -17,6 +17,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { formatBRL } from '../../shared/consortium';
+import { StepUpConfirmModal } from './StepUpConfirmModal';
 import {
   buildCommissionsCsv,
   buildPartnersCsv,
@@ -50,6 +51,7 @@ interface AdminCommissionsPanelProps {
       commissionRatePercent: number;
       pixKey: string;
       status: PartnerStatus;
+      stepUpProofToken: string;
     }>,
   ) => Promise<void>;
   onUpdatePartnerStatus: (partnerId: string, status: PartnerStatus) => Promise<void>;
@@ -237,21 +239,41 @@ export function AdminCommissionsPanel({
     setFeedback(null);
   };
 
-  const handleSavePartnerEdit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!editingPartner || !onUpdatePartner) return;
+  const [pendingPartnerStepUp, setPendingPartnerStepUp] = useState<{
+    partnerId: string;
+    name: string;
+    email: string;
+    commissionRatePercent: number;
+    pixKey: string;
+  } | null>(null);
+
+  const commitPartnerEdit = async (
+    payload: {
+      partnerId: string;
+      name: string;
+      email: string;
+      commissionRatePercent: number;
+      pixKey: string;
+    },
+    proofToken?: string,
+  ) => {
+    if (!onUpdatePartner) return;
+    setPendingPartnerStepUp(null);
     setSavingEdit(true);
     setFeedback(null);
     try {
-      await onUpdatePartner(editingPartner.id, {
-        name: editName.trim(),
-        email: editEmail.trim(),
-        commissionRatePercent: Number(editRate),
-        pixKey: editPixKey.trim(),
+      await onUpdatePartner(payload.partnerId, {
+        name: payload.name,
+        email: payload.email,
+        commissionRatePercent: payload.commissionRatePercent,
+        pixKey: payload.pixKey,
+        ...(proofToken ? { stepUpProofToken: proofToken } : {}),
       });
       setFeedback({
         kind: 'ok',
-        text: `Dados do parceiro ${editName.trim()} atualizados.`,
+        text: proofToken
+          ? `Dados financeiros do parceiro ${payload.name} atualizados com confirmação extra.`
+          : `Dados do parceiro ${payload.name} atualizados.`,
       });
       setEditingPartner(null);
     } catch (err) {
@@ -262,6 +284,26 @@ export function AdminCommissionsPanel({
     } finally {
       setSavingEdit(false);
     }
+  };
+
+  const handleSavePartnerEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingPartner || !onUpdatePartner) return;
+    const nextPayload = {
+      partnerId: editingPartner.id,
+      name: editName.trim(),
+      email: editEmail.trim(),
+      commissionRatePercent: Number(editRate),
+      pixKey: editPixKey.trim(),
+    };
+    const financialChanged =
+      nextPayload.pixKey !== editingPartner.pixKey ||
+      nextPayload.commissionRatePercent !== editingPartner.commissionRatePercent;
+    if (financialChanged) {
+      setPendingPartnerStepUp(nextPayload);
+      return;
+    }
+    await commitPartnerEdit(nextPayload);
   };
 
   const handleTogglePartner = async (partner: PartnerAffiliateRecord) => {
@@ -1303,6 +1345,17 @@ export function AdminCommissionsPanel({
           </div>
         )}
       </section>
+
+      {pendingPartnerStepUp && (
+        <StepUpConfirmModal
+          action="partner_payout_change"
+          title="Confirmar alteração financeira do parceiro"
+          description={`Você está alterando a chave PIX ou taxa de comissão de ${pendingPartnerStepUp.name}. Deseja confirmar esta mudança com um código único de 6 dígitos?`}
+          confirmLabel="Salvar dados"
+          onCancel={() => setPendingPartnerStepUp(null)}
+          onProceed={(proofToken) => commitPartnerEdit(pendingPartnerStepUp, proofToken)}
+        />
+      )}
     </div>
   );
 }

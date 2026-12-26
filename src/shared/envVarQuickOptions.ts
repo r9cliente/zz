@@ -4,7 +4,7 @@ import {
   validateEnvVarValue,
 } from './envConfig.js';
 
-export type EnvSecretGeneratorKind = 'license_key' | 'hex48' | 'hex64' | 'token32';
+export type EnvSecretGeneratorKind = 'license_key' | 'hex48' | 'hex64' | 'token32' | 'ed25519_pem';
 
 export interface EnvQuickPresetOption {
   id: string;
@@ -80,6 +80,10 @@ export function generateSecureEnvSecret(
     const len = kind === 'hex64' ? 64 : 48;
     const raw = getRandomBytes(len);
     return Array.from(raw, (b) => SAFE_HEX_CHARS[b & 0x0f]).join('');
+  }
+
+  if (kind === 'ed25519_pem') {
+    throw new Error('Chaves Ed25519 são geradas diretamente no servidor por segurança.');
   }
 
   // token32: 40 URL-safe characters (~240 bits of entropy)
@@ -550,6 +554,24 @@ const STATIC_QUICK_META: Record<string, Omit<EnvVarQuickConfigMeta, 'key' | 'row
       { id: 'kf1', label: '/run/secrets/codesign-key.pem', value: '/run/secrets/codesign-key.pem', description: 'Caminho padrão recomendado para segredos montados em runtime.', recommended: true },
     ],
     quickTip: 'Alternativa ao PEM direto no .env. Proteja o arquivo no servidor com permissão 0600.',
+  },
+  TRIAL_SIGNING_PRIVATE_KEY_PEM: {
+    presets: [],
+    generator: {
+      kind: 'ed25519_pem',
+      buttonLabel: 'Gerar Ed25519 no servidor',
+      helperText: 'Gera um par de chaves Ed25519 (PKCS#8) diretamente no servidor e salva no .env sem expor a chave privada no navegador.',
+    },
+    quickTip: 'Use o botão de 1 clique para gravar uma chave Ed25519 permanente e manter assinaturas válidas após reinicializações.',
+  },
+  TRIAL_HMAC_PEPPER: {
+    presets: [],
+    generator: {
+      kind: 'hex64',
+      buttonLabel: 'Gerar Pepper 64 hex',
+      helperText: 'Gera um segredo hexadecimal de 256 bits para proteger fingerprints de licenças de teste.',
+    },
+    quickTip: 'Gere com 1 clique junto com TRIAL_SIGNING_PRIVATE_KEY_PEM para estabilizar o módulo de testes grátis.',
   },
 };
 

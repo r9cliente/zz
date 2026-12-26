@@ -92,6 +92,7 @@ interface InvoicesViewProps {
       autoSendWhatsAppReceipt: boolean;
       strictAmountCheck: boolean;
       customSecret: string;
+      stepUpProofToken: string;
     }>,
   ) => Promise<{ rotatedSecret?: string }>;
   onRotatePixWebhookSecret: () => Promise<string>;

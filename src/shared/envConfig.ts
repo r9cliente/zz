@@ -576,6 +576,29 @@ export const ENV_VAR_SPECS: EnvVarSpec[] = [
     inputType: 'password',
     placeholder: '/run/secrets/codesign-key.pem',
   },
+  // Trial License Signing (Ed25519 & HMAC)
+  {
+    key: 'TRIAL_SIGNING_PRIVATE_KEY_PEM',
+    label: 'Chave Privada Ed25519 (Testes Grátis)',
+    description:
+      'Chave privada PKCS#8 em PEM usada para assinar licenças de teste de forma permanente entre reinicializações.',
+    category: 'security',
+    isSecret: true,
+    inputType: 'textarea',
+    placeholder: '-----BEGIN PRIVATE KEY-----',
+    requiresRestart: true,
+  },
+  {
+    key: 'TRIAL_HMAC_PEPPER',
+    label: 'Pepper HMAC (Testes Grátis)',
+    description:
+      'Segredo aleatório usado para proteger o vínculo de hardware/fingerprint em licenças de teste.',
+    category: 'security',
+    isSecret: true,
+    inputType: 'password',
+    placeholder: 'String hexadecimal longa gerada com 1 clique',
+    requiresRestart: true,
+  },
 ];
 
 export const ENV_VAR_SPEC_MAP: Record<string, EnvVarSpec> = ENV_VAR_SPECS.reduce(

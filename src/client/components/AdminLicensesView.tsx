@@ -326,6 +326,7 @@ interface AdminLicensesViewProps {
       commissionRatePercent: number;
       pixKey: string;
       status: PartnerStatus;
+      stepUpProofToken: string;
     }>,
   ) => Promise<void>;
   onUpdatePartnerStatus: (partnerId: string, status: PartnerStatus) => Promise<void>;

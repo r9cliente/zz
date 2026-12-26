@@ -30,6 +30,7 @@ interface EnvVarQuickConfigModalProps {
   deleting: boolean;
   onClose: () => void;
   onApplyValue: (item: EnvVarPublicItem, value: string) => Promise<void>;
+  onServerGenerateEd25519?: (item: EnvVarPublicItem) => Promise<void>;
   onDeleteVar: (item: EnvVarPublicItem) => Promise<void>;
   onCopyText?: (value: string) => Promise<boolean>;
 }
@@ -42,6 +43,7 @@ export function EnvVarQuickConfigModal({
   deleting,
   onClose,
   onApplyValue,
+  onServerGenerateEd25519,
   onDeleteVar,
   onCopyText,
 }: EnvVarQuickConfigModalProps) {
@@ -151,6 +153,14 @@ export function EnvVarQuickConfigModal({
 
   const handleGenerateAndApply = async () => {
     if (!meta.generator || saving || deleting) return;
+    if (meta.generator.kind === 'ed25519_pem') {
+      if (onServerGenerateEd25519) {
+        await onServerGenerateEd25519(item);
+      } else {
+        setLocalError('Geração de chave Ed25519 no servidor indisponível neste contexto.');
+      }
+      return;
+    }
     try {
       const secret = generateSecureEnvSecret(meta.generator.kind);
       setDraft(secret);
@@ -279,16 +289,18 @@ export function EnvVarQuickConfigModal({
                 </div>
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  data-testid="modal-generate-only"
-                  disabled={saving || deleting}
-                  onClick={handleGenerateOnly}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-emerald-900 dark:text-emerald-200 bg-white dark:bg-slate-800 border border-emerald-300 dark:border-emerald-700 hover:bg-emerald-50 dark:hover:bg-emerald-950/60 transition-colors cursor-pointer disabled:opacity-50"
-                >
-                  <KeyRound className="w-3.5 h-3.5" />
-                  Gerar no campo
-                </button>
+                {meta.generator.kind !== 'ed25519_pem' && (
+                  <button
+                    type="button"
+                    data-testid="modal-generate-only"
+                    disabled={saving || deleting}
+                    onClick={handleGenerateOnly}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-emerald-900 dark:text-emerald-200 bg-white dark:bg-slate-800 border border-emerald-300 dark:border-emerald-700 hover:bg-emerald-50 dark:hover:bg-emerald-950/60 transition-colors cursor-pointer disabled:opacity-50"
+                  >
+                    <KeyRound className="w-3.5 h-3.5" />
+                    Gerar no campo
+                  </button>
+                )}
                 <button
                   type="button"
                   data-testid="modal-generate-and-apply"

@@ -32,8 +32,8 @@ SolidCompression=yes
 WizardStyle=modern
 SetupIconFile={#IconPath}
 UninstallDisplayIcon={app}\installer\windows\zapsaaspro.ico
-ArchitecturesAllowed=x64compatible
-ArchitecturesInstallIn64BitMode=x64compatible
+ArchitecturesAllowed=x64
+ArchitecturesInstallIn64BitMode=x64
 UninstallDisplayName={#AppName}
 CloseApplications=yes
 
