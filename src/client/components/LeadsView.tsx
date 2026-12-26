@@ -1,11 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { GreenMascot } from './BrandMascots';
 import {
+  ArrowDownToLine,
+  Check,
   CheckSquare,
   ChevronLeft,
   ChevronRight,
   Clock,
   Download,
+  GripVertical,
   Kanban,
   List,
   MessageSquare,
@@ -19,6 +22,7 @@ import {
   UserPlus,
   X,
 } from 'lucide-react';
+import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from 'motion/react';
 import {
   computePipelineMetrics,
   filterLeads,
@@ -118,6 +122,32 @@ interface LeadsViewProps {
 
 type CrmDisplayMode = 'kanban' | 'lista' | 'campos';
 
+const KANBAN_CARD_SPRING = {
+  type: 'spring' as const,
+  stiffness: 420,
+  damping: 32,
+  mass: 0.78,
+};
+
+const KANBAN_SNAPPY_SPRING = {
+  type: 'spring' as const,
+  stiffness: 520,
+  damping: 34,
+  mass: 0.65,
+};
+
+const KANBAN_DROP_SPRING = {
+  type: 'spring' as const,
+  stiffness: 460,
+  damping: 30,
+  mass: 0.75,
+};
+
+const KANBAN_REDUCED_TRANSITION = {
+  duration: 0.14,
+  ease: 'easeOut' as const,
+};
+
 export function LeadsView({
   activeNiche,
   leads,
@@ -159,6 +189,7 @@ export function LeadsView({
   const [actionError, setActionError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [selectedLeadId, setSelectedLeadId] = useState<string | null>(null);
+  const prefersReducedMotion = Boolean(useReducedMotion());
   const [draggingLeadId, setDraggingLeadId] = useState<string | null>(null);
   const [dragOverStage, setDragOverStage] = useState<LeadStage | null>(null);
   const [recentlyMovedLeadId, setRecentlyMovedLeadId] = useState<string | null>(null);
@@ -166,9 +197,11 @@ export function LeadsView({
     typeof window !== 'undefined' ? window.innerWidth < 768 : false,
   );
   const [mobileKanbanStage, setMobileKanbanStage] = useState<LeadStage>('novo');
+  const [mobileSlideDir, setMobileSlideDir] = useState<1 | -1>(1);
   const mobileStageInitializedRef = useRef(false);
   const mobileStageTabsRef = useRef<HTMLDivElement | null>(null);
   const touchSwipeStartRef = useRef<{ x: number; y: number } | null>(null);
+  const dragDepthByStageRef = useRef<Partial<Record<LeadStage, number>>>({});
   const movedTimerRef = useRef<number | null>(null);
   const prevLeadCompletionRef = useRef<Map<string, number>>(new Map());
   const [fieldCompletedLeadIds, setFieldCompletedLeadIds] = useState<Record<string, number>>({});
@@ -234,6 +267,29 @@ export function LeadsView({
       Object.values(fieldPulseTimersRef.current).forEach((t) => window.clearTimeout(t));
     };
   }, []);
+
+  useEffect(() => {
+    if (!draggingLeadId) return;
+    const clearDrag = () => {
+      dragDepthByStageRef.current = {};
+      setDraggingLeadId(null);
+      setDragOverStage(null);
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') clearDrag();
+    };
+    const handleWindowDrop = (e: DragEvent) => {
+      if (!e.defaultPrevented) clearDrag();
+    };
+    window.addEventListener('dragend', clearDrag);
+    window.addEventListener('drop', handleWindowDrop);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('dragend', clearDrag);
+      window.removeEventListener('drop', handleWindowDrop);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [draggingLeadId]);
 
   const categoryLabelMap = useMemo(() => {
     const map: Record<string, string> = {};
@@ -316,6 +372,16 @@ export function LeadsView({
     container.scrollTo({ left: Math.max(0, targetLeft), behavior: 'smooth' });
   }, [isMobileKanban, mobileKanbanStage]);
 
+  const selectMobileStage = (nextStage: LeadStage) => {
+    if (nextStage === mobileKanbanStage) return;
+    const curIdx = kanbanColumns.findIndex((c) => c.stage === mobileKanbanStage);
+    const nextIdx = kanbanColumns.findIndex((c) => c.stage === nextStage);
+    if (curIdx !== -1 && nextIdx !== -1) {
+      setMobileSlideDir(nextIdx >= curIdx ? 1 : -1);
+    }
+    setMobileKanbanStage(nextStage);
+  };
+
   const handleKanbanTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
     if (!isMobileKanban || e.touches.length !== 1) return;
     const t = e.touches[0];
@@ -334,9 +400,9 @@ export function LeadsView({
     const idx = kanbanColumns.findIndex((c) => c.stage === mobileKanbanStage);
     if (idx === -1) return;
     if (dx < 0 && idx < kanbanColumns.length - 1) {
-      setMobileKanbanStage(kanbanColumns[idx + 1].stage);
+      selectMobileStage(kanbanColumns[idx + 1].stage);
     } else if (dx > 0 && idx > 0) {
-      setMobileKanbanStage(kanbanColumns[idx - 1].stage);
+      selectMobileStage(kanbanColumns[idx - 1].stage);
     }
   };
   const selectedIdSet = useMemo(() => new Set(selectedIds), [selectedIds]);
@@ -417,7 +483,7 @@ export function LeadsView({
     try {
       await onStageChange(leadId, stage);
       if (isMobileKanban) {
-        setMobileKanbanStage(stage);
+        selectMobileStage(stage);
       }
       const targetLabel = activeNiche.stageLabels[stage] ?? stage;
       const movedLead = leads.find((l) => l.id === leadId);
@@ -478,10 +544,50 @@ export function LeadsView({
     URL.revokeObjectURL(url);
   };
 
-  const handleDropOnStage = (targetStage: LeadStage) => {
-    const leadId = draggingLeadId;
+  const draggingLead = useMemo(
+    () => (draggingLeadId ? leads.find((l) => l.id === draggingLeadId) ?? null : null),
+    [leads, draggingLeadId],
+  );
+  const dragSourceStage = draggingLead?.stage ?? null;
+
+  const resetDragState = () => {
+    dragDepthByStageRef.current = {};
     setDraggingLeadId(null);
     setDragOverStage(null);
+  };
+
+  const handleColumnDragEnter = (e: React.DragEvent<HTMLDivElement>, stage: LeadStage) => {
+    if (!draggingLeadId) return;
+    e.preventDefault();
+    dragDepthByStageRef.current[stage] = (dragDepthByStageRef.current[stage] ?? 0) + 1;
+    if (dragOverStage !== stage) {
+      setDragOverStage(stage);
+    }
+  };
+
+  const handleColumnDragOver = (e: React.DragEvent<HTMLDivElement>, stage: LeadStage) => {
+    e.preventDefault();
+    if (e.dataTransfer) {
+      e.dataTransfer.dropEffect = stage === dragSourceStage ? 'none' : 'move';
+    }
+    if (dragOverStage !== stage) {
+      setDragOverStage(stage);
+    }
+  };
+
+  const handleColumnDragLeave = (e: React.DragEvent<HTMLDivElement>, stage: LeadStage) => {
+    const related = e.relatedTarget as Node | null;
+    if (related && e.currentTarget.contains(related)) return;
+    const nextDepth = Math.max(0, (dragDepthByStageRef.current[stage] ?? 1) - 1);
+    dragDepthByStageRef.current[stage] = nextDepth;
+    if (nextDepth === 0) {
+      setDragOverStage((prev) => (prev === stage ? null : prev));
+    }
+  };
+
+  const handleDropOnStage = (targetStage: LeadStage, fallbackLeadId?: string | null) => {
+    const leadId = draggingLeadId || fallbackLeadId || null;
+    resetDragState();
     if (!leadId) return;
     const lead = leads.find((l) => l.id === leadId);
     if (!lead || lead.stage === targetStage) return;
@@ -1035,18 +1141,26 @@ export function LeadsView({
                       type="button"
                       role="tab"
                       aria-selected={active}
-                      onClick={() => setMobileKanbanStage(col.stage)}
-                      className={`inline-flex items-center gap-1.5 min-h-[40px] px-3 py-2 rounded-xl text-xs font-semibold border whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                      onClick={() => selectMobileStage(col.stage)}
+                      className={`relative inline-flex items-center gap-1.5 min-h-[40px] px-3 py-2 rounded-xl text-xs font-semibold border whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                         active
-                          ? 'bg-emerald-700 text-white border-emerald-700 shadow-xs'
+                          ? 'text-white border-emerald-700'
                           : col.leads.length > 0
                             ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 border-emerald-200 dark:border-emerald-800/70'
                             : 'bg-white dark:bg-slate-900 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-800'
                       }`}
                     >
-                      <span>{col.label}</span>
+                      {active && (
+                        <motion.span
+                          layoutId="crm-mobile-stage-active-pill"
+                          aria-hidden="true"
+                          transition={prefersReducedMotion ? KANBAN_REDUCED_TRANSITION : KANBAN_SNAPPY_SPRING}
+                          className="absolute inset-0 rounded-[11px] bg-emerald-700 shadow-xs"
+                        />
+                      )}
+                      <span className="relative z-10">{col.label}</span>
                       <span
-                        className={`inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full text-[10px] font-mono font-bold ${
+                        className={`relative z-10 inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full text-[10px] font-mono font-bold transition-colors ${
                           active
                             ? 'bg-white/20 text-white'
                             : col.leads.length > 0
@@ -1061,146 +1175,363 @@ export function LeadsView({
                 })}
               </div>
 
+              {/* Active desktop drag helper bar */}
+              <AnimatePresence initial={false}>
+                {!isMobileKanban && draggingLead && (
+                  <motion.div
+                    key="crm-drag-hint-bar"
+                    initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -6, height: 0 }}
+                    animate={prefersReducedMotion ? { opacity: 1 } : { opacity: 1, y: 0, height: 'auto' }}
+                    exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -4, height: 0 }}
+                    transition={prefersReducedMotion ? KANBAN_REDUCED_TRANSITION : KANBAN_DROP_SPRING}
+                    className="hidden md:block overflow-hidden"
+                  >
+                    <div
+                      data-testid="crm-drag-active-banner"
+                      className="mx-5 mt-4 px-3.5 py-2 rounded-lg bg-emerald-50/90 dark:bg-emerald-950/45 border border-emerald-200/90 dark:border-emerald-800/80 flex items-center justify-between gap-3 text-xs text-emerald-900 dark:text-emerald-200"
+                    >
+                      <span className="inline-flex items-center gap-2 min-w-0">
+                        <GripVertical className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                        <span className="truncate">
+                          Arrastando <strong className="font-semibold">{draggingLead.name}</strong>
+                          {dragOverStage && dragOverStage !== dragSourceStage
+                            ? ` → soltar em ${activeNiche.stageLabels[dragOverStage] ?? dragOverStage}`
+                            : ' · escolha uma etapa de destino'}
+                        </span>
+                      </span>
+                      <span className="text-[11px] font-mono text-emerald-700/90 dark:text-emerald-300/90 shrink-0">
+                        {dragOverStage && dragOverStage !== dragSourceStage ? 'Pronto para soltar' : 'Esc cancela'}
+                      </span>
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+
               <div
                 onTouchStart={handleKanbanTouchStart}
                 onTouchEnd={handleKanbanTouchEnd}
                 className="p-3 sm:p-5 md:overflow-x-auto"
               >
-                <div
-                  data-testid="crm-kanban-board"
-                  className="grid grid-cols-1 md:grid-cols-3 xl:grid-cols-5 gap-3 min-w-0"
-                >
-                  {kanbanColumns.map((col, colIndex) => {
-                    const isHiddenOnMobile = isMobileKanban && col.stage !== mobileKanbanStage;
-                    if (isHiddenOnMobile) return null;
-                    const isDropTarget = dragOverStage === col.stage;
-                    const colDelayClass = `crm-enter-delay-${Math.min(colIndex, 4)}`;
-                    const otherPopulatedCol = isMobileKanban
-                      ? kanbanColumns.find((c) => c.stage !== col.stage && c.leads.length > 0)
-                      : undefined;
-                    return (
-                      <div
-                        key={col.stage}
-                        onDragOver={
-                          isMobileKanban
-                            ? undefined
-                            : (e) => {
-                                e.preventDefault();
-                                setDragOverStage(col.stage);
-                              }
-                        }
-                        onDragLeave={
-                          isMobileKanban
-                            ? undefined
-                            : () => setDragOverStage((prev) => (prev === col.stage ? null : prev))
-                        }
-                        onDrop={
-                          isMobileKanban
-                            ? undefined
-                            : (e) => {
-                                e.preventDefault();
-                                handleDropOnStage(col.stage);
-                              }
-                        }
-                        className={`rounded-xl border transition-colors duration-200 ease-out flex flex-col min-h-[220px] md:min-h-[280px] min-w-0 ${
-                          isMobileKanban ? '' : `crm-kanban-col-enter ${colDelayClass}`
-                        } ${
-                          isDropTarget
-                            ? 'border-emerald-500 bg-emerald-50/40 dark:bg-emerald-950/30 ring-2 ring-emerald-500/20'
-                            : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900'
-                        }`}
-                      >
-                        {/* Column header */}
-                        <div className="px-3.5 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
-                          <div className="min-w-0">
-                            <h3 className="text-sm md:text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
-                              {col.label}
-                            </h3>
-                            <p className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400 mt-0.5">
-                              {formatBRL(col.totalVolumeBRL)}
-                            </p>
-                          </div>
-                          <div className="flex items-center gap-2 shrink-0">
-                            {isMobileKanban && (
-                              <span className="text-[10px] text-slate-400 dark:text-slate-500">
-                                Deslize ↔
-                              </span>
-                            )}
-                            <span className="text-xs font-mono tabular-nums font-semibold text-slate-600 dark:text-slate-300">
-                              {col.leads.length}
-                            </span>
-                          </div>
-                        </div>
-
-                        {/* Cards */}
-                        <div className="p-2.5 sm:p-2.5 space-y-2.5 flex-1">
-                          {col.leads.length === 0 ? (
-                            <div className="min-h-[140px] md:h-24 border border-dashed border-slate-200 dark:border-slate-700 rounded-lg flex flex-col items-center justify-center gap-2 px-4 py-5 text-center transition-colors duration-200">
-                              <span className="text-xs md:text-[11px] text-slate-500 dark:text-slate-400">
-                                {isMobileKanban
-                                  ? `Nenhum lead em ${col.label}.`
-                                  : `Arraste um lead para ${col.label}`}
-                              </span>
-                              {otherPopulatedCol && (
-                                <button
-                                  type="button"
-                                  onClick={() => setMobileKanbanStage(otherPopulatedCol.stage)}
-                                  className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-2 text-xs font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 rounded-lg cursor-pointer"
-                                >
-                                  Ver {otherPopulatedCol.label} ({otherPopulatedCol.leads.length})
-                                  <ChevronRight className="w-3.5 h-3.5" />
-                                </button>
-                              )}
-                            </div>
-                          ) : (
-                            col.leads.map((lead, cardIndex) => {
-                              const prevStage = getAdjacentStage(lead.stage, 'prev');
-                              const nextStage = getAdjacentStage(lead.stage, 'next');
-                              const lastMsg = lead.messages[lead.messages.length - 1];
-                              const isRecentlyMoved = recentlyMovedLeadId === lead.id;
-                              const cardDelayClass = isRecentlyMoved
-                                ? 'crm-enter-delay-0'
-                                : `crm-enter-delay-${Math.min(colIndex + cardIndex, 8)}`;
-                              const sla = computeLeadSlaStatus(lead, slaThresholds);
-                              const isChecked = selectedIdSet.has(lead.id);
-                              return (
-                                <article
-                                  key={`${lead.id}-${lead.stage}`}
-                                  draggable={!isMobileKanban}
-                                  onDragStart={
-                                    isMobileKanban ? undefined : () => setDraggingLeadId(lead.id)
+                <LayoutGroup id="crm-kanban-board">
+                  <div
+                    data-testid="crm-kanban-board"
+                    className="grid grid-cols-1 md:grid-cols-3 xl:grid-cols-5 gap-3 min-w-0"
+                  >
+                    {(() => {
+                      const renderKanbanColumn = (
+                        col: (typeof kanbanColumns)[number],
+                        colIndex: number,
+                      ) => {
+                        const isDraggingAny = Boolean(draggingLeadId);
+                        const isOriginColumn = isDraggingAny && dragSourceStage === col.stage;
+                        const isValidDropColumn = isDraggingAny && !isOriginColumn;
+                        const isDropTarget = dragOverStage === col.stage && isValidDropColumn;
+                        const otherPopulatedCol = isMobileKanban
+                          ? kanbanColumns.find((c) => c.stage !== col.stage && c.leads.length > 0)
+                          : undefined;
+                        return (
+                          <motion.div
+                            key={col.stage}
+                            layout={!isMobileKanban && !prefersReducedMotion ? 'position' : false}
+                            initial={
+                              isMobileKanban
+                                ? prefersReducedMotion
+                                  ? { opacity: 0 }
+                                  : { opacity: 0, x: mobileSlideDir * 22 }
+                                : prefersReducedMotion
+                                  ? { opacity: 0 }
+                                  : { opacity: 0, y: 12 }
+                            }
+                            animate={
+                              isMobileKanban
+                                ? { opacity: 1, x: 0 }
+                                : prefersReducedMotion
+                                  ? { opacity: 1 }
+                                  : {
+                                      opacity: isOriginColumn ? 0.88 : 1,
+                                      y: isDropTarget ? -2 : 0,
+                                      scale: isDropTarget ? 1.01 : 1,
+                                    }
+                            }
+                            exit={
+                              isMobileKanban
+                                ? prefersReducedMotion
+                                  ? { opacity: 0 }
+                                  : { opacity: 0, x: mobileSlideDir * -18 }
+                                : undefined
+                            }
+                            transition={
+                              prefersReducedMotion
+                                ? KANBAN_REDUCED_TRANSITION
+                                : isDropTarget
+                                  ? KANBAN_DROP_SPRING
+                                  : {
+                                      ...KANBAN_CARD_SPRING,
+                                      delay: isMobileKanban ? 0 : Math.min(colIndex * 0.03, 0.14),
+                                    }
+                            }
+                            data-kanban-stage={col.stage}
+                            data-drop-target={isDropTarget ? 'true' : undefined}
+                            onDragEnter={
+                              isMobileKanban ? undefined : (e) => handleColumnDragEnter(e, col.stage)
+                            }
+                            onDragOver={
+                              isMobileKanban ? undefined : (e) => handleColumnDragOver(e, col.stage)
+                            }
+                            onDragLeave={
+                              isMobileKanban ? undefined : (e) => handleColumnDragLeave(e, col.stage)
+                            }
+                            onDrop={
+                              isMobileKanban
+                                ? undefined
+                                : (e) => {
+                                    e.preventDefault();
+                                    const droppedId = e.dataTransfer?.getData('text/plain') || null;
+                                    handleDropOnStage(col.stage, droppedId);
                                   }
-                                  onDragEnd={
-                                    isMobileKanban
-                                      ? undefined
-                                      : () => {
-                                          setDraggingLeadId(null);
-                                          setDragOverStage(null);
-                                        }
-                                  }
-                                  className={`bg-white dark:bg-slate-950/70 border rounded-lg p-3 md:p-2.5 space-y-2.5 md:space-y-2 hover:border-slate-300 dark:hover:border-slate-600 md:hover:-translate-y-0.5 hover:shadow-xs transition-all duration-200 ease-out md:cursor-grab md:active:cursor-grabbing overflow-hidden ${
-                                    isChecked
-                                      ? 'border-emerald-500 ring-1 ring-emerald-500/30'
-                                      : isRecentlyMoved
-                                        ? 'border-emerald-400 dark:border-emerald-600 ring-2 ring-emerald-500/25'
-                                        : isMobileKanban
-                                          ? 'border-slate-200 dark:border-slate-800'
-                                          : `border-slate-200 dark:border-slate-800 crm-card-enter ${cardDelayClass}`
-                                  } ${
-                                    draggingLeadId === lead.id ? 'opacity-50 scale-[0.98]' : ''
+                            }
+                            className={`rounded-xl border transition-[border-color,background-color,box-shadow] duration-200 ease-out flex flex-col min-h-[220px] md:min-h-[280px] min-w-0 will-change-transform ${
+                              isDropTarget
+                                ? 'border-emerald-500 dark:border-emerald-400 bg-emerald-50/55 dark:bg-emerald-950/35 ring-2 ring-emerald-500/35 shadow-lg shadow-emerald-500/10'
+                                : isValidDropColumn
+                                  ? 'border-dashed border-emerald-300/90 dark:border-emerald-800/80 bg-emerald-50/15 dark:bg-emerald-950/10'
+                                  : isOriginColumn
+                                    ? 'border-dashed border-slate-300 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-900/60'
+                                    : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900'
+                            }`}
+                          >
+                            {/* Column header */}
+                            <div
+                              className={`px-3.5 py-3 border-b flex items-center justify-between gap-2 transition-colors duration-200 rounded-t-xl ${
+                                isDropTarget
+                                  ? 'border-emerald-200/90 dark:border-emerald-800/80 bg-emerald-100/45 dark:bg-emerald-900/25'
+                                  : 'border-slate-200 dark:border-slate-800'
+                              }`}
+                            >
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-1.5 min-w-0">
+                                  <h3 className="text-sm md:text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
+                                    {col.label}
+                                  </h3>
+                                  <AnimatePresence initial={false}>
+                                    {isDropTarget && (
+                                      <motion.span
+                                        key="drop-chip"
+                                        initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.8 }}
+                                        animate={{ opacity: 1, scale: 1 }}
+                                        exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.8 }}
+                                        transition={prefersReducedMotion ? KANBAN_REDUCED_TRANSITION : KANBAN_SNAPPY_SPRING}
+                                        className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300 shrink-0"
+                                      >
+                                        <ArrowDownToLine className="w-3 h-3" />
+                                        Soltar
+                                      </motion.span>
+                                    )}
+                                  </AnimatePresence>
+                                </div>
+                                <p className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400 mt-0.5">
+                                  {formatBRL(col.totalVolumeBRL)}
+                                </p>
+                              </div>
+                              <div className="flex items-center gap-2 shrink-0">
+                                {isMobileKanban && (
+                                  <span className="text-[10px] text-slate-400 dark:text-slate-500">
+                                    Deslize ↔
+                                  </span>
+                                )}
+                                <motion.span
+                                  key={`${col.stage}-count-${col.leads.length}`}
+                                  initial={prefersReducedMotion ? false : { scale: 0.78, opacity: 0.65 }}
+                                  animate={{
+                                    scale: isDropTarget && !prefersReducedMotion ? 1.14 : 1,
+                                    opacity: 1,
+                                  }}
+                                  transition={prefersReducedMotion ? KANBAN_REDUCED_TRANSITION : KANBAN_SNAPPY_SPRING}
+                                  className={`inline-flex items-center justify-center min-w-[22px] h-[22px] px-1.5 rounded-full text-xs font-mono tabular-nums font-semibold transition-colors duration-200 ${
+                                    isDropTarget
+                                      ? 'bg-emerald-600 text-white shadow-xs'
+                                      : 'text-slate-600 dark:text-slate-300 bg-slate-100/80 dark:bg-slate-800/80'
                                   }`}
                                 >
-                                <div className="flex items-start justify-between gap-2">
-                                  <div className="flex items-start gap-1.5 min-w-0">
-                                    {onBulkAction && (
-                                      <input
-                                        type="checkbox"
-                                        checked={isChecked}
-                                        onChange={() => toggleSelectLead(lead.id)}
-                                        aria-label={`Selecionar ${lead.name}`}
-                                        className="mt-0.5 w-3.5 h-3.5 rounded border-slate-300 dark:border-slate-600 text-emerald-700 cursor-pointer shrink-0"
-                                      />
-                                    )}
+                                  {col.leads.length}
+                                </motion.span>
+                              </div>
+                            </div>
+
+                            {/* Cards */}
+                            <div className="p-2.5 sm:p-2.5 space-y-2.5 flex-1 flex flex-col">
+                              <AnimatePresence initial={false}>
+                                {isDropTarget && col.leads.length > 0 && (
+                                  <motion.div
+                                    key={`drop-slot-${col.stage}`}
+                                    layout={!prefersReducedMotion}
+                                    initial={
+                                      prefersReducedMotion
+                                        ? { opacity: 0 }
+                                        : { opacity: 0, scale: 0.94, height: 0 }
+                                    }
+                                    animate={
+                                      prefersReducedMotion
+                                        ? { opacity: 1 }
+                                        : { opacity: 1, scale: 1, height: 'auto' }
+                                    }
+                                    exit={
+                                      prefersReducedMotion
+                                        ? { opacity: 0 }
+                                        : { opacity: 0, scale: 0.94, height: 0 }
+                                    }
+                                    transition={prefersReducedMotion ? KANBAN_REDUCED_TRANSITION : KANBAN_DROP_SPRING}
+                                    className="overflow-hidden"
+                                  >
+                                    <div className="rounded-lg border-2 border-dashed border-emerald-500/80 dark:border-emerald-400/80 bg-emerald-100/50 dark:bg-emerald-900/30 px-3 py-2.5 flex items-center justify-center gap-1.5 text-[11px] font-semibold text-emerald-800 dark:text-emerald-200">
+                                      <ArrowDownToLine className="w-3.5 h-3.5 shrink-0" />
+                                      <span className="truncate">
+                                        Soltar em {col.label}
+                                      </span>
+                                    </div>
+                                  </motion.div>
+                                )}
+                              </AnimatePresence>
+
+                              {col.leads.length === 0 ? (
+                                <motion.div
+                                  layout={!prefersReducedMotion}
+                                  transition={prefersReducedMotion ? KANBAN_REDUCED_TRANSITION : KANBAN_DROP_SPRING}
+                                  className={`min-h-[140px] md:h-28 rounded-lg flex flex-col items-center justify-center gap-2 px-4 py-5 text-center transition-colors duration-200 border ${
+                                    isDropTarget
+                                      ? 'border-2 border-dashed border-emerald-500 dark:border-emerald-400 bg-emerald-100/55 dark:bg-emerald-900/30 text-emerald-800 dark:text-emerald-200'
+                                      : isValidDropColumn
+                                        ? 'border-dashed border-emerald-300 dark:border-emerald-700 bg-emerald-50/35 dark:bg-emerald-950/20 text-emerald-700 dark:text-emerald-300'
+                                        : 'border-dashed border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400'
+                                  }`}
+                                >
+                                  {isDropTarget && (
+                                    <ArrowDownToLine className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
+                                  )}
+                                  <span className="text-xs md:text-[11px] font-medium">
+                                    {isDropTarget
+                                      ? `Soltar em ${col.label}`
+                                      : isMobileKanban
+                                        ? `Nenhum lead em ${col.label}.`
+                                        : `Arraste um lead para ${col.label}`}
+                                  </span>
+                                  {otherPopulatedCol && (
+                                    <button
+                                      type="button"
+                                      onClick={() => selectMobileStage(otherPopulatedCol.stage)}
+                                      className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-2 text-xs font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 rounded-lg cursor-pointer"
+                                    >
+                                      Ver {otherPopulatedCol.label} ({otherPopulatedCol.leads.length})
+                                      <ChevronRight className="w-3.5 h-3.5" />
+                                    </button>
+                                  )}
+                                </motion.div>
+                              ) : (
+                                col.leads.map((lead, cardIndex) => {
+                                  const prevStage = getAdjacentStage(lead.stage, 'prev');
+                                  const nextStage = getAdjacentStage(lead.stage, 'next');
+                                  const lastMsg = lead.messages[lead.messages.length - 1];
+                                  const isRecentlyMoved = recentlyMovedLeadId === lead.id;
+                                  const isDragging = draggingLeadId === lead.id;
+                                  const sla = computeLeadSlaStatus(lead, slaThresholds);
+                                  const isChecked = selectedIdSet.has(lead.id);
+                                  return (
+                                    <motion.div
+                                      key={lead.id}
+                                      layoutId={
+                                        !isMobileKanban && !prefersReducedMotion
+                                          ? `kanban-card-${lead.id}`
+                                          : undefined
+                                      }
+                                      layout={!prefersReducedMotion ? 'position' : false}
+                                      initial={
+                                        prefersReducedMotion
+                                          ? { opacity: 0 }
+                                          : { opacity: 0, y: 10, scale: 0.96 }
+                                      }
+                                      animate={
+                                        prefersReducedMotion
+                                          ? { opacity: isDragging ? 0.55 : 1 }
+                                          : isDragging
+                                            ? { opacity: 0.48, scale: 0.955, rotate: -1.6, y: 2 }
+                                            : isRecentlyMoved
+                                              ? { opacity: 1, scale: 1.016, rotate: 0, y: -1 }
+                                              : { opacity: 1, scale: 1, rotate: 0, y: 0 }
+                                      }
+                                      whileHover={
+                                        !isMobileKanban && !isDraggingAny && !prefersReducedMotion
+                                          ? { y: -3, scale: 1.008 }
+                                          : undefined
+                                      }
+                                      whileTap={
+                                        !isMobileKanban && !prefersReducedMotion
+                                          ? { scale: 0.99 }
+                                          : undefined
+                                      }
+                                      transition={
+                                        prefersReducedMotion
+                                          ? KANBAN_REDUCED_TRANSITION
+                                          : {
+                                              layout: { ...KANBAN_CARD_SPRING, delay: 0 },
+                                              ...(isDragging
+                                                ? KANBAN_SNAPPY_SPRING
+                                                : {
+                                                    ...KANBAN_CARD_SPRING,
+                                                    delay:
+                                                      isRecentlyMoved || isDraggingAny
+                                                        ? 0
+                                                        : Math.min((colIndex + cardIndex) * 0.016, 0.12),
+                                                  }),
+                                            }
+                                      }
+                                      className={isDragging ? 'relative z-20' : 'relative'}
+                                    >
+                                      <article
+                                        draggable={!isMobileKanban}
+                                        data-dragging={isDragging ? 'true' : undefined}
+                                        data-recently-moved={isRecentlyMoved ? 'true' : undefined}
+                                        onDragStart={
+                                          isMobileKanban
+                                            ? undefined
+                                            : (e) => {
+                                                if (e.dataTransfer) {
+                                                  e.dataTransfer.effectAllowed = 'move';
+                                                  e.dataTransfer.setData('text/plain', lead.id);
+                                                }
+                                                setDraggingLeadId(lead.id);
+                                                setDragOverStage(null);
+                                              }
+                                        }
+                                        onDragEnd={isMobileKanban ? undefined : resetDragState}
+                                        className={`group/card border rounded-lg p-3 md:p-2.5 space-y-2.5 md:space-y-2 transition-[border-color,background-color,box-shadow] duration-200 ease-out md:cursor-grab md:active:cursor-grabbing overflow-hidden ${
+                                          isDragging
+                                            ? 'border-dashed border-emerald-400/90 dark:border-emerald-500/80 bg-emerald-50/45 dark:bg-emerald-950/25 shadow-inner'
+                                            : isChecked
+                                              ? 'bg-white dark:bg-slate-950/70 border-emerald-500 ring-1 ring-emerald-500/30 hover:shadow-md'
+                                              : isRecentlyMoved
+                                                ? 'bg-emerald-50/35 dark:bg-emerald-950/25 border-emerald-500 dark:border-emerald-400 ring-2 ring-emerald-500/35 shadow-md shadow-emerald-500/15'
+                                                : 'bg-white dark:bg-slate-950/70 border-slate-200 dark:border-slate-800 hover:border-emerald-300/80 dark:hover:border-emerald-700/80 hover:shadow-md'
+                                        }`}
+                                      >
+                                        <div className="flex items-start justify-between gap-1.5">
+                                          <div className="flex items-start gap-1 min-w-0">
+                                            {!isMobileKanban && (
+                                              <span
+                                                aria-hidden="true"
+                                                className="mt-0.5 -ml-1 text-slate-300 dark:text-slate-600 group-hover/card:text-emerald-600 dark:group-hover/card:text-emerald-400 transition-colors shrink-0"
+                                              >
+                                                <GripVertical className="w-3 h-3" />
+                                              </span>
+                                            )}
+                                            {onBulkAction && (
+                                              <input
+                                                type="checkbox"
+                                                checked={isChecked}
+                                                onChange={() => toggleSelectLead(lead.id)}
+                                                aria-label={`Selecionar ${lead.name}`}
+                                                className="mt-0.5 w-3.5 h-3.5 rounded border-slate-300 dark:border-slate-600 text-emerald-700 cursor-pointer shrink-0"
+                                              />
+                                            )}
                                     <button
                                       type="button"
                                       onClick={() => setSelectedLeadId(lead.id)}
@@ -1209,22 +1540,39 @@ export function LeadsView({
                                       <p className="text-xs font-semibold text-slate-900 dark:text-slate-100 group-hover:text-emerald-700 dark:group-hover:text-emerald-400 truncate">
                                         {lead.name}
                                       </p>
-                                      <p className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400 mt-0.5">
+                                      <p className="text-[11px] md:text-[10px] font-mono tabular-nums text-slate-500 dark:text-slate-400 mt-0.5 whitespace-nowrap truncate">
                                         {lead.phone}
                                       </p>
                                     </button>
                                   </div>
-                                  <span
-                                    className={`text-[11px] font-medium shrink-0 ${
-                                      isLeadLost(lead)
-                                        ? 'text-rose-700 dark:text-rose-400'
-                                        : lead.aiPaused
-                                          ? 'text-amber-700 dark:text-amber-400'
-                                          : 'text-emerald-700 dark:text-emerald-400'
-                                    }`}
-                                  >
-                                    {isLeadLost(lead) ? 'Perdido' : lead.aiPaused ? 'Humano' : 'IA'}
-                                  </span>
+                                  <div className="flex items-center gap-1.5 shrink-0">
+                                    <AnimatePresence initial={false}>
+                                      {isRecentlyMoved && (
+                                        <motion.span
+                                          key="moved-badge"
+                                          initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.72 }}
+                                          animate={{ opacity: 1, scale: 1 }}
+                                          exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.72 }}
+                                          transition={prefersReducedMotion ? KANBAN_REDUCED_TRANSITION : KANBAN_SNAPPY_SPRING}
+                                          className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300"
+                                        >
+                                          <Check className="w-3 h-3" />
+                                          Movido
+                                        </motion.span>
+                                      )}
+                                    </AnimatePresence>
+                                    <span
+                                      className={`text-[11px] font-medium shrink-0 ${
+                                        isLeadLost(lead)
+                                          ? 'text-rose-700 dark:text-rose-400'
+                                          : lead.aiPaused
+                                            ? 'text-amber-700 dark:text-amber-400'
+                                            : 'text-emerald-700 dark:text-emerald-400'
+                                      }`}
+                                    >
+                                      {isLeadLost(lead) ? 'Perdido' : lead.aiPaused ? 'Humano' : 'IA'}
+                                    </span>
+                                  </div>
                                 </div>
                                 {(() => {
                                   const comp = getLeadFieldCompletion(customFields, lead);
@@ -1386,15 +1734,33 @@ export function LeadsView({
                                     </div>
                                   </div>
                                 </div>
-                              </article>
-                            );
-                          })
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
-                </div>
+                                      </article>
+                                    </motion.div>
+                                  );
+                                })
+                              )}
+                            </div>
+                          </motion.div>
+                        );
+                      };
+
+                      if (isMobileKanban) {
+                        const activeColIndex = kanbanColumns.findIndex(
+                          (c) => c.stage === mobileKanbanStage,
+                        );
+                        const activeCol =
+                          activeColIndex >= 0 ? kanbanColumns[activeColIndex] : kanbanColumns[0];
+                        return (
+                          <AnimatePresence mode="wait" initial={false}>
+                            {activeCol ? renderKanbanColumn(activeCol, Math.max(0, activeColIndex)) : null}
+                          </AnimatePresence>
+                        );
+                      }
+
+                      return kanbanColumns.map((col, colIndex) => renderKanbanColumn(col, colIndex));
+                    })()}
+                  </div>
+                </LayoutGroup>
               </div>
             </div>
           )

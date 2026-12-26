@@ -186,7 +186,7 @@
       "pixWebhookConfig": {
         "enabled": true,
         "provider": "efi",
-        "maskedSecret": "pixwh_1b••••••••b775",
+        "maskedSecret": "pixwh_92••••••••21e4",
         "secretConfigured": true,
         "autoMarkInvoicePaid": true,
         "autoMoveLeadToClosed": true,
@@ -2190,7 +2190,7 @@
         "executionKind": "suspend_tenant",
         "requiresApproval": true,
         "status": "pendente",
-        "createdAt": "2026-12-26T11:58:06.489Z"
+        "createdAt": "2026-12-26T13:09:02.340Z"
       },
       {
         "id": "act_watchdog_tenant_loja_bot_principal_teste_0852_off",
@@ -2208,7 +2208,7 @@
         "executionKind": "send_heartbeat_check",
         "requiresApproval": false,
         "status": "pendente",
-        "createdAt": "2026-12-26T11:58:06.489Z"
+        "createdAt": "2026-12-26T13:09:02.340Z"
       },
       {
         "id": "act_suspend_tenant_autoveloce_expirada",
@@ -2226,7 +2226,7 @@
         "executionKind": "suspend_tenant",
         "requiresApproval": true,
         "status": "pendente",
-        "createdAt": "2026-12-26T11:58:06.489Z"
+        "createdAt": "2026-12-26T13:09:02.340Z"
       },
       {
         "id": "act_watchdog_tenant_horizonte_imoveis_hb",
@@ -2244,7 +2244,7 @@
         "executionKind": "send_heartbeat_check",
         "requiresApproval": false,
         "status": "pendente",
-        "createdAt": "2026-12-26T11:58:06.489Z"
+        "createdAt": "2026-12-26T13:09:02.340Z"
       },
       {
         "id": "act_watchdog_tenant_loja_viva_hb",
@@ -2262,7 +2262,7 @@
         "executionKind": "send_heartbeat_check",
         "requiresApproval": false,
         "status": "pendente",
-        "createdAt": "2026-12-26T11:58:06.489Z"
+        "createdAt": "2026-12-26T13:09:02.340Z"
       },
       {
         "id": "act_watchdog_tenant_odonto_prime_hb",
@@ -2280,7 +2280,7 @@
         "executionKind": "send_heartbeat_check",
         "requiresApproval": false,
         "status": "pendente",
-        "createdAt": "2026-12-26T11:58:06.489Z"
+        "createdAt": "2026-12-26T13:09:02.340Z"
       },
       {
         "id": "act_commission_comm_tx_2026_12_01",
@@ -2298,7 +2298,7 @@
         "executionKind": "approve_commission",
         "requiresApproval": false,
         "status": "pendente",
-        "createdAt": "2026-12-26T11:58:06.489Z"
+        "createdAt": "2026-12-26T13:09:02.340Z"
       },
       {
         "id": "act_commission_comm_tx_2026_12_02",
@@ -2316,7 +2316,7 @@
         "executionKind": "approve_commission",
         "requiresApproval": false,
         "status": "pendente",
-        "createdAt": "2026-12-26T11:58:06.489Z"
+        "createdAt": "2026-12-26T13:09:02.340Z"
       },
       {
         "id": "act_commission_comm_tx_2026_12_03",
@@ -2334,7 +2334,7 @@
         "executionKind": "approve_commission",
         "requiresApproval": false,
         "status": "pendente",
-        "createdAt": "2026-12-26T11:58:06.489Z"
+        "createdAt": "2026-12-26T13:09:02.340Z"
       }
     ],
     "auditLog": [],
