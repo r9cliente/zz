@@ -2839,6 +2839,126 @@ export async function submitSupportMissionApi(
   return parseJson(res);
 }
 
+export interface SupportWorkspaceSnapshotResponse {
+  tickets: import('../shared/supportTickets').SupportTicket[];
+  macros: import('../shared/supportTickets').SupportMacro[];
+  metrics: import('../shared/supportTickets').TicketQueueMetrics;
+  shifts: Record<string, import('../shared/supportTickets').SupportShiftRecord>;
+  currentShift: import('../shared/supportTickets').SupportShiftStatus;
+}
+
+export async function fetchSupportWorkspaceApi(
+  collaboratorId?: string,
+): Promise<SupportWorkspaceSnapshotResponse> {
+  const query = collaboratorId
+    ? `?collaboratorId=${encodeURIComponent(collaboratorId)}`
+    : '';
+  const res = await fetch(`/api/support-workspace${query}`);
+  return parseJson<SupportWorkspaceSnapshotResponse>(res);
+}
+
+export async function createSupportTicketApi(payload: {
+  subject: string;
+  tenantName: string;
+  contactName: string;
+  channel: import('../shared/supportTickets').SupportTicketChannel;
+  category: import('../shared/supportTickets').SupportTicketCategory;
+  priority: import('../shared/supportTickets').SupportTicketPriority;
+  initialMessage: string;
+  assignedCollaboratorId?: string | null;
+}): Promise<{
+  ok: true;
+  ticket: import('../shared/supportTickets').SupportTicket;
+  snapshot: SupportWorkspaceSnapshotResponse;
+}> {
+  const res = await fetch('/api/support-workspace/tickets', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson(res);
+}
+
+export async function assignSupportTicketApi(
+  ticketId: string,
+  collaboratorId: string | null,
+  activeCollaboratorId?: string | null,
+): Promise<{
+  ok: true;
+  ticket: import('../shared/supportTickets').SupportTicket;
+  snapshot: SupportWorkspaceSnapshotResponse;
+}> {
+  const res = await fetch(
+    `/api/support-workspace/tickets/${encodeURIComponent(ticketId)}/assign`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ collaboratorId, activeCollaboratorId }),
+    },
+  );
+  return parseJson(res);
+}
+
+export async function addSupportTicketMessageApi(
+  ticketId: string,
+  payload: {
+    authorType: 'colaborador' | 'nota_interna';
+    authorId: string;
+    body: string;
+  },
+): Promise<{
+  ok: true;
+  ticket: import('../shared/supportTickets').SupportTicket;
+  message: import('../shared/supportTickets').SupportTicketMessage;
+  snapshot: SupportWorkspaceSnapshotResponse;
+}> {
+  const res = await fetch(
+    `/api/support-workspace/tickets/${encodeURIComponent(ticketId)}/messages`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    },
+  );
+  return parseJson(res);
+}
+
+export async function updateSupportTicketStatusApi(
+  ticketId: string,
+  status: import('../shared/supportTickets').SupportTicketStatus,
+  actorId: string | null,
+): Promise<{
+  ok: true;
+  ticket: import('../shared/supportTickets').SupportTicket;
+  xpAwarded: number;
+  snapshot: SupportWorkspaceSnapshotResponse;
+}> {
+  const res = await fetch(
+    `/api/support-workspace/tickets/${encodeURIComponent(ticketId)}/status`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status, actorId }),
+    },
+  );
+  return parseJson(res);
+}
+
+export async function updateSupportShiftApi(
+  collaboratorId: string,
+  status: import('../shared/supportTickets').SupportShiftStatus,
+): Promise<{
+  ok: true;
+  snapshot: SupportWorkspaceSnapshotResponse;
+}> {
+  const res = await fetch('/api/support-workspace/shift', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ collaboratorId, status }),
+  });
+  return parseJson(res);
+}
+
 export async function fetchAdminSupportProgramApi(): Promise<AdminSupportProgramSnapshotResponse> {
   const res = await authFetch('/api/admin/support-program');
   return parseJson<AdminSupportProgramSnapshotResponse>(res);

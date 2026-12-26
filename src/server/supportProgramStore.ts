@@ -939,3 +939,29 @@ export function updateSupportBonusStatus(id: string, nextStatus: SupportBonusSta
   persistState(s);
   return { ok: true as const, entry, snapshot: getAdminSupportProgramSnapshot() };
 }
+
+export function findSupportCollaboratorById(id: string): { id: string; name: string } | null {
+  const s = loadState();
+  const c = s.collaborators.find((item) => item.id === id && item.active);
+  return c ? { id: c.id, name: c.name } : null;
+}
+
+export function creditCollaboratorTicketResolution(
+  collaboratorId: string,
+  xpAmount: number,
+): { ok: boolean; newXp?: number; newResolvedTickets?: number } {
+  const s = loadState();
+  const c = s.collaborators.find((item) => item.id === collaboratorId && item.active);
+  if (!c) return { ok: false };
+  const safeXp = Math.max(0, Math.round(Number.isFinite(xpAmount) ? xpAmount : 0));
+  c.xp += safeXp;
+  c.resolvedTickets += 1;
+  // Advance active monthly tickets goal automatically so resolved work visibly moves team goals
+  const ticketGoal = s.goals.find((g) => g.active && g.metric === 'tickets' && g.period === 'mensal');
+  if (ticketGoal) {
+    ticketGoal.currentValue += 1;
+  }
+  persistState(s);
+  return { ok: true, newXp: c.xp, newResolvedTickets: c.resolvedTickets };
+}
+

@@ -26,15 +26,23 @@ import {
   submitSupportMissionApi,
   type SupportProgramPublicSnapshotResponse,
 } from '../api';
+import { SupportTicketWorkspacePanel } from './SupportTicketWorkspacePanel';
 
 interface SupportCollaboratorPortalPageProps {
   onNavigateHome: () => void;
   onOpenWorkspace: () => void;
 }
 
-type PortalTabKey = 'visao_geral' | 'metas' | 'missoes' | 'bonificacoes' | 'ranking';
+type PortalTabKey =
+  | 'atendimento'
+  | 'visao_geral'
+  | 'metas'
+  | 'missoes'
+  | 'bonificacoes'
+  | 'ranking';
 
 const PORTAL_TABS: Array<{ key: PortalTabKey; label: string }> = [
+  { key: 'atendimento', label: 'Atendimento' },
   { key: 'visao_geral', label: 'Visão Geral' },
   { key: 'metas', label: 'Metas' },
   { key: 'missoes', label: 'Missões' },
@@ -100,7 +108,7 @@ export function SupportCollaboratorPortalPage({
   onNavigateHome,
   onOpenWorkspace,
 }: SupportCollaboratorPortalPageProps) {
-  const [tab, setTab] = useState<PortalTabKey>('visao_geral');
+  const [tab, setTab] = useState<PortalTabKey>('atendimento');
   const [snapshot, setSnapshot] = useState<SupportProgramPublicSnapshotResponse | null>(null);
   const [selectedCollaboratorId, setSelectedCollaboratorId] = useState<string>(() => {
     try {
@@ -327,7 +335,7 @@ export function SupportCollaboratorPortalPage({
         </div>
       </header>
 
-      <main className="mx-auto max-w-6xl px-4 sm:px-6 py-8 sm:py-10 space-y-8">
+      <main className="mx-auto max-w-6xl px-4 sm:px-6 py-6 sm:py-8 space-y-6">
         {toast && (
           <div
             role="status"
@@ -383,7 +391,7 @@ export function SupportCollaboratorPortalPage({
         {snapshot && (
           <>
             {/* Intro + collaborator toolbar */}
-            <section className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 pb-6 border-b border-slate-200 dark:border-slate-800">
+            <section className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 pb-5 border-b border-slate-200 dark:border-slate-800">
               <div className="space-y-2 max-w-2xl">
                 <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
                   {snapshot.config.cycleLabel} · Pagamento previsto todo dia{' '}
@@ -506,6 +514,16 @@ export function SupportCollaboratorPortalPage({
                   </p>
                 </div>
               </section>
+            )}
+
+            {/* TAB 0: ATENDIMENTO (REAL WORKING DESK) */}
+            {tab === 'atendimento' && (
+              <SupportTicketWorkspacePanel
+                collaboratorId={selected?.id ?? null}
+                collaboratorName={selected?.name ?? null}
+                onProgramChanged={() => loadData(selected?.id)}
+                onNotify={(kind, text) => setToast({ kind, text })}
+              />
             )}
 
             {/* TAB 1: VISÃO GERAL */}

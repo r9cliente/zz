@@ -750,6 +750,15 @@ import {
   updateSupportProgramConfig,
 } from './server/supportProgramStore.js';
 import type { SupportBonusStatus } from './shared/supportProgram.js';
+import {
+  addSupportTicketMessage,
+  assignSupportTicket,
+  createSupportTicket,
+  getSupportWorkspaceSnapshot,
+  setCollaboratorShiftStatus,
+  updateSupportTicketStatus,
+} from './server/supportTicketsStore.js';
+import type { SupportShiftStatus, SupportTicketStatus } from './shared/supportTickets.js';
 import { whatsappManager } from './server/whatsapp.js';
 import {
   buildCloudSyncBundleForSuperAdmin,
@@ -7161,6 +7170,89 @@ export async function createApp() {
       return;
     }
     res.status(201).json(result);
+  });
+
+  // Support Collaborators Working Desk (/suporte -> Atendimento)
+  app.get('/api/support-workspace', (req: Request, res: Response) => {
+    const collaboratorId =
+      typeof req.query.collaboratorId === 'string' ? req.query.collaboratorId : undefined;
+    res.json(getSupportWorkspaceSnapshot(collaboratorId));
+  });
+
+  app.post('/api/support-workspace/tickets', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'support_ticket_create', 20, 60_000)) {
+      res.status(429).json({ error: 'Muitos chamados criados em sequência. Aguarde um minuto.' });
+      return;
+    }
+    const result = createSupportTicket((req.body ?? {}) as Record<string, unknown>);
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    res.status(201).json(result);
+  });
+
+  app.post('/api/support-workspace/tickets/:id/assign', (req: Request, res: Response) => {
+    const ticketId = (Array.isArray(req.params.id) ? req.params.id[0] : req.params.id) || '';
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const collaboratorId =
+      typeof body.collaboratorId === 'string' && body.collaboratorId.trim()
+        ? body.collaboratorId.trim()
+        : null;
+    const activeCollaboratorId =
+      typeof body.activeCollaboratorId === 'string' && body.activeCollaboratorId.trim()
+        ? body.activeCollaboratorId.trim()
+        : collaboratorId;
+    const result = assignSupportTicket(ticketId, collaboratorId, activeCollaboratorId);
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    res.json(result);
+  });
+
+  app.post('/api/support-workspace/tickets/:id/messages', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'support_ticket_message', 60, 60_000)) {
+      res.status(429).json({ error: 'Muitas mensagens em sequência. Aguarde um minuto.' });
+      return;
+    }
+    const ticketId = (Array.isArray(req.params.id) ? req.params.id[0] : req.params.id) || '';
+    const result = addSupportTicketMessage(ticketId, (req.body ?? {}) as Record<string, unknown>);
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    res.status(201).json(result);
+  });
+
+  app.patch('/api/support-workspace/tickets/:id/status', (req: Request, res: Response) => {
+    const ticketId = (Array.isArray(req.params.id) ? req.params.id[0] : req.params.id) || '';
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const nextStatus = String(body.status ?? '') as SupportTicketStatus;
+    const actorId =
+      typeof body.actorId === 'string' && body.actorId.trim() ? body.actorId.trim() : null;
+    const result = updateSupportTicketStatus(ticketId, nextStatus, actorId);
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    res.json(result);
+  });
+
+  app.put('/api/support-workspace/shift', (req: Request, res: Response) => {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const collaboratorId = typeof body.collaboratorId === 'string' ? body.collaboratorId.trim() : '';
+    const status = String(body.status ?? '') as SupportShiftStatus;
+    if (!collaboratorId) {
+      res.status(400).json({ error: 'Selecione um colaborador ativo.' });
+      return;
+    }
+    const result = setCollaboratorShiftStatus(collaboratorId, status);
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    res.json(result);
   });
 
   app.get('/api/admin/support-program', requireSuperAdmin, (_req: Request, res: Response) => {
