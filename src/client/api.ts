@@ -2708,6 +2708,302 @@ export async function probeAdminDataStackApi(
   return parseJson(res);
 }
 
+export interface ScaleStatusSnapshotResponse {
+  runtime: {
+    ready: boolean;
+    status: string;
+    activeRequests: number;
+    peakConcurrentRequests: number;
+    maxConcurrentRequests: number;
+    requestsPerMinute: number;
+    totalRequests: number;
+    total5xx: number;
+    shedCount: number;
+    uptimeSeconds: number;
+    cpuCount: number;
+    nodeVersion: string;
+    eventLoop: { meanMs: number; p95Ms: number; maxMs: number };
+    memory: { rssMb: number; heapUsedMb: number; heapTotalMb: number; externalMb: number };
+    persistence: {
+      writesTotal: number;
+      writesCoalesced: number;
+      lastFlushMs: number;
+      lastFlushAt: string | null;
+      lastFileBytes: number;
+      pendingWrite: boolean;
+    };
+  };
+  targetTier: import('../shared/scaleArchitecture').ScaleTierSpec;
+  tiers: import('../shared/scaleArchitecture').ScaleTierSpec[];
+  checklist: import('../shared/scaleArchitecture').ScaleChecklistItem[];
+  itemsByKey: Record<string, import('../shared/envConfig').EnvVarPublicItem>;
+  summary: {
+    readyCount: number;
+    attentionCount: number;
+    requiredCount: number;
+    scorePercent: number;
+  };
+}
+
+export async function fetchAdminScaleStatusApi(): Promise<ScaleStatusSnapshotResponse> {
+  const res = await authFetch('/api/admin/scale/status');
+  return parseJson<ScaleStatusSnapshotResponse>(res);
+}
+
+export async function fetchAdminScaleBlueprintApi(
+  kind: import('../shared/scaleArchitecture').ScaleBlueprintKind,
+  tier: import('../shared/scaleArchitecture').ScaleTierId,
+): Promise<{
+  kind: import('../shared/scaleArchitecture').ScaleBlueprintKind;
+  tier: import('../shared/scaleArchitecture').ScaleTierId;
+  filename: string;
+  language: string;
+  content: string;
+}> {
+  const params = new URLSearchParams({ tier });
+  const res = await authFetch(
+    `/api/admin/scale/blueprint/${encodeURIComponent(kind)}?${params.toString()}`,
+  );
+  return parseJson(res);
+}
+
+export interface SupportProgramPublicSnapshotResponse {
+  config: import('../shared/supportProgram').SupportProgramConfig;
+  collaborators: import('../shared/supportProgram').SupportCollaboratorPublic[];
+  selectedCollaborator:
+    | (import('../shared/supportProgram').SupportCollaboratorPublic & {
+        tierProgress: import('../shared/supportProgram').SupportTierProgress;
+        bonusSummary: import('../shared/supportProgram').SupportBonusSummary;
+      })
+    | null;
+  goals: import('../shared/supportProgram').SupportGoal[];
+  missions: import('../shared/supportProgram').SupportMission[];
+  submissions: import('../shared/supportProgram').SupportMissionSubmission[];
+  ledger: import('../shared/supportProgram').SupportBonusLedgerEntry[];
+  leaderboard: import('../shared/supportProgram').SupportLeaderboardRow[];
+  teamTotals: {
+    activeCollaborators: number;
+    totalTickets: number;
+    avgCsat: number;
+    avgSla: number;
+    totalBonusPoolCents: number;
+  };
+}
+
+export interface AdminSupportProgramSnapshotResponse {
+  config: import('../shared/supportProgram').SupportProgramConfig;
+  collaborators: Array<
+    import('../shared/supportProgram').SupportCollaborator & {
+      tierProgress: import('../shared/supportProgram').SupportTierProgress;
+      bonusSummary: import('../shared/supportProgram').SupportBonusSummary;
+    }
+  >;
+  goals: import('../shared/supportProgram').SupportGoal[];
+  missions: import('../shared/supportProgram').SupportMission[];
+  submissions: import('../shared/supportProgram').SupportMissionSubmission[];
+  ledger: import('../shared/supportProgram').SupportBonusLedgerEntry[];
+  leaderboard: import('../shared/supportProgram').SupportLeaderboardRow[];
+  pendingSubmissionsCount: number;
+}
+
+export async function fetchSupportProgramApi(
+  collaboratorId?: string,
+): Promise<SupportProgramPublicSnapshotResponse> {
+  const query = collaboratorId
+    ? `?collaboratorId=${encodeURIComponent(collaboratorId)}`
+    : '';
+  const res = await fetch(`/api/support-program${query}`);
+  return parseJson<SupportProgramPublicSnapshotResponse>(res);
+}
+
+export async function submitSupportMissionApi(
+  missionId: string,
+  payload: {
+    collaboratorId: string;
+    proofNote: string;
+    referenceCode?: string;
+  },
+): Promise<{
+  ok: true;
+  submission: import('../shared/supportProgram').SupportMissionSubmission;
+  snapshot: SupportProgramPublicSnapshotResponse;
+}> {
+  const res = await fetch(
+    `/api/support-program/missions/${encodeURIComponent(missionId)}/submit`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    },
+  );
+  return parseJson(res);
+}
+
+export async function fetchAdminSupportProgramApi(): Promise<AdminSupportProgramSnapshotResponse> {
+  const res = await authFetch('/api/admin/support-program');
+  return parseJson<AdminSupportProgramSnapshotResponse>(res);
+}
+
+export async function updateAdminSupportConfigApi(
+  payload: Partial<import('../shared/supportProgram').SupportProgramConfig>,
+): Promise<AdminSupportProgramSnapshotResponse> {
+  const res = await authFetch('/api/admin/support-program/config', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson(res);
+}
+
+export async function createAdminSupportCollaboratorApi(
+  payload: Record<string, unknown>,
+): Promise<AdminSupportProgramSnapshotResponse> {
+  const res = await authFetch('/api/admin/support-program/collaborators', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson(res);
+}
+
+export async function updateAdminSupportCollaboratorApi(
+  id: string,
+  payload: Record<string, unknown>,
+): Promise<AdminSupportProgramSnapshotResponse> {
+  const res = await authFetch(
+    `/api/admin/support-program/collaborators/${encodeURIComponent(id)}`,
+    {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    },
+  );
+  return parseJson(res);
+}
+
+export async function deleteAdminSupportCollaboratorApi(
+  id: string,
+): Promise<AdminSupportProgramSnapshotResponse> {
+  const res = await authFetch(
+    `/api/admin/support-program/collaborators/${encodeURIComponent(id)}`,
+    { method: 'DELETE' },
+  );
+  return parseJson(res);
+}
+
+export async function createAdminSupportGoalApi(
+  payload: Record<string, unknown>,
+): Promise<AdminSupportProgramSnapshotResponse> {
+  const res = await authFetch('/api/admin/support-program/goals', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson(res);
+}
+
+export async function updateAdminSupportGoalApi(
+  id: string,
+  payload: Record<string, unknown>,
+): Promise<AdminSupportProgramSnapshotResponse> {
+  const res = await authFetch(`/api/admin/support-program/goals/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson(res);
+}
+
+export async function deleteAdminSupportGoalApi(
+  id: string,
+): Promise<AdminSupportProgramSnapshotResponse> {
+  const res = await authFetch(`/api/admin/support-program/goals/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+  return parseJson(res);
+}
+
+export async function createAdminSupportMissionApi(
+  payload: Record<string, unknown>,
+): Promise<AdminSupportProgramSnapshotResponse> {
+  const res = await authFetch('/api/admin/support-program/missions', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson(res);
+}
+
+export async function updateAdminSupportMissionApi(
+  id: string,
+  payload: Record<string, unknown>,
+): Promise<AdminSupportProgramSnapshotResponse> {
+  const res = await authFetch(
+    `/api/admin/support-program/missions/${encodeURIComponent(id)}`,
+    {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    },
+  );
+  return parseJson(res);
+}
+
+export async function deleteAdminSupportMissionApi(
+  id: string,
+): Promise<AdminSupportProgramSnapshotResponse> {
+  const res = await authFetch(
+    `/api/admin/support-program/missions/${encodeURIComponent(id)}`,
+    { method: 'DELETE' },
+  );
+  return parseJson(res);
+}
+
+export async function reviewAdminSupportSubmissionApi(
+  id: string,
+  payload: { decision: 'approved' | 'rejected'; adminNote?: string },
+): Promise<AdminSupportProgramSnapshotResponse> {
+  const res = await authFetch(
+    `/api/admin/support-program/submissions/${encodeURIComponent(id)}/review`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    },
+  );
+  return parseJson(res);
+}
+
+export async function createAdminSupportBonusApi(payload: {
+  collaboratorId: string;
+  amountCents: number;
+  type: import('../shared/supportProgram').SupportBonusType;
+  status: import('../shared/supportProgram').SupportBonusStatus;
+  description: string;
+}): Promise<AdminSupportProgramSnapshotResponse> {
+  const res = await authFetch('/api/admin/support-program/bonuses', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson(res);
+}
+
+export async function updateAdminSupportBonusStatusApi(
+  id: string,
+  status: import('../shared/supportProgram').SupportBonusStatus,
+): Promise<AdminSupportProgramSnapshotResponse> {
+  const res = await authFetch(
+    `/api/admin/support-program/bonuses/${encodeURIComponent(id)}/status`,
+    {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status }),
+    },
+  );
+  return parseJson(res);
+}
+
 export interface LicenseTunnelSnapshotResponse {
   config: import('../shared/licenseTunnel').LicenseTunnelPublicConfig;
   machines: import('../shared/licenseTunnel').CompanyLicenseMachine[];

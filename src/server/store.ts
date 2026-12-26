@@ -752,23 +752,130 @@ function loadPersistedTenants(): PersistedTenantsState | null {
   }
 }
 
-export function persistTenantsState(): void {
+interface StorePersistenceMetrics {
+  writesTotal: number;
+  writesCoalesced: number;
+  lastFlushMs: number;
+  lastFlushAt: string | null;
+  lastFileBytes: number;
+  pendingWrite: boolean;
+}
+
+const persistenceMetrics: StorePersistenceMetrics = {
+  writesTotal: 0,
+  writesCoalesced: 0,
+  lastFlushMs: 0,
+  lastFlushAt: null,
+  lastFileBytes: 0,
+  pendingWrite: false,
+};
+
+let persistTimer: ReturnType<typeof setTimeout> | null = null;
+let flushInFlight = false;
+let flushQueuedWhileRunning = false;
+
+function buildPersistedSnapshotPayload(): string {
+  const snapshot: PersistedTenantsState = {
+    tenants: store.tenants,
+    activeTenantId: store.activeTenantId,
+    telemetryEvents: store.telemetryEvents.slice(0, 60),
+    billingTransactions: store.billingTransactions.slice(0, 200),
+    partners: store.partners,
+    commissions: store.commissions.slice(0, 200),
+    gatewayConfigs: store.gatewayConfigs,
+    superAdminAi: store.superAdminAi,
+    superAdminNotifications: store.superAdminNotifications.slice(0, 100),
+  };
+  const compact = process.env.SCALE_COMPACT_PERSIST !== 'false';
+  return compact ? JSON.stringify(snapshot) : JSON.stringify(snapshot, null, 2);
+}
+
+function getPersistDebounceMs(): number {
+  const raw = Number(process.env.SCALE_PERSIST_DEBOUNCE_MS);
+  if (Number.isFinite(raw) && raw >= 25 && raw <= 5000) return Math.round(raw);
+  return 150;
+}
+
+async function flushTenantsStateAsync(): Promise<void> {
+  if (flushInFlight) {
+    flushQueuedWhileRunning = true;
+    return;
+  }
+  flushInFlight = true;
+  persistenceMetrics.pendingWrite = false;
+  const started = Date.now();
+  const tmpFile = `${TENANTS_STATE_FILE}.tmp-${process.pid}-${started}`;
+  try {
+    await fs.promises.mkdir(DATA_DIR, { recursive: true });
+    const serialized = buildPersistedSnapshotPayload();
+    await fs.promises.writeFile(tmpFile, serialized, 'utf-8');
+    await fs.promises.rename(tmpFile, TENANTS_STATE_FILE);
+    persistenceMetrics.writesTotal += 1;
+    persistenceMetrics.lastFlushMs = Date.now() - started;
+    persistenceMetrics.lastFlushAt = new Date().toISOString();
+    persistenceMetrics.lastFileBytes = Buffer.byteLength(serialized, 'utf-8');
+  } catch {
+    try {
+      if (fs.existsSync(tmpFile)) await fs.promises.unlink(tmpFile);
+    } catch {
+      // ignore cleanup failures
+    }
+  } finally {
+    flushInFlight = false;
+    if (flushQueuedWhileRunning) {
+      flushQueuedWhileRunning = false;
+      persistenceMetrics.pendingWrite = true;
+      void flushTenantsStateAsync();
+    }
+  }
+}
+
+export function flushTenantsStateSync(): void {
+  if (persistTimer) {
+    clearTimeout(persistTimer);
+    persistTimer = null;
+  }
+  if (!persistenceMetrics.pendingWrite && persistenceMetrics.writesTotal > 0) {
+    return;
+  }
+  const started = Date.now();
+  const tmpFile = `${TENANTS_STATE_FILE}.sync-${process.pid}-${started}`;
   try {
     fs.mkdirSync(DATA_DIR, { recursive: true });
-    const snapshot: PersistedTenantsState = {
-      tenants: store.tenants,
-      activeTenantId: store.activeTenantId,
-      telemetryEvents: store.telemetryEvents.slice(0, 60),
-      billingTransactions: store.billingTransactions.slice(0, 200),
-      partners: store.partners,
-      commissions: store.commissions.slice(0, 200),
-      gatewayConfigs: store.gatewayConfigs,
-      superAdminAi: store.superAdminAi,
-      superAdminNotifications: store.superAdminNotifications.slice(0, 100),
-    };
-    fs.writeFileSync(TENANTS_STATE_FILE, JSON.stringify(snapshot, null, 2), 'utf-8');
+    const serialized = buildPersistedSnapshotPayload();
+    fs.writeFileSync(tmpFile, serialized, 'utf-8');
+    fs.renameSync(tmpFile, TENANTS_STATE_FILE);
+    persistenceMetrics.writesTotal += 1;
+    persistenceMetrics.lastFlushMs = Date.now() - started;
+    persistenceMetrics.lastFlushAt = new Date().toISOString();
+    persistenceMetrics.lastFileBytes = Buffer.byteLength(serialized, 'utf-8');
+    persistenceMetrics.pendingWrite = false;
   } catch {
-    // ignore disk persistence failures in read-only environments
+    try {
+      if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile);
+    } catch {
+      // ignore disk persistence failures in read-only environments
+    }
+  }
+}
+
+export function getStorePersistenceMetrics(): StorePersistenceMetrics {
+  return { ...persistenceMetrics };
+}
+
+export function persistTenantsState(): void {
+  if (persistTimer) {
+    persistenceMetrics.writesCoalesced += 1;
+    persistenceMetrics.pendingWrite = true;
+    return;
+  }
+  persistenceMetrics.pendingWrite = true;
+  persistTimer = setTimeout(() => {
+    persistTimer = null;
+    void flushTenantsStateAsync();
+  }, getPersistDebounceMs());
+  if (typeof persistTimer.unref === 'function') {
+    persistTimer.unref();
   }
 }
 

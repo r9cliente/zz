@@ -376,6 +376,7 @@ import {
   markSuperAdminNotificationsRead,
   notifyStoreChanged,
   persistTenantsState,
+  flushTenantsStateSync,
   provisionTenant,
   recordBillingPayment,
   recordGatewayWebhookPing,
@@ -717,6 +718,38 @@ import {
 } from './server/envManager.js';
 import { getDataStackSnapshot, probeDataStackProvider } from './server/dataStackService.js';
 import { isDataStackProviderId } from './shared/dataStackConfig.js';
+import {
+  createCompressionMiddleware,
+  createConcurrencyGuardMiddleware,
+  evaluateReadiness,
+  getHttpTuningConfig,
+  getScaleStatusSnapshot,
+  markServerDraining,
+} from './server/scaleRuntime.js';
+import {
+  buildScaleBlueprint,
+  isScaleTierId,
+  type ScaleBlueprintKind,
+} from './shared/scaleArchitecture.js';
+import {
+  createSupportBonusEntry,
+  createSupportCollaborator,
+  createSupportGoal,
+  createSupportMission,
+  deleteSupportCollaborator,
+  deleteSupportGoal,
+  deleteSupportMission,
+  getAdminSupportProgramSnapshot,
+  getPublicSupportProgramSnapshot,
+  reviewMissionSubmission,
+  submitMissionCompletion,
+  updateSupportBonusStatus,
+  updateSupportCollaborator,
+  updateSupportGoal,
+  updateSupportMission,
+  updateSupportProgramConfig,
+} from './server/supportProgramStore.js';
+import type { SupportBonusStatus } from './shared/supportProgram.js';
 import { whatsappManager } from './server/whatsapp.js';
 import {
   buildCloudSyncBundleForSuperAdmin,
@@ -916,7 +949,8 @@ export async function createApp() {
   await ensureMediaDir();
   const app = express();
   app.disable('x-powered-by');
-  app.set('trust proxy', 1);
+  const httpTuning = getHttpTuningConfig();
+  app.set('trust proxy', httpTuning.trustProxyHops);
 
   // Production HTTP security headers + strict exact-origin CORS policy (iframe-compatible for AI Studio preview)
   app.use((req: Request, res: Response, next: NextFunction) => {
@@ -964,6 +998,10 @@ export async function createApp() {
 
     next();
   });
+
+  // High-concurrency protection (overload shedding) + HTTP Brotli/Gzip compression
+  app.use(createConcurrencyGuardMiddleware());
+  app.use(createCompressionMiddleware());
 
   const createRateLimitMiddleware = (
     limiter: SlidingWindowRateLimiter,
@@ -1172,6 +1210,11 @@ export async function createApp() {
       geminiConfigured: hasAnyAiConfiguredForTenant(getTenantAiKeys(store.activeTenantId)),
       whatsappConnected: whatsappManager.hasConnectedSession(),
     });
+  });
+
+  app.get('/api/ready', (_req: Request, res: Response) => {
+    const readiness = evaluateReadiness();
+    res.status(readiness.ready ? 200 : 503).json(readiness);
   });
 
   app.post('/api/ecommerce/visual-search', async (req: Request, res: Response) => {
@@ -7066,6 +7109,231 @@ export async function createApp() {
     const result = await probeDataStackProvider(rawProvider);
     res.json(result);
   });
+
+  app.get('/api/admin/scale/status', requireSuperAdmin, (_req: Request, res: Response) => {
+    res.json(getScaleStatusSnapshot());
+  });
+
+  const ALLOWED_BLUEPRINT_KINDS = new Set<ScaleBlueprintKind>([
+    'cloudrun',
+    'kubernetes',
+    'docker_compose',
+    'nginx',
+    'dockerfile',
+  ]);
+
+  app.get(
+    '/api/admin/scale/blueprint/:kind',
+    requireSuperAdmin,
+    (req: Request, res: Response) => {
+      const rawKind = (Array.isArray(req.params.kind) ? req.params.kind[0] : req.params.kind) || '';
+      if (!ALLOWED_BLUEPRINT_KINDS.has(rawKind as ScaleBlueprintKind)) {
+        res.status(400).json({ error: 'Tipo de manifesto inválido.' });
+        return;
+      }
+      const rawTier = typeof req.query.tier === 'string' ? req.query.tier : '1k';
+      const tier = isScaleTierId(rawTier) ? rawTier : '1k';
+      const blueprint = buildScaleBlueprint(rawKind as ScaleBlueprintKind, tier);
+      res.json({
+        kind: rawKind as ScaleBlueprintKind,
+        tier,
+        ...blueprint,
+      });
+    },
+  );
+
+  // Support Collaborators Program — Public portal (/suporte) & Super Admin management
+  app.get('/api/support-program', (req: Request, res: Response) => {
+    const collaboratorId =
+      typeof req.query.collaboratorId === 'string' ? req.query.collaboratorId : undefined;
+    res.json(getPublicSupportProgramSnapshot(collaboratorId));
+  });
+
+  app.post('/api/support-program/missions/:id/submit', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'support_mission_submit', 15, 60_000)) {
+      res.status(429).json({ error: 'Muitos envios em sequência. Aguarde um minuto.' });
+      return;
+    }
+    const missionId = (Array.isArray(req.params.id) ? req.params.id[0] : req.params.id) || '';
+    const result = submitMissionCompletion(missionId, (req.body ?? {}) as Record<string, unknown>);
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    res.status(201).json(result);
+  });
+
+  app.get('/api/admin/support-program', requireSuperAdmin, (_req: Request, res: Response) => {
+    res.json(getAdminSupportProgramSnapshot());
+  });
+
+  app.put('/api/admin/support-program/config', requireSuperAdmin, (req: Request, res: Response) => {
+    res.json(updateSupportProgramConfig((req.body ?? {}) as Record<string, unknown>));
+  });
+
+  app.post(
+    '/api/admin/support-program/collaborators',
+    requireSuperAdmin,
+    (req: Request, res: Response) => {
+      const result = createSupportCollaborator((req.body ?? {}) as Record<string, unknown>);
+      if (!result.ok) {
+        res.status(result.status).json({ error: result.error });
+        return;
+      }
+      res.status(201).json(result.snapshot);
+    },
+  );
+
+  app.put(
+    '/api/admin/support-program/collaborators/:id',
+    requireSuperAdmin,
+    (req: Request, res: Response) => {
+      const id = (Array.isArray(req.params.id) ? req.params.id[0] : req.params.id) || '';
+      const result = updateSupportCollaborator(id, (req.body ?? {}) as Record<string, unknown>);
+      if (!result.ok) {
+        res.status(result.status).json({ error: result.error });
+        return;
+      }
+      res.json(result.snapshot);
+    },
+  );
+
+  app.delete(
+    '/api/admin/support-program/collaborators/:id',
+    requireSuperAdmin,
+    (req: Request, res: Response) => {
+      const id = (Array.isArray(req.params.id) ? req.params.id[0] : req.params.id) || '';
+      const result = deleteSupportCollaborator(id);
+      if (!result.ok) {
+        res.status(result.status).json({ error: result.error });
+        return;
+      }
+      res.json(result.snapshot);
+    },
+  );
+
+  app.post('/api/admin/support-program/goals', requireSuperAdmin, (req: Request, res: Response) => {
+    const result = createSupportGoal((req.body ?? {}) as Record<string, unknown>);
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    res.status(201).json(result.snapshot);
+  });
+
+  app.put(
+    '/api/admin/support-program/goals/:id',
+    requireSuperAdmin,
+    (req: Request, res: Response) => {
+      const id = (Array.isArray(req.params.id) ? req.params.id[0] : req.params.id) || '';
+      const result = updateSupportGoal(id, (req.body ?? {}) as Record<string, unknown>);
+      if (!result.ok) {
+        res.status(result.status).json({ error: result.error });
+        return;
+      }
+      res.json(result.snapshot);
+    },
+  );
+
+  app.delete(
+    '/api/admin/support-program/goals/:id',
+    requireSuperAdmin,
+    (req: Request, res: Response) => {
+      const id = (Array.isArray(req.params.id) ? req.params.id[0] : req.params.id) || '';
+      const result = deleteSupportGoal(id);
+      if (!result.ok) {
+        res.status(result.status).json({ error: result.error });
+        return;
+      }
+      res.json(result.snapshot);
+    },
+  );
+
+  app.post(
+    '/api/admin/support-program/missions',
+    requireSuperAdmin,
+    (req: Request, res: Response) => {
+      const result = createSupportMission((req.body ?? {}) as Record<string, unknown>);
+      if (!result.ok) {
+        res.status(result.status).json({ error: result.error });
+        return;
+      }
+      res.status(201).json(result.snapshot);
+    },
+  );
+
+  app.put(
+    '/api/admin/support-program/missions/:id',
+    requireSuperAdmin,
+    (req: Request, res: Response) => {
+      const id = (Array.isArray(req.params.id) ? req.params.id[0] : req.params.id) || '';
+      const result = updateSupportMission(id, (req.body ?? {}) as Record<string, unknown>);
+      if (!result.ok) {
+        res.status(result.status).json({ error: result.error });
+        return;
+      }
+      res.json(result.snapshot);
+    },
+  );
+
+  app.delete(
+    '/api/admin/support-program/missions/:id',
+    requireSuperAdmin,
+    (req: Request, res: Response) => {
+      const id = (Array.isArray(req.params.id) ? req.params.id[0] : req.params.id) || '';
+      const result = deleteSupportMission(id);
+      if (!result.ok) {
+        res.status(result.status).json({ error: result.error });
+        return;
+      }
+      res.json(result.snapshot);
+    },
+  );
+
+  app.post(
+    '/api/admin/support-program/submissions/:id/review',
+    requireSuperAdmin,
+    (req: Request, res: Response) => {
+      const id = (Array.isArray(req.params.id) ? req.params.id[0] : req.params.id) || '';
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const decision = body.decision === 'rejected' ? 'rejected' : 'approved';
+      const adminNote = typeof body.adminNote === 'string' ? body.adminNote : undefined;
+      const result = reviewMissionSubmission(id, decision, adminNote);
+      if (!result.ok) {
+        res.status(result.status).json({ error: result.error });
+        return;
+      }
+      res.json(result.snapshot);
+    },
+  );
+
+  app.post(
+    '/api/admin/support-program/bonuses',
+    requireSuperAdmin,
+    (req: Request, res: Response) => {
+      const result = createSupportBonusEntry((req.body ?? {}) as Record<string, unknown>);
+      if (!result.ok) {
+        res.status(result.status).json({ error: result.error });
+        return;
+      }
+      res.status(201).json(result.snapshot);
+    },
+  );
+
+  app.put(
+    '/api/admin/support-program/bonuses/:id/status',
+    requireSuperAdmin,
+    (req: Request, res: Response) => {
+      const id = (Array.isArray(req.params.id) ? req.params.id[0] : req.params.id) || '';
+      const rawStatus = String((req.body as Record<string, unknown> | undefined)?.status ?? '');
+      const result = updateSupportBonusStatus(id, rawStatus as SupportBonusStatus);
+      if (!result.ok) {
+        res.status(result.status).json({ error: result.error });
+        return;
+      }
+      res.json(result.snapshot);
+    },
+  );
 
   app.put('/api/admin/billing/gateways/:id', requireSuperAdmin, (req: Request, res: Response) => {
     if (!checkOpsRateLimit(req, 'admin_gateway_cfg', 20, 60_000)) {
@@ -13239,7 +13507,28 @@ export async function createApp() {
     });
     app.use(vite.middlewares);
   } else if (fs.existsSync(clientDistDir)) {
-    app.use(express.static(clientDistDir, { index: false }));
+    const clientAssetsDir = path.join(clientDistDir, 'assets');
+    if (fs.existsSync(clientAssetsDir)) {
+      app.use(
+        '/assets',
+        express.static(clientAssetsDir, {
+          immutable: true,
+          maxAge: '1y',
+          fallthrough: false,
+        }),
+      );
+    }
+    app.use(
+      express.static(clientDistDir, {
+        index: false,
+        maxAge: '1h',
+        setHeaders: (res, filePath) => {
+          if (filePath.endsWith('.html')) {
+            res.setHeader('Cache-Control', 'no-store');
+          }
+        },
+      }),
+    );
     const prodIndexHtmlPath = path.join(clientDistDir, 'index.html');
     const cachedProdTemplate = fs.existsSync(prodIndexHtmlPath)
       ? fs.readFileSync(prodIndexHtmlPath, 'utf-8')
@@ -13254,9 +13543,11 @@ export async function createApp() {
         res
           .status(200)
           .set('Content-Type', 'text/html; charset=utf-8')
+          .set('Cache-Control', 'no-store')
           .send(injectSeoIntoHtml(cachedProdTemplate, req.path, origin));
         return;
       }
+      res.setHeader('Cache-Control', 'no-store');
       res.sendFile(prodIndexHtmlPath);
     });
   }
@@ -13287,7 +13578,8 @@ const PORT = Number(process.env.PORT || 3000);
 
 createApp()
   .then((app) => {
-    app.listen(PORT, '0.0.0.0', () => {
+    const httpTuning = getHttpTuningConfig();
+    const server = app.listen(PORT, '0.0.0.0', () => {
       console.log(`WhatsApp IA SaaS (Baileys Multi-Nicho) rodando em http://0.0.0.0:${PORT}`);
       startTrialSelfHeartbeat(() => ({
         whatsappConnected: whatsappManager.hasConnectedSession(),
@@ -13295,6 +13587,32 @@ createApp()
         leadsCount: store.leads.length,
       }));
     });
+    server.keepAliveTimeout = httpTuning.keepAliveTimeoutMs;
+    server.headersTimeout = httpTuning.headersTimeoutMs;
+    server.requestTimeout = httpTuning.requestTimeoutMs;
+
+    let shuttingDown = false;
+    const gracefulShutdown = (signal: string) => {
+      if (shuttingDown) return;
+      shuttingDown = true;
+      console.log(`[Shutdown] Recebido ${signal}. Drenando conexões e gravando estado...`);
+      markServerDraining(true);
+      flushTenantsStateSync();
+      const forceTimer = setTimeout(() => {
+        flushTenantsStateSync();
+        process.exit(0);
+      }, 10_000);
+      if (typeof forceTimer.unref === 'function') forceTimer.unref();
+      server.close(() => {
+        flushTenantsStateSync();
+        clearTimeout(forceTimer);
+        process.exit(0);
+      });
+    };
+
+    process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
+    process.on('SIGINT', () => gracefulShutdown('SIGINT'));
+    process.on('beforeExit', () => flushTenantsStateSync());
   })
   .catch((err) => {
     console.error('Falha ao iniciar o servidor:', err);

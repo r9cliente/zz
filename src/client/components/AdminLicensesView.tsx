@@ -18,6 +18,7 @@ import {
   Download,
   ExternalLink,
   FileCode2,
+  Gauge,
   Globe,
   Handshake,
   KeyRound,
@@ -36,6 +37,7 @@ import {
   SlidersHorizontal,
   Trash2,
   TrendingUp,
+  Trophy,
   Volume2,
   VolumeX,
   Wifi,
@@ -85,6 +87,8 @@ import { AdminSiteAnalyticsPanel } from './AdminSiteAnalyticsPanel';
 import { AdminStudioSuite } from './AdminStudioSuite';
 import { AdminEnvConfigPanel } from './AdminEnvConfigPanel';
 import { AdminDataStackPanel } from './AdminDataStackPanel';
+import { AdminScalePanel } from './AdminScalePanel';
+import { AdminSupportProgramPanel } from './AdminSupportProgramPanel';
 import { AdminLicenseTunnelPanel } from './AdminLicenseTunnelPanel';
 import { AdminProductionControlPanel } from './AdminProductionControlPanel';
 import { AdminToolsPanel } from './AdminToolsPanel';
@@ -156,10 +160,12 @@ type AdminTabKey =
   | 'mrr'
   | 'gateways'
   | 'comissoes'
+  | 'support_program'
   | 'freelance_escrow'
   | 'service_modules'
   | 'instalador'
   | 'data_stack'
+  | 'scale_arch'
   | 'env_config'
   | 'security_center';
 
@@ -198,6 +204,7 @@ const ADMIN_TAB_GROUPS: Array<{
       { key: 'mrr', label: 'Faturamento (MRR)', shortLabel: 'MRR', icon: TrendingUp },
       { key: 'gateways', label: 'Gateways', icon: CreditCard },
       { key: 'comissoes', label: 'Comissões & Parceiros', shortLabel: 'Comissões', icon: Handshake },
+      { key: 'support_program', label: 'Programa Suporte', shortLabel: 'Suporte', icon: Trophy },
       { key: 'freelance_escrow', label: 'Freelas & Escrow', shortLabel: 'Escrow', icon: ShieldAlert },
       { key: 'service_modules', label: 'Módulos & A/B', shortLabel: 'A/B', icon: Scale },
     ],
@@ -220,6 +227,7 @@ const ADMIN_TAB_GROUPS: Array<{
       { key: 'license_tunnel', label: 'Tunnel (Licenças)', shortLabel: 'Tunnel', icon: Cloud },
       { key: 'instalador', label: 'Instalador & Supabase', shortLabel: 'Instalador', icon: Laptop },
       { key: 'data_stack', label: 'Stack & Bancos', shortLabel: 'Bancos', icon: Database },
+      { key: 'scale_arch', label: 'Escala (1K→1M+)', shortLabel: 'Escala', icon: Gauge },
       { key: 'env_config', label: 'Variáveis (.env)', shortLabel: '.env', icon: FileCode2 },
       { key: 'security_center', label: 'Segurança', shortLabel: 'Segurança', icon: ShieldAlert },
     ],
@@ -254,6 +262,7 @@ interface AdminLicensesViewProps {
   whatsappSessionsOnline?: number;
   whatsappSessionsTotal?: number;
   onRefreshState?: () => Promise<void> | void;
+  onOpenSupportPortal?: () => void;
   onMarkNotificationsRead?: (id?: string) => Promise<void>;
   onDismissNotification?: (id: string) => Promise<void>;
   onProvisionTenant: (payload: {
@@ -588,6 +597,7 @@ export function AdminLicensesView({
   whatsappSessionsOnline = 0,
   whatsappSessionsTotal = 0,
   onRefreshState,
+  onOpenSupportPortal,
   onMarkNotificationsRead,
   onDismissNotification,
   onProvisionTenant,
@@ -1947,6 +1957,18 @@ export function AdminLicensesView({
           onOpenEnvTab={() => setActiveTab('env_config')}
           onOpenSupabaseTab={() => setActiveTab('instalador')}
         />
+      )}
+
+      {activeTab === 'scale_arch' && (
+        <AdminScalePanel
+          onEnvChanged={onRefreshState}
+          onOpenDataStackTab={() => setActiveTab('data_stack')}
+          onOpenEnvTab={() => setActiveTab('env_config')}
+        />
+      )}
+
+      {activeTab === 'support_program' && (
+        <AdminSupportProgramPanel onOpenSupportPortal={onOpenSupportPortal} />
       )}
 
       {activeTab === 'env_config' && (

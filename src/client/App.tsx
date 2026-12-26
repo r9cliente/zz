@@ -209,6 +209,7 @@ import { DevPortalView } from './components/DevPortalView';
 import { AddonMarketplaceView } from './components/AddonMarketplaceView';
 import { DeliveryHubView } from './components/DeliveryHubView';
 import { PublicLicensePortalPage } from './components/PublicLicensePortalPage';
+import { SupportCollaboratorPortalPage } from './components/SupportCollaboratorPortalPage';
 import { IntegrationsHubView } from './components/IntegrationsHubView';
 import { MessageTemplatesGalleryView } from './components/MessageTemplatesGalleryView';
 import { LeadsView } from './components/LeadsView';
@@ -325,6 +326,7 @@ type AppSurface =
   | 'niche_delivery'
   | 'public_freelas'
   | 'public_license'
+  | 'support_portal'
   | 'affiliate_sales'
   | 'signup'
   | 'login'
@@ -508,6 +510,15 @@ function getInitialRoute(): { surface: AppSurface; section: SectionKey } {
     path === '/loja'
   ) {
     return { surface: 'public_license', section: 'dashboard_ia' };
+  }
+  if (
+    path === '/suporte' ||
+    path.startsWith('/suporte/') ||
+    path === '/colaboradores' ||
+    path.startsWith('/colaboradores/') ||
+    path === '/suporte-metas'
+  ) {
+    return { surface: 'support_portal', section: 'dashboard_ia' };
   }
   if (
     path === '/afiliados' ||
@@ -1107,7 +1118,9 @@ export function App() {
                                           ? '/freelas'
                                           : nextSurface === 'public_license'
                                             ? '/licenca'
-                                            : nextSurface === 'affiliate_sales'
+                                            : nextSurface === 'support_portal'
+                                              ? '/suporte'
+                                              : nextSurface === 'affiliate_sales'
                                               ? '/afiliados'
                                               : (nextSection ?? section) === 'admin'
                                               ? '/admin'
@@ -1390,6 +1403,7 @@ export function App() {
     surface === 'niche_delivery' ||
     surface === 'public_freelas' ||
     surface === 'public_license' ||
+    surface === 'support_portal' ||
     surface === 'affiliate_sales' ||
     surface === 'sales_agent_creator' ||
     surface === 'signup' ||
@@ -1489,6 +1503,15 @@ export function App() {
     if (surface === 'public_license') {
       return (
         <PublicLicensePortalPage
+          onNavigateHome={() => navigatePublicPath('/')}
+          onOpenWorkspace={() => navigateSurface('workspace', 'dashboard_ia')}
+        />
+      );
+    }
+
+    if (surface === 'support_portal') {
+      return (
+        <SupportCollaboratorPortalPage
           onNavigateHome={() => navigatePublicPath('/')}
           onOpenWorkspace={() => navigateSurface('workspace', 'dashboard_ia')}
         />
@@ -3594,6 +3617,7 @@ export function App() {
                       whatsappSessionsOnline={state.sessions.filter((s) => s.status === 'conectado').length}
                       whatsappSessionsTotal={state.sessions.length}
                       onRefreshState={reloadState}
+                      onOpenSupportPortal={() => navigateSurface('support_portal')}
                       onMarkNotificationsRead={async (id) => {
                         const res = await markAdminNotificationsReadApi(id);
                         setState(res.state);
