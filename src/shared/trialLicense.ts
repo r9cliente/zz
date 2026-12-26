@@ -2,6 +2,8 @@ export type TrialLicensePlatform = 'windows' | 'linux' | 'macos' | 'unknown';
 
 export type TrialLicenseStatus = 'active' | 'expired' | 'revoked';
 
+export type TrialLicenseTier = 'trial' | 'extended' | 'paid';
+
 export type InstallationHealthStatus = 'online' | 'idle' | 'offline' | 'expired' | 'revoked';
 
 export type InstallationEventType =
@@ -13,7 +15,24 @@ export type InstallationEventType =
   | 'blocked_expired'
   | 'blocked_revoked'
   | 'contact_updated'
-  | 'synced_crm';
+  | 'synced_crm'
+  | 'extended'
+  | 'extension_requested'
+  | 'paid_activated'
+  | 'purchase_clicked';
+
+export interface InstallationExtensionRequest {
+  id: string;
+  requestedAt: string;
+  requestedDays: number;
+  reason: string;
+  contactName: string;
+  contactPhone: string;
+  contactEmail: string;
+  status: 'pending' | 'approved' | 'rejected';
+  resolvedAt?: string;
+  resolvedBy?: string;
+}
 
 export interface InstallationContactInfo {
   companyName: string;
@@ -55,7 +74,22 @@ export interface TrialLicenseConfig {
   enforceHardwareLock: boolean;
   requireDigitalSignature: boolean;
   installerPublicUrl: string;
+  storeCheckoutUrl?: string;
+  storeSupportWhatsApp?: string;
+  storePriceLabel?: string;
+  allowSelfExtensionRequest?: boolean;
+  extensionRequestDefaultDays?: number;
   updatedAt: string;
+}
+
+export interface TrialStorePublicInfo {
+  trialDays: number;
+  storeCheckoutUrl: string;
+  storeSupportWhatsApp: string;
+  storePriceLabel: string;
+  allowSelfExtensionRequest: boolean;
+  extensionRequestDefaultDays: number;
+  installerPublicUrl: string;
 }
 
 export interface SignedTrialPayload {
@@ -69,6 +103,8 @@ export interface SignedTrialPayload {
   expiresAt: string;
   keyId: string;
   singleUsePerHardware: true;
+  tier?: TrialLicenseTier;
+  paidPlanId?: string;
 }
 
 export interface SignedTrialCertificate {
@@ -99,7 +135,16 @@ export interface InstallationGeoLocation {
 
 export interface InstallationLiveEvent {
   eventId: string;
-  type: 'installed' | 'online' | 'heartbeat' | 'revoked' | 'contact_updated' | 'synced_crm';
+  type:
+    | 'installed'
+    | 'online'
+    | 'heartbeat'
+    | 'revoked'
+    | 'contact_updated'
+    | 'synced_crm'
+    | 'extended'
+    | 'extension_requested'
+    | 'paid_activated';
   at: string;
   record: TrialLicensePublicRecord;
   summary: string;
@@ -108,6 +153,12 @@ export interface InstallationLiveEvent {
 export interface TrialLicensePublicRecord {
   id: string;
   licenseKey: string;
+  tier?: TrialLicenseTier;
+  paidLicenseKey?: string;
+  paidPlanId?: string;
+  paidActivatedAt?: string;
+  totalExtendedDays?: number;
+  extensionRequest?: InstallationExtensionRequest;
   hardwareIdPreview: string;
   platform: TrialLicensePlatform;
   machineLabel: string;
@@ -145,6 +196,9 @@ export interface TrialLicenseStats {
   totalMessages: number;
   totalLeads: number;
   located: number;
+  paid?: number;
+  extended?: number;
+  pendingExtensions?: number;
 }
 
 const HEX_64_RE = /^[a-f0-9]{64}$/;
@@ -157,6 +211,11 @@ export function createDefaultTrialLicenseConfig(): TrialLicenseConfig {
     enforceHardwareLock: true,
     requireDigitalSignature: true,
     installerPublicUrl: '',
+    storeCheckoutUrl: '',
+    storeSupportWhatsApp: '',
+    storePriceLabel: 'A partir de R$ 97/mês',
+    allowSelfExtensionRequest: true,
+    extensionRequestDefaultDays: 7,
     updatedAt: new Date().toISOString(),
   };
 }
@@ -468,8 +527,10 @@ export function buildCanonicalTrialPayload(payload: SignedTrialPayload): string 
     issuedAt: payload.issuedAt,
     keyId: payload.keyId,
     licenseKey: payload.licenseKey,
+    ...(payload.paidPlanId ? { paidPlanId: payload.paidPlanId } : {}),
     platform: payload.platform,
     singleUsePerHardware: true,
+    ...(payload.tier ? { tier: payload.tier } : {}),
     trialId: payload.trialId,
   });
 }
@@ -644,6 +705,28 @@ export function buildTrialTelemetryCsv(records: ReadonlyArray<TrialLicensePublic
   return `\uFEFF${lines.join('\r\n')}\r\n`;
 }
 
+export function buildStorePublicInfo(config: TrialLicenseConfig): TrialStorePublicInfo {
+  return {
+    trialDays: config.trialDays,
+    storeCheckoutUrl: config.storeCheckoutUrl || '',
+    storeSupportWhatsApp: config.storeSupportWhatsApp || '',
+    storePriceLabel: config.storePriceLabel || 'A partir de R$ 97/mês',
+    allowSelfExtensionRequest: config.allowSelfExtensionRequest !== false,
+    extensionRequestDefaultDays: config.extensionRequestDefaultDays || 7,
+    installerPublicUrl: config.installerPublicUrl || '',
+  };
+}
+
+export function buildStoreWhatsAppLink(
+  whatsappRaw: string | undefined,
+  message: string,
+): string {
+  const digits = String(whatsappRaw || '').replace(/\D+/g, '');
+  if (digits.length < 10 || digits.length > 15) return '';
+  const normalized = digits.startsWith('55') || digits.length > 11 ? digits : `55${digits}`;
+  return `https://wa.me/${normalized}?text=${encodeURIComponent(message)}`;
+}
+
 export function validateTrialConfigPatch(
   raw: unknown,
   current: TrialLicenseConfig,
@@ -661,23 +744,61 @@ export function validateTrialConfigPatch(
     trialDays = parsed;
   }
 
-  let installerPublicUrl = current.installerPublicUrl;
-  if (typeof body.installerPublicUrl === 'string') {
-    const trimmed = body.installerPublicUrl.trim();
-    if (trimmed === '') {
-      installerPublicUrl = '';
-    } else {
-      try {
-        const u = new URL(trimmed);
-        if (u.protocol !== 'https:' && u.protocol !== 'http:') {
-          return { ok: false, error: 'A URL pública do instalador deve usar http ou https.' };
-        }
-        installerPublicUrl = trimmed.slice(0, 300);
-      } catch {
-        return { ok: false, error: 'URL pública do instalador inválida.' };
-      }
+  let extensionRequestDefaultDays = current.extensionRequestDefaultDays ?? 7;
+  if (body.extensionRequestDefaultDays !== undefined) {
+    const parsed = Number(body.extensionRequestDefaultDays);
+    if (!Number.isInteger(parsed) || parsed < 1 || parsed > 90) {
+      return { ok: false, error: 'Os dias padrão de prorrogação devem estar entre 1 e 90.' };
     }
+    extensionRequestDefaultDays = parsed;
   }
+
+  const validateOptionalHttpUrl = (
+    val: unknown,
+    fallback: string,
+    label: string,
+  ): { ok: true; value: string } | { ok: false; error: string } => {
+    if (typeof val !== 'string') return { ok: true, value: fallback };
+    const trimmed = val.trim();
+    if (trimmed === '') return { ok: true, value: '' };
+    try {
+      const u = new URL(trimmed);
+      if (u.protocol !== 'https:' && u.protocol !== 'http:') {
+        return { ok: false, error: `${label} deve usar http ou https.` };
+      }
+      return { ok: true, value: trimmed.slice(0, 300) };
+    } catch {
+      return { ok: false, error: `${label} inválida.` };
+    }
+  };
+
+  const installerUrlRes = validateOptionalHttpUrl(
+    body.installerPublicUrl,
+    current.installerPublicUrl,
+    'A URL pública do instalador',
+  );
+  if (!installerUrlRes.ok) return installerUrlRes;
+
+  const checkoutUrlRes = validateOptionalHttpUrl(
+    body.storeCheckoutUrl,
+    current.storeCheckoutUrl || '',
+    'A URL de checkout/compra da loja',
+  );
+  if (!checkoutUrlRes.ok) return checkoutUrlRes;
+
+  let storeSupportWhatsApp = current.storeSupportWhatsApp || '';
+  if (typeof body.storeSupportWhatsApp === 'string') {
+    const digits = body.storeSupportWhatsApp.replace(/\D+/g, '').slice(0, 15);
+    if (digits && digits.length < 10) {
+      return { ok: false, error: 'O WhatsApp comercial deve ter ao menos 10 dígitos (DDD + número).' };
+    }
+    storeSupportWhatsApp = digits;
+  }
+
+  const storePriceLabel =
+    typeof body.storePriceLabel === 'string'
+      ? body.storePriceLabel.trim().slice(0, 60)
+      : current.storePriceLabel || 'A partir de R$ 97/mês';
 
   return {
     ok: true,
@@ -692,7 +813,15 @@ export function validateTrialConfigPatch(
         typeof body.requireDigitalSignature === 'boolean'
           ? body.requireDigitalSignature
           : current.requireDigitalSignature,
-      installerPublicUrl,
+      installerPublicUrl: installerUrlRes.value,
+      storeCheckoutUrl: checkoutUrlRes.value,
+      storeSupportWhatsApp,
+      storePriceLabel,
+      allowSelfExtensionRequest:
+        typeof body.allowSelfExtensionRequest === 'boolean'
+          ? body.allowSelfExtensionRequest
+          : current.allowSelfExtensionRequest !== false,
+      extensionRequestDefaultDays,
       updatedAt: new Date().toISOString(),
     },
   };

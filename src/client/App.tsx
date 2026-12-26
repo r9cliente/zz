@@ -208,6 +208,7 @@ import { MascotSalesTrainerView } from './components/MascotSalesTrainerView';
 import { DevPortalView } from './components/DevPortalView';
 import { AddonMarketplaceView } from './components/AddonMarketplaceView';
 import { DeliveryHubView } from './components/DeliveryHubView';
+import { PublicLicensePortalPage } from './components/PublicLicensePortalPage';
 import { IntegrationsHubView } from './components/IntegrationsHubView';
 import { MessageTemplatesGalleryView } from './components/MessageTemplatesGalleryView';
 import { LeadsView } from './components/LeadsView';
@@ -323,6 +324,7 @@ type AppSurface =
   | 'niche_ecommerce'
   | 'niche_delivery'
   | 'public_freelas'
+  | 'public_license'
   | 'affiliate_sales'
   | 'signup'
   | 'login'
@@ -497,6 +499,15 @@ function getInitialRoute(): { surface: AppSurface; section: SectionKey } {
     path.startsWith('/diarias/')
   ) {
     return { surface: 'public_freelas', section: 'dashboard_ia' };
+  }
+  if (
+    path === '/licenca' ||
+    path.startsWith('/licenca/') ||
+    path === '/minha-licenca' ||
+    path === '/ativar' ||
+    path === '/loja'
+  ) {
+    return { surface: 'public_license', section: 'dashboard_ia' };
   }
   if (
     path === '/afiliados' ||
@@ -1094,11 +1105,13 @@ export function App() {
                                         ? '/para-delivery'
                                         : nextSurface === 'public_freelas'
                                           ? '/freelas'
-                                          : nextSurface === 'affiliate_sales'
-                                            ? '/afiliados'
-                                            : (nextSection ?? section) === 'admin'
-                                            ? '/admin'
-                                            : '/app';
+                                          : nextSurface === 'public_license'
+                                            ? '/licenca'
+                                            : nextSurface === 'affiliate_sales'
+                                              ? '/afiliados'
+                                              : (nextSection ?? section) === 'admin'
+                                              ? '/admin'
+                                              : '/app';
       const fullTargetPath = withAppBase(targetPath);
       if (window.location.pathname !== fullTargetPath) {
         window.history.pushState({}, '', fullTargetPath);
@@ -1376,6 +1389,7 @@ export function App() {
     surface === 'niche_ecommerce' ||
     surface === 'niche_delivery' ||
     surface === 'public_freelas' ||
+    surface === 'public_license' ||
     surface === 'affiliate_sales' ||
     surface === 'sales_agent_creator' ||
     surface === 'signup' ||
@@ -1468,6 +1482,15 @@ export function App() {
         <PublicFreelancePage
           onNavigateHome={() => navigatePublicPath('/')}
           onOpenMarketplace={() => navigateSurface('workspace', 'marketplace')}
+        />
+      );
+    }
+
+    if (surface === 'public_license') {
+      return (
+        <PublicLicensePortalPage
+          onNavigateHome={() => navigatePublicPath('/')}
+          onOpenWorkspace={() => navigateSurface('workspace', 'dashboard_ia')}
         />
       );
     }

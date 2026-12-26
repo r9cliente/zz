@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {
   buildCanonicalTrialPayload,
   buildInstallationCrmNotes,
+  buildStorePublicInfo,
+  buildStoreWhatsAppLink,
   buildTrialTelemetryCsv,
   computeInstallationHealth,
   createDefaultTrialLicenseConfig,
@@ -180,3 +182,53 @@ test('sanitizeGeoLocation, resolveGeoFallbackFromContext, and formatGeoLabel han
   assert.equal(valid.countryCode, 'BR');
 });
 
+test('store config validation, public info projection, WhatsApp link builder, and canonical tier fields', () => {
+  const def = createDefaultTrialLicenseConfig();
+  assert.equal(validateTrialConfigPatch({ storeCheckoutUrl: 'javascript:alert(1)' }, def).ok, false);
+  assert.equal(validateTrialConfigPatch({ storeSupportWhatsApp: '12345' }, def).ok, false);
+  assert.equal(validateTrialConfigPatch({ extensionRequestDefaultDays: 0 }, def).ok, false);
+
+  const okRes = validateTrialConfigPatch(
+    {
+      storeCheckoutUrl: 'https://checkout.zapsaaspro.com.br/pro',
+      storeSupportWhatsApp: '(11) 98888-7777',
+      storePriceLabel: 'R$ 97/mês',
+      allowSelfExtensionRequest: true,
+      extensionRequestDefaultDays: 10,
+    },
+    def,
+  );
+  assert.equal(okRes.ok, true);
+  if (!okRes.ok) return;
+  assert.equal(okRes.config.storeSupportWhatsApp, '11988887777');
+  assert.equal(okRes.config.extensionRequestDefaultDays, 10);
+
+  const pub = buildStorePublicInfo(okRes.config);
+  assert.equal(pub.storeCheckoutUrl, 'https://checkout.zapsaaspro.com.br/pro');
+  assert.equal(pub.storePriceLabel, 'R$ 97/mês');
+  assert.equal(pub.extensionRequestDefaultDays, 10);
+
+  const waUrl = buildStoreWhatsAppLink(okRes.config.storeSupportWhatsApp, 'Quero comprar TRIAL-123');
+  assert.equal(
+    waUrl,
+    'https://wa.me/5511988887777?text=Quero%20comprar%20TRIAL-123',
+  );
+  assert.equal(buildStoreWhatsAppLink('123', 'oi'), '');
+
+  const basePayload = {
+    trialId: 'trl-1',
+    licenseKey: 'TRIAL-1234-5678',
+    hardwareIdPreview: formatHardwarePreview(SAMPLE_HEX),
+    hardwareHash: SAMPLE_HEX,
+    platform: 'windows' as const,
+    installerVersion: '1.0.0',
+    issuedAt: '2026-12-24T12:00:00.000Z',
+    expiresAt: '2026-12-31T12:00:00.000Z',
+    keyId: 'key-1',
+    singleUsePerHardware: true as const,
+  };
+  const withTier = buildCanonicalTrialPayload({ ...basePayload, tier: 'paid', paidPlanId: 'pro' });
+  assert.ok(withTier.includes('"tier":"paid"'));
+  assert.ok(withTier.includes('"paidPlanId":"pro"'));
+  assert.ok(!buildCanonicalTrialPayload(basePayload).includes('"tier"'));
+});

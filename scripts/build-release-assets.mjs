@@ -37,6 +37,8 @@ function writeBuildInfo(version) {
     repository: repo || null,
     releasesLatestUrl: repo ? `https://github.com/${repo}/releases/latest` : null,
     licenseServerUrl: licenseServerUrl || null,
+    installSource: 'public-store-exe',
+    licensePortalPath: '/licenca',
     singleUseTrial: true,
     hardwareLock: true,
     signatureAlgorithm: 'Ed25519',

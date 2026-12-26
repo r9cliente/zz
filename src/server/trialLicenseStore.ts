@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   buildCanonicalTrialPayload,
+  buildStorePublicInfo,
   computeInstallationHealth,
   createDefaultTrialLicenseConfig,
   createEmptyContactInfo,
@@ -21,6 +22,7 @@ import {
   validateTrialConfigPatch,
   type InstallationContactInfo,
   type InstallationEventType,
+  type InstallationExtensionRequest,
   type InstallationGeoLocation,
   type InstallationLiveEvent,
   type InstallationSystemTelemetry,
@@ -31,11 +33,19 @@ import {
   type TrialLicensePlatform,
   type TrialLicensePublicRecord,
   type TrialLicenseStats,
+  type TrialLicenseTier,
+  type TrialStorePublicInfo,
 } from '../shared/trialLicense.js';
 
 interface StoredTrialRecord {
   id: string;
   licenseKey: string;
+  tier?: TrialLicenseTier;
+  paidLicenseKey?: string;
+  paidPlanId?: string;
+  paidActivatedAt?: string;
+  totalExtendedDays?: number;
+  extensionRequest?: InstallationExtensionRequest;
   hardwareHash: string;
   hardwareIdPreview: string;
   platform: TrialLicensePlatform;
@@ -213,11 +223,37 @@ function signCanonicalPayload(canonicalPayload: string): string {
     .toString('base64');
 }
 
+function resignRecordCertificate(rec: StoredTrialRecord): void {
+  const payload: SignedTrialPayload = {
+    trialId: rec.id,
+    licenseKey: rec.licenseKey,
+    hardwareIdPreview: rec.hardwareIdPreview,
+    hardwareHash: rec.hardwareHash,
+    platform: rec.platform,
+    installerVersion: rec.installerVersion,
+    issuedAt: rec.issuedAt,
+    expiresAt: rec.expiresAt,
+    keyId: signingKeys.keyId,
+    singleUsePerHardware: true,
+    ...(rec.tier && rec.tier !== 'trial' ? { tier: rec.tier } : {}),
+    ...(rec.paidPlanId ? { paidPlanId: rec.paidPlanId } : {}),
+  };
+  rec.canonicalPayload = buildCanonicalTrialPayload(payload);
+  rec.signatureBase64 = signCanonicalPayload(rec.canonicalPayload);
+  rec.signatureKeyId = signingKeys.keyId;
+}
+
 function toPublicRecord(rec: StoredTrialRecord, now = new Date()): TrialLicensePublicRecord {
   const evalRes = evaluateTrialStatus(rec, now);
   return {
     id: rec.id,
     licenseKey: rec.licenseKey,
+    tier: rec.tier ?? 'trial',
+    paidLicenseKey: rec.paidLicenseKey,
+    paidPlanId: rec.paidPlanId,
+    paidActivatedAt: rec.paidActivatedAt,
+    totalExtendedDays: rec.totalExtendedDays ?? 0,
+    extensionRequest: rec.extensionRequest,
     hardwareIdPreview: rec.hardwareIdPreview,
     platform: rec.platform,
     machineLabel: rec.machineLabel,
@@ -270,7 +306,15 @@ function computeStats(records: TrialLicensePublicRecord[]): TrialLicenseStats {
     totalMessages: records.reduce((acc, r) => acc + (r.telemetry.messagesCount || 0), 0),
     totalLeads: records.reduce((acc, r) => acc + (r.telemetry.leadsCount || 0), 0),
     located: records.filter((r) => Boolean(r.geo)).length,
+    paid: records.filter((r) => r.tier === 'paid').length,
+    extended: records.filter((r) => r.tier === 'extended').length,
+    pendingExtensions: records.filter((r) => r.extensionRequest?.status === 'pending').length,
   };
+}
+
+export function getTrialStorePublicInfo(): TrialStorePublicInfo {
+  const st = loadStore();
+  return buildStorePublicInfo(st.config);
 }
 
 export function getTrialSigningPublicInfo() {
@@ -725,4 +769,313 @@ export function revokeTrialLicense(id: string, reasonRaw?: unknown) {
   const pubRec = toPublicRecord(rec);
   emitTrialEvent('revoked', pubRec, `Licença revogada: ${pubRec.contact.companyName || pubRec.machineLabel}.`);
   return { ok: true as const, record: pubRec };
+}
+
+export function extendTrialLicense(
+  id: string,
+  input: {
+    days: unknown;
+    actor?: string;
+    reason?: unknown;
+    clearRevoked?: boolean;
+  },
+):
+  | { ok: true; record: TrialLicensePublicRecord; certificate: SignedTrialCertificate }
+  | { ok: false; statusCode: number; error: string } {
+  const parsedDays = Number(input.days);
+  if (!Number.isInteger(parsedDays) || parsedDays < 1 || parsedDays > 3650) {
+    return { ok: false, statusCode: 400, error: 'Informe entre 1 e 3650 dias para prorrogar a licença.' };
+  }
+  const st = loadStore();
+  const rec = st.records.find((r) => r.id === id);
+  if (!rec) return { ok: false, statusCode: 404, error: 'Instalação não encontrada.' };
+
+  const now = new Date();
+  const nowIso = now.toISOString();
+  const currentExpMs = Date.parse(rec.expiresAt);
+  const baseMs = Number.isFinite(currentExpMs) && currentExpMs > now.getTime() ? currentExpMs : now.getTime();
+  rec.expiresAt = new Date(baseMs + parsedDays * 24 * 60 * 60 * 1000).toISOString();
+  rec.totalExtendedDays = (rec.totalExtendedDays ?? 0) + parsedDays;
+  if (rec.tier !== 'paid') rec.tier = 'extended';
+  if (input.clearRevoked !== false && rec.revokedAt) {
+    rec.revokedAt = undefined;
+    rec.revokeReason = undefined;
+  }
+  const actor = (input.actor || 'Super Admin').slice(0, 80);
+  if (rec.extensionRequest && rec.extensionRequest.status === 'pending') {
+    rec.extensionRequest = {
+      ...rec.extensionRequest,
+      status: 'approved',
+      resolvedAt: nowIso,
+      resolvedBy: actor,
+    };
+  }
+  resignRecordCertificate(rec);
+  const reasonNote =
+    typeof input.reason === 'string' && input.reason.trim() ? ` (${input.reason.trim().slice(0, 100)})` : '';
+  pushEvent(rec, 'extended', `Licença prorrogada em +${parsedDays} dia(s) por ${actor}${reasonNote}.`, nowIso);
+  saveStore(st);
+
+  const pubRec = toPublicRecord(rec, now);
+  emitTrialEvent(
+    'extended',
+    pubRec,
+    `Licença estendida em +${parsedDays}d para ${pubRec.contact.companyName || pubRec.machineLabel}.`,
+    nowIso,
+  );
+  return { ok: true, record: pubRec, certificate: buildCertificateFromRecord(rec) };
+}
+
+export function requestTrialExtension(input: {
+  hardwareFingerprint?: unknown;
+  licenseKey?: unknown;
+  requestedDays?: unknown;
+  reason?: unknown;
+  contactName?: unknown;
+  contactPhone?: unknown;
+  contactEmail?: unknown;
+}):
+  | { ok: true; record: TrialLicensePublicRecord; request: InstallationExtensionRequest }
+  | { ok: false; statusCode: number; error: string } {
+  const st = loadStore();
+  if (st.config.allowSelfExtensionRequest === false) {
+    return {
+      ok: false,
+      statusCode: 403,
+      error: 'A solicitação automática de prorrogação está desativada no momento. Fale com o suporte para adquirir uma chave.',
+    };
+  }
+
+  const normalizedHex = input.hardwareFingerprint ? normalizeHardwareFingerprint(input.hardwareFingerprint) : null;
+  const hwHash = normalizedHex ? hashHardwareFingerprint(normalizedHex) : null;
+  const keyClean = typeof input.licenseKey === 'string' ? input.licenseKey.trim().toUpperCase() : '';
+
+  const rec = st.records.find((r) => {
+    if (hwHash && r.hardwareHash === hwHash) return true;
+    if (keyClean && (r.licenseKey.toUpperCase() === keyClean || r.paidLicenseKey?.toUpperCase() === keyClean)) {
+      return true;
+    }
+    return false;
+  });
+  if (!rec) {
+    return {
+      ok: false,
+      statusCode: 404,
+      error: 'Não encontramos esta licença. Verifique a chave informada (ex: TRIAL-XXXX-XXXX-XXXX-XXXX).',
+    };
+  }
+
+  const defaultDays = st.config.extensionRequestDefaultDays ?? 7;
+  const rawDays = input.requestedDays !== undefined ? Number(input.requestedDays) : defaultDays;
+  const requestedDays = Number.isInteger(rawDays) && rawDays >= 1 && rawDays <= 90 ? rawDays : defaultDays;
+
+  const contactName = typeof input.contactName === 'string' ? input.contactName.trim().slice(0, 80) : '';
+  const contactPhone = typeof input.contactPhone === 'string' ? input.contactPhone.trim().slice(0, 32) : '';
+  const contactEmail = typeof input.contactEmail === 'string' ? input.contactEmail.trim().toLowerCase().slice(0, 120) : '';
+  const reason = typeof input.reason === 'string' ? input.reason.trim().slice(0, 240) : '';
+
+  rec.contact = sanitizeContactInfo(
+    {
+      ...(contactName ? { contactName } : {}),
+      ...(contactPhone ? { phone: contactPhone } : {}),
+      ...(contactEmail ? { email: contactEmail } : {}),
+    },
+    rec.contact,
+  );
+
+  const nowIso = new Date().toISOString();
+  const reqObj: InstallationExtensionRequest = {
+    id: `ext-${crypto.randomUUID().slice(0, 8)}`,
+    requestedAt: nowIso,
+    requestedDays,
+    reason,
+    contactName: contactName || rec.contact?.contactName || '',
+    contactPhone: contactPhone || rec.contact?.phone || '',
+    contactEmail: contactEmail || rec.contact?.email || '',
+    status: 'pending',
+  };
+  rec.extensionRequest = reqObj;
+  pushEvent(
+    rec,
+    'extension_requested',
+    `Cliente solicitou prorrogação imediata de +${requestedDays} dia(s)${reason ? `: ${reason}` : '.'}`,
+    nowIso,
+  );
+  saveStore(st);
+
+  const pubRec = toPublicRecord(rec);
+  emitTrialEvent(
+    'extension_requested',
+    pubRec,
+    `Pedido de prorrogação (+${requestedDays}d) de ${pubRec.contact.companyName || pubRec.contact.contactName || pubRec.machineLabel}!`,
+    nowIso,
+  );
+  return { ok: true, record: pubRec, request: reqObj };
+}
+
+export function rejectTrialExtensionRequest(id: string, actor = 'Super Admin') {
+  const st = loadStore();
+  const rec = st.records.find((r) => r.id === id);
+  if (!rec) return { ok: false as const, error: 'Instalação não encontrada.' };
+  if (!rec.extensionRequest) return { ok: true as const, record: toPublicRecord(rec) };
+  rec.extensionRequest = {
+    ...rec.extensionRequest,
+    status: 'rejected',
+    resolvedAt: new Date().toISOString(),
+    resolvedBy: actor.slice(0, 80),
+  };
+  pushEvent(rec, 'contact_updated', `Solicitação de prorrogação recusada por ${actor}.`);
+  saveStore(st);
+  return { ok: true as const, record: toPublicRecord(rec) };
+}
+
+export function upgradeTrialRecordToPaid(input: {
+  trialId?: string;
+  hardwareFingerprint?: unknown;
+  currentLicenseKey?: unknown;
+  paidLicenseKey: string;
+  planId: string;
+  expiresAt?: string;
+  durationDays?: number;
+  actor?: string;
+}):
+  | { ok: true; record: TrialLicensePublicRecord; certificate: SignedTrialCertificate }
+  | { ok: false; statusCode: number; error: string } {
+  const st = loadStore();
+  const normalizedHex = input.hardwareFingerprint ? normalizeHardwareFingerprint(input.hardwareFingerprint) : null;
+  const hwHash = normalizedHex ? hashHardwareFingerprint(normalizedHex) : null;
+  const currKey = typeof input.currentLicenseKey === 'string' ? input.currentLicenseKey.trim().toUpperCase() : '';
+  const paidKeyClean = input.paidLicenseKey.trim().toUpperCase();
+
+  let rec = st.records.find((r) => {
+    if (input.trialId && r.id === input.trialId) return true;
+    if (hwHash && r.hardwareHash === hwHash) return true;
+    if (currKey && (r.licenseKey.toUpperCase() === currKey || r.paidLicenseKey?.toUpperCase() === currKey)) {
+      return true;
+    }
+    return false;
+  });
+
+  const now = new Date();
+  const nowIso = now.toISOString();
+
+  // If no existing record matches but hardwareFingerprint was supplied, create one directly as paid
+  if (!rec && normalizedHex && hwHash) {
+    const id = `trl-${crypto.randomUUID().slice(0, 8)}`;
+    const targetExp =
+      input.expiresAt && Number.isFinite(Date.parse(input.expiresAt)) && Date.parse(input.expiresAt) > now.getTime()
+        ? new Date(Date.parse(input.expiresAt)).toISOString()
+        : new Date(now.getTime() + (input.durationDays ?? 30) * 24 * 60 * 60 * 1000).toISOString();
+    rec = {
+      id,
+      licenseKey: paidKeyClean,
+      tier: 'paid',
+      paidLicenseKey: paidKeyClean,
+      paidPlanId: input.planId,
+      paidActivatedAt: nowIso,
+      hardwareHash: hwHash,
+      hardwareIdPreview: formatHardwarePreview(normalizedHex),
+      platform: 'windows',
+      machineLabel: 'Equipamento Loja',
+      installerVersion: '1.0.0',
+      issuedAt: nowIso,
+      expiresAt: targetExp,
+      firstSeenAt: nowIso,
+      lastLaunchAt: nowIso,
+      lastVerifiedAt: nowIso,
+      signatureKeyId: signingKeys.keyId,
+      signatureBase64: '',
+      canonicalPayload: '',
+      activationCount: 1,
+      heartbeatCount: 0,
+      contact: createEmptyContactInfo(),
+      telemetry: createEmptySystemTelemetry(),
+      recentEvents: [],
+    };
+    resignRecordCertificate(rec);
+    st.records.unshift(rec);
+  }
+
+  if (!rec) {
+    return {
+      ok: false,
+      statusCode: 404,
+      error: 'Instalação não encontrada para vincular a chave. Informe sua chave TRIAL atual.',
+    };
+  }
+
+  const durDays = Math.max(1, Math.min(3650, Math.round(input.durationDays ?? 30)));
+  const currentExpMs = Date.parse(rec.expiresAt);
+  const parsedTargetExp = input.expiresAt ? Date.parse(input.expiresAt) : NaN;
+  if (Number.isFinite(parsedTargetExp) && parsedTargetExp > now.getTime()) {
+    rec.expiresAt = new Date(parsedTargetExp).toISOString();
+  } else {
+    const baseMs = Number.isFinite(currentExpMs) && currentExpMs > now.getTime() ? currentExpMs : now.getTime();
+    rec.expiresAt = new Date(baseMs + durDays * 24 * 60 * 60 * 1000).toISOString();
+  }
+
+  rec.tier = 'paid';
+  rec.paidLicenseKey = paidKeyClean;
+  rec.paidPlanId = input.planId;
+  rec.paidActivatedAt = nowIso;
+  rec.revokedAt = undefined;
+  rec.revokeReason = undefined;
+  rec.lastVerifiedAt = nowIso;
+
+  const actor = (input.actor || 'Cliente').slice(0, 80);
+  if (rec.extensionRequest && rec.extensionRequest.status === 'pending') {
+    rec.extensionRequest = {
+      ...rec.extensionRequest,
+      status: 'approved',
+      resolvedAt: nowIso,
+      resolvedBy: actor,
+    };
+  }
+
+  resignRecordCertificate(rec);
+  pushEvent(
+    rec,
+    'paid_activated',
+    `Chave paga ${paidKeyClean} (${input.planId.toUpperCase()}) ativada imediatamente por ${actor}.`,
+    nowIso,
+  );
+  saveStore(st);
+
+  const pubRec = toPublicRecord(rec, now);
+  emitTrialEvent(
+    'paid_activated',
+    pubRec,
+    `Chave ${input.planId.toUpperCase()} ativada por ${pubRec.contact.companyName || pubRec.machineLabel}!`,
+    nowIso,
+  );
+  return { ok: true, record: pubRec, certificate: buildCertificateFromRecord(rec) };
+}
+
+export function lookupTrialRecordAndCert(input: {
+  hardwareFingerprint?: unknown;
+  licenseKey?: unknown;
+}): { record: TrialLicensePublicRecord; certificate: SignedTrialCertificate } | null {
+  const st = loadStore();
+  const normalizedHex = input.hardwareFingerprint ? normalizeHardwareFingerprint(input.hardwareFingerprint) : null;
+  const hwHash = normalizedHex ? hashHardwareFingerprint(normalizedHex) : null;
+  const keyClean = typeof input.licenseKey === 'string' ? input.licenseKey.trim().toUpperCase() : '';
+  if (!hwHash && !keyClean) return null;
+  const rec = st.records.find((r) => {
+    if (hwHash && r.hardwareHash === hwHash) return true;
+    if (keyClean && (r.licenseKey.toUpperCase() === keyClean || r.paidLicenseKey?.toUpperCase() === keyClean)) {
+      return true;
+    }
+    return false;
+  });
+  if (!rec) return null;
+  return {
+    record: toPublicRecord(rec),
+    certificate: buildCertificateFromRecord(rec),
+  };
+}
+
+export function generatePaidKeyCode(planId: string): string {
+  const tag = planId.replace(/[^a-z0-9]/gi, '').slice(0, 4).toUpperCase() || 'PRO';
+  const rand = crypto.randomBytes(6).toString('hex').toUpperCase();
+  return `ZAP-${tag}-${rand.slice(0, 4)}-${rand.slice(4, 8)}-${rand.slice(8, 12)}`;
 }

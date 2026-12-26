@@ -169,7 +169,7 @@ if (-not $Silent -and -not $SkipEnvPrompt -and -not $contact.companyName -and [E
   $contact.segment = Read-Host 'Segmento (ex: Autopeças, Clinica, Loja)'
 }
 
-# Resolve license server URL (param > env > build-info.json)
+# Resolve license server URL & install source (param > env > build-info.json)
 $resolvedServer = $LicenseServerUrl.Trim()
 if (-not $resolvedServer -and $env:ZAPSAASPRO_LICENSE_SERVER_URL) {
   $resolvedServer = $env:ZAPSAASPRO_LICENSE_SERVER_URL.Trim()
@@ -182,17 +182,20 @@ if (Test-Path $buildInfoPath) {
   if (-not $resolvedServer -and $info.licenseServerUrl) {
     $resolvedServer = [string]$info.licenseServerUrl
   }
+  if (-not $env:ZAPSAASPRO_INSTALL_SOURCE -and $info.installSource) {
+    $telemetry.installSource = [string]$info.installSource
+  }
 }
 
 # 4. Install ALL project dependencies (runtime + build/CLI tools)
 Write-Host '==> Instalando todas as dependencias do projeto (npm)...' -ForegroundColor Cyan
 $npmInstalled = $false
 if (Test-Path (Join-Path $Root 'package-lock.json')) {
-  npm ci --no-audit --no-fund
+  npm ci --no-audit --no-fund --legacy-peer-deps
   if ($LASTEXITCODE -eq 0) { $npmInstalled = $true }
 }
 if (-not $npmInstalled) {
-  npm install --no-audit --no-fund
+  npm install --no-audit --no-fund --legacy-peer-deps
   if ($LASTEXITCODE -ne 0) {
     Write-Host '[ERRO] Falha ao instalar dependencias npm. Verifique sua conexao e execute novamente.' -ForegroundColor Red
     exit $LASTEXITCODE

@@ -21,7 +21,10 @@ import {
 } from 'lucide-react';
 import {
   downloadTrialTelemetryCsvApi,
+  extendAdminTrialLicenseApi,
   fetchAdminTrialOverviewApi,
+  grantAdminTrialPaidKeyApi,
+  rejectAdminTrialExtensionApi,
   revokeAdminTrialLicenseApi,
   subscribeTrialEventsStreamApi,
   syncAllTrialInstallationsToCrmApi,
@@ -122,6 +125,16 @@ export function AdminTrialLicensePanel() {
   const [enforceHardwareLock, setEnforceHardwareLock] = useState(true);
   const [requireDigitalSignature, setRequireDigitalSignature] = useState(true);
   const [installerPublicUrl, setInstallerPublicUrl] = useState('');
+  const [storeCheckoutUrl, setStoreCheckoutUrl] = useState('');
+  const [storeSupportWhatsApp, setStoreSupportWhatsApp] = useState('');
+  const [storePriceLabel, setStorePriceLabel] = useState('A partir de R$ 97/mês');
+  const [allowSelfExtensionRequest, setAllowSelfExtensionRequest] = useState(true);
+  const [extensionRequestDefaultDays, setExtensionRequestDefaultDays] = useState(7);
+
+  // Paid key issuance draft
+  const [grantPlanId, setGrantPlanId] = useState<'starter' | 'pro' | 'enterprise'>('pro');
+  const [grantDays, setGrantDays] = useState(30);
+  const [issuedPaidKey, setIssuedPaidKey] = useState<string | null>(null);
 
   // Detail modal & contact editor
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -158,6 +171,11 @@ export function AdminTrialLicensePanel() {
     setEnforceHardwareLock(res.config.enforceHardwareLock);
     setRequireDigitalSignature(res.config.requireDigitalSignature);
     setInstallerPublicUrl(res.config.installerPublicUrl || '');
+    setStoreCheckoutUrl(res.config.storeCheckoutUrl || '');
+    setStoreSupportWhatsApp(res.config.storeSupportWhatsApp || '');
+    setStorePriceLabel(res.config.storePriceLabel || 'A partir de R$ 97/mês');
+    setAllowSelfExtensionRequest(res.config.allowSelfExtensionRequest !== false);
+    setExtensionRequestDefaultDays(res.config.extensionRequestDefaultDays ?? 7);
   };
 
   const load = useCallback(async (silent = false) => {
@@ -234,12 +252,20 @@ export function AdminTrialLicensePanel() {
               totalMessages: nextRecords.reduce((acc, r) => acc + (r.telemetry.messagesCount || 0), 0),
               totalLeads: nextRecords.reduce((acc, r) => acc + (r.telemetry.leadsCount || 0), 0),
               located: nextRecords.filter((r) => Boolean(r.geo)).length,
+              paid: nextRecords.filter((r) => r.tier === 'paid').length,
+              extended: nextRecords.filter((r) => r.tier === 'extended').length,
+              pendingExtensions: nextRecords.filter((r) => r.extensionRequest?.status === 'pending').length,
             },
           };
         });
 
-        if (ev.type === 'installed' || ev.type === 'online') {
-          triggerPingHighlight(ev.record.id, ev.type === 'installed' ? 16_000 : 8_000);
+        if (
+          ev.type === 'installed' ||
+          ev.type === 'online' ||
+          ev.type === 'extension_requested' ||
+          ev.type === 'paid_activated'
+        ) {
+          triggerPingHighlight(ev.record.id, ev.type === 'installed' || ev.type === 'extension_requested' ? 16_000 : 10_000);
           setRecentAlerts((prev) => [ev, ...prev].slice(0, 20));
           setUnreadCount((c) => c + 1);
           setLiveToast(ev);
@@ -253,10 +279,15 @@ export function AdminTrialLicensePanel() {
             Notification.permission === 'granted'
           ) {
             try {
-              new Notification(
-                ev.type === 'installed' ? 'Nova instalação ZapSaaSPro!' : 'Instalação online!',
-                { body: ev.summary },
-              );
+              const title =
+                ev.type === 'installed'
+                  ? 'Nova instalação ZapSaaSPro!'
+                  : ev.type === 'extension_requested'
+                    ? 'Pedido de prorrogação de licença!'
+                    : ev.type === 'paid_activated'
+                      ? 'Chave paga ativada!'
+                      : 'Instalação online!';
+              new Notification(title, { body: ev.summary });
             } catch {
               // Ignore notification failures
             }
@@ -331,11 +362,16 @@ export function AdminTrialLicensePanel() {
         enforceHardwareLock,
         requireDigitalSignature,
         installerPublicUrl: installerPublicUrl.trim(),
+        storeCheckoutUrl: storeCheckoutUrl.trim(),
+        storeSupportWhatsApp: storeSupportWhatsApp.trim(),
+        storePriceLabel: storePriceLabel.trim(),
+        allowSelfExtensionRequest,
+        extensionRequestDefaultDays,
       });
       syncFromResponse(res);
       setFeedback({
         kind: 'ok',
-        text: 'Política de licença de teste única e trava de hardware atualizadas.',
+        text: 'Política de loja, licença de teste e trava de hardware atualizadas.',
       });
     } catch (err) {
       setFeedback({
@@ -344,6 +380,72 @@ export function AdminTrialLicensePanel() {
       });
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleExtend = async (id: string, days: number) => {
+    setBusyId(id);
+    setFeedback(null);
+    try {
+      const res = await extendAdminTrialLicenseApi(id, {
+        days,
+        clearRevoked: true,
+        reason: `Prorrogação rápida +${days}d pelo Super Admin`,
+      });
+      syncFromResponse(res);
+      setFeedback({
+        kind: 'ok',
+        text: `Licença prorrogada em +${days} dia(s)! Certificado Ed25519 reemitido automaticamente.`,
+      });
+    } catch (err) {
+      setFeedback({
+        kind: 'err',
+        text: err instanceof Error ? err.message : 'Erro ao prorrogar licença.',
+      });
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleRejectExtension = async (id: string) => {
+    setBusyId(id);
+    setFeedback(null);
+    try {
+      const res = await rejectAdminTrialExtensionApi(id);
+      syncFromResponse(res);
+      setFeedback({ kind: 'ok', text: 'Pedido de prorrogação marcado como recusado.' });
+    } catch (err) {
+      setFeedback({
+        kind: 'err',
+        text: err instanceof Error ? err.message : 'Erro ao recusar solicitação.',
+      });
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleGrantPaidKey = async (id: string) => {
+    setBusyId(id);
+    setFeedback(null);
+    setIssuedPaidKey(null);
+    try {
+      const res = await grantAdminTrialPaidKeyApi(id, {
+        planId: grantPlanId,
+        durationDays: grantDays,
+      });
+      syncFromResponse(res);
+      setIssuedPaidKey(res.paidLicenseKey);
+      setFeedback({
+        kind: 'ok',
+        text: `Chave ${res.paidLicenseKey} (${grantPlanId.toUpperCase()} · ${grantDays}d) gerada e vinculada imediatamente à instalação!`,
+      });
+    } catch (err) {
+      setFeedback({
+        kind: 'err',
+        text: err instanceof Error ? err.message : 'Erro ao gerar chave paga.',
+      });
+    } finally {
+      setBusyId(null);
     }
   };
 
@@ -527,7 +629,13 @@ export function AdminTrialLicensePanel() {
             <Radio className="w-4 h-4 text-emerald-600 shrink-0" />
             <div className="min-w-0">
               <p className="text-xs font-bold truncate">
-                {liveToast.type === 'installed' ? 'Nova instalação detectada no mapa!' : 'Instalação ficou online!'}
+                {liveToast.type === 'installed'
+                  ? 'Nova instalação detectada no mapa!'
+                  : liveToast.type === 'extension_requested'
+                    ? 'Pedido de prorrogação recebido!'
+                    : liveToast.type === 'paid_activated'
+                      ? 'Chave paga ativada com sucesso!'
+                      : 'Instalação ficou online!'}
               </p>
               <p className="text-[11px] text-emerald-800 dark:text-emerald-200 truncate">
                 {liveToast.summary}
@@ -616,60 +724,174 @@ export function AdminTrialLicensePanel() {
         </div>
       )}
 
-      {/* Policy Settings */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-        <label className="space-y-1 text-xs font-medium text-slate-700 dark:text-slate-300">
-          Dias de teste único
-          <input
-            type="number"
-            min={1}
-            max={90}
-            value={trialDays}
-            onChange={(e) => setTrialDays(Number(e.target.value))}
-            className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md text-xs font-mono text-slate-900 dark:text-slate-100"
-          />
-        </label>
-        <label className="space-y-1 text-xs font-medium text-slate-700 dark:text-slate-300 md:col-span-2">
-          Link direto do instalador (ex: GitHub Releases latest)
-          <input
-            type="url"
-            value={installerPublicUrl}
-            onChange={(e) => setInstallerPublicUrl(e.target.value)}
-            placeholder="https://github.com/SEU-USUARIO/SEU-REPO/releases/latest/download/ZapSaaSPro-Setup-Windows.exe"
-            className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md text-xs font-mono text-slate-900 dark:text-slate-100"
-          />
-        </label>
+      {/* Policy & Store Publishing Settings */}
+      <div className="rounded-lg border border-emerald-200/80 dark:border-emerald-900 bg-emerald-50/40 dark:bg-emerald-950/20 p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h4 className="text-xs font-bold text-slate-900 dark:text-slate-100">
+              Loja Pública (.exe) — Compra, Chave e Prorrogação
+            </h4>
+            <p className="text-[11px] text-slate-600 dark:text-slate-400">
+              Estes dados sincronizam em tempo real com a tela <span className="font-mono">/licenca</span> de todos os instaladores publicados.
+            </p>
+          </div>
+          <a
+            href="/licenca"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-800 text-[11px] font-semibold text-emerald-800 dark:text-emerald-300 hover:bg-emerald-50"
+          >
+            Abrir portal /licenca
+          </a>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          <label className="space-y-1 text-xs font-medium text-slate-700 dark:text-slate-300">
+            Dias de teste único
+            <input
+              type="number"
+              min={1}
+              max={90}
+              value={trialDays}
+              onChange={(e) => setTrialDays(Number(e.target.value))}
+              className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md text-xs font-mono text-slate-900 dark:text-slate-100"
+            />
+          </label>
+          <label className="space-y-1 text-xs font-medium text-slate-700 dark:text-slate-300 md:col-span-2">
+            Link direto do instalador (ex: GitHub Releases latest)
+            <input
+              type="url"
+              value={installerPublicUrl}
+              onChange={(e) => setInstallerPublicUrl(e.target.value)}
+              placeholder="https://github.com/SEU-USUARIO/SEU-REPO/releases/latest/download/ZapSaaSPro-Setup-Windows.exe"
+              className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md text-xs font-mono text-slate-900 dark:text-slate-100"
+            />
+          </label>
+          <label className="space-y-1 text-xs font-medium text-slate-700 dark:text-slate-300 md:col-span-2">
+            Link de checkout / compra imediata
+            <input
+              type="url"
+              value={storeCheckoutUrl}
+              onChange={(e) => setStoreCheckoutUrl(e.target.value)}
+              placeholder="https://seu-checkout.com.br/zapsaaspro"
+              className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md text-xs font-mono text-slate-900 dark:text-slate-100"
+            />
+          </label>
+          <label className="space-y-1 text-xs font-medium text-slate-700 dark:text-slate-300">
+            WhatsApp comercial (DDD + número)
+            <input
+              type="text"
+              value={storeSupportWhatsApp}
+              onChange={(e) => setStoreSupportWhatsApp(e.target.value)}
+              placeholder="5511999999999"
+              className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md text-xs font-mono text-slate-900 dark:text-slate-100"
+            />
+          </label>
+          <label className="space-y-1 text-xs font-medium text-slate-700 dark:text-slate-300 md:col-span-2">
+            Etiqueta de preço exibida na loja
+            <input
+              type="text"
+              value={storePriceLabel}
+              onChange={(e) => setStorePriceLabel(e.target.value)}
+              placeholder="A partir de R$ 97/mês"
+              className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md text-xs text-slate-900 dark:text-slate-100"
+            />
+          </label>
+          <label className="space-y-1 text-xs font-medium text-slate-700 dark:text-slate-300">
+            Dias padrão de prorrogação
+            <input
+              type="number"
+              min={1}
+              max={90}
+              value={extensionRequestDefaultDays}
+              onChange={(e) => setExtensionRequestDefaultDays(Number(e.target.value))}
+              className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md text-xs font-mono text-slate-900 dark:text-slate-100"
+            />
+          </label>
+        </div>
+
+        <div className="flex flex-wrap gap-4 text-xs text-slate-700 dark:text-slate-300 pt-1">
+          <label className="inline-flex items-center gap-2 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={enabled}
+              onChange={(e) => setEnabled(e.target.checked)}
+              className="h-4 w-4 accent-emerald-600 rounded"
+            />
+            Ativação automática ativa
+          </label>
+          <label className="inline-flex items-center gap-2 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={enforceHardwareLock}
+              onChange={(e) => setEnforceHardwareLock(e.target.checked)}
+              className="h-4 w-4 accent-emerald-600 rounded"
+            />
+            Bloquear reutilização por hardware (SHA-256)
+          </label>
+          <label className="inline-flex items-center gap-2 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={requireDigitalSignature}
+              onChange={(e) => setRequireDigitalSignature(e.target.checked)}
+              className="h-4 w-4 accent-emerald-600 rounded"
+            />
+            Exigir assinatura digital Ed25519
+          </label>
+          <label className="inline-flex items-center gap-2 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={allowSelfExtensionRequest}
+              onChange={(e) => setAllowSelfExtensionRequest(e.target.checked)}
+              className="h-4 w-4 accent-emerald-600 rounded"
+            />
+            Permitir pedido de prorrogação no app
+          </label>
+        </div>
       </div>
 
-      <div className="flex flex-wrap gap-4 text-xs text-slate-700 dark:text-slate-300">
-        <label className="inline-flex items-center gap-2 cursor-pointer">
-          <input
-            type="checkbox"
-            checked={enabled}
-            onChange={(e) => setEnabled(e.target.checked)}
-            className="h-4 w-4 accent-emerald-600 rounded"
-          />
-          Ativação automática ativa
-        </label>
-        <label className="inline-flex items-center gap-2 cursor-pointer">
-          <input
-            type="checkbox"
-            checked={enforceHardwareLock}
-            onChange={(e) => setEnforceHardwareLock(e.target.checked)}
-            className="h-4 w-4 accent-emerald-600 rounded"
-          />
-          Bloquear reutilização por hardware (SHA-256)
-        </label>
-        <label className="inline-flex items-center gap-2 cursor-pointer">
-          <input
-            type="checkbox"
-            checked={requireDigitalSignature}
-            onChange={(e) => setRequireDigitalSignature(e.target.checked)}
-            className="h-4 w-4 accent-emerald-600 rounded"
-          />
-          Exigir assinatura digital Ed25519
-        </label>
-      </div>
+      {/* Store Publish Readiness Checklist */}
+      {data && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 text-[11px]">
+          {[
+            {
+              label: 'Chave Ed25519 persistente',
+              ok: data.persistentKeyConfigured,
+              hint: data.persistentKeyConfigured ? 'Pronta' : 'Configurar no .env',
+            },
+            {
+              label: 'Link público do .exe',
+              ok: Boolean(installerPublicUrl.trim()),
+              hint: installerPublicUrl.trim() ? 'Configurado' : 'Cole o link da release',
+            },
+            {
+              label: 'Compra / WhatsApp da loja',
+              ok: Boolean(storeCheckoutUrl.trim() || storeSupportWhatsApp.trim()),
+              hint: storeCheckoutUrl.trim() || storeSupportWhatsApp.trim() ? 'Pronto' : 'Adicione checkout ou WhatsApp',
+            },
+            {
+              label: 'Pedidos de prorrogação',
+              ok: (data.stats.pendingExtensions ?? 0) === 0,
+              hint:
+                (data.stats.pendingExtensions ?? 0) > 0
+                  ? `${data.stats.pendingExtensions} pendente(s)`
+                  : 'Nenhum pendente',
+            },
+          ].map((chk) => (
+            <div
+              key={chk.label}
+              className={`rounded-lg border px-3 py-2 flex items-center justify-between gap-2 ${
+                chk.ok
+                  ? 'border-emerald-200 dark:border-emerald-900 bg-emerald-50/60 dark:bg-emerald-950/30 text-emerald-900 dark:text-emerald-200'
+                  : 'border-amber-200 dark:border-amber-900 bg-amber-50/60 dark:bg-amber-950/30 text-amber-900 dark:text-amber-200'
+              }`}
+            >
+              <span className="font-semibold truncate">{chk.label}</span>
+              <span className="shrink-0 font-medium">{chk.hint}</span>
+            </div>
+          ))}
+        </div>
+      )}
 
       {/* Digital Signature Status & Public Key */}
       {data && (
@@ -814,7 +1036,22 @@ export function AdminTrialLicensePanel() {
                           {health.label}
                           {rec.status === 'active' ? ` (${rec.daysRemaining}d)` : ''}
                         </span>
-                        <div>
+                        <div className="flex flex-wrap items-center gap-1">
+                          {rec.tier === 'paid' && (
+                            <span className="inline-flex rounded bg-emerald-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                              Paga {rec.paidPlanId?.toUpperCase() || ''}
+                            </span>
+                          )}
+                          {rec.tier === 'extended' && (
+                            <span className="inline-flex rounded bg-sky-100 dark:bg-sky-950/70 px-1.5 py-0.5 text-[10px] font-semibold text-sky-800 dark:text-sky-300">
+                              +{rec.totalExtendedDays || 0}d extra
+                            </span>
+                          )}
+                          {rec.extensionRequest?.status === 'pending' && (
+                            <span className="inline-flex rounded bg-amber-100 dark:bg-amber-950/70 border border-amber-300 dark:border-amber-700 px-1.5 py-0.5 text-[10px] font-bold text-amber-900 dark:text-amber-200">
+                              Pede +{rec.extensionRequest.requestedDays}d
+                            </span>
+                          )}
                           {rec.crmLeadId ? (
                             <span className="inline-flex rounded bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
                               No CRM
@@ -828,7 +1065,19 @@ export function AdminTrialLicensePanel() {
                         <div className="inline-flex items-center gap-1">
                           <button
                             type="button"
-                            onClick={() => setSelectedId(rec.id)}
+                            disabled={busyId === rec.id}
+                            onClick={() => void handleExtend(rec.id, 7)}
+                            title="Prorrogar +7 dias imediatamente"
+                            className="inline-flex items-center px-1.5 py-1 text-[11px] font-semibold text-sky-800 dark:text-sky-200 bg-sky-50 dark:bg-sky-950/50 hover:bg-sky-100 dark:hover:bg-sky-900/60 rounded cursor-pointer disabled:opacity-50"
+                          >
+                            +7d
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setIssuedPaidKey(null);
+                              setSelectedId(rec.id);
+                            }}
                             className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded cursor-pointer"
                           >
                             <Eye className="w-3 h-3" />
@@ -897,6 +1146,113 @@ export function AdminTrialLicensePanel() {
             </div>
 
             <div className="p-5 overflow-y-auto space-y-5">
+              {/* Instant License Extension & Paid Key Activation Controls */}
+              <div className="rounded-lg border border-sky-200 dark:border-sky-900 bg-sky-50/60 dark:bg-sky-950/30 p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h5 className="text-xs font-bold text-slate-900 dark:text-white inline-flex items-center gap-1.5">
+                      <KeyRound className="w-3.5 h-3.5 text-sky-700 dark:text-sky-400" />
+                      Liberar, Prorrogar ou Gerar Chave Paga (sincroniza na hora)
+                    </h5>
+                    <p className="text-[11px] text-slate-600 dark:text-slate-300">
+                      Qualquer ajuste reemite o certificado Ed25519 e atualiza o app do cliente no próximo sinal (ou clique em &quot;Verificar liberação agora&quot;).
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {[7, 14, 30].map((d) => (
+                      <button
+                        key={d}
+                        type="button"
+                        disabled={busyId === selectedRecord.id}
+                        onClick={() => void handleExtend(selectedRecord.id, d)}
+                        className="px-2.5 py-1 text-[11px] font-semibold bg-sky-700 hover:bg-sky-800 text-white rounded-md cursor-pointer disabled:opacity-50"
+                      >
+                        +{d} dias
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {selectedRecord.extensionRequest?.status === 'pending' && (
+                  <div className="rounded-md border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/50 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-amber-950 dark:text-amber-100">
+                    <span>
+                      <strong>Pedido pendente:</strong> +{selectedRecord.extensionRequest.requestedDays}d
+                      {selectedRecord.extensionRequest.reason ? ` — "${selectedRecord.extensionRequest.reason}"` : ''}
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={busyId === selectedRecord.id}
+                        onClick={() =>
+                          void handleExtend(
+                            selectedRecord.id,
+                            selectedRecord.extensionRequest?.requestedDays || 7,
+                          )
+                        }
+                        className="px-2 py-1 rounded bg-emerald-700 hover:bg-emerald-800 text-white font-semibold cursor-pointer disabled:opacity-50"
+                      >
+                        Aprovar agora
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busyId === selectedRecord.id}
+                        onClick={() => void handleRejectExtension(selectedRecord.id)}
+                        className="px-2 py-1 rounded bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200 font-semibold cursor-pointer disabled:opacity-50"
+                      >
+                        Recusar
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-end gap-2 pt-1 text-xs">
+                  <label className="space-y-1">
+                    <span className="text-[11px] font-medium text-slate-700 dark:text-slate-300">Plano da chave</span>
+                    <select
+                      value={grantPlanId}
+                      onChange={(e) => setGrantPlanId(e.target.value as 'starter' | 'pro' | 'enterprise')}
+                      className="block rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100"
+                    >
+                      <option value="starter">Starter</option>
+                      <option value="pro">Pro</option>
+                      <option value="enterprise">Enterprise</option>
+                    </select>
+                  </label>
+                  <label className="space-y-1">
+                    <span className="text-[11px] font-medium text-slate-700 dark:text-slate-300">Validade (dias)</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={3650}
+                      value={grantDays}
+                      onChange={(e) => setGrantDays(Number(e.target.value))}
+                      className="block w-24 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-mono text-slate-900 dark:text-slate-100"
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    disabled={busyId === selectedRecord.id}
+                    onClick={() => void handleGrantPaidKey(selectedRecord.id)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-md cursor-pointer disabled:opacity-50"
+                  >
+                    <KeyRound className="w-3.5 h-3.5" />
+                    Gerar &amp; ativar chave paga
+                  </button>
+                  {(issuedPaidKey || selectedRecord.paidLicenseKey) && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void handleCopy('paid-key', issuedPaidKey || selectedRecord.paidLicenseKey || '')
+                      }
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-mono font-semibold text-emerald-800 dark:text-emerald-200 bg-white dark:bg-slate-900 border border-emerald-300 dark:border-emerald-700 rounded-md cursor-pointer"
+                    >
+                      {copiedKey === 'paid-key' ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                      {issuedPaidKey || selectedRecord.paidLicenseKey}
+                    </button>
+                  )}
+                </div>
+              </div>
+
               {/* Contact / CRM Enrichment Form */}
               <div className="space-y-3 rounded-lg border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-950/40 p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">

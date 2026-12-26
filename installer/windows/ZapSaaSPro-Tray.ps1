@@ -162,6 +162,7 @@ $itemStatus.Enabled = $false
 [void]$menu.Items.Add("-")
 $itemOpen = $menu.Items.Add("Abrir Painel ZapSaaSPro")
 $itemOpen.Font = New-Object System.Drawing.Font("Segoe UI", 9, [System.Drawing.FontStyle]::Bold)
+$itemLicense = $menu.Items.Add("Minha Licença / Ativar Chave")
 $itemRestart = $menu.Items.Add("Reiniciar Servidor Local")
 $itemUpdate = $menu.Items.Add("Verificar Atualizações")
 $itemData = $menu.Items.Add("Abrir Pasta de Dados")
@@ -316,12 +317,10 @@ $tileData = New-TileBtn "Pasta de Dados" 14 180
 $tileData.Add_Click({ $popup.Hide(); Open-DataDirectory })
 $popupBorder.Controls.Add($tileData)
 
-$tileSetup = New-TileBtn "Assistente Inicial" 160 180
+$tileSetup = New-TileBtn "Minha Licença" 160 180
 $tileSetup.Add_Click({
   $popup.Hide()
-  if (Test-Path $SetupGuiPs1) {
-    Start-Process -FilePath "powershell.exe" -ArgumentList ('-STA -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "' + $SetupGuiPs1 + '"') -WorkingDirectory $RootDir
-  }
+  Start-Process "$PanelUrl/licenca"
 })
 $popupBorder.Controls.Add($tileSetup)
 
@@ -382,6 +381,7 @@ function Show-QuickPopup {
 
 # Wire context menu actions
 $itemOpen.Add_Click({ Start-Process $PanelUrl })
+$itemLicense.Add_Click({ Start-Process "$PanelUrl/licenca" })
 $itemRestart.Add_Click({ Stop-ServerProcess; Start-ServerProcess })
 $itemUpdate.Add_Click({ Open-UpdateDialog })
 $itemData.Add_Click({ Open-DataDirectory })

@@ -1,14 +1,22 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import type {
+  SignedTrialCertificate,
+  TrialLicensePublicRecord,
+  TrialStorePublicInfo,
+} from '../shared/trialLicense.js';
 
-interface SavedTrialCertificateFile {
+export interface SavedTrialCertificateFile {
   licenseServerUrl?: string;
   hardwareHash?: string;
-  record?: {
+  record?: Partial<TrialLicensePublicRecord> & {
     licenseKey?: string;
     installerVersion?: string;
   };
+  certificate?: SignedTrialCertificate;
+  store?: TrialStorePublicInfo;
+  lastSyncedAt?: string;
 }
 
 export interface TrialSelfHeartbeatMetrics {
@@ -20,7 +28,7 @@ export interface TrialSelfHeartbeatMetrics {
 const CERT_FILE = path.resolve(process.cwd(), '.data', 'trial-certificate.json');
 const HEARTBEAT_INTERVAL_MS = 60_000;
 
-function readSavedCert(): SavedTrialCertificateFile | null {
+export function readSavedTrialCert(): SavedTrialCertificateFile | null {
   try {
     if (!fs.existsSync(CERT_FILE)) return null;
     const raw = JSON.parse(fs.readFileSync(CERT_FILE, 'utf8')) as SavedTrialCertificateFile;
@@ -31,7 +39,18 @@ function readSavedCert(): SavedTrialCertificateFile | null {
   }
 }
 
-function getSafeLicenseServerUrl(raw: string | undefined): string | null {
+export function writeSavedTrialCert(next: SavedTrialCertificateFile): void {
+  try {
+    fs.mkdirSync(path.dirname(CERT_FILE), { recursive: true });
+    const tmp = `${CERT_FILE}.tmp`;
+    fs.writeFileSync(tmp, `${JSON.stringify(next, null, 2)}\n`, 'utf8');
+    fs.renameSync(tmp, CERT_FILE);
+  } catch {
+    // Non-fatal in read-only environments
+  }
+}
+
+export function getSafeLicenseServerUrl(raw: string | undefined): string | null {
   if (!raw || typeof raw !== 'string') return null;
   try {
     const parsed = new URL(raw.trim());
@@ -54,10 +73,11 @@ function getDiskFreeGb(): number {
 /**
  * Starts a lightweight periodic heartbeat when this running instance was activated
  * via the Universal Installer (.data/trial-certificate.json). Keeps the Super Admin
- * map indicator green ("online") and updates live usage telemetry automatically.
+ * map indicator green ("online"), updates live usage telemetry, and syncs back
+ * any remote extension, revocation, or paid-key upgrade immediately.
  */
 export function startTrialSelfHeartbeat(getMetrics: () => TrialSelfHeartbeatMetrics): () => void {
-  const saved = readSavedCert();
+  const saved = readSavedTrialCert();
   const baseUrl = getSafeLicenseServerUrl(
     saved?.licenseServerUrl || process.env.ZAPSAASPRO_LICENSE_SERVER_URL,
   );
@@ -68,13 +88,14 @@ export function startTrialSelfHeartbeat(getMetrics: () => TrialSelfHeartbeatMetr
 
   const startedAtMs = Date.now();
   const endpoint = `${baseUrl}/api/trial/telemetry`;
-  const licenseKey = saved?.record?.licenseKey || '';
   const installerVersion = saved?.record?.installerVersion || '';
 
   let stopped = false;
   const sendHeartbeat = async () => {
     if (stopped) return;
     try {
+      const current = readSavedTrialCert() || saved || {};
+      const licenseKey = current?.record?.licenseKey || '';
       const m = getMetrics();
       const cpus = os.cpus();
       const payload = {
@@ -97,12 +118,31 @@ export function startTrialSelfHeartbeat(getMetrics: () => TrialSelfHeartbeatMetr
           leadsCount: Math.max(0, Math.round(Number(m.leadsCount) || 0)),
         },
       };
-      await fetch(endpoint, {
+      const res = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
         signal: AbortSignal.timeout(8000),
       });
+      if (res.ok) {
+        const data = (await res.json().catch(() => null)) as {
+          ok?: boolean;
+          record?: TrialLicensePublicRecord;
+          certificate?: SignedTrialCertificate;
+          store?: TrialStorePublicInfo;
+        } | null;
+        if (data?.ok && data.record) {
+          writeSavedTrialCert({
+            ...current,
+            licenseServerUrl: baseUrl,
+            hardwareHash: hwHash,
+            record: data.record,
+            ...(data.certificate ? { certificate: data.certificate } : {}),
+            ...(data.store ? { store: data.store } : {}),
+            lastSyncedAt: new Date().toISOString(),
+          });
+        }
+      }
     } catch {
       // Never impact running server when license server is temporarily unreachable
     }

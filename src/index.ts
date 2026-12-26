@@ -240,20 +240,32 @@ import {
 import { sanitizeSuppliersList } from './shared/supplierDirectory.js';
 import {
   activateSingleUseTrial,
+  extendTrialLicense,
+  generatePaidKeyCode,
   getAdminTrialOverview,
   getTrialPublicRecordById,
   getTrialSigningPublicInfo,
+  getTrialStorePublicInfo,
   listAllTrialPublicRecords,
+  lookupTrialRecordAndCert,
   markInstallationCrmSynced,
   recordInstallationHeartbeat,
+  rejectTrialExtensionRequest,
+  requestTrialExtension,
   revokeTrialLicense,
   subscribeTrialEvents,
   updateInstallationContact,
   updateTrialLicenseConfig,
+  upgradeTrialRecordToPaid,
   verifySignedTrialCertificate,
 } from './server/trialLicenseStore.js';
 import { extractRawClientIp, resolveInstallationGeo } from './server/trialGeo.js';
-import { startTrialSelfHeartbeat } from './server/trialSelfHeartbeat.js';
+import {
+  getSafeLicenseServerUrl,
+  readSavedTrialCert,
+  startTrialSelfHeartbeat,
+  writeSavedTrialCert,
+} from './server/trialSelfHeartbeat.js';
 import {
   buildInstallationCrmNotes,
   buildTrialTelemetryCsv,
@@ -7472,7 +7484,353 @@ export async function createApp() {
       res.status(result.statusCode).json({ error: result.error });
       return;
     }
-    res.json({ ok: true, record: result.record });
+    const looked = lookupTrialRecordAndCert({
+      hardwareFingerprint: body.hardwareFingerprint,
+      licenseKey: body.licenseKey,
+    });
+    res.json({
+      ok: true,
+      record: result.record,
+      ...(looked ? { certificate: looked.certificate } : {}),
+      store: getTrialStorePublicInfo(),
+    });
+  });
+
+  app.get('/api/trial/store-info', (_req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ ok: true, store: getTrialStorePublicInfo() });
+  });
+
+  app.get('/api/trial/self-status', async (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'trial_self_status', 60, 60_000)) {
+      res.status(429).json({ error: 'Muitas consultas em pouco tempo. Aguarde alguns segundos.' });
+      return;
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    const saved = readSavedTrialCert();
+    const remoteBase = getSafeLicenseServerUrl(
+      saved?.licenseServerUrl || process.env.ZAPSAASPRO_LICENSE_SERVER_URL,
+    );
+    const queryKey =
+      typeof req.query.licenseKey === 'string' ? req.query.licenseKey.trim().toUpperCase() : '';
+    const hwHash = typeof saved?.hardwareHash === 'string' ? saved.hardwareHash.trim() : '';
+
+    // If running locally on an installed EXE pointing to a remote license server, refresh from server first
+    if (remoteBase && (hwHash || queryKey)) {
+      try {
+        const selfHost = `${req.protocol}://${req.get('host')}`;
+        if (!remoteBase.startsWith(selfHost)) {
+          const remoteRes = await fetch(`${remoteBase}/api/trial/lookup`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              hardwareFingerprint: hwHash || undefined,
+              licenseKey: queryKey || saved?.record?.licenseKey || undefined,
+            }),
+            signal: AbortSignal.timeout(8000),
+          });
+          if (remoteRes.ok) {
+            const remoteData = (await remoteRes.json()) as {
+              ok?: boolean;
+              record?: TrialLicensePublicRecord;
+              certificate?: import('./shared/trialLicense.js').SignedTrialCertificate;
+              store?: import('./shared/trialLicense.js').TrialStorePublicInfo;
+            };
+            if (remoteData.ok && remoteData.record) {
+              writeSavedTrialCert({
+                ...(saved || {}),
+                licenseServerUrl: remoteBase,
+                hardwareHash: hwHash || saved?.hardwareHash,
+                record: remoteData.record,
+                ...(remoteData.certificate ? { certificate: remoteData.certificate } : {}),
+                ...(remoteData.store ? { store: remoteData.store } : {}),
+                lastSyncedAt: new Date().toISOString(),
+              });
+              res.json({
+                ok: true,
+                installedLocally: Boolean(saved),
+                syncedOnline: true,
+                record: remoteData.record,
+                store: remoteData.store || getTrialStorePublicInfo(),
+              });
+              return;
+            }
+          }
+        }
+      } catch {
+        // Fallback to local snapshot when offline
+      }
+    }
+
+    const localLook = lookupTrialRecordAndCert({
+      hardwareFingerprint: hwHash || undefined,
+      licenseKey: queryKey || saved?.record?.licenseKey || undefined,
+    });
+    if (localLook) {
+      res.json({
+        ok: true,
+        installedLocally: Boolean(saved),
+        syncedOnline: true,
+        record: localLook.record,
+        store: getTrialStorePublicInfo(),
+      });
+      return;
+    }
+
+    res.json({
+      ok: true,
+      installedLocally: Boolean(saved),
+      syncedOnline: false,
+      record: saved?.record || null,
+      store: saved?.store || getTrialStorePublicInfo(),
+    });
+  });
+
+  app.post('/api/trial/lookup', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'trial_lookup', 40, 60_000)) {
+      res.status(429).json({ error: 'Muitas consultas em pouco tempo. Aguarde um instante.' });
+      return;
+    }
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const looked = lookupTrialRecordAndCert({
+      hardwareFingerprint: body.hardwareFingerprint,
+      licenseKey: body.licenseKey,
+    });
+    res.setHeader('Cache-Control', 'no-store');
+    if (!looked) {
+      res.status(404).json({ error: 'Instalação não encontrada.' });
+      return;
+    }
+    res.json({
+      ok: true,
+      record: looked.record,
+      certificate: looked.certificate,
+      store: getTrialStorePublicInfo(),
+    });
+  });
+
+  const shouldForwardToRemoteLicenseServer = (req: Request, saved: ReturnType<typeof readSavedTrialCert>): string | null => {
+    const remoteBase = getSafeLicenseServerUrl(
+      saved?.licenseServerUrl || process.env.ZAPSAASPRO_LICENSE_SERVER_URL,
+    );
+    if (!remoteBase) return null;
+    const selfHost = `${req.protocol}://${req.get('host')}`;
+    if (remoteBase.startsWith(selfHost)) return null;
+    return remoteBase;
+  };
+
+  app.post('/api/trial/activate-key', async (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'trial_activate_key', 20, 60_000)) {
+      res.status(429).json({ error: 'Muitas tentativas de ativação. Aguarde um minuto.' });
+      return;
+    }
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const paidKeyRaw =
+      typeof body.paidLicenseKey === 'string' ? body.paidLicenseKey.trim().toUpperCase() : '';
+    if (!paidKeyRaw || paidKeyRaw.length < 6) {
+      res.status(400).json({ error: 'Informe uma chave de licença válida (ex: ZAP-PRO-XXXX-XXXX-XXXX).' });
+      return;
+    }
+    const saved = readSavedTrialCert();
+    const hwFingerprint =
+      (typeof body.hardwareFingerprint === 'string' && body.hardwareFingerprint.trim()) ||
+      saved?.hardwareHash ||
+      undefined;
+    const currentLicenseKey =
+      (typeof body.currentLicenseKey === 'string' && body.currentLicenseKey.trim().toUpperCase()) ||
+      saved?.record?.licenseKey ||
+      undefined;
+
+    const remoteBase = shouldForwardToRemoteLicenseServer(req, saved);
+    if (remoteBase) {
+      try {
+        const remoteRes = await fetch(`${remoteBase}/api/trial/activate-key`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            paidLicenseKey: paidKeyRaw,
+            hardwareFingerprint: hwFingerprint,
+            currentLicenseKey,
+          }),
+          signal: AbortSignal.timeout(12_000),
+        });
+        const remoteData = (await remoteRes.json().catch(() => ({}))) as {
+          ok?: boolean;
+          error?: string;
+          record?: TrialLicensePublicRecord;
+          certificate?: import('./shared/trialLicense.js').SignedTrialCertificate;
+          store?: import('./shared/trialLicense.js').TrialStorePublicInfo;
+        };
+        if (!remoteRes.ok) {
+          res.status(remoteRes.status).json({ error: remoteData.error || 'Chave não pôde ser ativada no servidor.' });
+          return;
+        }
+        if (remoteData.ok && remoteData.record) {
+          writeSavedTrialCert({
+            ...(saved || {}),
+            licenseServerUrl: remoteBase,
+            hardwareHash: hwFingerprint || saved?.hardwareHash,
+            record: remoteData.record,
+            ...(remoteData.certificate ? { certificate: remoteData.certificate } : {}),
+            ...(remoteData.store ? { store: remoteData.store } : {}),
+            lastSyncedAt: new Date().toISOString(),
+          });
+        }
+        res.json(remoteData);
+        return;
+      } catch {
+        res.status(502).json({ error: 'Servidor de licenças indisponível no momento. Tente novamente em instantes.' });
+        return;
+      }
+    }
+
+    // 1. Check real tenant license keys in Super Admin store
+    const matchingTenant = store.tenants.find(
+      (t) => t.licenseKey.trim().toUpperCase() === paidKeyRaw,
+    );
+    if (matchingTenant) {
+      if (matchingTenant.licenseStatus === 'suspensa' || matchingTenant.licenseStatus === 'expirada') {
+        res.status(403).json({
+          error: `Esta chave está com status "${matchingTenant.licenseStatus}". Fale com o suporte para regularizar.`,
+        });
+        return;
+      }
+      const upgraded = upgradeTrialRecordToPaid({
+        hardwareFingerprint: hwFingerprint,
+        currentLicenseKey,
+        paidLicenseKey: paidKeyRaw,
+        planId: matchingTenant.planId,
+        expiresAt: matchingTenant.expiresAt,
+        durationDays: 30,
+        actor: `Chave ${matchingTenant.companyName || matchingTenant.planId}`,
+      });
+      if (!upgraded.ok) {
+        res.status(upgraded.statusCode).json({ error: upgraded.error });
+        return;
+      }
+      if (saved) {
+        writeSavedTrialCert({
+          ...saved,
+          hardwareHash: hwFingerprint || saved.hardwareHash,
+          record: upgraded.record,
+          certificate: upgraded.certificate,
+          store: getTrialStorePublicInfo(),
+          lastSyncedAt: new Date().toISOString(),
+        });
+      }
+      res.json({
+        ok: true,
+        record: upgraded.record,
+        certificate: upgraded.certificate,
+        store: getTrialStorePublicInfo(),
+      });
+      return;
+    }
+
+    // 2. Check if already assigned as a paid key inside trialLicenseStore
+    const existingByPaidKey = lookupTrialRecordAndCert({ licenseKey: paidKeyRaw });
+    if (existingByPaidKey && existingByPaidKey.record.tier === 'paid') {
+      if (saved) {
+        writeSavedTrialCert({
+          ...saved,
+          record: existingByPaidKey.record,
+          certificate: existingByPaidKey.certificate,
+          store: getTrialStorePublicInfo(),
+          lastSyncedAt: new Date().toISOString(),
+        });
+      }
+      res.json({
+        ok: true,
+        record: existingByPaidKey.record,
+        certificate: existingByPaidKey.certificate,
+        store: getTrialStorePublicInfo(),
+      });
+      return;
+    }
+
+    res.status(404).json({
+      error: 'Chave não encontrada no servidor. Confira o código recebido ou solicite uma nova chave.',
+    });
+  });
+
+  app.post('/api/trial/request-extension', async (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'trial_request_ext', 15, 60_000)) {
+      res.status(429).json({ error: 'Muitas solicitações em pouco tempo. Aguarde um minuto.' });
+      return;
+    }
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const saved = readSavedTrialCert();
+    const hwFingerprint =
+      (typeof body.hardwareFingerprint === 'string' && body.hardwareFingerprint.trim()) ||
+      saved?.hardwareHash ||
+      undefined;
+    const licenseKey =
+      (typeof body.licenseKey === 'string' && body.licenseKey.trim().toUpperCase()) ||
+      saved?.record?.licenseKey ||
+      undefined;
+
+    const remoteBase = shouldForwardToRemoteLicenseServer(req, saved);
+    if (remoteBase) {
+      try {
+        const remoteRes = await fetch(`${remoteBase}/api/trial/request-extension`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            hardwareFingerprint: hwFingerprint,
+            licenseKey,
+            requestedDays: body.requestedDays,
+            reason: body.reason,
+            contactName: body.contactName,
+            contactPhone: body.contactPhone,
+            contactEmail: body.contactEmail,
+          }),
+          signal: AbortSignal.timeout(12_000),
+        });
+        const remoteData = (await remoteRes.json().catch(() => ({}))) as {
+          ok?: boolean;
+          error?: string;
+          record?: TrialLicensePublicRecord;
+        };
+        if (!remoteRes.ok) {
+          res.status(remoteRes.status).json({ error: remoteData.error || 'Falha ao enviar solicitação.' });
+          return;
+        }
+        if (remoteData.ok && remoteData.record && saved) {
+          writeSavedTrialCert({
+            ...saved,
+            record: remoteData.record,
+            lastSyncedAt: new Date().toISOString(),
+          });
+        }
+        res.json(remoteData);
+        return;
+      } catch {
+        res.status(502).json({ error: 'Servidor de licenças indisponível no momento. Tente novamente em instantes.' });
+        return;
+      }
+    }
+
+    const result = requestTrialExtension({
+      hardwareFingerprint: hwFingerprint,
+      licenseKey,
+      requestedDays: body.requestedDays,
+      reason: body.reason,
+      contactName: body.contactName,
+      contactPhone: body.contactPhone,
+      contactEmail: body.contactEmail,
+    });
+    if (!result.ok) {
+      res.status(result.statusCode).json({ error: result.error });
+      return;
+    }
+    if (saved) {
+      writeSavedTrialCert({
+        ...saved,
+        record: result.record,
+        lastSyncedAt: new Date().toISOString(),
+      });
+    }
+    res.json({ ok: true, record: result.record, request: result.request });
   });
 
   const syncTrialRecordToCrm = (rec: TrialLicensePublicRecord, actor: string) => {
@@ -7656,6 +8014,68 @@ export async function createApp() {
       return;
     }
     res.json({ ok: true, record: result.record, ...getAdminTrialOverview() });
+  });
+
+  app.post('/api/admin/trial-licenses/:id/extend', requireSuperAdmin, (req: Request, res: Response) => {
+    const id = String(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id || '').trim();
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const actor = req.authUser?.email || 'Super Admin';
+    const result = extendTrialLicense(id, {
+      days: body.days ?? 7,
+      reason: body.reason,
+      clearRevoked: body.clearRevoked !== false,
+      actor,
+    });
+    if (!result.ok) {
+      res.status(result.statusCode).json({ error: result.error });
+      return;
+    }
+    res.json({ ok: true, record: result.record, ...getAdminTrialOverview() });
+  });
+
+  app.post('/api/admin/trial-licenses/:id/reject-extension', requireSuperAdmin, (req: Request, res: Response) => {
+    const id = String(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id || '').trim();
+    const actor = req.authUser?.email || 'Super Admin';
+    const result = rejectTrialExtensionRequest(id, actor);
+    if (!result.ok) {
+      res.status(404).json({ error: result.error });
+      return;
+    }
+    res.json({ ok: true, record: result.record, ...getAdminTrialOverview() });
+  });
+
+  app.post('/api/admin/trial-licenses/:id/grant-paid-key', requireSuperAdmin, (req: Request, res: Response) => {
+    const id = String(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id || '').trim();
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const planRaw = typeof body.planId === 'string' ? body.planId.trim().toLowerCase() : 'pro';
+    const validPaidPlans: PlanId[] = ['starter', 'pro', 'enterprise'];
+    const planId: PlanId = validPaidPlans.includes(planRaw as PlanId) ? (planRaw as PlanId) : 'pro';
+    const daysRaw = Number(body.durationDays ?? 30);
+    const durationDays = Number.isInteger(daysRaw) && daysRaw >= 1 && daysRaw <= 3650 ? daysRaw : 30;
+    const customKey =
+      typeof body.licenseKey === 'string' && body.licenseKey.trim().length >= 6
+        ? body.licenseKey.trim().toUpperCase()
+        : '';
+    const paidLicenseKey = customKey || generatePaidKeyCode(planId);
+    const actor = req.authUser?.email || 'Super Admin';
+
+    const result = upgradeTrialRecordToPaid({
+      trialId: id,
+      paidLicenseKey,
+      planId,
+      durationDays,
+      actor,
+    });
+    if (!result.ok) {
+      res.status(result.statusCode).json({ error: result.error });
+      return;
+    }
+    res.json({
+      ok: true,
+      paidLicenseKey,
+      record: result.record,
+      ...getAdminTrialOverview(),
+    });
   });
 
   app.post('/api/admin/supabase/test', requireSuperAdmin, async (_req: Request, res: Response) => {

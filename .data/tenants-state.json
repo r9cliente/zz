@@ -27,7 +27,9 @@
           "Representar fielmente a empresa Loja Bot Principal Teste com base no portfólio, diferenciais e fontes oficiais varridas."
         ],
         "extractedKeywords": [],
-        "scanStatus": "nao_varrido"
+        "scanStatus": "concluido",
+        "lastScannedAt": "2026-12-26T11:58:37.695Z",
+        "lastScanSummary": "Dossiê operacional gerado com os dados cadastrais da empresa (nenhuma URL informada para varredura)."
       },
       "whatsappBotMode": {
         "mode": "dedicated_bot",
@@ -91,7 +93,7 @@
         "aiRepliesCount": 0,
         "avgLatencyMs": 420,
         "uptimePercent": 100,
-        "lastHeartbeatAt": "2026-12-14T10:38:01.614Z",
+        "lastHeartbeatAt": "2026-12-26T11:58:37.696Z",
         "agentVersion": "2.5.0"
       },
       "aiKeys": [],
@@ -184,7 +186,7 @@
       "pixWebhookConfig": {
         "enabled": true,
         "provider": "efi",
-        "maskedSecret": "pixwh_20••••••••7975",
+        "maskedSecret": "pixwh_1b••••••••b775",
         "secretConfigured": true,
         "autoMarkInvoicePaid": true,
         "autoMoveLeadToClosed": true,
@@ -438,7 +440,7 @@
         ],
         "mcp": {
           "enabled": true,
-          "tokenMasked": "mcp_live••••af12",
+          "tokenMasked": "mcp_live••••aac1",
           "allowedTools": [
             "list_conversations",
             "read_messages",
@@ -1460,6 +1462,46 @@
   "activeTenantId": "tenant-loja-bot-principal-teste-0852",
   "telemetryEvents": [
     {
+      "id": "evt-1798286317696-838",
+      "tenantId": "tenant-loja-bot-principal-teste-0852",
+      "companyName": "Loja Bot Principal Teste",
+      "type": "knowledge_scan",
+      "summary": "Dossiê operacional gerado com os dados cadastrais da empresa (nenhuma URL informada para varredura).",
+      "timestamp": "2026-12-26T11:58:37.696Z"
+    },
+    {
+      "id": "evt-1798286313410-189",
+      "tenantId": "tenant-loja-bot-principal-teste-0852",
+      "companyName": "Loja Bot Principal Teste",
+      "type": "knowledge_scan",
+      "summary": "Dossiê operacional gerado com os dados cadastrais da empresa (nenhuma URL informada para varredura).",
+      "timestamp": "2026-12-26T11:58:33.410Z"
+    },
+    {
+      "id": "evt-1798286311945-160",
+      "tenantId": "tenant-loja-bot-principal-teste-0852",
+      "companyName": "Loja Bot Principal Teste",
+      "type": "knowledge_scan",
+      "summary": "Dossiê operacional gerado com os dados cadastrais da empresa (nenhuma URL informada para varredura).",
+      "timestamp": "2026-12-26T11:58:31.945Z"
+    },
+    {
+      "id": "evt-1798286310218-571",
+      "tenantId": "tenant-loja-bot-principal-teste-0852",
+      "companyName": "Loja Bot Principal Teste",
+      "type": "knowledge_scan",
+      "summary": "Dossiê operacional gerado com os dados cadastrais da empresa (nenhuma URL informada para varredura).",
+      "timestamp": "2026-12-26T11:58:30.218Z"
+    },
+    {
+      "id": "evt-1798286307310-656",
+      "tenantId": "tenant-loja-bot-principal-teste-0852",
+      "companyName": "Loja Bot Principal Teste",
+      "type": "knowledge_scan",
+      "summary": "Dossiê operacional gerado com os dados cadastrais da empresa (nenhuma URL informada para varredura).",
+      "timestamp": "2026-12-26T11:58:27.310Z"
+    },
+    {
       "id": "evt-1797287009024-774",
       "tenantId": "tenant-empresa-limpa-verificacao-9021",
       "companyName": "Empresa Limpa Verificacao",
@@ -2148,7 +2190,7 @@
         "executionKind": "suspend_tenant",
         "requiresApproval": true,
         "status": "pendente",
-        "createdAt": "2026-12-26T11:34:38.229Z"
+        "createdAt": "2026-12-26T11:58:06.489Z"
       },
       {
         "id": "act_watchdog_tenant_loja_bot_principal_teste_0852_off",
@@ -2166,7 +2208,7 @@
         "executionKind": "send_heartbeat_check",
         "requiresApproval": false,
         "status": "pendente",
-        "createdAt": "2026-12-26T11:34:38.229Z"
+        "createdAt": "2026-12-26T11:58:06.489Z"
       },
       {
         "id": "act_suspend_tenant_autoveloce_expirada",
@@ -2184,7 +2226,7 @@
         "executionKind": "suspend_tenant",
         "requiresApproval": true,
         "status": "pendente",
-        "createdAt": "2026-12-26T11:34:38.229Z"
+        "createdAt": "2026-12-26T11:58:06.489Z"
       },
       {
         "id": "act_watchdog_tenant_horizonte_imoveis_hb",
@@ -2202,7 +2244,7 @@
         "executionKind": "send_heartbeat_check",
         "requiresApproval": false,
         "status": "pendente",
-        "createdAt": "2026-12-26T11:34:38.229Z"
+        "createdAt": "2026-12-26T11:58:06.489Z"
       },
       {
         "id": "act_watchdog_tenant_loja_viva_hb",
@@ -2220,7 +2262,7 @@
         "executionKind": "send_heartbeat_check",
         "requiresApproval": false,
         "status": "pendente",
-        "createdAt": "2026-12-26T11:34:38.229Z"
+        "createdAt": "2026-12-26T11:58:06.489Z"
       },
       {
         "id": "act_watchdog_tenant_odonto_prime_hb",
@@ -2238,7 +2280,7 @@
         "executionKind": "send_heartbeat_check",
         "requiresApproval": false,
         "status": "pendente",
-        "createdAt": "2026-12-26T11:34:38.229Z"
+        "createdAt": "2026-12-26T11:58:06.489Z"
       },
       {
         "id": "act_commission_comm_tx_2026_12_01",
@@ -2256,7 +2298,7 @@
         "executionKind": "approve_commission",
         "requiresApproval": false,
         "status": "pendente",
-        "createdAt": "2026-12-26T11:34:38.229Z"
+        "createdAt": "2026-12-26T11:58:06.489Z"
       },
       {
         "id": "act_commission_comm_tx_2026_12_02",
@@ -2274,7 +2316,7 @@
         "executionKind": "approve_commission",
         "requiresApproval": false,
         "status": "pendente",
-        "createdAt": "2026-12-26T11:34:38.229Z"
+        "createdAt": "2026-12-26T11:58:06.489Z"
       },
       {
         "id": "act_commission_comm_tx_2026_12_03",
@@ -2292,7 +2334,7 @@
         "executionKind": "approve_commission",
         "requiresApproval": false,
         "status": "pendente",
-        "createdAt": "2026-12-26T11:34:38.229Z"
+        "createdAt": "2026-12-26T11:58:06.489Z"
       }
     ],
     "auditLog": [],

@@ -3,12 +3,18 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import {
   activateSingleUseTrial,
+  extendTrialLicense,
+  generatePaidKeyCode,
   getAdminTrialOverview,
+  lookupTrialRecordAndCert,
   markInstallationCrmSynced,
   recordInstallationHeartbeat,
+  rejectTrialExtensionRequest,
+  requestTrialExtension,
   revokeTrialLicense,
   subscribeTrialEvents,
   updateInstallationContact,
+  upgradeTrialRecordToPaid,
   verifySignedTrialCertificate,
 } from './trialLicenseStore.js';
 import { extractGeoFromProxyHeaders, isPublicRoutableIp } from './trialGeo.js';
@@ -183,3 +189,107 @@ test('trial events emit installed/online pings, store resolves geo, and GeoIP gu
   assert.equal(hdrGeo.source, 'geo_header');
 });
 
+test('extension request, immediate extension re-signing, rejection, and paid key upgrade emit live events', () => {
+  const seenEvents: string[] = [];
+  const unsubscribe = subscribeTrialEvents((ev) => {
+    seenEvents.push(`${ev.type}:${ev.record.id}`);
+  });
+  try {
+    const hw = randomHwHex();
+    const act = activateSingleUseTrial({
+      hardwareFingerprint: hw,
+      platform: 'windows',
+      machineLabel: 'LOJA-CAIXA-02',
+      contact: { companyName: 'Mercado Central', email: 'dono@central.com' },
+    });
+    assert.equal(act.ok, true);
+    if (!act.ok) return;
+
+    const origExpiresMs = Date.parse(act.record.expiresAt);
+    const rev = revokeTrialLicense(act.record.id, 'Pausa teste');
+    assert.equal(rev.ok, true);
+
+    // Client requests immediate extension
+    const reqRes = requestTrialExtension({
+      licenseKey: act.record.licenseKey,
+      requestedDays: 7,
+      reason: 'Preciso finalizar testes com equipe',
+      contactName: 'Carlos',
+      contactPhone: '11977776666',
+    });
+    assert.equal(reqRes.ok, true);
+    if (!reqRes.ok) return;
+    assert.equal(reqRes.record.extensionRequest?.status, 'pending');
+    assert.equal(reqRes.record.extensionRequest?.requestedDays, 7);
+    assert.ok(seenEvents.includes(`extension_requested:${act.record.id}`));
+
+    // Reject path updates status cleanly
+    const rej = rejectTrialExtensionRequest(act.record.id, 'Admin Teste');
+    assert.equal(rej.ok, true);
+    if (rej.ok) assert.equal(rej.record.extensionRequest?.status, 'rejected');
+
+    // Re-request and approve via extendTrialLicense (clears revoked and re-signs Ed25519 cert)
+    const req2 = requestTrialExtension({
+      hardwareFingerprint: hw,
+      requestedDays: 14,
+      reason: 'Aguardando aprovação financeira',
+    });
+    assert.equal(req2.ok, true);
+
+    const ext = extendTrialLicense(act.record.id, {
+      days: 14,
+      actor: 'Super Admin',
+      clearRevoked: true,
+    });
+    assert.equal(ext.ok, true);
+    if (!ext.ok) return;
+    assert.equal(ext.record.status, 'active');
+    assert.equal(ext.record.tier, 'extended');
+    assert.equal(ext.record.totalExtendedDays, 14);
+    assert.equal(ext.record.extensionRequest?.status, 'approved');
+    assert.ok(Date.parse(ext.record.expiresAt) > origExpiresMs);
+    assert.ok(seenEvents.includes(`extended:${act.record.id}`));
+
+    const verExt = verifySignedTrialCertificate({
+      canonicalPayload: ext.certificate.canonicalPayload,
+      signatureBase64: ext.certificate.signatureBase64,
+      hardwareFingerprint: hw,
+    });
+    assert.equal(verExt.ok, true);
+    if (verExt.ok) assert.equal(verExt.valid, true);
+
+    // Generate paid key & upgrade record
+    const paidKey = generatePaidKeyCode('pro');
+    assert.match(paidKey, /^ZAP-PRO-[A-F0-9]{4}-[A-F0-9]{4}-[A-F0-9]{4}$/);
+
+    const up = upgradeTrialRecordToPaid({
+      trialId: act.record.id,
+      paidLicenseKey: paidKey,
+      planId: 'pro',
+      durationDays: 30,
+      actor: 'Super Admin',
+    });
+    assert.equal(up.ok, true);
+    if (!up.ok) return;
+    assert.equal(up.record.tier, 'paid');
+    assert.equal(up.record.paidLicenseKey, paidKey);
+    assert.equal(up.record.paidPlanId, 'pro');
+    assert.ok(seenEvents.includes(`paid_activated:${act.record.id}`));
+
+    const verPaid = verifySignedTrialCertificate({
+      canonicalPayload: up.certificate.canonicalPayload,
+      signatureBase64: up.certificate.signatureBase64,
+      hardwareFingerprint: hw,
+    });
+    assert.equal(verPaid.ok, true);
+    if (verPaid.ok) assert.equal(verPaid.valid, true);
+
+    const lookedUp = lookupTrialRecordAndCert({ licenseKey: paidKey });
+    assert.ok(lookedUp);
+    assert.equal(lookedUp.record.id, act.record.id);
+    assert.equal(lookedUp.certificate.payload.tier, 'paid');
+    assert.equal(lookedUp.certificate.payload.paidPlanId, 'pro');
+  } finally {
+    unsubscribe();
+  }
+});

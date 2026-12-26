@@ -4182,6 +4182,96 @@ export async function revokeAdminTrialLicenseApi(
   return parseJson(res);
 }
 
+export async function extendAdminTrialLicenseApi(
+  id: string,
+  payload: { days: number; reason?: string; clearRevoked?: boolean },
+): Promise<AdminTrialOverviewResponse & { ok: true; record: TrialLicensePublicRecord }> {
+  const res = await authFetch(`/api/admin/trial-licenses/${encodeURIComponent(id)}/extend`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson(res);
+}
+
+export async function rejectAdminTrialExtensionApi(
+  id: string,
+): Promise<AdminTrialOverviewResponse & { ok: true; record: TrialLicensePublicRecord }> {
+  const res = await authFetch(
+    `/api/admin/trial-licenses/${encodeURIComponent(id)}/reject-extension`,
+    { method: 'POST' },
+  );
+  return parseJson(res);
+}
+
+export async function grantAdminTrialPaidKeyApi(
+  id: string,
+  payload: { planId: 'starter' | 'pro' | 'enterprise'; durationDays: number; licenseKey?: string },
+): Promise<
+  AdminTrialOverviewResponse & {
+    ok: true;
+    paidLicenseKey: string;
+    record: TrialLicensePublicRecord;
+  }
+> {
+  const res = await authFetch(`/api/admin/trial-licenses/${encodeURIComponent(id)}/grant-paid-key`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson(res);
+}
+
+export interface TrialSelfStatusResponse {
+  ok: true;
+  installedLocally: boolean;
+  syncedOnline: boolean;
+  record: TrialLicensePublicRecord | null;
+  store: import('../shared/trialLicense').TrialStorePublicInfo;
+}
+
+export async function fetchTrialSelfStatusApi(licenseKey?: string): Promise<TrialSelfStatusResponse> {
+  const qs = licenseKey ? `?licenseKey=${encodeURIComponent(licenseKey.trim())}` : '';
+  const res = await fetch(`/api/trial/self-status${qs}`, { cache: 'no-store' });
+  return parseJson(res);
+}
+
+export async function activateTrialPaidKeyApi(payload: {
+  paidLicenseKey: string;
+  currentLicenseKey?: string;
+}): Promise<{
+  ok: true;
+  record: TrialLicensePublicRecord;
+  store: import('../shared/trialLicense').TrialStorePublicInfo;
+}> {
+  const res = await fetch('/api/trial/activate-key', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson(res);
+}
+
+export async function requestTrialExtensionApi(payload: {
+  licenseKey?: string;
+  requestedDays?: number;
+  reason?: string;
+  contactName?: string;
+  contactPhone?: string;
+  contactEmail?: string;
+}): Promise<{
+  ok: true;
+  record: TrialLicensePublicRecord;
+  request: import('../shared/trialLicense').InstallationExtensionRequest;
+}> {
+  const res = await fetch('/api/trial/request-extension', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson(res);
+}
+
 /**
  * Connects to the Super Admin live installation ping stream via authenticated fetch
  * (preserves Authorization Bearer headers without exposing tokens in query strings).
