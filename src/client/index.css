@@ -1040,16 +1040,17 @@ aside nav button[aria-current="page"]:hover {
   position: relative;
   isolation: isolate;
   overflow: hidden;
+  backface-visibility: hidden;
   will-change: transform, box-shadow;
   transform-origin: center center;
-  transform-style: preserve-3d;
   box-shadow:
-    0 1px 2px rgba(15, 23, 42, 0.04),
-    0 2px 6px -2px rgba(15, 23, 42, 0.03);
+    0 1px 2px rgba(15, 23, 42, 0.05),
+    0 4px 12px -4px rgba(15, 23, 42, 0.05),
+    inset 0 1px 0 rgba(255, 255, 255, 0.85);
   transition:
-    transform 340ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 360ms cubic-bezier(0.22, 1, 0.36, 1),
     border-color 280ms ease,
-    box-shadow 360ms cubic-bezier(0.22, 1, 0.36, 1);
+    box-shadow 380ms cubic-bezier(0.22, 1, 0.36, 1);
   animation: app-card-mount 320ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
 }
 
@@ -1068,16 +1069,43 @@ aside nav button[aria-current="page"]:hover {
   opacity: 0;
   background:
     radial-gradient(
-      180px circle at var(--tilt-gx) var(--tilt-gy),
-      rgba(255, 255, 255, 0.36),
-      transparent 65%
+      140px circle at var(--tilt-gx) var(--tilt-gy),
+      rgba(255, 255, 255, 0.52),
+      rgba(255, 255, 255, 0.14) 38%,
+      transparent 70%
     ),
     radial-gradient(
-      420px circle at var(--tilt-gx) var(--tilt-gy),
-      rgba(16, 185, 129, 0.18),
-      rgba(16, 185, 129, 0.05) 45%,
-      transparent 72%
+      360px circle at var(--tilt-gx) var(--tilt-gy),
+      rgba(16, 185, 129, 0.15),
+      rgba(16, 185, 129, 0.04) 48%,
+      transparent 74%
     );
+  transition: opacity 280ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.app-card-lift::after {
+  content: '';
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  padding: 1px;
+  border-radius: inherit;
+  opacity: 0;
+  background: radial-gradient(
+    220px circle at var(--tilt-gx) var(--tilt-gy),
+    rgba(16, 185, 129, 0.72),
+    rgba(5, 150, 105, 0.2) 45%,
+    transparent 75%
+  );
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  mask-composite: exclude;
   transition: opacity 260ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
@@ -1087,69 +1115,87 @@ aside nav button[aria-current="page"]:hover {
 
 .app-card-lift:hover {
   z-index: 10;
-  transform: perspective(900px) translate3d(0, -6px, 0) rotateX(var(--tilt-rx)) rotateY(var(--tilt-ry)) scale(1.032);
-  border-color: rgba(16, 185, 129, 0.72);
+  transform: perspective(1000px) translate3d(0, -7px, 0) rotateX(var(--tilt-rx)) rotateY(var(--tilt-ry)) scale(1.024);
+  border-color: rgba(5, 150, 105, 0.48);
   box-shadow:
-    0 28px 54px -14px rgba(15, 23, 42, 0.24),
-    0 12px 24px -10px rgba(16, 185, 129, 0.22),
-    0 0 42px -4px rgba(16, 185, 129, 0.42),
-    0 0 0 1px rgba(16, 185, 129, 0.38),
-    inset 0 1px 0 rgba(255, 255, 255, 0.78);
+    0 4px 10px -2px rgba(15, 23, 42, 0.08),
+    0 18px 34px -10px rgba(15, 23, 42, 0.16),
+    0 36px 66px -18px rgba(15, 23, 42, 0.22),
+    0 0 30px -6px rgba(16, 185, 129, 0.34),
+    0 0 0 1px rgba(16, 185, 129, 0.24),
+    inset 0 1px 0 rgba(255, 255, 255, 0.94),
+    inset 0 -1px 0 rgba(15, 23, 42, 0.05);
 }
 
-.app-card-lift:hover::before {
+.app-card-lift:hover::before,
+.app-card-lift:hover::after {
   opacity: 1;
 }
 
 .app-card-lift[data-tilting='true'] {
   transition:
-    transform 140ms ease-out,
+    transform 150ms cubic-bezier(0.2, 0.8, 0.2, 1),
     border-color 280ms ease,
-    box-shadow 360ms cubic-bezier(0.22, 1, 0.36, 1);
+    box-shadow 380ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .app-card-lift:active {
-  transform: perspective(900px) translate3d(0, -1px, 0) rotateX(calc(var(--tilt-rx) * 0.4)) rotateY(calc(var(--tilt-ry) * 0.4)) scale(0.996);
+  transform: perspective(1000px) translate3d(0, -1px, 0) rotateX(calc(var(--tilt-rx) * 0.35)) rotateY(calc(var(--tilt-ry) * 0.35)) scale(0.996);
   box-shadow:
-    0 4px 10px -4px rgba(15, 23, 42, 0.12),
-    0 1px 3px rgba(15, 23, 42, 0.06);
+    0 3px 8px -2px rgba(15, 23, 42, 0.12),
+    0 1px 3px rgba(15, 23, 42, 0.07),
+    inset 0 1px 0 rgba(255, 255, 255, 0.65);
 }
 
 html.dark .app-card-lift {
   box-shadow:
-    0 1px 2px rgba(0, 0, 0, 0.28),
-    0 2px 8px -2px rgba(0, 0, 0, 0.22);
+    0 2px 4px rgba(0, 0, 0, 0.36),
+    0 6px 16px -4px rgba(0, 0, 0, 0.3),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
 
 html.dark .app-card-lift::before {
   background:
     radial-gradient(
-      200px circle at var(--tilt-gx) var(--tilt-gy),
-      rgba(167, 243, 208, 0.18),
-      transparent 62%
+      160px circle at var(--tilt-gx) var(--tilt-gy),
+      rgba(209, 250, 229, 0.16),
+      rgba(110, 231, 183, 0.06) 40%,
+      transparent 68%
     ),
     radial-gradient(
-      460px circle at var(--tilt-gx) var(--tilt-gy),
-      rgba(16, 185, 129, 0.20),
-      rgba(52, 211, 153, 0.06) 45%,
-      transparent 72%
+      400px circle at var(--tilt-gx) var(--tilt-gy),
+      rgba(16, 185, 129, 0.18),
+      rgba(52, 211, 153, 0.05) 48%,
+      transparent 74%
     );
 }
 
+html.dark .app-card-lift::after {
+  background: radial-gradient(
+    240px circle at var(--tilt-gx) var(--tilt-gy),
+    rgba(110, 231, 183, 0.78),
+    rgba(16, 185, 129, 0.24) 45%,
+    transparent 75%
+  );
+}
+
 html.dark .app-card-lift:hover {
-  border-color: rgba(52, 211, 153, 0.78);
+  border-color: rgba(52, 211, 153, 0.56);
   box-shadow:
-    0 30px 60px -14px rgba(0, 0, 0, 0.8),
-    0 12px 26px -10px rgba(16, 185, 129, 0.28),
-    0 0 50px -4px rgba(16, 185, 129, 0.58),
-    0 0 0 1px rgba(52, 211, 153, 0.48),
-    inset 0 1px 0 rgba(255, 255, 255, 0.16);
+    0 6px 14px -2px rgba(0, 0, 0, 0.55),
+    0 20px 38px -10px rgba(0, 0, 0, 0.68),
+    0 40px 76px -18px rgba(0, 0, 0, 0.85),
+    0 0 36px -6px rgba(16, 185, 129, 0.42),
+    0 0 0 1px rgba(52, 211, 153, 0.32),
+    inset 0 1px 0 rgba(255, 255, 255, 0.2),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.4);
 }
 
 html.dark .app-card-lift:active {
   box-shadow:
-    0 5px 12px -4px rgba(0, 0, 0, 0.45),
-    0 1px 3px rgba(0, 0, 0, 0.35);
+    0 4px 10px -2px rgba(0, 0, 0, 0.5),
+    0 1px 3px rgba(0, 0, 0, 0.38),
+    inset 0 1px 0 rgba(255, 255, 255, 0.1);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1634,3 +1680,45 @@ html.dark .app-card-lift:active {
   display: none;
 }
 
+/* Subtle independent scrollbar for the desktop sidebar <nav> */
+.app-sidebar-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 163, 184, 0.35) transparent;
+}
+
+.app-sidebar-scroll:hover {
+  scrollbar-color: rgba(100, 116, 139, 0.55) transparent;
+}
+
+.dark .app-sidebar-scroll {
+  scrollbar-color: rgba(100, 116, 139, 0.4) transparent;
+}
+
+.dark .app-sidebar-scroll:hover {
+  scrollbar-color: rgba(148, 163, 184, 0.55) transparent;
+}
+
+.app-sidebar-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+
+.app-sidebar-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.app-sidebar-scroll::-webkit-scrollbar-thumb {
+  background-color: rgba(148, 163, 184, 0.28);
+  border-radius: 9999px;
+}
+
+.app-sidebar-scroll:hover::-webkit-scrollbar-thumb {
+  background-color: rgba(100, 116, 139, 0.52);
+}
+
+.dark .app-sidebar-scroll::-webkit-scrollbar-thumb {
+  background-color: rgba(100, 116, 139, 0.32);
+}
+
+.dark .app-sidebar-scroll:hover::-webkit-scrollbar-thumb {
+  background-color: rgba(148, 163, 184, 0.5);
+}

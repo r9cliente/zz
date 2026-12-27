@@ -766,6 +766,7 @@ export function App() {
   });
   const [sidebarSearchQuery, setSidebarSearchQuery] = useState('');
   const sidebarSearchInputRef = useRef<HTMLInputElement | null>(null);
+  const mainScrollRef = useRef<HTMLDivElement | null>(null);
   const [soundPrefs, setSoundPrefs] = useState<NotificationChimePrefs>(() => {
     if (typeof window === 'undefined') return parseNotificationChimePrefs(null);
     try {
@@ -1130,6 +1131,9 @@ export function App() {
       const fullTargetPath = withAppBase(targetPath);
       if (window.location.pathname !== fullTargetPath) {
         window.history.pushState({}, '', fullTargetPath);
+      }
+      if (mainScrollRef.current) {
+        mainScrollRef.current.scrollTo({ top: 0, behavior: 'smooth' });
       }
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
@@ -1628,6 +1632,9 @@ export function App() {
       if (window.location.pathname + window.location.search !== nextUrlWithMode) {
         window.history.pushState({}, '', nextUrlWithMode);
       }
+      if (mainScrollRef.current && mainScrollRef.current.scrollTop > 0) {
+        mainScrollRef.current.scrollTo({ top: 0, behavior: 'auto' });
+      }
     }
   };
 
@@ -1714,13 +1721,15 @@ export function App() {
   return (
     <div
       className={`${
-        isExtensionMode && section === 'conversas' ? 'h-dvh overflow-hidden' : 'min-h-screen'
+        isExtensionMode && section === 'conversas'
+          ? 'h-dvh overflow-hidden'
+          : 'min-h-screen md:h-dvh md:overflow-hidden'
       } bg-[#f8fafc] dark:bg-[#090e1a] text-slate-900 dark:text-slate-100 flex transition-colors duration-200`}
     >
       {/* Desktop Sidebar matching site demo shell (hidden in WhatsApp Web Extension Mode) */}
       <aside
         data-collapsed={sidebarCollapsed ? 'true' : 'false'}
-        className={`${isExtensionMode ? 'hidden' : 'hidden md:flex md:flex-col'} shrink-0 bg-white dark:bg-[#0f172a] border-r border-slate-200/90 dark:border-slate-800 transition-[width,background-color,border-color] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
+        className={`${isExtensionMode ? 'hidden' : 'hidden md:flex md:flex-col'} md:h-dvh md:min-h-0 md:overflow-hidden shrink-0 bg-white dark:bg-[#0f172a] border-r border-slate-200/90 dark:border-slate-800 transition-[width,background-color,border-color] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
           sidebarCollapsed ? 'w-[76px]' : 'w-64'
         }`}
       >
@@ -1847,7 +1856,8 @@ export function App() {
 
         <nav
           aria-label="Navegação principal"
-          className={`flex-1 py-2 space-y-3 overflow-y-auto overflow-x-hidden ${
+          data-testid="desktop-sidebar-nav"
+          className={`flex-1 min-h-0 py-2 space-y-3 overflow-y-auto overflow-x-hidden overscroll-contain app-sidebar-scroll ${
             sidebarCollapsed ? 'px-2' : 'px-2.5'
           }`}
         >
@@ -1967,34 +1977,34 @@ export function App() {
         </nav>
 
         <div
-          className={`border-t border-slate-200/80 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/70 text-xs text-slate-500 dark:text-slate-400 ${
-            sidebarCollapsed ? 'p-2 flex flex-col items-center gap-2' : 'p-3.5 space-y-2.5'
+          data-testid="desktop-sidebar-footer"
+          className={`shrink-0 border-t border-slate-200/80 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-900/60 text-xs text-slate-500 dark:text-slate-400 ${
+            sidebarCollapsed ? 'p-2 flex flex-col items-center gap-1.5' : 'p-2 space-y-1.5'
           }`}
         >
           {sidebarCollapsed ? (
             <>
-              <ThemeToggleButton variant="icon" testId="sidebar-theme-toggle" />
               {state?.activeTenant && (
                 <>
                   <button
                     type="button"
                     data-testid="sidebar-open-installer-btn"
                     onClick={() => void handleOpenInstallerModal(state.activeTenant)}
-                    title="Instalador (.exe Ofuscado)"
+                    title={`Instalador (.exe Ofuscado) · Serial: ${resolveTenantInstallSerial(state.activeTenant)}`}
                     aria-label="Instalador (.exe Ofuscado)"
-                    className="inline-flex h-9 w-9 items-center justify-center text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-all duration-200 hover:-translate-y-0.5 hover:shadow-sm cursor-pointer"
+                    className="inline-flex h-8 w-8 items-center justify-center text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors cursor-pointer"
                   >
-                    <Download className="w-4 h-4 shrink-0" />
+                    <Download className="w-3.5 h-3.5 shrink-0" />
                   </button>
                   <button
                     type="button"
                     data-testid="sidebar-open-apk-btn"
                     onClick={() => navigateSection('apps_android')}
-                    title="Apps Android (.apk)"
-                    aria-label="Apps Android (.apk)"
-                    className="inline-flex h-9 w-9 items-center justify-center text-emerald-800 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 rounded-lg transition-all duration-200 hover:-translate-y-0.5 cursor-pointer"
+                    title="Gerenciar APKs (.apk)"
+                    aria-label="Gerenciar APKs (.apk)"
+                    className="inline-flex h-8 w-8 items-center justify-center text-emerald-800 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 rounded-lg transition-colors cursor-pointer"
                   >
-                    <Smartphone className="w-4 h-4 shrink-0" />
+                    <Smartphone className="w-3.5 h-3.5 shrink-0" />
                   </button>
                 </>
               )}
@@ -2004,9 +2014,9 @@ export function App() {
                   onClick={() => void signOut()}
                   aria-label="Sair da conta Google"
                   title={`Sair (${user.email})`}
-                  className="inline-flex h-9 w-9 items-center justify-center text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-emerald-50 dark:hover:bg-emerald-500/15 hover:border-emerald-200 hover:text-emerald-800 dark:hover:text-emerald-300 rounded-lg transition-all duration-200 hover:-translate-y-0.5 cursor-pointer"
+                  className="inline-flex h-8 w-8 items-center justify-center text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-emerald-50 dark:hover:bg-emerald-500/15 hover:border-emerald-200 hover:text-emerald-800 dark:hover:text-emerald-300 rounded-lg transition-colors cursor-pointer"
                 >
-                  <LogOut className="w-4 h-4" />
+                  <LogOut className="w-3.5 h-3.5" />
                 </button>
               ) : (
                 <button
@@ -2015,9 +2025,9 @@ export function App() {
                   onClick={() => void signInWithGoogle()}
                   aria-label="Entrar com Google"
                   title="Entrar com Google"
-                  className="inline-flex h-9 w-9 items-center justify-center text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-emerald-50 dark:hover:bg-emerald-500/15 hover:border-emerald-200 hover:text-emerald-800 dark:hover:text-emerald-300 rounded-lg transition-all duration-200 hover:-translate-y-0.5 cursor-pointer disabled:opacity-60"
+                  className="inline-flex h-8 w-8 items-center justify-center text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-emerald-50 dark:hover:bg-emerald-500/15 hover:border-emerald-200 hover:text-emerald-800 dark:hover:text-emerald-300 rounded-lg transition-colors cursor-pointer disabled:opacity-60"
                 >
-                  <LogIn className="w-4 h-4" />
+                  <LogIn className="w-3.5 h-3.5" />
                 </button>
               )}
               <button
@@ -2025,83 +2035,65 @@ export function App() {
                 onClick={() => navigateSurface('landing')}
                 aria-label="Página de Vendas"
                 title="Página de Vendas"
-                className="inline-flex h-9 w-9 items-center justify-center text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-emerald-50 dark:hover:bg-emerald-500/15 hover:border-emerald-200 hover:text-emerald-800 dark:hover:text-emerald-300 rounded-lg transition-all duration-200 hover:-translate-y-0.5 cursor-pointer"
+                className="inline-flex h-8 w-8 items-center justify-center text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-emerald-50 dark:hover:bg-emerald-500/15 hover:border-emerald-200 hover:text-emerald-800 dark:hover:text-emerald-300 rounded-lg transition-colors cursor-pointer"
               >
-                <Globe className="w-4 h-4" />
+                <Globe className="w-3.5 h-3.5" />
               </button>
             </>
           ) : (
             <>
-              <div className="flex items-center justify-between gap-2">
-                <div className="min-w-0 space-y-0.5">
-                  <p className="font-semibold text-slate-800 dark:text-slate-100 truncate">{workspaceLabel}</p>
-                  {state?.activeTenant && (
-                    <p className="font-mono tabular-nums text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                      {PLAN_SPECS[state.activeTenant.planId].name} ·{' '}
-                      {state.activeLicenseValidation.effectiveStatus}
-                    </p>
-                  )}
-                  <p className="font-mono tabular-nums text-[11px] text-slate-500 dark:text-slate-400">
-                    {state
-                      ? `${state.leads.length} leads ativos`
-                      : 'Sincronizando...'}
-                  </p>
-                </div>
-                <MascotDuo size={26} status={state?.whatsappConnected ? 'respondendo' : 'pausado'} />
-              </div>
-
-              <ThemeToggleButton variant="sidebar" testId="sidebar-theme-toggle" />
-
               {state?.activeTenant && (
-                <div className="space-y-1.5">
-                  <div className="rounded-md bg-white dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 px-2.5 py-1.5 space-y-0.5">
-                    <p className="text-[10px] font-medium text-slate-500 dark:text-slate-400 uppercase tracking-wide">
-                      Serial de Instalação
-                    </p>
-                    <p
-                      data-testid="sidebar-install-serial"
-                      className="font-mono text-[11px] font-semibold text-slate-800 dark:text-slate-200 tabular-nums truncate"
-                    >
-                      {resolveTenantInstallSerial(state.activeTenant)}
-                    </p>
-                  </div>
+                <div className="flex items-center gap-1.5">
                   <button
                     type="button"
                     data-testid="sidebar-open-installer-btn"
                     onClick={() => void handleOpenInstallerModal(state.activeTenant)}
-                    className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors cursor-pointer"
+                    title={`Instalador (.exe Ofuscado) · Serial: ${resolveTenantInstallSerial(state.activeTenant)}`}
+                    className="flex-1 min-w-0 h-8 inline-flex items-center justify-center gap-1.5 px-2 text-[11px] font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
                   >
                     <Download className="w-3.5 h-3.5 shrink-0" />
-                    Instalador (.exe Ofuscado)
+                    <span className="truncate">Instalador .exe</span>
                   </button>
                   <button
                     type="button"
                     data-testid="sidebar-open-apk-btn"
                     onClick={() => navigateSection('apps_android')}
-                    className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-emerald-800 dark:text-emerald-200 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 rounded-lg transition-colors cursor-pointer"
+                    title="Gerenciar APKs (.apk)"
+                    aria-label="Gerenciar APKs (.apk)"
+                    className="h-8 px-2 inline-flex items-center justify-center gap-1 text-[11px] font-semibold text-emerald-800 dark:text-emerald-200 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 rounded-lg transition-colors cursor-pointer shrink-0"
                   >
                     <Smartphone className="w-3.5 h-3.5 shrink-0" />
-                    Gerenciar APKs (.apk)
+                    <span>APK</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => navigateSurface('landing')}
+                    title="Página de Vendas"
+                    aria-label="Página de Vendas"
+                    className="h-8 w-8 inline-flex items-center justify-center text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-lg transition-colors cursor-pointer shrink-0"
+                  >
+                    <Globe className="w-3.5 h-3.5" />
                   </button>
                 </div>
               )}
-              {installerError && <p className="text-[11px] text-red-700 dark:text-red-400">{installerError}</p>}
+              {installerError && (
+                <p className="px-1 text-[11px] text-red-700 dark:text-red-400 truncate" title={installerError}>
+                  {installerError}
+                </p>
+              )}
 
-              <div className="pt-2 border-t border-slate-200/80 dark:border-slate-800 space-y-2">
+              <div className="flex items-center gap-1.5">
                 {user ? (
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="min-w-0">
-                      <p className="font-medium text-slate-800 dark:text-slate-200 truncate">{user.email}</p>
-                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                        {isSuperAdmin ? 'Super Admin' : 'Minha Conta'}
-                      </p>
-                    </div>
+                  <div className="flex-1 min-w-0 h-8 flex items-center justify-between gap-2 px-2 rounded-lg bg-white dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80">
+                    <span className="min-w-0 truncate text-[11px] font-medium text-slate-700 dark:text-slate-200" title={`${user.email} · ${isSuperAdmin ? 'Super Admin' : 'Minha Conta'}`}>
+                      {user.email}
+                    </span>
                     <button
                       type="button"
                       onClick={() => void signOut()}
                       aria-label="Sair da conta Google"
-                      className="p-1.5 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
                       title="Sair"
+                      className="p-1 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white rounded hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer shrink-0"
                     >
                       <LogOut className="w-3.5 h-3.5" />
                     </button>
@@ -2111,20 +2103,23 @@ export function App() {
                     type="button"
                     disabled={signingIn}
                     onClick={() => void signInWithGoogle()}
-                    className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-800 dark:text-slate-100 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-lg transition-colors cursor-pointer disabled:opacity-60"
+                    className="flex-1 min-w-0 h-8 inline-flex items-center justify-center gap-1.5 px-2.5 text-[11px] font-medium text-slate-800 dark:text-slate-100 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-lg transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap"
                   >
-                    <LogIn className="w-3.5 h-3.5" />
-                    {signingIn ? 'Autenticando...' : 'Entrar com Google'}
+                    <LogIn className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">{signingIn ? 'Autenticando...' : 'Entrar com Google'}</span>
                   </button>
                 )}
-                <button
-                  type="button"
-                  onClick={() => navigateSurface('landing')}
-                  className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-lg transition-colors cursor-pointer"
-                >
-                  <Globe className="w-3.5 h-3.5" />
-                  Página de Vendas
-                </button>
+                {!state?.activeTenant && (
+                  <button
+                    type="button"
+                    onClick={() => navigateSurface('landing')}
+                    title="Página de Vendas"
+                    aria-label="Página de Vendas"
+                    className="h-8 w-8 inline-flex items-center justify-center text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-lg transition-colors cursor-pointer shrink-0"
+                  >
+                    <Globe className="w-3.5 h-3.5" />
+                  </button>
+                )}
               </div>
             </>
           )}
@@ -2296,8 +2291,8 @@ export function App() {
       )}
 
       {/* Main Content Area */}
-      <div className="flex-1 min-w-0 min-h-0 flex flex-col">
-        <header className="sticky top-0 z-30 md:relative h-14 md:h-16 bg-white/95 dark:bg-[#0f172a]/95 md:bg-white/95 border-b border-slate-200/90 dark:border-slate-800 px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-4 transition-colors duration-200">
+      <div className="flex-1 min-w-0 min-h-0 md:h-dvh md:overflow-hidden flex flex-col">
+        <header className="sticky top-0 z-30 md:relative shrink-0 h-14 md:h-16 bg-white/95 dark:bg-[#0f172a]/95 md:bg-white/95 border-b border-slate-200/90 dark:border-slate-800 px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-4 transition-colors duration-200">
           <div className="flex items-center gap-2 sm:gap-3 min-w-0">
             <button
               type="button"
@@ -2469,6 +2464,11 @@ export function App() {
           </div>
         )}
 
+        <div
+          ref={mainScrollRef}
+          data-testid="app-main-scroll"
+          className="flex-1 min-h-0 flex flex-col md:overflow-y-auto md:overscroll-contain"
+        >
         <main
           className={
             isExtensionMode
@@ -3868,6 +3868,7 @@ export function App() {
           )}
           </AppErrorBoundary>
         </main>
+        </div>
 
         {/* Mobile Fixed Bottom Tab Bar (Thumb-Zone Anchor — hidden on Chat and Extension Mode) */}
         {section !== 'conversas' && !isExtensionMode && (
