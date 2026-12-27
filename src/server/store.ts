@@ -7,8 +7,16 @@ import {
   type BotSettings,
   type Invoice,
   type Lead,
+  type LeadStage,
   type WhatsAppSession,
 } from '../shared/consortium.js';
+import {
+  buildSuperCrmLeadRecord,
+  computeSuperCrmSummary,
+  isValidSuperCrmStage,
+  type SuperCrmLeadRecord,
+  type SuperCrmResponse,
+} from '../shared/superCrm.js';
 import { getNichePreset, type NicheId, type NichePreset } from '../shared/niches.js';
 import {
   addDaysToIso,
@@ -168,6 +176,7 @@ interface PersistedTenantsState {
   gatewayConfigs?: Record<ExternalGatewayId, GatewayConfigPublic>;
   superAdminAi?: SuperAdminAiConfig;
   superAdminNotifications?: SuperAdminTenantNotification[];
+  workspaceLeads?: Record<string, Lead[]>;
 }
 
 type ChangeListener = () => void;
@@ -775,6 +784,15 @@ let flushInFlight = false;
 let flushQueuedWhileRunning = false;
 
 function buildPersistedSnapshotPayload(): string {
+  const workspaceLeads: Record<string, Lead[]> = {};
+  for (const [tenantId, ws] of tenantWorkspaces.entries()) {
+    if (store.tenants.some((t) => t.id === tenantId)) {
+      workspaceLeads[tenantId] = ws.leads;
+    }
+  }
+  if (store.activeTenantId) {
+    workspaceLeads[store.activeTenantId] = store.leads;
+  }
   const snapshot: PersistedTenantsState = {
     tenants: store.tenants,
     activeTenantId: store.activeTenantId,
@@ -785,6 +803,7 @@ function buildPersistedSnapshotPayload(): string {
     gatewayConfigs: store.gatewayConfigs,
     superAdminAi: store.superAdminAi,
     superAdminNotifications: store.superAdminNotifications.slice(0, 100),
+    workspaceLeads,
   };
   const compact = process.env.SCALE_COMPACT_PERSIST !== 'false';
   return compact ? JSON.stringify(snapshot) : JSON.stringify(snapshot, null, 2);
@@ -1019,6 +1038,33 @@ interface TenantWorkspaceSnapshot {
 }
 
 const tenantWorkspaces = new Map<string, TenantWorkspaceSnapshot>();
+
+// Hydrate any persisted per-tenant leads so Super CRM edits survive restarts
+(() => {
+  const persisted = loadPersistedTenants();
+  const persistedWorkspaceLeads = persisted?.workspaceLeads;
+  if (!persistedWorkspaceLeads || typeof persistedWorkspaceLeads !== 'object') return;
+  for (const tenant of store.tenants) {
+    const savedLeads = persistedWorkspaceLeads[tenant.id];
+    if (!Array.isArray(savedLeads)) continue;
+    if (tenant.id === store.activeTenantId) {
+      store.leads = cloneLeads(savedLeads);
+      continue;
+    }
+    const preset = getNichePreset(tenant.nicheId);
+    tenantWorkspaces.set(tenant.id, {
+      leads: cloneLeads(savedLeads),
+      invoices: cloneInvoices(preset.seedInvoices),
+      settings: {
+        ...store.settings,
+        activeNicheId: preset.id,
+        botNiche: preset.name,
+        companyName: tenant.companyName,
+        systemPrompt: preset.systemPrompt,
+      },
+    });
+  }
+})();
 
 function saveCurrentTenantWorkspace(): void {
   if (!store.activeTenantId) return;
@@ -3369,6 +3415,226 @@ export function runSuperAdminAutopilot(): {
     executedTitles,
   };
 }
+
+// --- Super Admin Global CRM (Cross-Tenant Leads) ---
+
+function ensureSuperCrmWorkspaceLeads(tenant: TenantRecord): Lead[] {
+  if (tenant.id === store.activeTenantId) {
+    return store.leads;
+  }
+  const existing = tenantWorkspaces.get(tenant.id);
+  if (existing) return existing.leads;
+
+  // Lazy-seed existing fleet tenants with their niche's sample leads so the
+  // Super CRM immediately shows realistic cross-tenant pipeline data.
+  // Newly provisioned blank tenants explicitly store `leads: []` in createTenant().
+  const seededWs = buildFreshWorkspaceForTenant(tenant, { emptyData: false });
+  tenantWorkspaces.set(tenant.id, seededWs);
+  return seededWs.leads;
+}
+
+export function listSuperCrmLeads(): SuperCrmResponse {
+  const allRecords: SuperCrmLeadRecord[] = [];
+  const nicheNameMap: Record<string, string> = {};
+
+  for (const tenant of store.tenants) {
+    const preset = getNichePreset(tenant.nicheId);
+    nicheNameMap[tenant.nicheId] = preset.name;
+    const leads = ensureSuperCrmWorkspaceLeads(tenant);
+    for (const lead of leads) {
+      allRecords.push(buildSuperCrmLeadRecord(tenant, preset.name, lead));
+    }
+  }
+
+  return {
+    leads: allRecords,
+    summary: computeSuperCrmSummary(allRecords, store.tenants, nicheNameMap),
+    generatedAt: new Date().toISOString(),
+  };
+}
+
+export interface SuperCrmCreateLeadInput {
+  name: string;
+  phone: string;
+  category?: string;
+  creditAmount?: number;
+  termMonths?: number;
+  stage?: LeadStage;
+  notes?: string;
+  assignee?: string;
+  tags?: string[];
+  aiPaused?: boolean;
+}
+
+export function createSuperCrmLead(
+  tenantId: string,
+  input: SuperCrmCreateLeadInput,
+): SuperCrmLeadRecord | null {
+  const tenant = store.tenants.find((t) => t.id === tenantId);
+  if (!tenant) return null;
+
+  const preset = getNichePreset(tenant.nicheId);
+  const leads = ensureSuperCrmWorkspaceLeads(tenant);
+  const nowIso = new Date().toISOString();
+  const digits = normalizeWhatsAppDigits(input.phone);
+  const cleanPhone = digits || input.phone.trim();
+  const safeStage: LeadStage = isValidSuperCrmStage(input.stage) ? input.stage : 'novo';
+  const safeValue =
+    typeof input.creditAmount === 'number' && Number.isFinite(input.creditAmount) && input.creditAmount >= 0
+      ? Math.min(100_000_000, input.creditAmount)
+      : 0;
+  const safeTerm =
+    typeof input.termMonths === 'number' && Number.isFinite(input.termMonths) && input.termMonths >= 1
+      ? Math.min(360, Math.round(input.termMonths))
+      : 1;
+  const safeTags = Array.isArray(input.tags)
+    ? [...new Set(input.tags.map((tag) => tag.trim().slice(0, 32)).filter(Boolean))].slice(0, 12)
+    : undefined;
+
+  const newLead: Lead = {
+    id: `lead-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+    name: input.name.trim().slice(0, 120),
+    phone: cleanPhone.slice(0, 40),
+    ...(digits ? { jid: phoneToWhatsAppJid(digits) } : {}),
+    category: (input.category?.trim() || preset.categories[0]?.label || 'Geral').slice(0, 80),
+    creditAmount: safeValue,
+    termMonths: safeTerm,
+    stage: safeStage,
+    aiPaused: Boolean(input.aiPaused),
+    ...(input.assignee?.trim() ? { assignee: input.assignee.trim().slice(0, 80) } : {}),
+    ...(safeTags && safeTags.length > 0 ? { tags: safeTags } : {}),
+    lastInteraction: nowIso,
+    notes: (input.notes ?? '').trim().slice(0, 2000),
+    activityLog: [
+      {
+        id: `act-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+        action: 'created',
+        summary: 'Lead criado pelo Super Admin (Super CRM Global).',
+        actor: 'Super Admin',
+        at: nowIso,
+      },
+    ],
+    messages: [],
+  };
+
+  leads.unshift(newLead);
+  tenant.telemetry.leadsTotal += 1;
+  persistTenantsState();
+  notifyStoreChanged();
+  return buildSuperCrmLeadRecord(tenant, preset.name, newLead);
+}
+
+export interface SuperCrmUpdateLeadPatch {
+  stage?: LeadStage;
+  aiPaused?: boolean;
+  assignee?: string;
+  notes?: string;
+  creditAmount?: number;
+  termMonths?: number;
+  category?: string;
+  tags?: string[];
+  name?: string;
+  phone?: string;
+}
+
+export function updateSuperCrmLead(
+  tenantId: string,
+  leadId: string,
+  patch: SuperCrmUpdateLeadPatch,
+): SuperCrmLeadRecord | null {
+  const tenant = store.tenants.find((t) => t.id === tenantId);
+  if (!tenant) return null;
+
+  const preset = getNichePreset(tenant.nicheId);
+  const leads = ensureSuperCrmWorkspaceLeads(tenant);
+  const lead = leads.find((item) => item.id === leadId);
+  if (!lead) return null;
+
+  const nowIso = new Date().toISOString();
+  const changes: string[] = [];
+
+  if (patch.name !== undefined && patch.name.trim()) {
+    lead.name = patch.name.trim().slice(0, 120);
+    changes.push('nome');
+  }
+  if (patch.phone !== undefined && patch.phone.trim()) {
+    const digits = normalizeWhatsAppDigits(patch.phone);
+    lead.phone = (digits || patch.phone.trim()).slice(0, 40);
+    if (digits) lead.jid = phoneToWhatsAppJid(digits);
+    changes.push('telefone');
+  }
+  if (patch.category !== undefined && patch.category.trim()) {
+    lead.category = patch.category.trim().slice(0, 80);
+    changes.push('categoria');
+  }
+  if (patch.stage !== undefined && isValidSuperCrmStage(patch.stage) && patch.stage !== lead.stage) {
+    lead.stage = patch.stage;
+    changes.push(`etapa → ${patch.stage}`);
+  }
+  if (typeof patch.aiPaused === 'boolean' && patch.aiPaused !== lead.aiPaused) {
+    lead.aiPaused = patch.aiPaused;
+    changes.push(patch.aiPaused ? 'IA pausada' : 'IA reativada');
+  }
+  if (patch.assignee !== undefined) {
+    const nextAssignee = patch.assignee.trim().slice(0, 80);
+    lead.assignee = nextAssignee || undefined;
+    changes.push('responsável');
+  }
+  if (patch.notes !== undefined) {
+    lead.notes = patch.notes.trim().slice(0, 2000);
+    changes.push('notas');
+  }
+  if (typeof patch.creditAmount === 'number' && Number.isFinite(patch.creditAmount) && patch.creditAmount >= 0) {
+    lead.creditAmount = Math.min(100_000_000, patch.creditAmount);
+    changes.push('valor');
+  }
+  if (typeof patch.termMonths === 'number' && Number.isFinite(patch.termMonths) && patch.termMonths >= 1) {
+    lead.termMonths = Math.min(360, Math.round(patch.termMonths));
+    changes.push('prazo');
+  }
+  if (Array.isArray(patch.tags)) {
+    lead.tags = [...new Set(patch.tags.map((tag) => tag.trim().slice(0, 32)).filter(Boolean))].slice(0, 12);
+    changes.push('tags');
+  }
+
+  lead.lastInteraction = nowIso;
+  if (changes.length > 0) {
+    const existingLog = Array.isArray(lead.activityLog) ? lead.activityLog : [];
+    const activityAction: 'stage_changed' | 'ai_toggled' | 'updated' =
+      patch.stage !== undefined
+        ? 'stage_changed'
+        : patch.aiPaused !== undefined
+          ? 'ai_toggled'
+          : 'updated';
+    lead.activityLog = [
+      {
+        id: `act-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+        action: activityAction,
+        summary: `Super Admin atualizou: ${changes.join(', ')}.`,
+        actor: 'Super Admin',
+        at: nowIso,
+      },
+      ...existingLog,
+    ].slice(0, 40);
+  }
+
+  persistTenantsState();
+  notifyStoreChanged();
+  return buildSuperCrmLeadRecord(tenant, preset.name, lead);
+}
+
+export function deleteSuperCrmLead(tenantId: string, leadId: string): boolean {
+  const tenant = store.tenants.find((t) => t.id === tenantId);
+  if (!tenant) return false;
+  const leads = ensureSuperCrmWorkspaceLeads(tenant);
+  const idx = leads.findIndex((item) => item.id === leadId);
+  if (idx === -1) return false;
+  leads.splice(idx, 1);
+  persistTenantsState();
+  notifyStoreChanged();
+  return true;
+}
+
 
 
 

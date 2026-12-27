@@ -2,15 +2,20 @@ import { useEffect, useState } from 'react';
 import {
   Building2,
   Check,
+  Clock,
   Copy,
+  CreditCard,
   Download,
   KeyRound,
+  Loader2,
   Lock,
   LogIn,
   LogOut,
   Mail,
   MessageSquare,
   Phone,
+  RefreshCw,
+  Send,
   Settings,
   ShieldAlert,
   ShieldCheck,
@@ -25,7 +30,15 @@ import {
   type TenantRecord,
 } from '../../shared/tenants';
 import type { LicenseValidationResult } from '../../shared/tenants';
+import {
+  buildWhatsAppShareUrl,
+  computeGraceBlockDeadlineIso,
+  formatDateTimePtBr,
+  formatLicenseCountdownBadge,
+  getLicenseVisualTone,
+} from '../../shared/androidAndLicenseHelpers';
 import { safeCopyToClipboard } from '../utils/clipboard';
+import { ProfileQuickNotesSection } from './ProfileQuickNotesSection';
 
 interface AccountProfileModalProps {
   open: boolean;
@@ -46,6 +59,9 @@ interface AccountProfileModalProps {
   onOpenInstaller: (tenant: TenantRecord) => void;
   onOpenApks: () => void;
   onOpenSettings: () => void;
+  onOpenBilling?: () => void;
+  onOpenAdmin?: () => void;
+  onRenewDays?: (days: 30 | 90) => Promise<void>;
 }
 
 function formatDatePtBr(iso?: string): string {
@@ -102,28 +118,79 @@ export function AccountProfileModal({
   onOpenInstaller,
   onOpenApks,
   onOpenSettings,
+  onOpenBilling,
+  onOpenAdmin,
+  onRenewDays,
 }: AccountProfileModalProps) {
   const [copiedField, setCopiedField] = useState<'serial' | 'license' | 'both' | null>(null);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const [renewingDays, setRenewingDays] = useState<30 | 90 | null>(null);
+  const [renewFeedback, setRenewFeedback] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
 
   useEffect(() => {
     if (!open) return;
+    setNowMs(Date.now());
+    setRenewFeedback(null);
+    const interval = window.setInterval(() => setNowMs(Date.now()), 60_000);
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener('keydown', onKeyDown);
+    };
   }, [open, onClose]);
 
   if (!open) return null;
 
   const plan = activeTenant ? PLAN_SPECS[activeTenant.planId] : null;
   const installSerial = activeTenant ? resolveTenantInstallSerial(activeTenant) : null;
-  const licenseAllowed = licenseValidation?.allowed ?? true;
+  const licenseTone = getLicenseVisualTone(licenseValidation);
   const licenseStatusLabel = licenseValidation?.effectiveStatus ?? activeTenant?.licenseStatus ?? '—';
+  const graceDeadlineIso = activeTenant
+    ? computeGraceBlockDeadlineIso(activeTenant.expiresAt, activeTenant.graceHours)
+    : null;
+  const countdown = formatLicenseCountdownBadge({
+    validation: licenseValidation,
+    expiresAt: activeTenant?.expiresAt,
+    graceHours: activeTenant?.graceHours,
+    nowMs,
+  });
   const remainingLabel = formatRemainingDays(activeTenant?.expiresAt);
   const ownerEmail = user?.email || activeTenant?.ownerEmail || '';
   const ownerPhone = activeTenant?.ownerPhone || '';
   const roleLabel = isSuperAdmin ? 'Super Admin' : 'Dono / Administrador';
+
+  const renewalWhatsAppUrl = activeTenant
+    ? buildWhatsAppShareUrl(
+        `Olá! Preciso renovar a licença do workspace ${workspaceLabel}.\n\n` +
+          `Plano: ${plan?.name ?? activeTenant.planId}\n` +
+          `Status: ${countdown.statusLabel} (${countdown.countdownLong})\n` +
+          `Serial: ${installSerial ?? '—'}\n` +
+          `Chave: ${activeTenant.licenseKey}`,
+      )
+    : '';
+
+  const handleRenew = async (days: 30 | 90) => {
+    if (!onRenewDays) return;
+    setRenewingDays(days);
+    setRenewFeedback(null);
+    try {
+      await onRenewDays(days);
+      setRenewFeedback({
+        kind: 'ok',
+        text: `Licença renovada com sucesso (+${days} dias).`,
+      });
+    } catch (err) {
+      setRenewFeedback({
+        kind: 'err',
+        text: err instanceof Error ? err.message : 'Não foi possível renovar a licença agora.',
+      });
+    } finally {
+      setRenewingDays(null);
+    }
+  };
 
   const handleCopy = (field: 'serial' | 'license' | 'both', value: string) => {
     void safeCopyToClipboard(value).then((ok) => {
@@ -173,6 +240,25 @@ export function AccountProfileModal({
                 <span className="inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30">
                   {roleLabel}
                 </span>
+                {activeTenant && (
+                  <span
+                    data-testid="profile-header-status-badge"
+                    className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold font-mono tabular-nums uppercase tracking-wide border ${
+                      isSuperAdmin
+                        ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/30'
+                        : licenseTone === 'blocked'
+                          ? 'bg-red-50 dark:bg-red-500/15 text-red-700 dark:text-red-300 border-red-200 dark:border-red-500/40'
+                          : licenseTone === 'grace'
+                            ? 'bg-amber-50 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-300 dark:border-amber-500/40'
+                            : 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/30'
+                    }`}
+                  >
+                    <Clock className="w-2.5 h-2.5 shrink-0" />
+                    {isSuperAdmin
+                      ? 'Acesso livre'
+                      : `${countdown.statusLabel} · ${countdown.countdownShort}`}
+                  </span>
+                )}
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
                 {workspaceLabel} · Perfil geral, empresa e licença
@@ -310,16 +396,28 @@ export function AccountProfileModal({
 
           {/* License & Serial Section */}
           {activeTenant && plan && (
-            <section className="rounded-xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-950/60 p-4 space-y-3.5">
+            <section
+              className={`rounded-xl border p-4 space-y-3.5 ${
+                licenseTone === 'blocked'
+                  ? 'border-red-200 dark:border-red-900/70 bg-white dark:bg-slate-950/60'
+                  : licenseTone === 'grace'
+                    ? 'border-amber-300 dark:border-amber-800/80 bg-white dark:bg-slate-950/60'
+                    : 'border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-950/60'
+              }`}
+            >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2 min-w-0">
-                  {licenseAllowed ? (
+                  {licenseTone === 'healthy' ? (
                     <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                  ) : licenseTone === 'grace' ? (
+                    <ShieldAlert className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
                   ) : (
                     <ShieldAlert className="w-4 h-4 text-red-600 dark:text-red-400 shrink-0" />
                   )}
                   <h3 className="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
-                    Licença &amp; Serial de Instalação
+                    {isSuperAdmin
+                      ? 'Licença do Workspace Selecionado'
+                      : 'Licença & Serial de Instalação'}
                   </h3>
                 </div>
                 <div className="flex items-center gap-2">
@@ -330,10 +428,13 @@ export function AccountProfileModal({
                     {formatCurrencyBrl(plan.monthlyPriceBRL)}
                   </span>
                   <span
+                    data-testid="profile-license-status-badge"
                     className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide border ${
-                      licenseAllowed
+                      licenseTone === 'healthy'
                         ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/30'
-                        : 'bg-red-50 dark:bg-red-500/15 text-red-700 dark:text-red-300 border-red-200 dark:border-red-500/30'
+                        : licenseTone === 'grace'
+                          ? 'bg-amber-50 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-300 dark:border-amber-500/40'
+                          : 'bg-red-50 dark:bg-red-500/15 text-red-700 dark:text-red-300 border-red-200 dark:border-red-500/30'
                     }`}
                   >
                     {licenseStatusLabel}
@@ -341,9 +442,144 @@ export function AccountProfileModal({
                 </div>
               </div>
 
-              {!licenseAllowed && licenseValidation?.reason && (
-                <p className="text-xs text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-900 rounded-lg px-3 py-2">
-                  {licenseValidation.reason}
+              {isSuperAdmin && (
+                <p className="text-[11px] font-medium text-emerald-800 dark:text-emerald-300 bg-emerald-50/70 dark:bg-emerald-950/40 border border-emerald-200/80 dark:border-emerald-900/60 rounded-lg px-3 py-1.5 flex items-center gap-1.5">
+                  <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                  Seu acesso de Super Admin nunca é bloqueado — os prazos abaixo valem apenas para o cliente deste workspace.
+                </p>
+              )}
+
+              {licenseValidation?.reason && (
+                <div
+                  data-testid="profile-license-reason"
+                  className={`text-xs rounded-lg px-3 py-2.5 border font-medium space-y-2 ${
+                    licenseTone === 'blocked'
+                      ? 'text-red-800 dark:text-red-200 bg-red-50 dark:bg-red-950/50 border-red-200 dark:border-red-900'
+                      : licenseTone === 'grace'
+                        ? 'text-amber-900 dark:text-amber-200 bg-amber-50 dark:bg-amber-950/50 border-amber-200 dark:border-amber-800'
+                        : 'text-emerald-800 dark:text-emerald-200 bg-emerald-50/70 dark:bg-emerald-950/40 border-emerald-200/80 dark:border-emerald-900/70'
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span>{licenseValidation.reason}</span>
+                    <span className="font-mono tabular-nums text-[11px] font-bold shrink-0">
+                      {countdown.countdownShort}
+                    </span>
+                  </div>
+                  <div className="h-1.5 w-full rounded-full bg-black/10 dark:bg-white/10 overflow-hidden">
+                    <div
+                      className={`h-full rounded-full transition-all duration-500 ${
+                        licenseTone === 'blocked'
+                          ? 'bg-red-600'
+                          : licenseTone === 'grace'
+                            ? 'bg-amber-500'
+                            : 'bg-emerald-600'
+                      }`}
+                      style={{ width: `${countdown.progressPercent}%` }}
+                    />
+                  </div>
+                </div>
+              )}
+
+              {/* One-click Renewal Actions */}
+              <div
+                data-testid="profile-renewal-actions"
+                className="flex flex-wrap items-center gap-2 rounded-lg bg-slate-50/90 dark:bg-slate-900/70 border border-slate-200/80 dark:border-slate-800 p-2.5"
+              >
+                <span className="text-[10px] font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400 mr-1">
+                  Renovação rápida
+                </span>
+                {isSuperAdmin && onRenewDays ? (
+                  <>
+                    <button
+                      type="button"
+                      data-testid="profile-renew-30d-btn"
+                      disabled={renewingDays !== null}
+                      onClick={() => void handleRenew(30)}
+                      className="inline-flex h-7 items-center gap-1 px-2.5 rounded-md text-[11px] font-semibold text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 cursor-pointer whitespace-nowrap"
+                    >
+                      {renewingDays === 30 ? (
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                      ) : (
+                        <RefreshCw className="w-3 h-3" />
+                      )}
+                      +30 dias
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="profile-renew-90d-btn"
+                      disabled={renewingDays !== null}
+                      onClick={() => void handleRenew(90)}
+                      className="inline-flex h-7 items-center gap-1 px-2.5 rounded-md text-[11px] font-semibold text-emerald-800 dark:text-emerald-200 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 disabled:opacity-60 cursor-pointer whitespace-nowrap"
+                    >
+                      {renewingDays === 90 ? (
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                      ) : (
+                        <RefreshCw className="w-3 h-3" />
+                      )}
+                      +90 dias
+                    </button>
+                    {onOpenAdmin && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onClose();
+                          onOpenAdmin();
+                        }}
+                        className="inline-flex h-7 items-center gap-1 px-2.5 rounded-md text-[11px] font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer whitespace-nowrap"
+                      >
+                        Admin
+                      </button>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    {onOpenBilling && (
+                      <button
+                        type="button"
+                        data-testid="profile-renew-billing-btn"
+                        onClick={() => {
+                          onClose();
+                          onOpenBilling();
+                        }}
+                        className={`inline-flex h-7 items-center gap-1.5 px-2.5 rounded-md text-[11px] font-semibold text-white cursor-pointer whitespace-nowrap ${
+                          licenseTone === 'grace'
+                            ? 'bg-amber-700 hover:bg-amber-800'
+                            : licenseTone === 'blocked'
+                              ? 'bg-red-700 hover:bg-red-800'
+                              : 'bg-emerald-700 hover:bg-emerald-800'
+                        }`}
+                      >
+                        <CreditCard className="w-3 h-3" />
+                        Renovar agora (Faturas / PIX)
+                      </button>
+                    )}
+                    {renewalWhatsAppUrl && (
+                      <a
+                        href={renewalWhatsAppUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        data-testid="profile-renew-whatsapp-link"
+                        className="inline-flex h-7 items-center gap-1.5 px-2.5 rounded-md text-[11px] font-semibold text-emerald-800 dark:text-emerald-200 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 whitespace-nowrap"
+                      >
+                        <Send className="w-3 h-3" />
+                        Solicitar via WhatsApp
+                      </a>
+                    )}
+                  </>
+                )}
+              </div>
+
+              {renewFeedback && (
+                <p
+                  role={renewFeedback.kind === 'err' ? 'alert' : 'status'}
+                  className={`text-xs rounded-lg px-3 py-1.5 border font-medium ${
+                    renewFeedback.kind === 'ok'
+                      ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200'
+                      : 'bg-red-50 dark:bg-red-950/50 border-red-200 dark:border-red-900 text-red-800 dark:text-red-200'
+                  }`}
+                >
+                  {renewFeedback.text}
                 </p>
               )}
 
@@ -401,30 +637,57 @@ export function AccountProfileModal({
               {/* Validity & Plan Quotas */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
                 <div className="rounded-lg bg-slate-50/80 dark:bg-slate-900/50 border border-slate-200/70 dark:border-slate-800 px-2.5 py-2">
+                  <p className="text-[10px] text-slate-500 dark:text-slate-400">Criado em</p>
+                  <p className="font-mono tabular-nums font-semibold text-slate-900 dark:text-slate-100 text-[11px]">
+                    {formatDateTimePtBr(activeTenant.createdAt)}
+                  </p>
+                </div>
+                <div className="rounded-lg bg-slate-50/80 dark:bg-slate-900/50 border border-slate-200/70 dark:border-slate-800 px-2.5 py-2">
                   <p className="text-[10px] text-slate-500 dark:text-slate-400">Validade</p>
-                  <p className="font-mono tabular-nums font-semibold text-slate-900 dark:text-slate-100">
-                    {formatDatePtBr(activeTenant.expiresAt)}
+                  <p
+                    data-testid="profile-license-expires-at"
+                    className={`font-mono tabular-nums font-semibold text-[11px] ${
+                      licenseTone === 'blocked'
+                        ? 'text-red-700 dark:text-red-300'
+                        : licenseTone === 'grace'
+                          ? 'text-amber-800 dark:text-amber-300'
+                          : 'text-slate-900 dark:text-slate-100'
+                    }`}
+                  >
+                    {formatDateTimePtBr(activeTenant.expiresAt)}
                   </p>
                   {remainingLabel && (
                     <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate">{remainingLabel}</p>
                   )}
                 </div>
-                <div className="rounded-lg bg-slate-50/80 dark:bg-slate-900/50 border border-slate-200/70 dark:border-slate-800 px-2.5 py-2">
-                  <p className="text-[10px] text-slate-500 dark:text-slate-400">Sessões WA</p>
-                  <p className="font-mono tabular-nums font-semibold text-slate-900 dark:text-slate-100">
-                    {activeTenant.telemetry.activeSessions} / {plan.maxSessions}
+                <div
+                  className={`rounded-lg border px-2.5 py-2 ${
+                    licenseTone === 'grace'
+                      ? 'bg-amber-50/90 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800'
+                      : 'bg-slate-50/80 dark:bg-slate-900/50 border-slate-200/70 dark:border-slate-800'
+                  }`}
+                >
+                  <p className="text-[10px] text-slate-500 dark:text-slate-400">
+                    {licenseTone === 'grace' ? 'Bloqueio previsto' : `Carência (${activeTenant.graceHours}h)`}
                   </p>
+                  <p
+                    data-testid="profile-license-grace-deadline"
+                    className={`font-mono tabular-nums font-semibold text-[11px] ${
+                      licenseTone === 'grace'
+                        ? 'text-amber-900 dark:text-amber-200'
+                        : 'text-slate-900 dark:text-slate-100'
+                    }`}
+                  >
+                    {graceDeadlineIso ? formatDateTimePtBr(graceDeadlineIso) : `${activeTenant.graceHours}h`}
+                  </p>
+                  {licenseTone === 'grace' && (
+                    <p className="text-[10px] text-amber-800 dark:text-amber-300">Janela de {activeTenant.graceHours}h</p>
+                  )}
                 </div>
                 <div className="rounded-lg bg-slate-50/80 dark:bg-slate-900/50 border border-slate-200/70 dark:border-slate-800 px-2.5 py-2">
-                  <p className="text-[10px] text-slate-500 dark:text-slate-400">Mensagens IA/mês</p>
-                  <p className="font-mono tabular-nums font-semibold text-slate-900 dark:text-slate-100">
-                    {formatNumberPtBr(plan.monthlyMessagesLimit)}
-                  </p>
-                </div>
-                <div className="rounded-lg bg-slate-50/80 dark:bg-slate-900/50 border border-slate-200/70 dark:border-slate-800 px-2.5 py-2">
-                  <p className="text-[10px] text-slate-500 dark:text-slate-400">Carência</p>
-                  <p className="font-mono tabular-nums font-semibold text-slate-900 dark:text-slate-100">
-                    {activeTenant.graceHours}h
+                  <p className="text-[10px] text-slate-500 dark:text-slate-400">Quotas do plano</p>
+                  <p className="font-mono tabular-nums font-semibold text-slate-900 dark:text-slate-100 text-[11px]">
+                    {activeTenant.telemetry.activeSessions}/{plan.maxSessions} WA · {formatNumberPtBr(plan.monthlyMessagesLimit)} IA
                   </p>
                 </div>
               </div>
@@ -467,6 +730,9 @@ export function AccountProfileModal({
               </div>
             </section>
           )}
+
+          {/* Expandable Quick-Notes Notepad */}
+          <ProfileQuickNotesSection tenantId={activeTenant?.id} nowMs={nowMs} />
         </div>
 
         {/* Footer */}

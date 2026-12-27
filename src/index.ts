@@ -364,6 +364,10 @@ import {
   deletePartnerAffiliate,
   deleteTenantAiKey,
   deleteTenantWebhook,
+  createSuperCrmLead,
+  deleteSuperCrmLead,
+  listSuperCrmLeads,
+  updateSuperCrmLead,
   dismissSuperAdminNotification,
   getActiveNiche,
   getActiveTenant,
@@ -6992,6 +6996,95 @@ export async function createApp() {
   // --- Super Admin Recurring Revenue (MRR), Gateways, Partners, Commissions & Supabase Routes ---
   app.get('/api/admin/overview', requireSuperAdmin, (_req: Request, res: Response) => {
     res.json(buildStatePayload({ isSuperAdmin: true }));
+  });
+
+  // --- Super Admin Global CRM (All Leads Across All Tenants) ---
+  app.get('/api/admin/super-crm/leads', requireSuperAdmin, (_req: Request, res: Response) => {
+    res.json(listSuperCrmLeads());
+  });
+
+  app.post('/api/admin/super-crm/leads/:tenantId', requireSuperAdmin, (req: Request, res: Response) => {
+    const tenantId = Array.isArray(req.params.tenantId) ? req.params.tenantId[0] : req.params.tenantId;
+    if (!tenantId || tenantId.length > 128) {
+      res.status(400).json({ error: 'Tenant inválido.' });
+      return;
+    }
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const name = typeof body.name === 'string' ? body.name.trim() : '';
+    const phone = typeof body.phone === 'string' ? body.phone.trim() : '';
+    if (!name || !phone) {
+      res.status(400).json({ error: 'Informe nome e telefone do lead.' });
+      return;
+    }
+    const created = createSuperCrmLead(tenantId, {
+      name,
+      phone,
+      category: typeof body.category === 'string' ? body.category : undefined,
+      creditAmount: typeof body.creditAmount === 'number' ? body.creditAmount : Number(body.creditAmount),
+      termMonths: typeof body.termMonths === 'number' ? body.termMonths : Number(body.termMonths),
+      stage: typeof body.stage === 'string' ? (body.stage as LeadStage) : undefined,
+      notes: typeof body.notes === 'string' ? body.notes : undefined,
+      assignee: typeof body.assignee === 'string' ? body.assignee : undefined,
+      tags: Array.isArray(body.tags)
+        ? body.tags.filter((t): t is string => typeof t === 'string')
+        : undefined,
+      aiPaused: typeof body.aiPaused === 'boolean' ? body.aiPaused : undefined,
+    });
+    if (!created) {
+      res.status(404).json({ error: 'Tenant não encontrado.' });
+      return;
+    }
+    res.status(201).json({ lead: created, superCrm: listSuperCrmLeads() });
+  });
+
+  app.patch('/api/admin/super-crm/leads/:tenantId/:leadId', requireSuperAdmin, (req: Request, res: Response) => {
+    const tenantId = Array.isArray(req.params.tenantId) ? req.params.tenantId[0] : req.params.tenantId;
+    const leadId = Array.isArray(req.params.leadId) ? req.params.leadId[0] : req.params.leadId;
+    if (!tenantId || !leadId || tenantId.length > 128 || leadId.length > 128) {
+      res.status(400).json({ error: 'Identificador de tenant ou lead inválido.' });
+      return;
+    }
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const updated = updateSuperCrmLead(tenantId, leadId, {
+      stage: typeof body.stage === 'string' ? (body.stage as LeadStage) : undefined,
+      aiPaused: typeof body.aiPaused === 'boolean' ? body.aiPaused : undefined,
+      assignee: typeof body.assignee === 'string' ? body.assignee : undefined,
+      notes: typeof body.notes === 'string' ? body.notes : undefined,
+      category: typeof body.category === 'string' ? body.category : undefined,
+      name: typeof body.name === 'string' ? body.name : undefined,
+      phone: typeof body.phone === 'string' ? body.phone : undefined,
+      creditAmount:
+        body.creditAmount !== undefined && body.creditAmount !== ''
+          ? Number(body.creditAmount)
+          : undefined,
+      termMonths:
+        body.termMonths !== undefined && body.termMonths !== ''
+          ? Number(body.termMonths)
+          : undefined,
+      tags: Array.isArray(body.tags)
+        ? body.tags.filter((t): t is string => typeof t === 'string')
+        : undefined,
+    });
+    if (!updated) {
+      res.status(404).json({ error: 'Lead não encontrado neste tenant.' });
+      return;
+    }
+    res.json({ lead: updated, superCrm: listSuperCrmLeads() });
+  });
+
+  app.delete('/api/admin/super-crm/leads/:tenantId/:leadId', requireSuperAdmin, (req: Request, res: Response) => {
+    const tenantId = Array.isArray(req.params.tenantId) ? req.params.tenantId[0] : req.params.tenantId;
+    const leadId = Array.isArray(req.params.leadId) ? req.params.leadId[0] : req.params.leadId;
+    if (!tenantId || !leadId) {
+      res.status(400).json({ error: 'Identificador inválido.' });
+      return;
+    }
+    const deleted = deleteSuperCrmLead(tenantId, leadId);
+    if (!deleted) {
+      res.status(404).json({ error: 'Lead não encontrado neste tenant.' });
+      return;
+    }
+    res.json({ ok: true, superCrm: listSuperCrmLeads() });
   });
 
   app.post('/api/admin/notifications/read', requireSuperAdmin, (req: Request, res: Response) => {

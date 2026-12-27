@@ -38,6 +38,7 @@ import {
   Trash2,
   TrendingUp,
   Trophy,
+  Users,
   Volume2,
   VolumeX,
   Wifi,
@@ -97,6 +98,7 @@ import { AdminAutomationsAlertsPanel } from './AdminAutomationsAlertsPanel';
 import { AdminFreelanceEscrowPanel } from './AdminFreelanceEscrowPanel';
 import { AdminServiceModulesPanel } from './AdminServiceModulesPanel';
 import { AdminSecurityCenterPanel } from './AdminSecurityCenterPanel';
+import { AdminSuperCrmPanel } from './AdminSuperCrmPanel';
 import {
   CompanyIntelligenceFields,
   createEmptyCompanyIntelligenceDraft,
@@ -156,6 +158,7 @@ type AdminTabKey =
   | 'studio'
   | 'analytics'
   | 'tenants'
+  | 'super_crm'
   | 'license_tunnel'
   | 'mrr'
   | 'gateways'
@@ -201,6 +204,7 @@ const ADMIN_TAB_GROUPS: Array<{
     shortLabel: 'Negócio',
     tabs: [
       { key: 'tenants', label: 'Tenants & Licenças', shortLabel: 'Tenants', icon: ShieldCheck },
+      { key: 'super_crm', label: 'Super CRM', shortLabel: 'Super CRM', icon: Users },
       { key: 'mrr', label: 'Faturamento (MRR)', shortLabel: 'MRR', icon: TrendingUp },
       { key: 'gateways', label: 'Gateways', icon: CreditCard },
       { key: 'comissoes', label: 'Comissões & Parceiros', shortLabel: 'Comissões', icon: Handshake },
@@ -278,6 +282,7 @@ interface AdminLicensesViewProps {
   }) => Promise<void>;
   onScanTenantKnowledge?: (tenantId: string) => Promise<void>;
   onActivateTenant: (tenantId: string) => Promise<void>;
+  onOpenTenantLead?: (tenantId: string, leadId: string) => Promise<void>;
   onUpdateLicense: (
     tenantId: string,
     patch: {
@@ -602,6 +607,7 @@ export function AdminLicensesView({
   onDismissNotification,
   onProvisionTenant,
   onActivateTenant,
+  onOpenTenantLead,
   onUpdateLicense,
   onDeleteTenant,
   onBulkUpdateTenantLicenses,
@@ -1818,6 +1824,16 @@ export function AdminLicensesView({
           })}
         </div>
       </nav>
+
+      {activeTab === 'super_crm' && (
+        <AdminSuperCrmPanel
+          tenants={tenants}
+          niches={niches}
+          onOpenTenantLead={
+            onOpenTenantLead ?? (async (tenantId) => onActivateTenant(tenantId))
+          }
+        />
+      )}
 
       {activeTab === 'global_telemetry' && (
         <AdminGlobalTelemetryPanel

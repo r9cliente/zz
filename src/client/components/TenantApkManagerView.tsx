@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
+  AlertTriangle,
   Check,
+  CheckCircle2,
   Copy,
   Download,
   ExternalLink,
@@ -14,12 +16,20 @@ import {
   Rocket,
   Save,
   Search,
+  Send,
   ShieldCheck,
   Smartphone,
+  Terminal,
   Trash2,
   X,
+  XCircle,
 } from 'lucide-react';
-import type { TenantRecord } from '../../shared/tenants';
+import type { LicenseValidationResult, TenantRecord } from '../../shared/tenants';
+import {
+  buildApkCliCommands,
+  buildWhatsAppShareUrl,
+  evaluateApkReadiness,
+} from '../../shared/androidAndLicenseHelpers';
 import {
   ALLOWED_APK_CHANNELS,
   ALLOWED_APK_SECTIONS,
@@ -53,6 +63,8 @@ interface TenantApkManagerViewProps {
   activeTenant: TenantRecord;
   tenants?: TenantRecord[];
   isSuperAdmin?: boolean;
+  licenseValidation?: LicenseValidationResult | null;
+  onOpenProfile?: () => void;
 }
 
 type ManagerTab = 'builds' | 'identidade' | 'distribuicao';
@@ -113,6 +125,8 @@ export function TenantApkManagerView({
   activeTenant,
   tenants = [],
   isSuperAdmin = false,
+  licenseValidation = null,
+  onOpenProfile,
 }: TenantApkManagerViewProps) {
   const availableTenants = useMemo(
     () => (isSuperAdmin && tenants.length > 0 ? tenants : [activeTenant]),
@@ -135,6 +149,7 @@ export function TenantApkManagerView({
   const [busyBuildId, setBusyBuildId] = useState<string | null>(null);
   const [downloadingLinks, setDownloadingLinks] = useState(false);
   const [qrFailed, setQrFailed] = useState(false);
+  const [creatingStarter, setCreatingStarter] = useState(false);
 
   // Filters
   const [searchQuery, setSearchQuery] = useState('');
@@ -484,6 +499,37 @@ export function TenantApkManagerView({
     }
   };
 
+  const handleCreateStarterBuild = async () => {
+    setCreatingStarter(true);
+    setFeedback(null);
+    try {
+      const nextName = suggestNextVersionName(builds, meta?.config.versionName ?? '1.0.0');
+      const nextCode = suggestNextVersionCode(builds, meta?.config.versionCode ?? 1);
+      const res = await createTenantApkBuildApi(selectedTenant.id, {
+        versionName: nextName,
+        versionCode: nextCode,
+        channel: 'producao',
+        status: 'pronto_compilar',
+        defaultSection: meta?.config.defaultSection ?? 'conversas',
+        packageId: meta?.config.packageId,
+        releaseNotes: `Build inicial de ${selectedTenant.companyName} pronta para compilar via GitHub Actions ou Gradle.`,
+      });
+      setBuilds(res.builds);
+      setSummary(res.summary);
+      setFeedback({
+        kind: 'ok',
+        text: `Build inicial v${res.build.versionName} (#${res.build.versionCode}) criada. Agora baixe o Kit .zip ou ajuste a URL HTTPS em Identidade.`,
+      });
+    } catch (err) {
+      setFeedback({
+        kind: 'err',
+        text: err instanceof Error ? err.message : 'Não foi possível criar a build inicial.',
+      });
+    } finally {
+      setCreatingStarter(false);
+    }
+  };
+
   const previewTheme = safeHex(themeColor, '#047857');
   const previewBg = safeHex(backgroundColor, '#0f172a');
   const monogram = extractMonogram(selectedTenant.companyName);
@@ -496,6 +542,59 @@ export function TenantApkManagerView({
           : ''
       }`
     : '';
+  const whatsappShareUrl = whatsappInviteMessage ? buildWhatsAppShareUrl(whatsappInviteMessage) : '';
+
+  const readiness = useMemo(
+    () =>
+      evaluateApkReadiness({
+        serverUrl: meta?.config.serverUrl ?? serverUrl,
+        packageId: meta?.config.packageId ?? packageId,
+        sha256Fingerprints: meta?.config.sha256Fingerprints ?? [],
+        hasPublishedBuild: Boolean(summary.latestPublished),
+        hasExternalApkUrl: Boolean(summary.latestPublished?.externalApkUrl),
+        licenseValidation,
+      }),
+    [
+      meta?.config.serverUrl,
+      meta?.config.packageId,
+      meta?.config.sha256Fingerprints,
+      serverUrl,
+      packageId,
+      summary.latestPublished,
+      licenseValidation,
+    ],
+  );
+
+  const cliCommands = useMemo(
+    () =>
+      buildApkCliCommands({
+        manifestUrl: meta?.manifestUrl,
+        tenantSlug: selectedTenant.slug,
+        versionName: summary.latestPublished?.versionName ?? meta?.config.versionName ?? cfgVersionName,
+      }),
+    [meta?.manifestUrl, meta?.config.versionName, selectedTenant.slug, summary.latestPublished, cfgVersionName],
+  );
+
+  const browserHttpsOrigin =
+    typeof window !== 'undefined' &&
+    window.location.protocol === 'https:' &&
+    window.location.hostname !== 'localhost' &&
+    window.location.hostname !== '127.0.0.1'
+      ? window.location.origin
+      : null;
+
+  const handleReadinessAction = (actionTab?: 'identidade' | 'builds' | 'perfil' | 'distribuicao') => {
+    if (!actionTab) return;
+    if (actionTab === 'perfil') {
+      onOpenProfile?.();
+      return;
+    }
+    if (actionTab === 'builds' && builds.length === 0) {
+      void handleCreateStarterBuild();
+      return;
+    }
+    setTab(actionTab);
+  };
 
   return (
     <div className="space-y-6">
@@ -561,49 +660,51 @@ export function TenantApkManagerView({
         </div>
       )}
 
-      {/* Summary KPI Strip */}
+      {/* Summary KPI Strip (compact) */}
       <section
         aria-label="Resumo de builds Android"
-        className="grid grid-cols-2 lg:grid-cols-4 gap-4"
+        className="grid grid-cols-2 lg:grid-cols-4 gap-3"
       >
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-1">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-3 flex items-baseline justify-between gap-2">
           <p className="text-xs text-slate-500 dark:text-slate-400">Total de builds</p>
-          <p className="text-2xl font-semibold font-mono tabular-nums text-slate-900 dark:text-slate-100">
+          <p className="text-xl font-semibold font-mono tabular-nums text-slate-900 dark:text-slate-100">
             {summary.totalBuilds}
           </p>
         </div>
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-1">
-          <p className="text-xs text-slate-500 dark:text-slate-400">Publicadas</p>
-          <p className="text-2xl font-semibold font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
-            {summary.publishedCount}
-          </p>
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-3 space-y-0.5">
+          <div className="flex items-baseline justify-between gap-2">
+            <p className="text-xs text-slate-500 dark:text-slate-400">Publicadas</p>
+            <p className="text-xl font-semibold font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
+              {summary.publishedCount}
+            </p>
+          </div>
           <p className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400 truncate">
             {summary.latestPublished
-              ? `Atual: v${summary.latestPublished.versionName} (#${summary.latestPublished.versionCode})`
-              : 'Nenhuma publicada'}
+              ? `v${summary.latestPublished.versionName} (#${summary.latestPublished.versionCode})`
+              : 'Nenhuma ainda'}
           </p>
         </div>
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-1">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-3 flex items-baseline justify-between gap-2">
           <p className="text-xs text-slate-500 dark:text-slate-400">Prontas p/ compilar</p>
-          <p className="text-2xl font-semibold font-mono tabular-nums text-amber-700 dark:text-amber-400">
+          <p className="text-xl font-semibold font-mono tabular-nums text-amber-700 dark:text-amber-400">
             {summary.readyToBuildCount}
           </p>
         </div>
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-1">
-          <p className="text-xs text-slate-500 dark:text-slate-400">Downloads registrados</p>
-          <p className="text-2xl font-semibold font-mono tabular-nums text-slate-900 dark:text-slate-100">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-3 flex items-baseline justify-between gap-2">
+          <p className="text-xs text-slate-500 dark:text-slate-400">Downloads</p>
+          <p className="text-xl font-semibold font-mono tabular-nums text-slate-900 dark:text-slate-100">
             {summary.totalDownloads}
           </p>
         </div>
       </section>
 
       {/* Segmented Navigation Tabs */}
-      <div className="inline-flex flex-wrap items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+      <div className="flex sm:inline-flex items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-x-auto max-w-full">
         {(
           [
-            { key: 'builds', label: 'Versões & Builds' },
+            { key: 'builds', label: 'Visão Geral & Builds' },
             { key: 'identidade', label: 'Identidade & Ícone' },
-            { key: 'distribuicao', label: 'Distribuição & QR Code' },
+            { key: 'distribuicao', label: 'Distribuição & Compilar' },
           ] as Array<{ key: ManagerTab; label: string }>
         ).map((item) => (
           <button
@@ -621,8 +722,249 @@ export function TenantApkManagerView({
         ))}
       </div>
 
-      {/* TAB 1: VERSÕES & BUILDS */}
+      {/* TAB 1: VISÃO GERAL & BUILDS */}
       {tab === 'builds' && (
+        <div className="space-y-5">
+          {/* Quick-Install Hub: QR + Live Preview + Real Readiness Diagnostics */}
+          <section
+            aria-label="Central de instalação rápida e diagnóstico Android"
+            data-testid="apk-quick-hub"
+            className="grid grid-cols-1 lg:grid-cols-12 gap-4"
+          >
+            {/* Card 1: QR & Instant Install */}
+            <div className="lg:col-span-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 flex flex-col justify-between gap-3">
+              <div className="space-y-3">
+                <div className="flex items-start gap-3.5">
+                  <div className="shrink-0 p-1.5 bg-white rounded-lg border border-slate-200">
+                    {qrFailed ? (
+                      <div className="w-24 h-24 flex items-center justify-center text-[10px] text-slate-500 text-center px-1">
+                        QR indisponível
+                      </div>
+                    ) : (
+                      <img
+                        src={qrEndpoint}
+                        alt={`QR Code de instalação para ${selectedTenant.companyName}`}
+                        width={96}
+                        height={96}
+                        onError={() => setQrFailed(true)}
+                        className="w-24 h-24 block"
+                      />
+                    )}
+                  </div>
+                  <div className="min-w-0 space-y-1">
+                    <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
+                      <QrCode className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0" />
+                      <span className="truncate">Instalar agora</span>
+                    </h2>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                      Aponte a câmera do Android ou envie no WhatsApp para instalar o app da equipe direto pelo navegador.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200/80 dark:border-slate-800 px-2.5 py-2 space-y-0.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                      Link de instalação
+                    </span>
+                    <a
+                      href={qrEndpoint}
+                      download={`qr-app-${selectedTenant.slug}.svg`}
+                      className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-400 hover:underline whitespace-nowrap"
+                    >
+                      Baixar QR (.svg)
+                    </a>
+                  </div>
+                  <p
+                    className="font-mono text-[11px] text-slate-700 dark:text-slate-300 truncate"
+                    title={meta?.installUrl ?? ''}
+                  >
+                    {meta?.installUrl || 'Carregando link...'}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                <PWAInstallButton label="Instalar aqui" />
+                {whatsappShareUrl && (
+                  <a
+                    href={whatsappShareUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    data-testid="apk-hub-whatsapp-link"
+                    className="inline-flex h-8 items-center gap-1.5 px-2.5 rounded-lg text-xs font-semibold text-emerald-800 dark:text-emerald-200 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 whitespace-nowrap"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                    WhatsApp
+                  </a>
+                )}
+                <button
+                  type="button"
+                  onClick={() => void handleCopy('hub-url', meta?.installUrl ?? '')}
+                  className="inline-flex h-8 items-center gap-1.5 px-2.5 rounded-lg text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap cursor-pointer"
+                >
+                  {copiedKey === 'hub-url' ? (
+                    <Check className="w-3.5 h-3.5 text-emerald-600" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5" />
+                  )}
+                  {copiedKey === 'hub-url' ? 'Copiado' : 'Copiar link'}
+                </button>
+              </div>
+            </div>
+
+            {/* Card 2: Live App Identity & Kit */}
+            <div className="lg:col-span-3 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 flex flex-col justify-between gap-3">
+              <div className="space-y-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div
+                    className="w-12 h-12 rounded-2xl shrink-0 shadow-sm flex items-center justify-center text-white font-bold text-lg tracking-tight border border-white/20"
+                    style={{
+                      background: `linear-gradient(135deg, ${previewTheme}, ${previewBg})`,
+                    }}
+                  >
+                    {monogram}
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+                      {shortName || appName || selectedTenant.companyName}
+                    </p>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                      v{cfgVersionName} (#{cfgVersionCode})
+                    </p>
+                  </div>
+                </div>
+
+                <dl className="space-y-1.5 text-[11px] rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200/80 dark:border-slate-800 p-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <dt className="text-slate-500 dark:text-slate-400">Tela inicial</dt>
+                    <dd className="font-medium text-slate-800 dark:text-slate-200 truncate">
+                      {SECTION_LABELS[defaultSection].split(' ')[0]}
+                    </dd>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <dt className="text-slate-500 dark:text-slate-400">Pacote</dt>
+                    <dd
+                      className="font-mono text-slate-700 dark:text-slate-300 truncate max-w-[140px]"
+                      title={packageId}
+                    >
+                      {packageId}
+                    </dd>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-200/70 dark:border-slate-800">
+                    {meta?.manifestUrl ? (
+                      <a
+                        href={meta.manifestUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 font-medium text-emerald-700 dark:text-emerald-400 hover:underline"
+                      >
+                        <ExternalLink className="w-3 h-3" />
+                        Manifesto
+                      </a>
+                    ) : (
+                      <span className="text-slate-400">Manifesto</span>
+                    )}
+                    <button
+                      type="button"
+                      disabled={downloadingLinks}
+                      onClick={() => void handleDownloadAssetLinks()}
+                      className="inline-flex items-center gap-1 font-medium text-slate-700 dark:text-slate-300 hover:text-emerald-700 dark:hover:text-emerald-400 cursor-pointer disabled:opacity-50"
+                    >
+                      <FileJson className="w-3 h-3" />
+                      assetlinks.json
+                    </button>
+                  </div>
+                </dl>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                <button
+                  type="button"
+                  disabled={busyBuildId === 'default'}
+                  onClick={() => void handleDownloadKit()}
+                  className="flex-1 min-w-0 inline-flex h-8 items-center justify-center gap-1.5 px-2.5 rounded-lg text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 whitespace-nowrap cursor-pointer"
+                >
+                  <FileArchive className="w-3.5 h-3.5 shrink-0" />
+                  {busyBuildId === 'default' ? 'Gerando...' : 'Kit .zip'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTab('identidade')}
+                  className="inline-flex h-8 items-center gap-1 px-2.5 rounded-lg text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap cursor-pointer"
+                >
+                  <Pencil className="w-3 h-3" />
+                  Editar
+                </button>
+              </div>
+            </div>
+
+            {/* Card 3: Real Readiness Diagnostics */}
+            <div
+              data-testid="apk-readiness-card"
+              className="lg:col-span-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-2.5"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                  Diagnóstico de prontidão
+                </h2>
+                <span className="text-[11px] font-mono tabular-nums font-semibold text-slate-600 dark:text-slate-300">
+                  {readiness.okCount}/{readiness.totalCount} ({readiness.readyPercent}%)
+                </span>
+              </div>
+
+              <div className="h-1.5 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                <div
+                  className={`h-full rounded-full transition-all duration-300 ${
+                    readiness.failCount > 0
+                      ? 'bg-red-500'
+                      : readiness.readyPercent === 100
+                        ? 'bg-emerald-500'
+                        : 'bg-amber-500'
+                  }`}
+                  style={{ width: `${Math.max(8, readiness.readyPercent)}%` }}
+                />
+              </div>
+
+              <ul className="space-y-1.5">
+                {readiness.items.map((item) => (
+                  <li
+                    key={item.id}
+                    className="flex items-start justify-between gap-2 text-xs leading-snug"
+                  >
+                    <div className="flex items-start gap-2 min-w-0">
+                      {item.status === 'ok' ? (
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                      ) : item.status === 'warn' ? (
+                        <AlertTriangle className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                      ) : (
+                        <XCircle className="w-3.5 h-3.5 text-red-600 dark:text-red-400 shrink-0 mt-0.5" />
+                      )}
+                      <div className="min-w-0">
+                        <p className="font-medium text-slate-800 dark:text-slate-100 truncate">
+                          {item.label}
+                        </p>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-2">
+                          {item.detail}
+                        </p>
+                      </div>
+                    </div>
+                    {item.actionLabel && item.actionTab && (
+                      <button
+                        type="button"
+                        onClick={() => handleReadinessAction(item.actionTab)}
+                        disabled={item.actionTab === 'builds' && builds.length === 0 && creatingStarter}
+                        className="shrink-0 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 hover:underline whitespace-nowrap cursor-pointer disabled:opacity-50"
+                      >
+                        {item.actionLabel}
+                      </button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </section>
+
         <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
           <div className="p-4 border-b border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[220px]">
@@ -677,15 +1019,6 @@ export function TenantApkManagerView({
                 <FileSpreadsheet className="w-3.5 h-3.5" />
                 Exportar CSV
               </button>
-              <button
-                type="button"
-                disabled={busyBuildId === 'default'}
-                onClick={() => void handleDownloadKit()}
-                className="inline-flex h-9 items-center gap-1.5 px-3 rounded-lg text-xs font-medium text-emerald-800 dark:text-emerald-200 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <FileArchive className="w-3.5 h-3.5" />
-                {busyBuildId === 'default' ? 'Empacotando...' : 'Kit .zip atual'}
-              </button>
             </div>
           </div>
 
@@ -714,14 +1047,30 @@ export function TenantApkManagerView({
                 </p>
               </div>
               {builds.length === 0 && (
-                <button
-                  type="button"
-                  onClick={openCreateBuildModal}
-                  className="inline-flex h-9 items-center gap-1.5 px-4 rounded-lg text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 cursor-pointer"
-                >
-                  <Plus className="w-4 h-4" />
-                  Registrar primeira build
-                </button>
+                <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    data-testid="apk-create-starter-build-btn"
+                    disabled={creatingStarter}
+                    onClick={() => void handleCreateStarterBuild()}
+                    className="inline-flex h-9 items-center gap-1.5 px-4 rounded-lg text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 cursor-pointer"
+                  >
+                    {creatingStarter ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <Rocket className="w-4 h-4" />
+                    )}
+                    {creatingStarter ? 'Criando build v1.0.0...' : 'Criar build inicial v1.0.0'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={openCreateBuildModal}
+                    className="inline-flex h-9 items-center gap-1.5 px-3.5 rounded-lg text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    Personalizada
+                  </button>
+                </div>
               )}
             </div>
           ) : (
@@ -937,6 +1286,7 @@ export function TenantApkManagerView({
             </div>
           )}
         </section>
+        </div>
       )}
 
       {/* TAB 2: IDENTIDADE & ÍCONE */}
@@ -1112,20 +1462,41 @@ export function TenantApkManagerView({
                 </div>
               </div>
               <div>
-                <label
-                  htmlFor="mgr-apk-url"
-                  className="block font-medium text-slate-700 dark:text-slate-300 mb-1"
-                >
-                  URL pública do painel (HTTPS)
-                </label>
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <label
+                    htmlFor="mgr-apk-url"
+                    className="block font-medium text-slate-700 dark:text-slate-300"
+                  >
+                    URL pública do painel (HTTPS)
+                  </label>
+                  {browserHttpsOrigin && serverUrl !== browserHttpsOrigin && (
+                    <button
+                      type="button"
+                      onClick={() => setServerUrl(browserHttpsOrigin)}
+                      className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer"
+                    >
+                      Usar endereço atual
+                    </button>
+                  )}
+                </div>
                 <input
                   id="mgr-apk-url"
                   type="url"
                   required
                   value={serverUrl}
                   onChange={(e) => setServerUrl(e.target.value)}
-                  className="w-full h-9 px-3 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 font-mono text-slate-900 dark:text-slate-100"
+                  className={`w-full h-9 px-3 rounded-lg bg-slate-50 dark:bg-slate-950 border font-mono text-slate-900 dark:text-slate-100 ${
+                    readiness.isLocalServerUrl
+                      ? 'border-amber-400 dark:border-amber-600'
+                      : 'border-slate-200 dark:border-slate-700'
+                  }`}
                 />
+                {readiness.isLocalServerUrl && (
+                  <p className="mt-1 text-[11px] text-amber-800 dark:text-amber-300 flex items-center gap-1">
+                    <AlertTriangle className="w-3 h-3 shrink-0" />
+                    Endereço local detectado. Informe seu domínio público HTTPS antes de compilar o .apk final.
+                  </p>
+                )}
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <div>
@@ -1270,35 +1641,80 @@ export function TenantApkManagerView({
             </div>
 
             <div className="space-y-2">
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
                   Mensagem pronta para WhatsApp da equipe
                 </h2>
-                <button
-                  type="button"
-                  onClick={() => void handleCopy('wa-msg', whatsappInviteMessage)}
-                  className="inline-flex h-8 items-center gap-1.5 px-2.5 rounded-md text-[11px] font-medium text-emerald-800 dark:text-emerald-200 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 whitespace-nowrap cursor-pointer"
-                >
-                  {copiedKey === 'wa-msg' ? (
-                    <Check className="w-3 h-3 text-emerald-600" />
-                  ) : (
-                    <Copy className="w-3 h-3" />
+                <div className="flex items-center gap-2">
+                  {whatsappShareUrl && (
+                    <a
+                      href={whatsappShareUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex h-8 items-center gap-1.5 px-2.5 rounded-md text-[11px] font-semibold text-white bg-emerald-700 hover:bg-emerald-800 whitespace-nowrap"
+                    >
+                      <Send className="w-3 h-3" />
+                      Enviar no WhatsApp
+                    </a>
                   )}
-                  {copiedKey === 'wa-msg' ? 'Copiado' : 'Copiar convite'}
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleCopy('wa-msg', whatsappInviteMessage)}
+                    className="inline-flex h-8 items-center gap-1.5 px-2.5 rounded-md text-[11px] font-medium text-emerald-800 dark:text-emerald-200 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 whitespace-nowrap cursor-pointer"
+                  >
+                    {copiedKey === 'wa-msg' ? (
+                      <Check className="w-3 h-3 text-emerald-600" />
+                    ) : (
+                      <Copy className="w-3 h-3" />
+                    )}
+                    {copiedKey === 'wa-msg' ? 'Copiado' : 'Copiar convite'}
+                  </button>
+                </div>
               </div>
               <pre className="p-3 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-700 dark:text-slate-300 whitespace-pre-wrap font-sans leading-relaxed">
                 {whatsappInviteMessage}
               </pre>
             </div>
 
+            {/* Pre-filled CLI Build Commands */}
+            <div className="pt-4 border-t border-slate-100 dark:border-slate-800 space-y-2.5 text-xs">
+              <h3 className="font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
+                <Terminal className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
+                Comandos prontos para compilar o .apk (Bubblewrap / Gradle)
+              </h3>
+              {(
+                [
+                  { id: 'cli-init', label: '1. Inicializar projeto TWA', cmd: cliCommands.bubblewrapInit },
+                  { id: 'cli-build', label: '2. Gerar APK assinado', cmd: cliCommands.bubblewrapBuild },
+                  { id: 'cli-gradle', label: 'Ou via Kit .zip (Gradle)', cmd: cliCommands.gradleDebug },
+                ] as const
+              ).map((entry) => (
+                <div key={entry.id} className="space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400">{entry.label}</span>
+                    <button
+                      type="button"
+                      onClick={() => void handleCopy(entry.id, entry.cmd)}
+                      className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer"
+                    >
+                      {copiedKey === entry.id ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                      {copiedKey === entry.id ? 'Copiado' : 'Copiar'}
+                    </button>
+                  </div>
+                  <pre className="p-2.5 rounded-lg bg-slate-950 text-emerald-300 border border-slate-800 font-mono text-[11px] overflow-x-auto">
+                    {entry.cmd}
+                  </pre>
+                </div>
+              ))}
+            </div>
+
             <div className="pt-4 border-t border-slate-100 dark:border-slate-800 space-y-2 text-xs text-slate-600 dark:text-slate-400">
               <h3 className="font-semibold text-slate-900 dark:text-slate-100">
-                Como gerar o arquivo .apk compilado
+                Passo a passo rápido
               </h3>
               <ol className="list-decimal list-inside space-y-1">
                 <li>
-                  Na aba <strong>Versões &amp; Builds</strong>, clique em <strong>Nova build</strong> e baixe o <strong>Kit .zip</strong> da versão.
+                  Na aba <strong>Visão Geral &amp; Builds</strong>, crie a build e baixe o <strong>Kit .zip</strong> da versão.
                 </li>
                 <li>
                   Para compilar sem instalar Android Studio, suba a pasta em um repositório privado no GitHub e execute a Action <strong>Compilar APK</strong> inclusa no pacote.

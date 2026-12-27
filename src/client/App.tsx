@@ -224,6 +224,12 @@ import { NichesView } from './components/NichesView';
 import { AdminLicensesView } from './components/AdminLicensesView';
 import { ChangelogPopover } from './components/ChangelogPopover';
 import { AccountProfileModal } from './components/AccountProfileModal';
+import {
+  computeGraceBlockDeadlineIso,
+  formatDateTimePtBr,
+  formatLicenseCountdownBadge,
+  getLicenseVisualTone,
+} from '../shared/androidAndLicenseHelpers';
 import { LandingPage } from './components/LandingPage';
 import { AgentCreatorSalesPage } from './components/AgentCreatorSalesPage';
 import { NicheSalesPage, type NicheSalesProfession } from './components/NicheSalesPage';
@@ -769,6 +775,7 @@ export function App() {
   const sidebarSearchInputRef = useRef<HTMLInputElement | null>(null);
   const mainScrollRef = useRef<HTMLDivElement | null>(null);
   const [profileModalOpen, setProfileModalOpen] = useState(false);
+  const [copiedGraceSerial, setCopiedGraceSerial] = useState(false);
   const [soundPrefs, setSoundPrefs] = useState<NotificationChimePrefs>(() => {
     if (typeof window === 'undefined') return parseNotificationChimePrefs(null);
     try {
@@ -1592,6 +1599,20 @@ export function App() {
     .slice(0, 2)
     .map((part) => part[0]?.toUpperCase() ?? '')
     .join('') || 'ZS';
+  const activeLicenseTone = getLicenseVisualTone(state?.activeLicenseValidation);
+  const activeLicenseCountdown = state?.activeTenant
+    ? formatLicenseCountdownBadge({
+        validation: state.activeLicenseValidation,
+        expiresAt: state.activeTenant.expiresAt,
+        graceHours: state.activeTenant.graceHours,
+      })
+    : null;
+  const activeLicenseDotClass =
+    activeLicenseTone === 'blocked'
+      ? 'bg-red-500'
+      : activeLicenseTone === 'grace'
+        ? 'bg-amber-500'
+        : 'bg-emerald-500';
 
   const navigateSection = (target: SectionKey) => {
     setSection(target);
@@ -1988,18 +2009,40 @@ export function App() {
             <>
               <button
                 type="button"
+                id="sidebar-account-profile-btn-collapsed"
                 data-testid="sidebar-account-profile-btn"
                 onClick={() => setProfileModalOpen(true)}
-                aria-label="Abrir perfil, empresa e licença"
-                title={`${ownerDisplayName} · Perfil, Empresa e Licença`}
-                className="relative inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-[10px] font-bold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-500/15 hover:border-emerald-300 transition-colors cursor-pointer"
+                aria-label={`Abrir perfil, empresa e licença${
+                  activeLicenseCountdown
+                    ? ` (${activeLicenseCountdown.statusLabel}: ${activeLicenseCountdown.countdownLong})`
+                    : ''
+                }`}
+                title={`${ownerDisplayName} · Perfil e Licença${
+                  activeLicenseCountdown
+                    ? ` · ${activeLicenseCountdown.statusLabel} (${activeLicenseCountdown.countdownShort})`
+                    : ''
+                }`}
+                className={`relative inline-flex h-8 w-8 items-center justify-center rounded-lg border bg-white dark:bg-slate-800 text-[10px] font-bold transition-colors cursor-pointer ${
+                  isSuperAdmin
+                    ? 'border-emerald-200 dark:border-emerald-800/80 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/30'
+                    : activeLicenseTone === 'grace' || activeLicenseCountdown?.needsPulse
+                      ? 'border-amber-300 dark:border-amber-700 text-amber-800 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/40'
+                      : activeLicenseTone === 'blocked'
+                        ? 'border-red-300 dark:border-red-800 text-red-700 dark:text-red-300 hover:bg-red-50 dark:hover:bg-red-950/40'
+                        : 'border-slate-200 dark:border-slate-700 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-500/15 hover:border-emerald-300'
+                }`}
               >
                 {ownerInitials}
                 {state?.activeTenant && (
                   <span
                     aria-hidden="true"
+                    data-testid="sidebar-license-status-dot"
                     className={`absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full ring-2 ring-white dark:ring-slate-900 ${
-                      state.activeLicenseValidation.allowed ? 'bg-emerald-500' : 'bg-red-500'
+                      isSuperAdmin
+                        ? 'bg-emerald-500'
+                        : activeLicenseCountdown?.needsPulse
+                          ? 'bg-amber-500 text-amber-500 app-license-dot-ping'
+                          : activeLicenseDotClass
                     }`}
                   />
                 )}
@@ -2105,25 +2148,85 @@ export function App() {
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
+                  id="sidebar-account-profile-btn"
                   data-testid="sidebar-account-profile-btn"
                   onClick={() => setProfileModalOpen(true)}
-                  title={`${user?.email || ownerDisplayName} · Ver perfil, empresa e licença`}
-                  className="flex-1 min-w-0 h-8 flex items-center gap-2 px-2 rounded-lg bg-white dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 hover:border-emerald-300 dark:hover:border-emerald-600 hover:bg-emerald-50/50 dark:hover:bg-emerald-950/30 transition-colors cursor-pointer text-left"
+                  title={`${user?.email || ownerDisplayName} · Ver perfil, empresa e licença${
+                    isSuperAdmin
+                      ? ' · Acesso Super Admin livre'
+                      : ''
+                  }${
+                    activeLicenseCountdown
+                      ? ` · Workspace: ${activeLicenseCountdown.statusLabel} (${activeLicenseCountdown.countdownLong})`
+                      : ''
+                  }${
+                    state?.activeTenant
+                      ? ` · Serial: ${resolveTenantInstallSerial(state.activeTenant)}`
+                      : ''
+                  }`}
+                  className={`flex-1 min-w-0 h-9 flex items-center gap-1.5 px-2 rounded-lg bg-white dark:bg-slate-800/80 border transition-colors cursor-pointer text-left ${
+                    isSuperAdmin
+                      ? 'border-emerald-200 dark:border-emerald-800/80 hover:border-emerald-300 dark:hover:border-emerald-600 hover:bg-emerald-50/50 dark:hover:bg-emerald-950/30'
+                      : activeLicenseTone === 'grace' || activeLicenseCountdown?.needsPulse
+                        ? 'border-amber-300 dark:border-amber-700/80 hover:bg-amber-50/70 dark:hover:bg-amber-950/30'
+                        : activeLicenseTone === 'blocked'
+                          ? 'border-red-300 dark:border-red-800 hover:bg-red-50/70 dark:hover:bg-red-950/30'
+                          : 'border-slate-200/80 dark:border-slate-700/80 hover:border-emerald-300 dark:hover:border-emerald-600 hover:bg-emerald-50/50 dark:hover:bg-emerald-950/30'
+                  }`}
                 >
                   <span className="relative flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-emerald-50 dark:bg-emerald-500/20 text-[9px] font-bold text-emerald-700 dark:text-emerald-300 ring-1 ring-inset ring-emerald-600/20">
                     {ownerInitials}
                     {state?.activeTenant && (
                       <span
                         aria-hidden="true"
+                        data-testid="sidebar-license-status-dot"
                         className={`absolute -bottom-0.5 -right-0.5 h-2 w-2 rounded-full ring-1 ring-white dark:ring-slate-900 ${
-                          state.activeLicenseValidation.allowed ? 'bg-emerald-500' : 'bg-red-500'
+                          isSuperAdmin
+                            ? 'bg-emerald-500'
+                            : activeLicenseCountdown?.needsPulse
+                              ? 'bg-amber-500'
+                              : activeLicenseDotClass
                         }`}
                       />
                     )}
                   </span>
-                  <span className="min-w-0 truncate text-[11px] font-medium text-slate-700 dark:text-slate-200">
-                    {user?.email || `${ownerDisplayName} · Licença`}
+                  <span className="min-w-0 flex-1 truncate text-[11px] font-medium text-slate-700 dark:text-slate-200">
+                    {user?.email?.split('@')[0] || ownerDisplayName}
                   </span>
+                  {isSuperAdmin ? (
+                    <span
+                      data-testid="sidebar-account-countdown-badge"
+                      className="shrink-0 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md font-mono tabular-nums text-[9.5px] font-bold leading-none border whitespace-nowrap bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800"
+                    >
+                      <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                      Admin
+                    </span>
+                  ) : activeLicenseCountdown && (
+                    <span
+                      data-testid="sidebar-account-countdown-badge"
+                      className={`shrink-0 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md font-mono tabular-nums text-[9.5px] font-bold leading-none border whitespace-nowrap ${
+                        activeLicenseTone === 'blocked'
+                          ? 'bg-red-50 dark:bg-red-950/70 text-red-700 dark:text-red-300 border-red-200 dark:border-red-800'
+                          : activeLicenseTone === 'grace'
+                            ? 'bg-amber-100 dark:bg-amber-900/60 text-amber-900 dark:text-amber-200 border-amber-300 dark:border-amber-700'
+                            : activeLicenseCountdown.needsPulse
+                              ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-200 border-amber-300 dark:border-amber-700/80'
+                              : 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
+                      } ${activeLicenseCountdown.needsPulse ? 'app-license-pulse' : ''}`}
+                    >
+                      <span
+                        aria-hidden="true"
+                        className={`h-1.5 w-1.5 rounded-full ${
+                          activeLicenseTone === 'healthy' && activeLicenseCountdown.needsPulse
+                            ? 'bg-amber-500 text-amber-500'
+                            : activeLicenseTone === 'grace'
+                              ? `${activeLicenseDotClass} text-amber-500`
+                              : activeLicenseDotClass
+                        } ${activeLicenseCountdown.needsPulse ? 'app-license-dot-ping' : ''}`}
+                      />
+                      {activeLicenseCountdown.compactBadge}
+                    </span>
+                  )}
                 </button>
                 {user ? (
                   <button
@@ -2422,10 +2525,23 @@ export function App() {
               data-testid="header-account-profile-btn"
               onClick={() => setProfileModalOpen(true)}
               title="Abrir perfil geral, empresa e licença"
-              className="hidden xl:flex items-center gap-2 rounded-full py-1 pl-1 pr-2.5 text-xs text-slate-700 dark:text-slate-200 border border-slate-200/70 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/80 hover:border-emerald-300 dark:hover:border-emerald-600 hover:bg-emerald-50/50 dark:hover:bg-emerald-950/30 transition-colors cursor-pointer"
+              className={`hidden xl:flex items-center gap-2 rounded-full py-1 pl-1 pr-2.5 text-xs text-slate-700 dark:text-slate-200 border bg-slate-50/70 dark:bg-slate-800/80 transition-colors cursor-pointer ${
+                activeLicenseTone === 'grace'
+                  ? 'border-amber-300 dark:border-amber-700/80 hover:bg-amber-50/70 dark:hover:bg-amber-950/30'
+                  : activeLicenseTone === 'blocked'
+                    ? 'border-red-300 dark:border-red-800 hover:bg-red-50/70 dark:hover:bg-red-950/30'
+                    : 'border-slate-200/70 dark:border-slate-700 hover:border-emerald-300 dark:hover:border-emerald-600 hover:bg-emerald-50/50 dark:hover:bg-emerald-950/30'
+              }`}
             >
-              <span className="flex h-6 w-6 items-center justify-center rounded-full bg-emerald-50 dark:bg-emerald-500/20 text-[11px] font-bold text-emerald-700 dark:text-emerald-300 ring-1 ring-inset ring-emerald-600/20">
+              <span className="relative flex h-6 w-6 items-center justify-center rounded-full bg-emerald-50 dark:bg-emerald-500/20 text-[11px] font-bold text-emerald-700 dark:text-emerald-300 ring-1 ring-inset ring-emerald-600/20">
                 {ownerInitials}
+                {state?.activeTenant && (
+                  <span
+                    aria-hidden="true"
+                    data-testid="header-license-status-dot"
+                    className={`absolute -bottom-0.5 -right-0.5 h-2 w-2 rounded-full ring-1 ring-white dark:ring-slate-900 ${activeLicenseDotClass}`}
+                  />
+                )}
               </span>
               <span className="max-w-[120px] truncate font-medium text-slate-700 dark:text-slate-200">
                 {ownerDisplayName}
@@ -2630,26 +2746,117 @@ export function App() {
           {state && !state.activeLicenseValidation.allowed && section !== 'admin' && (
             <div
               role="alert"
-              className="bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-900/70 rounded-lg p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
+              className={`rounded-lg p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs border ${
+                isSuperAdmin
+                  ? 'bg-slate-50 dark:bg-slate-900/80 border-slate-300 dark:border-slate-700'
+                  : 'bg-red-50 dark:bg-red-950/60 border-red-200 dark:border-red-900/70'
+              }`}
             >
-              <div className="flex items-start gap-2 text-red-900 dark:text-red-200">
-                <ShieldAlert className="w-4 h-4 text-red-700 dark:text-red-400 shrink-0 mt-0.5" />
+              <div className={`flex items-start gap-2 ${isSuperAdmin ? 'text-slate-800 dark:text-slate-200' : 'text-red-900 dark:text-red-200'}`}>
+                <ShieldAlert className={`w-4 h-4 shrink-0 mt-0.5 ${isSuperAdmin ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-700 dark:text-red-400'}`} />
                 <div>
                   <p className="font-semibold">
-                    Licença de {state.activeTenant.companyName} está {state.activeLicenseValidation.effectiveStatus}.
+                    {isSuperAdmin
+                      ? `Seu acesso Super Admin está liberado · Workspace selecionado (${state.activeTenant.companyName}) está ${state.activeLicenseValidation.effectiveStatus}`
+                      : `Licença de ${state.activeTenant.companyName} está ${state.activeLicenseValidation.effectiveStatus}.`}
                   </p>
-                  <p className="mt-0.5 text-red-800 dark:text-red-300">{state.activeLicenseValidation.reason}</p>
+                  <p className={`mt-0.5 ${isSuperAdmin ? 'text-slate-600 dark:text-slate-400' : 'text-red-800 dark:text-red-300'}`}>
+                    {isSuperAdmin
+                      ? 'Como Super Admin você não é bloqueado por licenças de clientes. '
+                      : ''}
+                    {state.activeLicenseValidation.reason}
+                  </p>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setSection(isSuperAdmin ? 'admin' : 'faturas')}
-                className="px-3.5 py-1.5 font-semibold text-white bg-red-700 hover:bg-red-800 rounded-md whitespace-nowrap cursor-pointer"
+                className={`px-3.5 py-1.5 font-semibold text-white rounded-md whitespace-nowrap cursor-pointer ${
+                  isSuperAdmin ? 'bg-emerald-700 hover:bg-emerald-800' : 'bg-red-700 hover:bg-red-800'
+                }`}
               >
                 {isSuperAdmin ? 'Gerenciar licença' : 'Ver Faturas e Assinatura'}
               </button>
             </div>
           )}
+
+          {/* Amber warning banner when active tenant license is in grace period (carencia) */}
+          {state &&
+            state.activeLicenseValidation.allowed &&
+            activeLicenseTone === 'grace' &&
+            section !== 'admin' && (() => {
+              const activeSerial = resolveTenantInstallSerial(state.activeTenant);
+              const blockIso = computeGraceBlockDeadlineIso(
+                state.activeTenant.expiresAt,
+                state.activeTenant.graceHours,
+              );
+              return (
+                <div
+                  role="alert"
+                  data-testid="license-grace-banner"
+                  className={`rounded-lg px-4 py-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3 text-xs border ${
+                    isSuperAdmin
+                      ? 'bg-slate-50 dark:bg-slate-900/70 border-amber-300/80 dark:border-amber-800/70'
+                      : 'bg-amber-50 dark:bg-amber-950/50 border-amber-300 dark:border-amber-800/80'
+                  }`}
+                >
+                  <div className="flex items-start gap-2.5 text-amber-950 dark:text-amber-100 min-w-0">
+                    <ShieldAlert className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                    <div className="min-w-0 space-y-0.5">
+                      <p className="font-semibold flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                        <span>
+                          {isSuperAdmin
+                            ? `Acesso Super Admin livre · Workspace ${state.activeTenant.companyName} em carência`
+                            : `Licença de ${state.activeTenant.companyName} em carência`}
+                        </span>
+                        <span className="font-mono text-[11px] font-bold px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-900/60 border border-amber-300/80 dark:border-amber-700 text-amber-900 dark:text-amber-200">
+                          Serial: {activeSerial}
+                        </span>
+                      </p>
+                      <p className="text-amber-900/90 dark:text-amber-200/90">
+                        {isSuperAdmin
+                          ? 'Você nunca é bloqueado por esta licença. '
+                          : ''}
+                        {state.activeLicenseValidation.reason}{' '}
+                        <span className="font-mono tabular-nums">
+                          Validade: {formatDateTimePtBr(state.activeTenant.expiresAt)}
+                          {blockIso ? ` · Bloqueio previsto: ${formatDateTimePtBr(blockIso)}` : ''}
+                        </span>
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      data-testid="grace-banner-copy-serial-btn"
+                      onClick={() => {
+                        void safeCopyToClipboard(activeSerial).then((ok) => {
+                          if (!ok) return;
+                          setCopiedGraceSerial(true);
+                          setTimeout(() => setCopiedGraceSerial(false), 1800);
+                        });
+                      }}
+                      className="inline-flex h-8 items-center gap-1.5 px-2.5 rounded-md font-medium text-amber-900 dark:text-amber-100 bg-white/80 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-700 hover:bg-amber-100 dark:hover:bg-amber-900/60 whitespace-nowrap cursor-pointer"
+                    >
+                      {copiedGraceSerial ? (
+                        <Check className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
+                      ) : (
+                        <Copy className="w-3.5 h-3.5" />
+                      )}
+                      {copiedGraceSerial ? 'Copiado' : 'Copiar serial'}
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="grace-banner-open-profile-btn"
+                      onClick={() => setProfileModalOpen(true)}
+                      className="inline-flex h-8 items-center gap-1.5 px-3 rounded-md font-semibold text-white bg-amber-700 hover:bg-amber-800 whitespace-nowrap cursor-pointer"
+                    >
+                      Ver licença e serial
+                    </button>
+                  </div>
+                </div>
+              );
+            })()}
 
           {loadError ? (
             <div className="bg-white dark:bg-slate-900 border border-red-200 dark:border-red-900/60 rounded-lg p-6 space-y-3">
@@ -3370,6 +3577,8 @@ export function App() {
                   activeTenant={state.activeTenant}
                   tenants={state.tenants}
                   isSuperAdmin={isSuperAdmin}
+                  licenseValidation={state.activeLicenseValidation}
+                  onOpenProfile={() => setProfileModalOpen(true)}
                 />
               )}
 
@@ -3670,6 +3879,13 @@ export function App() {
                         const res = await activateTenantApi(tenantId);
                         setState(res.state);
                         setSelectedLeadId(res.state.leads[0]?.id ?? null);
+                        setSection('crm');
+                      }}
+                      onOpenTenantLead={async (tenantId, leadId) => {
+                        const res = await activateTenantApi(tenantId);
+                        setState(res.state);
+                        const match = res.state.leads.find((l) => l.id === leadId);
+                        setSelectedLeadId(match?.id ?? res.state.leads[0]?.id ?? null);
                         setSection('crm');
                       }}
                       onUpdateLicense={async (tenantId, patch) => {
@@ -4326,6 +4542,19 @@ export function App() {
         onOpenInstaller={(tenant) => void handleOpenInstallerModal(tenant)}
         onOpenApks={() => navigateSection('apps_android')}
         onOpenSettings={() => navigateSection('configuracoes')}
+        onOpenBilling={() => navigateSection('faturas')}
+        onOpenAdmin={() => navigateSection('admin')}
+        onRenewDays={
+          isSuperAdmin && state?.activeTenant
+            ? async (days) => {
+                const res = await updateTenantLicenseApi(state.activeTenant.id, {
+                  renewDays: days,
+                  status: 'ativa',
+                });
+                setState(res.state);
+              }
+            : undefined
+        }
       />
 
       <OfflineIndicator />

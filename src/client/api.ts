@@ -11,6 +11,7 @@ import type {
   TtsVoiceTone,
   WhatsAppSession,
 } from '../shared/consortium';
+import type { SuperCrmLeadRecord, SuperCrmResponse } from '../shared/superCrm';
 import type { BulkLeadAction, TeamOpsMetricsResponse } from '../shared/teamOps';
 import type { BulkInvoiceAction } from '../shared/opsHardening';
 import type { BulkToggleDeleteAction, BulkTrainingAction } from '../shared/studioHardening';
@@ -264,6 +265,72 @@ export async function fetchAppState(): Promise<AppStateResponse> {
 export async function fetchAdminOverviewApi(): Promise<AppStateResponse> {
   const res = await authFetch('/api/admin/overview');
   return parseJson<AppStateResponse>(res);
+}
+
+export async function fetchSuperCrmLeadsApi(): Promise<SuperCrmResponse> {
+  const res = await authFetch('/api/admin/super-crm/leads');
+  return parseJson<SuperCrmResponse>(res);
+}
+
+export async function createSuperCrmLeadApi(
+  tenantId: string,
+  payload: {
+    name: string;
+    phone: string;
+    category?: string;
+    creditAmount?: number;
+    termMonths?: number;
+    stage?: LeadStage;
+    notes?: string;
+    assignee?: string;
+    tags?: string[];
+    aiPaused?: boolean;
+  },
+): Promise<{ lead: SuperCrmLeadRecord; superCrm: SuperCrmResponse }> {
+  const res = await authFetch(`/api/admin/super-crm/leads/${encodeURIComponent(tenantId)}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson<{ lead: SuperCrmLeadRecord; superCrm: SuperCrmResponse }>(res);
+}
+
+export async function updateSuperCrmLeadApi(
+  tenantId: string,
+  leadId: string,
+  patch: Partial<{
+    stage: LeadStage;
+    aiPaused: boolean;
+    assignee: string;
+    notes: string;
+    category: string;
+    name: string;
+    phone: string;
+    creditAmount: number;
+    termMonths: number;
+    tags: string[];
+  }>,
+): Promise<{ lead: SuperCrmLeadRecord; superCrm: SuperCrmResponse }> {
+  const res = await authFetch(
+    `/api/admin/super-crm/leads/${encodeURIComponent(tenantId)}/${encodeURIComponent(leadId)}`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(patch),
+    },
+  );
+  return parseJson<{ lead: SuperCrmLeadRecord; superCrm: SuperCrmResponse }>(res);
+}
+
+export async function deleteSuperCrmLeadApi(
+  tenantId: string,
+  leadId: string,
+): Promise<{ ok: boolean; superCrm: SuperCrmResponse }> {
+  const res = await authFetch(
+    `/api/admin/super-crm/leads/${encodeURIComponent(tenantId)}/${encodeURIComponent(leadId)}`,
+    { method: 'DELETE' },
+  );
+  return parseJson<{ ok: boolean; superCrm: SuperCrmResponse }>(res);
 }
 
 export async function applyNiche(payload: {

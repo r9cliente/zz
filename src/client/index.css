@@ -1722,3 +1722,70 @@ html.dark .app-card-lift:active {
 .dark .app-sidebar-scroll:hover::-webkit-scrollbar-thumb {
   background-color: rgba(148, 163, 184, 0.5);
 }
+
+/* Smooth amber pulse animation for near-expiration / grace-period sidebar license badge */
+@keyframes app-license-badge-pulse {
+  0%, 100% {
+    opacity: 1;
+    box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.36);
+  }
+  50% {
+    opacity: 0.88;
+    box-shadow: 0 0 0 4px rgba(245, 158, 11, 0);
+  }
+}
+
+@keyframes app-license-badge-pulse-dark {
+  0%, 100% {
+    opacity: 1;
+    box-shadow: 0 0 0 0 rgba(251, 191, 36, 0.44);
+  }
+  50% {
+    opacity: 0.88;
+    box-shadow: 0 0 0 4px rgba(251, 191, 36, 0);
+  }
+}
+
+@keyframes app-license-dot-ping-kf {
+  0% {
+    transform: scale(1);
+    opacity: 0.72;
+  }
+  70%, 100% {
+    transform: scale(2.15);
+    opacity: 0;
+  }
+}
+
+.app-license-pulse {
+  animation: app-license-badge-pulse 2.4s ease-in-out infinite;
+}
+
+.dark .app-license-pulse {
+  animation-name: app-license-badge-pulse-dark;
+}
+
+@layer components {
+  .app-license-dot-ping {
+    position: relative;
+  }
+}
+
+.app-license-dot-ping::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  background-color: currentColor;
+  opacity: 0.72;
+  pointer-events: none;
+  animation: app-license-dot-ping-kf 2.4s cubic-bezier(0, 0, 0.2, 1) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-license-pulse,
+  .app-license-dot-ping::after {
+    animation: none !important;
+  }
+}
+
