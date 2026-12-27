@@ -20,6 +20,17 @@ import {
   type SuperCrmLeadRecord,
   type SuperCrmResponse,
 } from '../shared/superCrm.js';
+import {
+  analyzeLeadIntentProfile,
+  discoverIntentAudiences,
+  evaluateIntentAudience,
+  isValidIntentSignalId,
+  isValidLeadTemperature,
+  slugifyNicheName,
+  type IntentAudienceDiscoveryResponse,
+  type IntentAudienceFilters,
+  type IntentAudienceRecord,
+} from '../shared/intentAudiences.js';
 import { getNichePreset, type NicheId, type NichePreset } from '../shared/niches.js';
 import {
   addDaysToIso,
@@ -164,6 +175,7 @@ export interface AppStore {
   gatewayConfigs: Record<ExternalGatewayId, GatewayConfigPublic>;
   superAdminAi: SuperAdminAiConfig;
   superAdminNotifications: SuperAdminTenantNotification[];
+  intentAudiences: IntentAudienceRecord[];
 }
 
 const DATA_DIR = path.resolve(process.cwd(), '.data');
@@ -180,6 +192,7 @@ interface PersistedTenantsState {
   superAdminAi?: SuperAdminAiConfig;
   superAdminNotifications?: SuperAdminTenantNotification[];
   workspaceLeads?: Record<string, Lead[]>;
+  intentAudiences?: IntentAudienceRecord[];
 }
 
 type ChangeListener = () => void;
@@ -807,6 +820,7 @@ function buildPersistedSnapshotPayload(): string {
     superAdminAi: store.superAdminAi,
     superAdminNotifications: store.superAdminNotifications.slice(0, 100),
     workspaceLeads,
+    intentAudiences: store.intentAudiences.slice(0, 100),
   };
   const compact = process.env.SCALE_COMPACT_PERSIST !== 'false';
   return compact ? JSON.stringify(snapshot) : JSON.stringify(snapshot, null, 2);
@@ -1028,6 +1042,9 @@ export function createInitialStore(): AppStore {
     superAdminAi,
     superAdminNotifications: Array.isArray(persisted?.superAdminNotifications)
       ? persisted.superAdminNotifications.slice(0, 100)
+      : [],
+    intentAudiences: Array.isArray(persisted?.intentAudiences)
+      ? persisted.intentAudiences.slice(0, 100)
       : [],
   };
 }
@@ -3783,6 +3800,200 @@ export function bulkUpdateSuperCrmLeads(
 
   return { affectedCount, skippedCount };
 }
+
+// --- Super Admin Intent Audiences for New Niches ---
+
+export interface SaveSuperCrmAudienceInput {
+  name: string;
+  description?: string;
+  targetNicheName: string;
+  baseNicheId?: string;
+  recommendedOffer?: string;
+  recommendedPrompt?: string;
+  sourceSuggestionKey?: string;
+  filters: Partial<IntentAudienceFilters>;
+}
+
+const VALID_AUDIENCE_NICHE_IDS = new Set<string>([
+  'ecommerce',
+  'clinica',
+  'imobiliaria',
+  'automotivo',
+  'advocacia',
+  'estetica',
+  'energia_solar',
+  'delivery',
+  'educacao',
+  'consorcio',
+]);
+
+function normalizeAudienceFilters(raw: Partial<IntentAudienceFilters> | undefined): IntentAudienceFilters {
+  const intentIds = Array.isArray(raw?.intentIds)
+    ? [...new Set(raw.intentIds.filter(isValidIntentSignalId))]
+    : [];
+  const temperatures = Array.isArray(raw?.temperatures)
+    ? [...new Set(raw.temperatures.filter(isValidLeadTemperature))]
+    : [];
+  const minScoreRaw = typeof raw?.minScore === 'number' ? raw.minScore : Number(raw?.minScore);
+  const minScore = Number.isFinite(minScoreRaw)
+    ? Math.max(0, Math.min(100, Math.round(minScoreRaw)))
+    : 0;
+  const minValRaw = raw?.minValueBRL !== null && raw?.minValueBRL !== undefined ? Number(raw.minValueBRL) : Number.NaN;
+  const maxValRaw = raw?.maxValueBRL !== null && raw?.maxValueBRL !== undefined ? Number(raw.maxValueBRL) : Number.NaN;
+
+  return {
+    intentIds,
+    temperatures,
+    minScore,
+    minValueBRL: Number.isFinite(minValRaw) && minValRaw >= 0 ? Math.min(100_000_000, minValRaw) : null,
+    maxValueBRL: Number.isFinite(maxValRaw) && maxValRaw >= 0 ? Math.min(100_000_000, maxValRaw) : null,
+    sourceNicheIds: Array.isArray(raw?.sourceNicheIds)
+      ? [...new Set(raw.sourceNicheIds.map((v) => String(v).trim()).filter(Boolean))].slice(0, 20)
+      : [],
+    sourceTenantIds: Array.isArray(raw?.sourceTenantIds)
+      ? [...new Set(raw.sourceTenantIds.map((v) => String(v).trim()).filter(Boolean))].slice(0, 50)
+      : [],
+    customKeywords: Array.isArray(raw?.customKeywords)
+      ? [...new Set(raw.customKeywords.map((v) => String(v).trim().slice(0, 40)).filter(Boolean))].slice(0, 20)
+      : [],
+    matchMode: raw?.matchMode === 'all' ? 'all' : 'any',
+  };
+}
+
+function resolveBaseNicheId(value: unknown): NicheId {
+  if (typeof value === 'string' && VALID_AUDIENCE_NICHE_IDS.has(value)) {
+    return value as NicheId;
+  }
+  return 'ecommerce';
+}
+
+export function getSuperCrmIntentDiscovery(): IntentAudienceDiscoveryResponse {
+  const { leads } = listSuperCrmLeads();
+  return discoverIntentAudiences(leads, store.intentAudiences);
+}
+
+export function createSuperCrmAudience(
+  input: SaveSuperCrmAudienceInput,
+): IntentAudienceRecord {
+  const { leads } = listSuperCrmLeads();
+  const profiles = leads.map((rec) => analyzeLeadIntentProfile(rec));
+  const filters = normalizeAudienceFilters(input.filters);
+  const evaluated = evaluateIntentAudience(leads, profiles, filters);
+  const nowIso = new Date().toISOString();
+  const targetNicheName = input.targetNicheName.trim().slice(0, 100);
+  const record: IntentAudienceRecord = {
+    id: `aud-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+    name: input.name.trim().slice(0, 120),
+    description: (input.description ?? '').trim().slice(0, 400),
+    targetNicheName,
+    targetNicheSlug: slugifyNicheName(targetNicheName),
+    baseNicheId: resolveBaseNicheId(input.baseNicheId),
+    recommendedOffer: (input.recommendedOffer ?? '').trim().slice(0, 400),
+    recommendedPrompt: (input.recommendedPrompt ?? '').trim().slice(0, 1600),
+    ...(input.sourceSuggestionKey ? { sourceSuggestionKey: input.sourceSuggestionKey.trim().slice(0, 80) } : {}),
+    filters,
+    metrics: evaluated.metrics,
+    members: evaluated.members,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  };
+
+  store.intentAudiences.unshift(record);
+  if (store.intentAudiences.length > 100) {
+    store.intentAudiences = store.intentAudiences.slice(0, 100);
+  }
+  persistTenantsState();
+  notifyStoreChanged();
+  return record;
+}
+
+export function updateSuperCrmAudience(
+  audienceId: string,
+  patch: Partial<SaveSuperCrmAudienceInput> & { recompute?: boolean },
+): IntentAudienceRecord | null {
+  const idx = store.intentAudiences.findIndex((item) => item.id === audienceId);
+  if (idx === -1) return null;
+  const existing = store.intentAudiences[idx];
+  const nextFilters = patch.filters ? normalizeAudienceFilters(patch.filters) : existing.filters;
+  const shouldRecompute = Boolean(patch.recompute || patch.filters);
+  let members = existing.members;
+  let metrics = existing.metrics;
+
+  if (shouldRecompute) {
+    const { leads } = listSuperCrmLeads();
+    const profiles = leads.map((rec) => analyzeLeadIntentProfile(rec));
+    const evaluated = evaluateIntentAudience(leads, profiles, nextFilters);
+    members = evaluated.members;
+    metrics = evaluated.metrics;
+  }
+
+  const nextTargetNicheName =
+    patch.targetNicheName !== undefined && patch.targetNicheName.trim()
+      ? patch.targetNicheName.trim().slice(0, 100)
+      : existing.targetNicheName;
+
+  const updated: IntentAudienceRecord = {
+    ...existing,
+    name: patch.name !== undefined && patch.name.trim() ? patch.name.trim().slice(0, 120) : existing.name,
+    description:
+      patch.description !== undefined ? patch.description.trim().slice(0, 400) : existing.description,
+    targetNicheName: nextTargetNicheName,
+    targetNicheSlug: slugifyNicheName(nextTargetNicheName),
+    baseNicheId: patch.baseNicheId !== undefined ? resolveBaseNicheId(patch.baseNicheId) : existing.baseNicheId,
+    recommendedOffer:
+      patch.recommendedOffer !== undefined
+        ? patch.recommendedOffer.trim().slice(0, 400)
+        : existing.recommendedOffer,
+    recommendedPrompt:
+      patch.recommendedPrompt !== undefined
+        ? patch.recommendedPrompt.trim().slice(0, 1600)
+        : existing.recommendedPrompt,
+    filters: nextFilters,
+    members,
+    metrics,
+    updatedAt: new Date().toISOString(),
+  };
+
+  store.intentAudiences[idx] = updated;
+  persistTenantsState();
+  notifyStoreChanged();
+  return updated;
+}
+
+export function deleteSuperCrmAudience(audienceId: string): boolean {
+  const idx = store.intentAudiences.findIndex((item) => item.id === audienceId);
+  if (idx === -1) return false;
+  store.intentAudiences.splice(idx, 1);
+  persistTenantsState();
+  notifyStoreChanged();
+  return true;
+}
+
+export function tagSuperCrmAudienceLeads(
+  audienceId: string,
+  rawTag?: string,
+): { affectedCount: number; skippedCount: number; tag: string } | null {
+  const audience = store.intentAudiences.find((item) => item.id === audienceId);
+  if (!audience) return null;
+  const tag = (rawTag?.trim() || audience.targetNicheSlug).slice(0, 32);
+  if (!tag) return { affectedCount: 0, skippedCount: 0, tag: '' };
+
+  const { leads } = listSuperCrmLeads();
+  const profiles = leads.map((rec) => analyzeLeadIntentProfile(rec));
+  const evaluated = evaluateIntentAudience(leads, profiles, audience.filters);
+  const targetMembers = evaluated.members.length > 0 ? evaluated.members : audience.members;
+  if (targetMembers.length === 0) {
+    return { affectedCount: 0, skippedCount: 0, tag };
+  }
+
+  const bulkResult = bulkUpdateSuperCrmLeads({
+    items: targetMembers.map((m) => ({ tenantId: m.tenantId, leadId: m.leadId })),
+    action: 'add_tag',
+    tag,
+  });
+  return { ...bulkResult, tag };
+}
+
 
 
 

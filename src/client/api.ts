@@ -16,6 +16,11 @@ import type {
   SuperCrmLeadRecord,
   SuperCrmResponse,
 } from '../shared/superCrm';
+import type {
+  IntentAudienceDiscoveryResponse,
+  IntentAudienceFilters,
+  IntentAudienceRecord,
+} from '../shared/intentAudiences';
 import type { BulkLeadAction, TeamOpsMetricsResponse } from '../shared/teamOps';
 import type { BulkInvoiceAction } from '../shared/opsHardening';
 import type { BulkToggleDeleteAction, BulkTrainingAction } from '../shared/studioHardening';
@@ -346,6 +351,83 @@ export async function bulkSuperCrmLeadsApi(
     body: JSON.stringify(payload),
   });
   return parseJson<{ affectedCount: number; skippedCount: number; superCrm: SuperCrmResponse }>(res);
+}
+
+export async function fetchSuperCrmAudienceDiscoveryApi(): Promise<IntentAudienceDiscoveryResponse> {
+  const res = await authFetch('/api/admin/super-crm/audiences/discovery');
+  return parseJson<IntentAudienceDiscoveryResponse>(res);
+}
+
+export async function createSuperCrmAudienceApi(payload: {
+  name: string;
+  targetNicheName: string;
+  description?: string;
+  baseNicheId?: string;
+  recommendedOffer?: string;
+  recommendedPrompt?: string;
+  sourceSuggestionKey?: string;
+  filters: IntentAudienceFilters;
+}): Promise<{ audience: IntentAudienceRecord; discovery: IntentAudienceDiscoveryResponse }> {
+  const res = await authFetch('/api/admin/super-crm/audiences', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson<{ audience: IntentAudienceRecord; discovery: IntentAudienceDiscoveryResponse }>(res);
+}
+
+export async function updateSuperCrmAudienceApi(
+  id: string,
+  payload: Partial<{
+    name: string;
+    targetNicheName: string;
+    description: string;
+    baseNicheId: string;
+    recommendedOffer: string;
+    recommendedPrompt: string;
+    filters: IntentAudienceFilters;
+    recompute: boolean;
+  }>,
+): Promise<{ audience: IntentAudienceRecord; discovery: IntentAudienceDiscoveryResponse }> {
+  const res = await authFetch(`/api/admin/super-crm/audiences/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson<{ audience: IntentAudienceRecord; discovery: IntentAudienceDiscoveryResponse }>(res);
+}
+
+export async function deleteSuperCrmAudienceApi(
+  id: string,
+): Promise<{ ok: boolean; discovery: IntentAudienceDiscoveryResponse }> {
+  const res = await authFetch(`/api/admin/super-crm/audiences/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+  return parseJson<{ ok: boolean; discovery: IntentAudienceDiscoveryResponse }>(res);
+}
+
+export async function tagSuperCrmAudienceLeadsApi(
+  id: string,
+  tag?: string,
+): Promise<{
+  affectedCount: number;
+  skippedCount: number;
+  tag: string;
+  discovery: IntentAudienceDiscoveryResponse;
+  superCrm: SuperCrmResponse;
+}> {
+  const res = await authFetch(`/api/admin/super-crm/audiences/${encodeURIComponent(id)}/tag`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ tag }),
+  });
+  return parseJson<{
+    affectedCount: number;
+    skippedCount: number;
+    tag: string;
+    discovery: IntentAudienceDiscoveryResponse;
+    superCrm: SuperCrmResponse;
+  }>(res);
 }
 
 export async function applyNiche(payload: {

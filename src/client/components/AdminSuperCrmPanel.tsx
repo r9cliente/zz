@@ -20,6 +20,7 @@ import {
   RefreshCw,
   Search,
   SlidersHorizontal,
+  Sparkles,
   Table2,
   Tag,
   Trash2,
@@ -61,6 +62,7 @@ import {
   type SuperCrmResponse,
   type SuperCrmSortBy,
 } from '../../shared/superCrm';
+import { SuperCrmIntentAudiencesPanel } from './SuperCrmIntentAudiencesPanel';
 
 interface AdminSuperCrmPanelProps {
   tenants: TenantRecord[];
@@ -144,6 +146,7 @@ export function AdminSuperCrmPanel({
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const [filters, setFilters] = useState<SuperCrmFilterState>(DEFAULT_SUPER_CRM_FILTERS);
+  const [superCrmSection, setSuperCrmSection] = useState<'leads' | 'audiences'>('leads');
   const [advancedFiltersOpen, setAdvancedFiltersOpen] = useState(false);
   const [viewMode, setViewMode] = useState<'table' | 'kanban'>('table');
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
@@ -616,12 +619,40 @@ export function AdminSuperCrmPanel({
               )}
             </div>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Todos os leads de todos os tenants em uma única fila: filtre por empresa, mova etapas, controle IA ou abra direto no CRM do cliente.
+              Todos os leads de todos os tenants em uma única fila: filtre por empresa, mova etapas, controle IA ou crie novos públicos para novos nichos a partir das intenções dos leads.
             </p>
           </div>
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
+          <div className="inline-flex items-center rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/60 p-0.5">
+            <button
+              type="button"
+              data-testid="super-crm-section-leads"
+              onClick={() => setSuperCrmSection('leads')}
+              className={`inline-flex h-8 items-center gap-1.5 px-3 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
+                superCrmSection === 'leads'
+                  ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
+                  : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+              }`}
+            >
+              <Users className="w-3.5 h-3.5" />
+              Fila Global
+            </button>
+            <button
+              type="button"
+              data-testid="super-crm-section-audiences"
+              onClick={() => setSuperCrmSection('audiences')}
+              className={`inline-flex h-8 items-center gap-1.5 px-3 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
+                superCrmSection === 'audiences'
+                  ? 'bg-emerald-600 text-white shadow-xs'
+                  : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+              }`}
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              Públicos &amp; Nichos
+            </button>
+          </div>
           <button
             type="button"
             data-testid="super-crm-refresh-btn"
@@ -696,6 +727,14 @@ export function AdminSuperCrmPanel({
             Tentar novamente
           </button>
         </div>
+      ) : superCrmSection === 'audiences' ? (
+        <SuperCrmIntentAudiencesPanel
+          tenants={tenants}
+          niches={niches}
+          leads={data?.leads ?? []}
+          onSuperCrmUpdated={(next) => setData(next)}
+          onOpenTenantLead={onOpenTenantLead}
+        />
       ) : summary && (
         <>
           {/* TOP Global Search & Collapsible Advanced Filters Card */}

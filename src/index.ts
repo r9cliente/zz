@@ -369,9 +369,14 @@ import {
   deleteTenantAiKey,
   deleteTenantWebhook,
   bulkUpdateSuperCrmLeads,
+  createSuperCrmAudience,
   createSuperCrmLead,
+  deleteSuperCrmAudience,
   deleteSuperCrmLead,
+  getSuperCrmIntentDiscovery,
   listSuperCrmLeads,
+  tagSuperCrmAudienceLeads,
+  updateSuperCrmAudience,
   updateSuperCrmLead,
   dismissSuperAdminNotification,
   getActiveNiche,
@@ -7050,6 +7055,90 @@ export async function createApp() {
     res.json({
       affectedCount: result.affectedCount,
       skippedCount: result.skippedCount,
+      superCrm: listSuperCrmLeads(),
+    });
+  });
+
+  // --- Super Admin Intent Audiences for New Niches ---
+  app.get('/api/admin/super-crm/audiences/discovery', requireSuperAdmin, (_req: Request, res: Response) => {
+    res.json(getSuperCrmIntentDiscovery());
+  });
+
+  app.post('/api/admin/super-crm/audiences', requireSuperAdmin, (req: Request, res: Response) => {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const name = typeof body.name === 'string' ? body.name.trim() : '';
+    const targetNicheName = typeof body.targetNicheName === 'string' ? body.targetNicheName.trim() : '';
+    if (!name || !targetNicheName) {
+      res.status(400).json({ error: 'Informe o nome do público e o novo nicho alvo.' });
+      return;
+    }
+    const created = createSuperCrmAudience({
+      name,
+      targetNicheName,
+      description: typeof body.description === 'string' ? body.description : undefined,
+      baseNicheId: typeof body.baseNicheId === 'string' ? body.baseNicheId : undefined,
+      recommendedOffer: typeof body.recommendedOffer === 'string' ? body.recommendedOffer : undefined,
+      recommendedPrompt: typeof body.recommendedPrompt === 'string' ? body.recommendedPrompt : undefined,
+      sourceSuggestionKey: typeof body.sourceSuggestionKey === 'string' ? body.sourceSuggestionKey : undefined,
+      filters: (body.filters && typeof body.filters === 'object' ? body.filters : {}) as Record<string, unknown>,
+    });
+    res.status(201).json({ audience: created, discovery: getSuperCrmIntentDiscovery() });
+  });
+
+  app.patch('/api/admin/super-crm/audiences/:id', requireSuperAdmin, (req: Request, res: Response) => {
+    const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    if (!id || id.length > 128) {
+      res.status(400).json({ error: 'ID de público inválido.' });
+      return;
+    }
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const updated = updateSuperCrmAudience(id, {
+      name: typeof body.name === 'string' ? body.name : undefined,
+      description: typeof body.description === 'string' ? body.description : undefined,
+      targetNicheName: typeof body.targetNicheName === 'string' ? body.targetNicheName : undefined,
+      baseNicheId: typeof body.baseNicheId === 'string' ? body.baseNicheId : undefined,
+      recommendedOffer: typeof body.recommendedOffer === 'string' ? body.recommendedOffer : undefined,
+      recommendedPrompt: typeof body.recommendedPrompt === 'string' ? body.recommendedPrompt : undefined,
+      filters: body.filters && typeof body.filters === 'object' ? (body.filters as Record<string, unknown>) : undefined,
+      recompute: Boolean(body.recompute),
+    });
+    if (!updated) {
+      res.status(404).json({ error: 'Público não encontrado.' });
+      return;
+    }
+    res.json({ audience: updated, discovery: getSuperCrmIntentDiscovery() });
+  });
+
+  app.delete('/api/admin/super-crm/audiences/:id', requireSuperAdmin, (req: Request, res: Response) => {
+    const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    if (!id || id.length > 128) {
+      res.status(400).json({ error: 'ID de público inválido.' });
+      return;
+    }
+    const deleted = deleteSuperCrmAudience(id);
+    if (!deleted) {
+      res.status(404).json({ error: 'Público não encontrado.' });
+      return;
+    }
+    res.json({ ok: true, discovery: getSuperCrmIntentDiscovery() });
+  });
+
+  app.post('/api/admin/super-crm/audiences/:id/tag', requireSuperAdmin, (req: Request, res: Response) => {
+    const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    if (!id || id.length > 128) {
+      res.status(400).json({ error: 'ID de público inválido.' });
+      return;
+    }
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const tag = typeof body.tag === 'string' ? body.tag : undefined;
+    const result = tagSuperCrmAudienceLeads(id, tag);
+    if (!result) {
+      res.status(404).json({ error: 'Público não encontrado.' });
+      return;
+    }
+    res.json({
+      ...result,
+      discovery: getSuperCrmIntentDiscovery(),
       superCrm: listSuperCrmLeads(),
     });
   });
