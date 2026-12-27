@@ -99,9 +99,11 @@ jobs:
         run: npm install --no-audit --no-fund --legacy-peer-deps
 
       - name: Show resolved version
+        shell: pwsh
         env:
           RELEASE_VERSION: ${{ needs.resolve-version.outputs.version }}
-        run: echo "Building Windows version: $RELEASE_VERSION"
+        run: |
+          Write-Host "Building Windows version: $env:RELEASE_VERSION"
 
       - name: Build frontend & backend
         run: npm run build
@@ -221,7 +223,8 @@ jobs:
       - name: Show resolved version
         env:
           RELEASE_VERSION: ${{ needs.resolve-version.outputs.version }}
-        run: echo "Building Linux & Extension version: $RELEASE_VERSION"
+        run: |
+          echo "Building Linux & Extension version: $RELEASE_VERSION"
 
       - name: Build frontend & backend
         run: npm run build
