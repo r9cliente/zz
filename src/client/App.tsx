@@ -223,6 +223,7 @@ import { TenantWebhooksView } from './components/TenantWebhooksView';
 import { NichesView } from './components/NichesView';
 import { AdminLicensesView } from './components/AdminLicensesView';
 import { ChangelogPopover } from './components/ChangelogPopover';
+import { AccountProfileModal } from './components/AccountProfileModal';
 import { LandingPage } from './components/LandingPage';
 import { AgentCreatorSalesPage } from './components/AgentCreatorSalesPage';
 import { NicheSalesPage, type NicheSalesProfession } from './components/NicheSalesPage';
@@ -767,6 +768,7 @@ export function App() {
   const [sidebarSearchQuery, setSidebarSearchQuery] = useState('');
   const sidebarSearchInputRef = useRef<HTMLInputElement | null>(null);
   const mainScrollRef = useRef<HTMLDivElement | null>(null);
+  const [profileModalOpen, setProfileModalOpen] = useState(false);
   const [soundPrefs, setSoundPrefs] = useState<NotificationChimePrefs>(() => {
     if (typeof window === 'undefined') return parseNotificationChimePrefs(null);
     try {
@@ -1984,13 +1986,31 @@ export function App() {
         >
           {sidebarCollapsed ? (
             <>
+              <button
+                type="button"
+                data-testid="sidebar-account-profile-btn"
+                onClick={() => setProfileModalOpen(true)}
+                aria-label="Abrir perfil, empresa e licença"
+                title={`${ownerDisplayName} · Perfil, Empresa e Licença`}
+                className="relative inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-[10px] font-bold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-500/15 hover:border-emerald-300 transition-colors cursor-pointer"
+              >
+                {ownerInitials}
+                {state?.activeTenant && (
+                  <span
+                    aria-hidden="true"
+                    className={`absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full ring-2 ring-white dark:ring-slate-900 ${
+                      state.activeLicenseValidation.allowed ? 'bg-emerald-500' : 'bg-red-500'
+                    }`}
+                  />
+                )}
+              </button>
               {state?.activeTenant && (
                 <>
                   <button
                     type="button"
                     data-testid="sidebar-open-installer-btn"
                     onClick={() => void handleOpenInstallerModal(state.activeTenant)}
-                    title={`Instalador (.exe Ofuscado) · Serial: ${resolveTenantInstallSerial(state.activeTenant)}`}
+                    title="Instalador (.exe Ofuscado)"
                     aria-label="Instalador (.exe Ofuscado)"
                     className="inline-flex h-8 w-8 items-center justify-center text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors cursor-pointer"
                   >
@@ -2048,7 +2068,7 @@ export function App() {
                     type="button"
                     data-testid="sidebar-open-installer-btn"
                     onClick={() => void handleOpenInstallerModal(state.activeTenant)}
-                    title={`Instalador (.exe Ofuscado) · Serial: ${resolveTenantInstallSerial(state.activeTenant)}`}
+                    title="Instalador (.exe Ofuscado)"
                     className="flex-1 min-w-0 h-8 inline-flex items-center justify-center gap-1.5 px-2 text-[11px] font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
                   >
                     <Download className="w-3.5 h-3.5 shrink-0" />
@@ -2083,30 +2103,48 @@ export function App() {
               )}
 
               <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  data-testid="sidebar-account-profile-btn"
+                  onClick={() => setProfileModalOpen(true)}
+                  title={`${user?.email || ownerDisplayName} · Ver perfil, empresa e licença`}
+                  className="flex-1 min-w-0 h-8 flex items-center gap-2 px-2 rounded-lg bg-white dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 hover:border-emerald-300 dark:hover:border-emerald-600 hover:bg-emerald-50/50 dark:hover:bg-emerald-950/30 transition-colors cursor-pointer text-left"
+                >
+                  <span className="relative flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-emerald-50 dark:bg-emerald-500/20 text-[9px] font-bold text-emerald-700 dark:text-emerald-300 ring-1 ring-inset ring-emerald-600/20">
+                    {ownerInitials}
+                    {state?.activeTenant && (
+                      <span
+                        aria-hidden="true"
+                        className={`absolute -bottom-0.5 -right-0.5 h-2 w-2 rounded-full ring-1 ring-white dark:ring-slate-900 ${
+                          state.activeLicenseValidation.allowed ? 'bg-emerald-500' : 'bg-red-500'
+                        }`}
+                      />
+                    )}
+                  </span>
+                  <span className="min-w-0 truncate text-[11px] font-medium text-slate-700 dark:text-slate-200">
+                    {user?.email || `${ownerDisplayName} · Licença`}
+                  </span>
+                </button>
                 {user ? (
-                  <div className="flex-1 min-w-0 h-8 flex items-center justify-between gap-2 px-2 rounded-lg bg-white dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80">
-                    <span className="min-w-0 truncate text-[11px] font-medium text-slate-700 dark:text-slate-200" title={`${user.email} · ${isSuperAdmin ? 'Super Admin' : 'Minha Conta'}`}>
-                      {user.email}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => void signOut()}
-                      aria-label="Sair da conta Google"
-                      title="Sair"
-                      className="p-1 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white rounded hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer shrink-0"
-                    >
-                      <LogOut className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void signOut()}
+                    aria-label="Sair da conta Google"
+                    title="Sair"
+                    className="h-8 w-8 inline-flex items-center justify-center text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white bg-white dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-lg transition-colors cursor-pointer shrink-0"
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                  </button>
                 ) : (
                   <button
                     type="button"
                     disabled={signingIn}
                     onClick={() => void signInWithGoogle()}
-                    className="flex-1 min-w-0 h-8 inline-flex items-center justify-center gap-1.5 px-2.5 text-[11px] font-medium text-slate-800 dark:text-slate-100 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-lg transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap"
+                    aria-label="Entrar com Google"
+                    title={signingIn ? 'Autenticando...' : 'Entrar com Google'}
+                    className="h-8 w-8 inline-flex items-center justify-center text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-lg transition-colors cursor-pointer disabled:opacity-60 shrink-0"
                   >
-                    <LogIn className="w-3.5 h-3.5 shrink-0" />
-                    <span className="truncate">{signingIn ? 'Autenticando...' : 'Entrar com Google'}</span>
+                    <LogIn className="w-3.5 h-3.5" />
                   </button>
                 )}
                 {!state?.activeTenant && (
@@ -2379,14 +2417,20 @@ export function App() {
               />
             </div>
 
-            <div className="hidden xl:flex items-center gap-2 rounded-full py-1 pl-1 pr-2.5 text-xs text-slate-700 dark:text-slate-200 border border-slate-200/70 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/80">
+            <button
+              type="button"
+              data-testid="header-account-profile-btn"
+              onClick={() => setProfileModalOpen(true)}
+              title="Abrir perfil geral, empresa e licença"
+              className="hidden xl:flex items-center gap-2 rounded-full py-1 pl-1 pr-2.5 text-xs text-slate-700 dark:text-slate-200 border border-slate-200/70 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/80 hover:border-emerald-300 dark:hover:border-emerald-600 hover:bg-emerald-50/50 dark:hover:bg-emerald-950/30 transition-colors cursor-pointer"
+            >
               <span className="flex h-6 w-6 items-center justify-center rounded-full bg-emerald-50 dark:bg-emerald-500/20 text-[11px] font-bold text-emerald-700 dark:text-emerald-300 ring-1 ring-inset ring-emerald-600/20">
                 {ownerInitials}
               </span>
               <span className="max-w-[120px] truncate font-medium text-slate-700 dark:text-slate-200">
                 {ownerDisplayName}
               </span>
-            </div>
+            </button>
 
             <button
               type="button"
@@ -4262,6 +4306,27 @@ export function App() {
           onClose={() => setApkModalOpen(false)}
         />
       )}
+
+      <AccountProfileModal
+        open={profileModalOpen}
+        onClose={() => setProfileModalOpen(false)}
+        user={user}
+        isSuperAdmin={isSuperAdmin}
+        signingIn={signingIn}
+        onSignIn={() => void signInWithGoogle()}
+        onSignOut={() => void signOut()}
+        activeTenant={state?.activeTenant}
+        licenseValidation={state?.activeLicenseValidation}
+        workspaceLabel={workspaceLabel}
+        nicheName={state?.activeNiche.name || ''}
+        ownerDisplayName={ownerDisplayName}
+        ownerInitials={ownerInitials}
+        whatsappConnected={Boolean(state?.whatsappConnected)}
+        activeLeadsCount={state?.leads.length ?? 0}
+        onOpenInstaller={(tenant) => void handleOpenInstallerModal(tenant)}
+        onOpenApks={() => navigateSection('apps_android')}
+        onOpenSettings={() => navigateSection('configuracoes')}
+      />
 
       <OfflineIndicator />
     </div>
