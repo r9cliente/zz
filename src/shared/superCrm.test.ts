@@ -6,9 +6,12 @@ import {
   buildSuperCrmLeadKey,
   buildSuperCrmLeadRecord,
   computeSuperCrmSummary,
+  countActiveSuperCrmFilters,
   DEFAULT_SUPER_CRM_FILTERS,
+  extractSuperCrmFacets,
   filterAndSortSuperCrmLeads,
   isSuperCrmLeadWaitingReply,
+  isValidSuperCrmBulkAction,
   isValidSuperCrmStage,
 } from './superCrm.js';
 
@@ -239,4 +242,60 @@ test('buildSuperCrmCsv protects against formula injection and includes UTF-8 BOM
   assert.ok(csv.startsWith('\uFEFFTenant;'));
   assert.ok(csv.includes("'=HYPERLINK"));
   assert.ok(csv.includes('"ok; nota"'));
+});
+
+test('advanced filters cover plan, license, value range, assignee, tag, facets, and bulk actions', () => {
+  const records = [
+    buildSuperCrmLeadRecord(
+      TENANTS[0],
+      'E-commerce',
+      makeLead({
+        id: 'eco-1',
+        name: 'Larissa Gomes',
+        creditAmount: 2500,
+        assignee: 'Papai Spy',
+        tags: ['vip', 'pix'],
+      }),
+    ),
+    buildSuperCrmLeadRecord(
+      TENANTS[1],
+      'Clínica',
+      makeLead({
+        id: 'cli-1',
+        name: 'Juliana Vasconcelos',
+        creditAmount: 6800,
+        tags: ['urgente'],
+      }),
+    ),
+  ];
+
+  const facets = extractSuperCrmFacets(records);
+  assert.deepEqual(facets.assignees, ['Papai Spy']);
+  assert.deepEqual(facets.tags, ['pix', 'urgente', 'vip']);
+
+  const advFilter = {
+    ...DEFAULT_SUPER_CRM_FILTERS,
+    planId: 'enterprise' as const,
+    licenseStatus: 'ativa' as const,
+    minValue: '5000',
+    maxValue: '9000',
+    assignee: 'unassigned',
+    tag: 'urgente',
+  };
+  assert.equal(countActiveSuperCrmFilters(advFilter), 6);
+  const matched = filterAndSortSuperCrmLeads(records, advFilter);
+  assert.equal(matched.length, 1);
+  assert.equal(matched[0].lead.id, 'cli-1');
+
+  const assigned = filterAndSortSuperCrmLeads(records, {
+    ...DEFAULT_SUPER_CRM_FILTERS,
+    assignee: 'Papai Spy',
+    tag: 'vip',
+  });
+  assert.equal(assigned.length, 1);
+  assert.equal(assigned[0].lead.id, 'eco-1');
+
+  assert.equal(isValidSuperCrmBulkAction('move_stage'), true);
+  assert.equal(isValidSuperCrmBulkAction('delete'), true);
+  assert.equal(isValidSuperCrmBulkAction('drop_table'), false);
 });

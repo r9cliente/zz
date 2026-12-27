@@ -76,6 +76,12 @@ export interface SuperCrmFilterState {
   stage: LeadStage | 'all';
   aiMode: 'all' | 'active' | 'paused';
   waitingOnly: boolean;
+  planId: PlanId | 'all';
+  licenseStatus: LicenseStatus | 'all';
+  minValue: string;
+  maxValue: string;
+  assignee: string;
+  tag: string;
   sortBy: SuperCrmSortBy;
 }
 
@@ -86,8 +92,87 @@ export const DEFAULT_SUPER_CRM_FILTERS: SuperCrmFilterState = {
   stage: 'all',
   aiMode: 'all',
   waitingOnly: false,
+  planId: 'all',
+  licenseStatus: 'all',
+  minValue: '',
+  maxValue: '',
+  assignee: 'all',
+  tag: 'all',
   sortBy: 'recent',
 };
+
+export type SuperCrmBulkActionType =
+  | 'move_stage'
+  | 'pause_ai'
+  | 'resume_ai'
+  | 'assign'
+  | 'add_tag'
+  | 'delete';
+
+export interface SuperCrmBulkActionRequest {
+  items: Array<{ tenantId: string; leadId: string }>;
+  action: SuperCrmBulkActionType;
+  stage?: LeadStage;
+  assignee?: string;
+  tag?: string;
+}
+
+export interface SuperCrmFacets {
+  assignees: string[];
+  tags: string[];
+}
+
+export function isValidSuperCrmBulkAction(value: unknown): value is SuperCrmBulkActionType {
+  return (
+    value === 'move_stage' ||
+    value === 'pause_ai' ||
+    value === 'resume_ai' ||
+    value === 'assign' ||
+    value === 'add_tag' ||
+    value === 'delete'
+  );
+}
+
+export function countActiveSuperCrmFilters(filters: SuperCrmFilterState): number {
+  let count = 0;
+  if (filters.query.trim().length > 0) count += 1;
+  if (filters.tenantId !== 'all') count += 1;
+  if (filters.nicheId !== 'all') count += 1;
+  if (filters.stage !== 'all') count += 1;
+  if (filters.aiMode !== 'all') count += 1;
+  if (filters.waitingOnly) count += 1;
+  if (filters.planId !== 'all') count += 1;
+  if (filters.licenseStatus !== 'all') count += 1;
+  if (filters.minValue.trim().length > 0) count += 1;
+  if (filters.maxValue.trim().length > 0) count += 1;
+  if (filters.assignee !== 'all') count += 1;
+  if (filters.tag !== 'all') count += 1;
+  return count;
+}
+
+export function extractSuperCrmFacets(leads: readonly SuperCrmLeadRecord[]): SuperCrmFacets {
+  const assigneeSet = new Set<string>();
+  const tagSet = new Set<string>();
+  for (const item of leads) {
+    const assignee = item.lead.assignee?.trim();
+    if (assignee) assigneeSet.add(assignee);
+    for (const rawTag of item.lead.tags ?? []) {
+      const tag = rawTag.trim();
+      if (tag) tagSet.add(tag);
+    }
+  }
+  return {
+    assignees: [...assigneeSet].sort((a, b) => a.localeCompare(b, 'pt-BR')),
+    tags: [...tagSet].sort((a, b) => a.localeCompare(b, 'pt-BR')),
+  };
+}
+
+function parseOptionalAmount(raw: string): number | null {
+  const cleaned = raw.trim().replace(',', '.');
+  if (!cleaned) return null;
+  const num = Number(cleaned);
+  return Number.isFinite(num) && num >= 0 ? num : null;
+}
 
 export function isValidSuperCrmStage(value: unknown): value is LeadStage {
   return (
@@ -267,6 +352,10 @@ export function filterAndSortSuperCrmLeads(
   filters: SuperCrmFilterState,
 ): SuperCrmLeadRecord[] {
   const q = filters.query.trim().toLowerCase();
+  const minVal = parseOptionalAmount(filters.minValue);
+  const maxVal = parseOptionalAmount(filters.maxValue);
+  const targetTag = filters.tag !== 'all' ? filters.tag.trim().toLowerCase() : null;
+
   const filtered = leads.filter((item) => {
     if (filters.tenantId !== 'all' && item.tenantId !== filters.tenantId) return false;
     if (filters.nicheId !== 'all' && item.nicheId !== filters.nicheId) return false;
@@ -274,10 +363,29 @@ export function filterAndSortSuperCrmLeads(
     if (filters.aiMode === 'active' && item.lead.aiPaused) return false;
     if (filters.aiMode === 'paused' && !item.lead.aiPaused) return false;
     if (filters.waitingOnly && !item.isWaitingReply) return false;
+    if (filters.planId !== 'all' && item.tenantPlanId !== filters.planId) return false;
+    if (filters.licenseStatus !== 'all' && item.tenantLicenseStatus !== filters.licenseStatus) {
+      return false;
+    }
+    const leadAmount = Number.isFinite(item.lead.creditAmount) ? item.lead.creditAmount : 0;
+    if (minVal !== null && leadAmount < minVal) return false;
+    if (maxVal !== null && leadAmount > maxVal) return false;
+    if (filters.assignee === 'unassigned') {
+      if (item.lead.assignee && item.lead.assignee.trim().length > 0) return false;
+    } else if (filters.assignee !== 'all') {
+      if ((item.lead.assignee ?? '').trim().toLowerCase() !== filters.assignee.trim().toLowerCase()) {
+        return false;
+      }
+    }
+    if (targetTag) {
+      const hasTag = (item.lead.tags ?? []).some((t) => t.trim().toLowerCase() === targetTag);
+      if (!hasTag) return false;
+    }
     if (q) {
       const haystack = [
         item.lead.name,
         item.lead.phone,
+        item.lead.jid ?? '',
         item.lead.category,
         item.lead.notes,
         item.lead.assignee ?? '',
@@ -285,6 +393,8 @@ export function filterAndSortSuperCrmLeads(
         item.tenantName,
         item.tenantSlug,
         item.nicheName,
+        item.tenantPlanId,
+        item.tenantLicenseStatus,
         item.lastMessagePreview,
       ]
         .join(' ')

@@ -11,7 +11,11 @@ import type {
   TtsVoiceTone,
   WhatsAppSession,
 } from '../shared/consortium';
-import type { SuperCrmLeadRecord, SuperCrmResponse } from '../shared/superCrm';
+import type {
+  SuperCrmBulkActionRequest,
+  SuperCrmLeadRecord,
+  SuperCrmResponse,
+} from '../shared/superCrm';
 import type { BulkLeadAction, TeamOpsMetricsResponse } from '../shared/teamOps';
 import type { BulkInvoiceAction } from '../shared/opsHardening';
 import type { BulkToggleDeleteAction, BulkTrainingAction } from '../shared/studioHardening';
@@ -331,6 +335,17 @@ export async function deleteSuperCrmLeadApi(
     { method: 'DELETE' },
   );
   return parseJson<{ ok: boolean; superCrm: SuperCrmResponse }>(res);
+}
+
+export async function bulkSuperCrmLeadsApi(
+  payload: SuperCrmBulkActionRequest,
+): Promise<{ affectedCount: number; skippedCount: number; superCrm: SuperCrmResponse }> {
+  const res = await authFetch('/api/admin/super-crm/leads/bulk', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson<{ affectedCount: number; skippedCount: number; superCrm: SuperCrmResponse }>(res);
 }
 
 export async function applyNiche(payload: {

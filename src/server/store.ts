@@ -11,9 +11,12 @@ import {
   type WhatsAppSession,
 } from '../shared/consortium.js';
 import {
+  buildSuperCrmLeadKey,
   buildSuperCrmLeadRecord,
   computeSuperCrmSummary,
+  isValidSuperCrmBulkAction,
   isValidSuperCrmStage,
+  type SuperCrmBulkActionRequest,
   type SuperCrmLeadRecord,
   type SuperCrmResponse,
 } from '../shared/superCrm.js';
@@ -3633,6 +3636,152 @@ export function deleteSuperCrmLead(tenantId: string, leadId: string): boolean {
   persistTenantsState();
   notifyStoreChanged();
   return true;
+}
+
+const MAX_SUPER_CRM_BULK_ITEMS = 200;
+
+export function bulkUpdateSuperCrmLeads(
+  payload: SuperCrmBulkActionRequest,
+): { affectedCount: number; skippedCount: number } {
+  if (!isValidSuperCrmBulkAction(payload.action) || !Array.isArray(payload.items)) {
+    return { affectedCount: 0, skippedCount: 0 };
+  }
+
+  const deduped = new Map<string, { tenantId: string; leadId: string }>();
+  for (const rawItem of payload.items) {
+    if (!rawItem || typeof rawItem.tenantId !== 'string' || typeof rawItem.leadId !== 'string') {
+      continue;
+    }
+    const tenantId = rawItem.tenantId.trim();
+    const leadId = rawItem.leadId.trim();
+    if (!tenantId || !leadId || tenantId.length > 128 || leadId.length > 128) continue;
+    deduped.set(buildSuperCrmLeadKey(tenantId, leadId), { tenantId, leadId });
+    if (deduped.size >= MAX_SUPER_CRM_BULK_ITEMS) break;
+  }
+
+  if (deduped.size === 0) {
+    return { affectedCount: 0, skippedCount: 0 };
+  }
+
+  const nowIso = new Date().toISOString();
+  const tenantById = new Map(store.tenants.map((t) => [t.id, t]));
+  const cleanAssignee = typeof payload.assignee === 'string' ? payload.assignee.trim().slice(0, 80) : '';
+  const cleanTag = typeof payload.tag === 'string' ? payload.tag.trim().slice(0, 32) : '';
+
+  let affectedCount = 0;
+  let skippedCount = 0;
+
+  for (const { tenantId, leadId } of deduped.values()) {
+    const tenant = tenantById.get(tenantId);
+    if (!tenant) {
+      skippedCount += 1;
+      continue;
+    }
+    const leads = ensureSuperCrmWorkspaceLeads(tenant);
+    const idx = leads.findIndex((item) => item.id === leadId);
+    if (idx === -1) {
+      skippedCount += 1;
+      continue;
+    }
+
+    const lead = leads[idx];
+    let changed = false;
+    let summary = '';
+    let activityAction: 'stage_changed' | 'ai_toggled' | 'updated' = 'updated';
+
+    switch (payload.action) {
+      case 'move_stage': {
+        if (!isValidSuperCrmStage(payload.stage)) {
+          skippedCount += 1;
+          continue;
+        }
+        if (lead.stage !== payload.stage) {
+          lead.stage = payload.stage;
+          activityAction = 'stage_changed';
+          summary = `Super Admin (em lote): etapa → ${payload.stage}.`;
+          changed = true;
+        }
+        break;
+      }
+      case 'pause_ai': {
+        if (!lead.aiPaused) {
+          lead.aiPaused = true;
+          activityAction = 'ai_toggled';
+          summary = 'Super Admin (em lote): IA pausada.';
+          changed = true;
+        }
+        break;
+      }
+      case 'resume_ai': {
+        if (lead.aiPaused) {
+          lead.aiPaused = false;
+          activityAction = 'ai_toggled';
+          summary = 'Super Admin (em lote): IA reativada.';
+          changed = true;
+        }
+        break;
+      }
+      case 'assign': {
+        const nextAssignee = cleanAssignee || undefined;
+        if (lead.assignee !== nextAssignee) {
+          lead.assignee = nextAssignee;
+          summary = nextAssignee
+            ? `Super Admin (em lote): responsável → ${nextAssignee}.`
+            : 'Super Admin (em lote): responsável removido.';
+          changed = true;
+        }
+        break;
+      }
+      case 'add_tag': {
+        if (!cleanTag) {
+          skippedCount += 1;
+          continue;
+        }
+        const existingTags = Array.isArray(lead.tags) ? lead.tags : [];
+        const hasTag = existingTags.some((t) => t.trim().toLowerCase() === cleanTag.toLowerCase());
+        if (!hasTag) {
+          lead.tags = [...existingTags, cleanTag].slice(0, 12);
+          summary = `Super Admin (em lote): tag "${cleanTag}" adicionada.`;
+          changed = true;
+        }
+        break;
+      }
+      case 'delete': {
+        leads.splice(idx, 1);
+        affectedCount += 1;
+        continue;
+      }
+      default: {
+        skippedCount += 1;
+        continue;
+      }
+    }
+
+    if (changed) {
+      lead.lastInteraction = nowIso;
+      const existingLog = Array.isArray(lead.activityLog) ? lead.activityLog : [];
+      lead.activityLog = [
+        {
+          id: `act-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+          action: activityAction,
+          summary,
+          actor: 'Super Admin',
+          at: nowIso,
+        },
+        ...existingLog,
+      ].slice(0, 40);
+      affectedCount += 1;
+    } else {
+      skippedCount += 1;
+    }
+  }
+
+  if (affectedCount > 0) {
+    persistTenantsState();
+    notifyStoreChanged();
+  }
+
+  return { affectedCount, skippedCount };
 }
 
 

@@ -11,6 +11,10 @@ import {
   validateInstaboxIdentifier,
 } from './shared/instabox.js';
 import {
+  isValidSuperCrmBulkAction,
+  isValidSuperCrmStage,
+} from './shared/superCrm.js';
+import {
   buildLlmsFullTxt,
   buildLlmsTxt,
   buildRobotsTxt,
@@ -364,6 +368,7 @@ import {
   deletePartnerAffiliate,
   deleteTenantAiKey,
   deleteTenantWebhook,
+  bulkUpdateSuperCrmLeads,
   createSuperCrmLead,
   deleteSuperCrmLead,
   listSuperCrmLeads,
@@ -7001,6 +7006,52 @@ export async function createApp() {
   // --- Super Admin Global CRM (All Leads Across All Tenants) ---
   app.get('/api/admin/super-crm/leads', requireSuperAdmin, (_req: Request, res: Response) => {
     res.json(listSuperCrmLeads());
+  });
+
+  app.post('/api/admin/super-crm/leads/bulk', requireSuperAdmin, (req: Request, res: Response) => {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const rawItems = Array.isArray(body.items) ? body.items : [];
+    const action = body.action;
+    if (!isValidSuperCrmBulkAction(action)) {
+      res.status(400).json({ error: 'Ação em lote inválida.' });
+      return;
+    }
+    if (rawItems.length === 0) {
+      res.status(400).json({ error: 'Selecione ao menos um lead para executar a ação.' });
+      return;
+    }
+    if (action === 'move_stage' && !isValidSuperCrmStage(body.stage)) {
+      res.status(400).json({ error: 'Informe uma etapa válida para mover os leads.' });
+      return;
+    }
+    if (action === 'add_tag' && (typeof body.tag !== 'string' || !body.tag.trim())) {
+      res.status(400).json({ error: 'Informe uma tag válida para aplicar.' });
+      return;
+    }
+    const items = rawItems
+      .filter(
+        (entry): entry is { tenantId: string; leadId: string } =>
+          Boolean(entry) &&
+          typeof (entry as Record<string, unknown>).tenantId === 'string' &&
+          typeof (entry as Record<string, unknown>).leadId === 'string',
+      )
+      .map((entry) => ({ tenantId: entry.tenantId, leadId: entry.leadId }));
+    if (items.length === 0) {
+      res.status(400).json({ error: 'Lista de leads selecionados inválida.' });
+      return;
+    }
+    const result = bulkUpdateSuperCrmLeads({
+      items,
+      action,
+      stage: isValidSuperCrmStage(body.stage) ? body.stage : undefined,
+      assignee: typeof body.assignee === 'string' ? body.assignee : undefined,
+      tag: typeof body.tag === 'string' ? body.tag : undefined,
+    });
+    res.json({
+      affectedCount: result.affectedCount,
+      skippedCount: result.skippedCount,
+      superCrm: listSuperCrmLeads(),
+    });
   });
 
   app.post('/api/admin/super-crm/leads/:tenantId', requireSuperAdmin, (req: Request, res: Response) => {

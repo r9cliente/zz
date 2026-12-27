@@ -775,6 +775,7 @@ export function App() {
   const sidebarSearchInputRef = useRef<HTMLInputElement | null>(null);
   const mainScrollRef = useRef<HTMLDivElement | null>(null);
   const [profileModalOpen, setProfileModalOpen] = useState(false);
+  const [requestedAdminTab, setRequestedAdminTab] = useState<'super_crm' | null>(null);
   const [copiedGraceSerial, setCopiedGraceSerial] = useState(false);
   const [soundPrefs, setSoundPrefs] = useState<NotificationChimePrefs>(() => {
     if (typeof window === 'undefined') return parseNotificationChimePrefs(null);
@@ -3840,6 +3841,8 @@ export function App() {
                       tenants={state.tenants}
                       activeTenantId={state.activeTenant.id}
                       niches={state.niches}
+                      requestedTab={requestedAdminTab}
+                      onRequestedTabHandled={() => setRequestedAdminTab(null)}
                       telemetrySummary={state.telemetrySummary}
                       telemetryEvents={state.telemetryEvents}
                       mrrAnalytics={state.mrrAnalytics}
@@ -4544,6 +4547,10 @@ export function App() {
         onOpenSettings={() => navigateSection('configuracoes')}
         onOpenBilling={() => navigateSection('faturas')}
         onOpenAdmin={() => navigateSection('admin')}
+        onOpenSuperCrm={() => {
+          setRequestedAdminTab('super_crm');
+          navigateSection('admin');
+        }}
         onRenewDays={
           isSuperAdmin && state?.activeTenant
             ? async (days) => {

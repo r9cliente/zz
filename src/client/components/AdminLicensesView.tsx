@@ -283,6 +283,8 @@ interface AdminLicensesViewProps {
   onScanTenantKnowledge?: (tenantId: string) => Promise<void>;
   onActivateTenant: (tenantId: string) => Promise<void>;
   onOpenTenantLead?: (tenantId: string, leadId: string) => Promise<void>;
+  requestedTab?: AdminTabKey | null;
+  onRequestedTabHandled?: () => void;
   onUpdateLicense: (
     tenantId: string,
     patch: {
@@ -608,6 +610,8 @@ export function AdminLicensesView({
   onProvisionTenant,
   onActivateTenant,
   onOpenTenantLead,
+  requestedTab,
+  onRequestedTabHandled,
   onUpdateLicense,
   onDeleteTenant,
   onBulkUpdateTenantLicenses,
@@ -661,7 +665,13 @@ export function AdminLicensesView({
   onUpdateSubLicense,
   onDeleteSubLicense,
 }: AdminLicensesViewProps) {
-  const [activeTab, setActiveTab] = useState<AdminTabKey>('ai_command');
+  const [activeTab, setActiveTab] = useState<AdminTabKey>(requestedTab ?? 'ai_command');
+
+  useEffect(() => {
+    if (!requestedTab) return;
+    setActiveTab(requestedTab);
+    onRequestedTabHandled?.();
+  }, [requestedTab, onRequestedTabHandled]);
   const [resetTarget, setResetTarget] = useState<PasswordResetTargetUser | null>(null);
   const [notificationsExpanded, setNotificationsExpanded] = useState<boolean>(false);
   const [telemetryEventsExpanded, setTelemetryEventsExpanded] = useState<boolean>(false);
