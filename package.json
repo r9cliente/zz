@@ -19,7 +19,8 @@
     "name": "ZapSaaSPro",
     "email": "suporte@zapsaaspro.com.br"
   },
-  "license": "MIT",
+  "private": true,
+  "license": "UNLICENSED",
   "type": "module",
   "engines": {
     "node": ">=18.0.0"

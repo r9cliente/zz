@@ -11,7 +11,7 @@
 [![Express](https://img.shields.io/badge/Express-5-0f172a?style=for-the-badge&logo=express&logoColor=white)](https://expressjs.com/)
 [![Firebase](https://img.shields.io/badge/Firebase-Firestore_%26_Auth-FFCA28?style=for-the-badge&logo=firebase&logoColor=0f172a)](https://firebase.google.com/)
 [![Docker](https://img.shields.io/badge/Docker-Ready-2496ED?style=for-the-badge&logo=docker&logoColor=white)](./Dockerfile)
-[![Licença MIT](https://img.shields.io/badge/Licen%C3%A7a-MIT-00bc7d?style=for-the-badge)](#licenca)
+[![Licença Proprietária](https://img.shields.io/badge/Licen%C3%A7a-Propriet%C3%A1ria%20%2F%20Comercial-b91c1c?style=for-the-badge)](#licenca)
 
 <p align="center">
   <a href="#recursos">Recursos</a> •
@@ -271,7 +271,13 @@ O núcleo de regras de negócio (`src/shared/*`), o empacotador Windows e as reg
 <a id="licenca"></a>
 ## 📄 Licença
 
-Distribuído sob a licença **MIT**. Sinta-se à vontade para usar, adaptar e evoluir o projeto conforme a licença.
+**Software Proprietário — Todos os direitos reservados.**
+
+Este projeto, seu código-fonte, instaladores, pacotes e recursos visuais são de uso **exclusivo de clientes e assinantes com licença comercial ativa e paga** emitida pela **ZapSaaSPro**.
+
+Sem uma licença paga vigente ou autorização expressa por escrito do titular, é estritamente proibido copiar, redistribuir, revender, sublicenciar, adaptar, publicar, compartilhar ou contornar os mecanismos de licenciamento e proteção do software.
+
+Consulte o arquivo [`LICENSE`](./LICENSE) para os termos completos.
 
 <div align="center">
   <br />
