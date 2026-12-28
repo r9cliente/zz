@@ -121,6 +121,7 @@ import {
   createCalendarEventApi,
   bulkDecideTrainingQaApi,
   decideTrainingQaApi,
+  toggleTrainingQaApi,
   deleteBroadcastCampaignApi,
   dispatchBroadcastCampaignApi,
   rotateMcpTokenApi,
@@ -2923,6 +2924,10 @@ export function App() {
                   }}
                   onBulkDecideTraining={async (payload) => {
                     const res = await bulkDecideTrainingQaApi(payload);
+                    setState(res.state);
+                  }}
+                  onToggleTraining={async (id, enabled) => {
+                    const res = await toggleTrainingQaApi(id, enabled);
                     setState(res.state);
                   }}
                   onAddTraining={async (payload) => {

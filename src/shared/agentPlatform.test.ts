@@ -280,3 +280,69 @@ test('simulateAgentSandboxReply handles receipt PDF attachments and resolves fun
   assert.equal(receiptTest.suggestedStage, 'Aguardando PIX');
 });
 
+test('disabled TrainingQaItem entries are excluded from metrics and sandbox reply matching', () => {
+  const niche = getNichePreset('consorcio');
+  const config = createDefaultPlatformConfig(niche, 'Loja Toggle');
+  const trainingItems = [
+    {
+      id: 'qa_enabled',
+      question: 'Qual o prazo de entrega?',
+      suggestedAnswer: 'Entregamos em até 3 dias úteis com rastreio.',
+      category: 'Logística',
+      confidence: 92,
+      status: 'approved' as const,
+      enabled: true,
+      createdAt: '2026-12-27T10:00:00.000Z',
+    },
+    {
+      id: 'qa_paused',
+      question: 'Qual o valor do frete expresso?',
+      suggestedAnswer: 'RESPOSTA_PAUSADA_NAO_USAR',
+      category: 'Logística',
+      confidence: 88,
+      status: 'approved' as const,
+      enabled: false,
+      createdAt: '2026-12-27T10:00:00.000Z',
+    },
+    {
+      id: 'qa_pending_paused',
+      question: 'Aceita vale presente?',
+      suggestedAnswer: 'Sim, aceitamos vale presente.',
+      category: 'Pagamento',
+      confidence: 70,
+      status: 'pending' as const,
+      enabled: false,
+      createdAt: '2026-12-27T10:00:00.000Z',
+    },
+  ];
+
+  const metrics = computeAiAutonomyMetrics([], trainingItems);
+  assert.equal(metrics.approvedKnowledgeCount, 1);
+  assert.equal(metrics.pendingTrainingCount, 0);
+
+  const pausedReply = simulateAgentSandboxReply({
+    message: 'Qual o valor do frete expresso?',
+    systemPrompt: niche.systemPrompt,
+    companyName: 'Loja Toggle',
+    team: config.agentTeam,
+    funnel: config.customFunnel,
+    handoff: config.handoff,
+    trainingItems,
+    separateLinksFromAudio: false,
+  });
+  assert.equal(pausedReply.reply.includes('RESPOSTA_PAUSADA_NAO_USAR'), false);
+
+  const activeReply = simulateAgentSandboxReply({
+    message: 'Qual o prazo de entrega?',
+    systemPrompt: niche.systemPrompt,
+    companyName: 'Loja Toggle',
+    team: config.agentTeam,
+    funnel: config.customFunnel,
+    handoff: config.handoff,
+    trainingItems,
+    separateLinksFromAudio: false,
+  });
+  assert.equal(activeReply.reply, 'Entregamos em até 3 dias úteis com rastreio.');
+});
+
+

@@ -65,6 +65,7 @@ import {
 } from '../../shared/studioHardening';
 import { AgentMascot } from './BrandMascots';
 import { AgentMascotCustomizerModal } from './AgentMascotCustomizerModal';
+import { StatusToggle } from './StatusToggle';
 
 interface MascotSalesTrainerViewProps {
   tenantId: string;
@@ -149,6 +150,7 @@ export function MascotSalesTrainerView({ tenantId, companyName }: MascotSalesTra
   const [closingOfferHook, setClosingOfferHook] = useState('');
   const [checkoutOrPixInstruction, setCheckoutOrPixInstruction] = useState('');
   const [forbiddenText, setForbiddenText] = useState('');
+  const [mascotEnabled, setMascotEnabled] = useState(true);
 
   // Direct command draft & filters
   const [commandInput, setCommandInput] = useState('');
@@ -202,6 +204,7 @@ export function MascotSalesTrainerView({ tenantId, companyName }: MascotSalesTra
     setClosingOfferHook(nextBrain.profile.closingOfferHook);
     setCheckoutOrPixInstruction(nextBrain.profile.checkoutOrPixInstruction);
     setForbiddenText(nextBrain.profile.forbiddenTopics.join('\n'));
+    setMascotEnabled(nextBrain.profile.enabled !== false);
   }, []);
 
   const loadBrain = useCallback(async () => {
@@ -298,16 +301,41 @@ export function MascotSalesTrainerView({ tenantId, companyName }: MascotSalesTra
         closingOfferHook,
         checkoutOrPixInstruction,
         forbiddenTopics,
+        enabled: mascotEnabled,
       });
       applyResponse(res);
       setNotice({
         type: 'ok',
-        text: `DNA de vendas do mascote "${res.brain.profile.mascotName}" salvo e ativo no WhatsApp.`,
+        text: `DNA de vendas do mascote "${res.brain.profile.mascotName}" salvo${res.brain.profile.enabled === false ? ' (pausado no WhatsApp)' : ' e ativo no WhatsApp'}.`,
       });
     } catch (err) {
       setNotice({
         type: 'error',
         text: err instanceof Error ? err.message : 'Erro ao salvar perfil de vendas.',
+      });
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleToggleMascotEnabled = async (next: boolean) => {
+    setMascotEnabled(next);
+    setBusyKey('toggle_mascot');
+    setNotice(null);
+    try {
+      const res = await updateMascotProfileApi({ enabled: next });
+      applyResponse(res);
+      setNotice({
+        type: 'ok',
+        text: next
+          ? `Mascote "${res.brain.profile.mascotName}" ativado no atendimento.`
+          : `Mascote "${res.brain.profile.mascotName}" pausado temporariamente.`,
+      });
+    } catch (err) {
+      setMascotEnabled(!next);
+      setNotice({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Erro ao alternar status do mascote.',
       });
     } finally {
       setBusyKey(null);
@@ -726,7 +754,7 @@ export function MascotSalesTrainerView({ tenantId, companyName }: MascotSalesTra
                   mascotId={mascotId}
                   faceSpec={customFaceSpec || undefined}
                   size={68}
-                  status={busyKey === 'sparring' ? 'digitando' : 'respondendo'}
+                  status={mascotEnabled ? (busyKey === 'sparring' ? 'digitando' : 'respondendo') : 'pausado'}
                   showFeet
                 />
               </div>
@@ -782,6 +810,18 @@ export function MascotSalesTrainerView({ tenantId, companyName }: MascotSalesTra
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <div className="inline-flex items-center px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70">
+              <StatusToggle
+                testId="mascot-profile-toggle"
+                checked={mascotEnabled}
+                disabled={busyKey === 'toggle_mascot'}
+                label={mascotEnabled ? 'Desativar mascote' : 'Ativar mascote'}
+                showStateText
+                activeText="Mascote ativo"
+                inactiveText="Mascote pausado"
+                onChange={(next) => void handleToggleMascotEnabled(next)}
+              />
+            </div>
             <button
               type="button"
               onClick={() => setTab('knowledge')}
@@ -1111,15 +1151,15 @@ export function MascotSalesTrainerView({ tenantId, companyName }: MascotSalesTra
                             </p>
                           </div>
                         </div>
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          <button
-                            type="button"
+                        <div className="flex items-center gap-2 shrink-0">
+                          <StatusToggle
+                            size="sm"
+                            testId={`mascot-cmd-toggle-${cmd.id}`}
+                            checked={cmd.active}
                             disabled={busyKey === `cmd_${cmd.id}`}
-                            onClick={() => void handleToggleCommand(cmd.id, !cmd.active)}
-                            className="px-2.5 py-1 rounded-md border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
-                          >
-                            {cmd.active ? 'Pausar' : 'Ativar'}
-                          </button>
+                            label={cmd.active ? `Desativar ordem: ${cmd.commandText}` : `Ativar ordem: ${cmd.commandText}`}
+                            onChange={(next) => void handleToggleCommand(cmd.id, next)}
+                          />
                           {confirmDeleteCmdId === cmd.id ? (
                             <div className="inline-flex items-center gap-1">
                               <button
@@ -1845,15 +1885,15 @@ export function MascotSalesTrainerView({ tenantId, companyName }: MascotSalesTra
                           </div>
                         </td>
                         <td className="py-3 pl-3 text-right whitespace-nowrap">
-                          <div className="inline-flex items-center gap-1.5">
-                            <button
-                              type="button"
+                          <div className="inline-flex items-center gap-2">
+                            <StatusToggle
+                              size="sm"
+                              testId={`mascot-mat-toggle-${mat.id}`}
+                              checked={mat.enabled}
                               disabled={busyKey === `mat_${mat.id}`}
-                              onClick={() => void handleToggleMaterial(mat.id, !mat.enabled)}
-                              className="px-2.5 py-1 rounded-md border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                            >
-                              {mat.enabled ? 'Pausar' : 'Ativar'}
-                            </button>
+                              label={mat.enabled ? `Desativar material: ${mat.title}` : `Ativar material: ${mat.title}`}
+                              onChange={(next) => void handleToggleMaterial(mat.id, next)}
+                            />
                             {confirmDeleteMatId === mat.id ? (
                               <div className="inline-flex items-center gap-1">
                                 <button
@@ -2118,15 +2158,15 @@ export function MascotSalesTrainerView({ tenantId, companyName }: MascotSalesTra
                             </div>
                           </div>
                         </div>
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          <button
-                            type="button"
+                        <div className="flex items-center gap-2 shrink-0">
+                          <StatusToggle
+                            size="sm"
+                            testId={`mascot-obj-toggle-${obj.id}`}
+                            checked={obj.enabled}
                             disabled={busyKey === `obj_${obj.id}`}
-                            onClick={() => void handleToggleObjection(obj.id, !obj.enabled)}
-                            className="px-2.5 py-1 rounded-md border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
-                          >
-                            {obj.enabled ? 'Pausar' : 'Ativar'}
-                          </button>
+                            label={obj.enabled ? `Desativar objeção: ${obj.triggerPhrase}` : `Ativar objeção: ${obj.triggerPhrase}`}
+                            onChange={(next) => void handleToggleObjection(obj.id, next)}
+                          />
                           {confirmDeleteObjId === obj.id ? (
                             <div className="inline-flex items-center gap-1">
                               <button

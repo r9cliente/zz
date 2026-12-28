@@ -2380,7 +2380,11 @@ export async function createApp() {
             overwriteAllowedKeys,
           });
         }
-        const { text: rawReplyText } = await generateTenantAwareReply(activeKeys, lead, store.settings, {
+        const effectiveSettings =
+          platformCfgForFields.aiRuntime.systemPromptEnabled === false
+            ? { ...store.settings, systemPrompt: '' }
+            : store.settings;
+        const { text: rawReplyText } = await generateTenantAwareReply(activeKeys, lead, effectiveSettings, {
           text: text || undefined,
           imageBuffer: mediaType === 'image' ? mediaBuffer : undefined,
           imageMimeType: mediaType === 'image' ? mediaMimeType || 'image/jpeg' : undefined,
@@ -3991,6 +3995,7 @@ export async function createApp() {
           forbiddenTopics: Array.isArray(body.forbiddenTopics)
             ? body.forbiddenTopics.filter((v): v is string => typeof v === 'string')
             : undefined,
+          enabled: typeof body.enabled === 'boolean' ? body.enabled : undefined,
         },
         active.companyName,
       );
@@ -12475,7 +12480,32 @@ export async function createApp() {
     const updated = addOrUpdateTrainingQa(store.activeTenantId, {
       ...existing,
       status: body.status,
+      enabled: typeof body.enabled === 'boolean' ? body.enabled : existing.enabled,
       suggestedAnswer: cleanAnswer.length >= 3 ? cleanAnswer : existing.suggestedAnswer,
+      updatedAt: new Date().toISOString(),
+    });
+    res.json({
+      platformConfig: updated,
+      state: buildStatePayload({ isSuperAdmin: req.authUser?.isSuperAdmin }),
+    });
+  });
+
+  app.patch('/api/platform/training/:id/toggle', (req: Request, res: Response) => {
+    const { id } = req.params;
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    if (typeof body.enabled !== 'boolean') {
+      res.status(400).json({ error: 'Informe o campo booleano enabled.' });
+      return;
+    }
+    const cfg = getTenantPlatformConfig(store.activeTenantId);
+    const existing = cfg.trainingItems.find((item) => item.id === id);
+    if (!existing) {
+      res.status(404).json({ error: 'Item de treino não encontrado.' });
+      return;
+    }
+    const updated = addOrUpdateTrainingQa(store.activeTenantId, {
+      ...existing,
+      enabled: body.enabled,
       updatedAt: new Date().toISOString(),
     });
     res.json({
@@ -12809,7 +12839,10 @@ export async function createApp() {
     const cfg = getTenantPlatformConfig(activeTenant.id);
     const result = simulateAgentSandboxReply({
       message: validation.value.message,
-      systemPrompt: validation.value.systemPrompt ?? store.settings.systemPrompt,
+      systemPrompt:
+        cfg.aiRuntime.systemPromptEnabled === false
+          ? ''
+          : (validation.value.systemPrompt ?? store.settings.systemPrompt),
       companyName: activeTenant.companyName,
       team: cfg.agentTeam,
       funnel: cfg.customFunnel,

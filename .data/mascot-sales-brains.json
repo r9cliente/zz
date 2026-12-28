@@ -19,7 +19,8 @@
       "forbiddenTopics": [
         "Nunca inventar preços, prazos ou descontos que não estejam na base de conhecimento.",
         "Nunca encerrar a conversa sem propor o próximo passo comercial."
-      ]
+      ],
+      "enabled": true
     },
     "commands": [
       {
@@ -201,6 +202,6 @@
         }
       }
     ],
-    "updatedAt": "2026-12-16T00:50:13.914Z"
+    "updatedAt": "2026-12-28T03:18:11.687Z"
   }
 }

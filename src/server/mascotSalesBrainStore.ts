@@ -230,6 +230,10 @@ export function updateTenantMascotProfile(
     ).slice(0, 12);
   }
 
+  if (typeof patch.enabled === 'boolean') {
+    brain.profile.enabled = patch.enabled;
+  }
+
   brain.updatedAt = new Date().toISOString();
   saveAll();
   return getTenantMascotBrainWithReadiness(tenantId, companyName);

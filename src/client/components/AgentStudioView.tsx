@@ -56,6 +56,7 @@ import {
   AgentMascotPicker,
   MascotTeamCluster,
 } from './BrandMascots';
+import { StatusToggle } from './StatusToggle';
 
 import type { QuickCreateAgentPayload } from '../api';
 
@@ -120,35 +121,6 @@ function derivePaceFromRuntime(
   if (delaySec === 5) return 'humanizado';
   if (delaySec === 7) return 'lento';
   return 'personalizado';
-}
-
-function ToggleSwitch({
-  checked,
-  onChange,
-  label,
-}: {
-  checked: boolean;
-  onChange: (next: boolean) => void;
-  label: string;
-}) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      aria-label={label}
-      onClick={() => onChange(!checked)}
-      className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors cursor-pointer ${
-        checked ? 'bg-[#00bc7d]' : 'bg-slate-200 dark:bg-slate-700'
-      }`}
-    >
-      <span
-        className={`inline-block h-5 w-5 transform rounded-full bg-white shadow-sm transition-transform ${
-          checked ? 'translate-x-5' : 'translate-x-0.5'
-        }`}
-      />
-    </button>
-  );
 }
 
 export function AgentStudioView({
@@ -312,6 +284,29 @@ export function AgentStudioView({
       });
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleToggleAgentCardEnabled = async (agentId: string, nextEnabled: boolean) => {
+    const prevTeam = draftConfig.agentTeam;
+    const nextTeam = prevTeam.map((a) =>
+      a.id === agentId ? { ...a, enabled: nextEnabled } : a,
+    );
+    const targetName = prevTeam.find((a) => a.id === agentId)?.name || 'Agente';
+    setDraftConfig((prev) => ({ ...prev, agentTeam: nextTeam }));
+    setFeedback(null);
+    try {
+      await onSavePlatformConfig({ agentTeam: nextTeam });
+      setFeedback({
+        type: 'ok',
+        text: nextEnabled ? `Agente "${targetName}" ativado.` : `Agente "${targetName}" pausado.`,
+      });
+    } catch (err) {
+      setDraftConfig((prev) => ({ ...prev, agentTeam: prevTeam }));
+      setFeedback({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Falha ao atualizar status do agente.',
+      });
     }
   };
 
@@ -879,9 +874,11 @@ export function AgentStudioView({
                   data-testid={`agent-card-${index}`}
                   data-mascot-id={mascotPreset.id}
                   className={`rounded-2xl border p-4 flex flex-col justify-between transition shadow-sm ${
-                    agent.isEntryAgent
-                      ? 'border-emerald-400 dark:border-emerald-600 bg-emerald-50/15 dark:bg-emerald-950/25'
-                      : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900'
+                    !agent.enabled
+                      ? 'border-slate-200 dark:border-slate-700/70 bg-slate-50/70 dark:bg-slate-900/60 opacity-80'
+                      : agent.isEntryAgent
+                        ? 'border-emerald-400 dark:border-emerald-600 bg-emerald-50/15 dark:bg-emerald-950/25'
+                        : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900'
                   }`}
                 >
                   <div>
@@ -926,6 +923,13 @@ export function AgentStudioView({
                           </p>
                         </div>
                       </div>
+                      <StatusToggle
+                        size="sm"
+                        testId={`agent-card-toggle-${index}`}
+                        checked={agent.enabled}
+                        label={agent.enabled ? `Desativar agente ${agent.name}` : `Ativar agente ${agent.name}`}
+                        onChange={(next) => void handleToggleAgentCardEnabled(agent.id, next)}
+                      />
                     </div>
 
                     <p className="text-xs text-slate-600 dark:text-slate-300 line-clamp-2 mb-3">
@@ -1207,7 +1211,7 @@ export function AgentStudioView({
                         <MessageSquare className="w-4 h-4 text-[#009966] dark:text-emerald-400 shrink-0" />
                         <span>Enviar resposta em uma mensagem</span>
                       </span>
-                      <ToggleSwitch
+                      <StatusToggle
                         label="Enviar resposta em uma mensagem"
                         checked={draftConfig.aiRuntime.singleMessageMode}
                         onChange={(next) =>
@@ -1224,7 +1228,7 @@ export function AgentStudioView({
                         <UserCheck className="w-4 h-4 text-[#009966] dark:text-emerald-400 shrink-0" />
                         <span>Incluir nome do contato na resposta</span>
                       </span>
-                      <ToggleSwitch
+                      <StatusToggle
                         label="Incluir nome do contato na resposta"
                         checked={draftConfig.aiRuntime.includeContactName}
                         onChange={(next) =>
@@ -1241,7 +1245,7 @@ export function AgentStudioView({
                         <Ban className="w-4 h-4 text-[#009966] dark:text-emerald-400 shrink-0" />
                         <span>Cancelar resposta ao receber nova mensagem</span>
                       </span>
-                      <ToggleSwitch
+                      <StatusToggle
                         label="Cancelar resposta ao receber nova mensagem"
                         checked={draftConfig.aiRuntime.cancelOnNewMessage}
                         onChange={(next) =>
@@ -1258,7 +1262,7 @@ export function AgentStudioView({
                         <Link2 className="w-4 h-4 text-[#009966] dark:text-emerald-400 shrink-0" />
                         <span>Enviar links sem o cartão de pré-visualização</span>
                       </span>
-                      <ToggleSwitch
+                      <StatusToggle
                         label="Enviar links sem o cartão de pré-visualização"
                         checked={
                           draftConfig.aiRuntime.disableLinkPreview ??
@@ -1284,9 +1288,30 @@ export function AgentStudioView({
             {activeTab === 'prompt_models' && (
               <section className="bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-2xl p-5 shadow-xs space-y-5">
                 <div className="space-y-2">
-                  <label htmlFor="agent-system-prompt" className="block text-sm font-semibold text-slate-900 dark:text-white">
-                    Instruções Principais (Prompt do Agente)
-                  </label>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label htmlFor="agent-system-prompt" className="block text-sm font-semibold text-slate-900 dark:text-white">
+                      Instruções Principais (Prompt do Agente)
+                    </label>
+                    <StatusToggle
+                      size="sm"
+                      testId="main-system-prompt-toggle"
+                      checked={draftConfig.aiRuntime.systemPromptEnabled !== false}
+                      label={
+                        draftConfig.aiRuntime.systemPromptEnabled !== false
+                          ? 'Desativar instrução principal'
+                          : 'Ativar instrução principal'
+                      }
+                      showStateText
+                      activeText="Instrução ativa"
+                      inactiveText="Desativada"
+                      onChange={(next) =>
+                        updateDraft((prev) => ({
+                          ...prev,
+                          aiRuntime: { ...prev.aiRuntime, systemPromptEnabled: next },
+                        }))
+                      }
+                    />
+                  </div>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
                     Define a personalidade, tom de voz, política de descontos e objetivos do atendimento para {companyName}.
                   </p>
@@ -1299,7 +1324,9 @@ export function AgentStudioView({
                       setDirty(true);
                       setChangeCount((c) => c + 1);
                     }}
-                    className="w-full px-3 py-2.5 text-sm text-slate-900 dark:text-slate-100 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
+                    className={`w-full px-3 py-2.5 text-sm text-slate-900 dark:text-slate-100 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600 transition-opacity ${
+                      draftConfig.aiRuntime.systemPromptEnabled === false ? 'opacity-55' : ''
+                    }`}
                   />
                 </div>
 
@@ -1572,19 +1599,19 @@ export function AgentStudioView({
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2.5">
-                        <input
-                          type="checkbox"
+                        <StatusToggle
+                          size="sm"
+                          testId={`team-member-toggle-${memberIdx}`}
                           checked={member.enabled}
-                          aria-label={`Ativar ${member.name}`}
-                          onChange={(e) =>
+                          label={member.enabled ? `Desativar ${member.name}` : `Ativar ${member.name}`}
+                          onChange={(next) =>
                             updateDraft((prev) => ({
                               ...prev,
                               agentTeam: prev.agentTeam.map((a) =>
-                                a.id === member.id ? { ...a, enabled: e.target.checked } : a,
+                                a.id === member.id ? { ...a, enabled: next } : a,
                               ),
                             }))
                           }
-                          className="rounded border-slate-300 dark:border-slate-600 text-emerald-700"
                         />
                         <div
                           className="h-10 w-10 rounded-xl flex items-center justify-center shrink-0 border"
@@ -1801,9 +1828,32 @@ export function AgentStudioView({
                     </div>
 
                     <div>
-                      <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-300 mb-1">
-                        Instrução específica deste especialista
-                      </label>
+                      <div className="flex items-center justify-between gap-2 mb-1">
+                        <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                          Instrução específica deste especialista
+                        </label>
+                        <StatusToggle
+                          size="sm"
+                          testId={`team-member-prompt-toggle-${memberIdx}`}
+                          checked={member.promptEnabled !== false}
+                          label={
+                            member.promptEnabled !== false
+                              ? `Desativar instrução de ${member.name}`
+                              : `Ativar instrução de ${member.name}`
+                          }
+                          showStateText
+                          activeText="Ativa"
+                          inactiveText="Desativada"
+                          onChange={(next) =>
+                            updateDraft((prev) => ({
+                              ...prev,
+                              agentTeam: prev.agentTeam.map((a) =>
+                                a.id === member.id ? { ...a, promptEnabled: next } : a,
+                              ),
+                            }))
+                          }
+                        />
+                      </div>
                       <textarea
                         rows={2}
                         value={member.prompt}
@@ -1815,7 +1865,9 @@ export function AgentStudioView({
                             ),
                           }))
                         }
-                        className="w-full px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-md"
+                        className={`w-full px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-md transition-opacity ${
+                          member.promptEnabled === false ? 'opacity-55' : ''
+                        }`}
                       />
                     </div>
                   </div>

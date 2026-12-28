@@ -1857,12 +1857,24 @@ export async function addTrainingQaApi(payload: {
 
 export async function decideTrainingQaApi(
   id: string,
-  payload: { status: 'approved' | 'dismissed' | 'pending'; suggestedAnswer?: string },
+  payload: { status: 'approved' | 'dismissed' | 'pending'; suggestedAnswer?: string; enabled?: boolean },
 ): Promise<{ platformConfig: TenantPlatformConfig; state: AppStateResponse }> {
   const res = await authFetch(`/api/platform/training/${encodeURIComponent(id)}/decision`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
+  });
+  return parseJson(res);
+}
+
+export async function toggleTrainingQaApi(
+  id: string,
+  enabled: boolean,
+): Promise<{ platformConfig: TenantPlatformConfig; state: AppStateResponse }> {
+  const res = await authFetch(`/api/platform/training/${encodeURIComponent(id)}/toggle`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ enabled }),
   });
   return parseJson(res);
 }

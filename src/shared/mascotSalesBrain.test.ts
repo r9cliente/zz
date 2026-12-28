@@ -129,3 +129,17 @@ test('computeMascotReadiness and analyzeSparringConversionSignals evaluate real 
   assert.equal(signals.hasAdvancingQuestion, true);
   assert.equal(signals.conciseForWhatsapp, true);
 });
+
+test('buildMascotSalesBrainPromptBlock returns empty prompt when mascot profile is disabled', () => {
+  const brain = createDefaultMascotSalesBrain('tenant_1', 'Loja Pausada');
+  brain.profile.enabled = false;
+  const built = buildMascotSalesBrainPromptBlock(
+    brain,
+    'Achei muito caro esse investimento, vou pensar.',
+  );
+  assert.equal(built.promptBlock, '');
+  assert.equal(built.appliedCommandsCount, 0);
+  assert.deepEqual(built.citedMaterialTitles, []);
+  assert.deepEqual(built.matchedObjections, []);
+});
+

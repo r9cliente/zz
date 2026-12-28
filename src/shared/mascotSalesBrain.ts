@@ -46,6 +46,7 @@ export interface MascotSalesProfile {
   closingOfferHook: string;
   checkoutOrPixInstruction: string;
   forbiddenTopics: string[];
+  enabled?: boolean;
 }
 
 export interface MascotDirectCommand {
@@ -630,7 +631,7 @@ export function buildMascotSalesBrainPromptBlock(
   matchedObjections: string[];
   appliedCommandsCount: number;
 } {
-  if (!brain) {
+  if (!brain || brain.profile.enabled === false) {
     return {
       promptBlock: '',
       citedMaterialTitles: [],

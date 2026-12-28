@@ -71,6 +71,7 @@ export interface TrainingQaItem {
   sourceLeadName?: string;
   createdAt: string;
   updatedAt?: string;
+  enabled?: boolean;
 }
 
 export interface AgentTeamMember {
@@ -79,6 +80,7 @@ export interface AgentTeamMember {
   role: string;
   objective: string;
   prompt: string;
+  promptEnabled?: boolean;
   handoffTriggers: string[];
   handoffTargetId?: string;
   isEntryAgent: boolean;
@@ -143,6 +145,7 @@ export interface AdvancedAiRuntimeConfig {
   audioAsTool: boolean;
   separateLinksFromAudio: boolean;
   disableLinkPreview?: boolean;
+  systemPromptEnabled?: boolean;
   conversationPace?: 'muito_rapido' | 'rapido' | 'normal' | 'lento' | 'humanizado' | 'personalizado';
   responseDelaySec: number;
   timezone: string;
@@ -1040,8 +1043,12 @@ export function computeAiAutonomyMetrics(
   }
 
   const totalOutbound = aiMessagesCount + humanMessagesCount;
-  const approvedKnowledgeCount = trainingItems.filter((t) => t.status === 'approved').length;
-  const pendingTrainingCount = trainingItems.filter((t) => t.status === 'pending').length;
+  const approvedKnowledgeCount = trainingItems.filter(
+    (t) => t.status === 'approved' && t.enabled !== false,
+  ).length;
+  const pendingTrainingCount = trainingItems.filter(
+    (t) => t.status === 'pending' && t.enabled !== false,
+  ).length;
 
   const rawRatio = totalOutbound > 0 ? Math.round((aiMessagesCount / totalOutbound) * 100) : 78;
   const autonomyPercent = Math.min(98, Math.max(35, rawRatio + Math.min(8, approvedKnowledgeCount * 2)));
@@ -1270,8 +1277,10 @@ export function simulateAgentSandboxReply(params: {
     }
   }
 
-  // Check approved training Q&As
-  const approvedQas = params.trainingItems.filter((q) => q.status === 'approved');
+  // Check approved & active training Q&As
+  const approvedQas = params.trainingItems.filter(
+    (q) => q.status === 'approved' && q.enabled !== false,
+  );
   const qaMatch = approvedQas.find((qa) => {
     const words = qa.question
       .toLowerCase()

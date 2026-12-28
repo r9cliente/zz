@@ -33,6 +33,7 @@ import { filterTrainingItems, type BulkTrainingAction, type TrainingDecisionStat
 import { AgentMascot, GreenMascot } from './BrandMascots';
 import { SalesIntelligenceRadar } from './SalesIntelligenceRadar';
 import { PredictiveClosingPanel } from './PredictiveClosingPanel';
+import { StatusToggle } from './StatusToggle';
 
 type DashboardPeriod = 'hoje' | '7d' | '30d';
 
@@ -60,6 +61,7 @@ interface DashboardIaViewProps {
     ids: string[];
     action: BulkTrainingAction;
   }) => Promise<void>;
+  onToggleTraining?: (id: string, enabled: boolean) => Promise<void>;
   onAddTraining: (payload: {
     question: string;
     suggestedAnswer: string;
@@ -435,6 +437,7 @@ export function DashboardIaView({
   onRefresh,
   onDecideTraining,
   onBulkDecideTraining,
+  onToggleTraining,
   onAddTraining,
   onOpenLeadConversation,
   onOpenFollowUp,
@@ -1306,18 +1309,56 @@ export function DashboardIaView({
                               />
                               <div className="min-w-0 flex-1">
                                 <div className="flex items-center gap-1.5">
-                                  <span className="truncate font-semibold text-slate-800 dark:text-slate-100">
+                                  <span
+                                    className={`truncate font-semibold ${
+                                      item.enabled === false
+                                        ? 'text-slate-400 dark:text-slate-500 line-through'
+                                        : 'text-slate-800 dark:text-slate-100'
+                                    }`}
+                                  >
                                     {item.question}
                                   </span>
                                   <span className="shrink-0 rounded bg-slate-200/70 dark:bg-slate-700 px-1 py-0.5 font-mono text-[9px] font-semibold text-slate-600 dark:text-slate-300 tabular-nums">
                                     {askedCount}x
                                   </span>
                                 </div>
-                                <p className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400">
+                                <p
+                                  className={`mt-0.5 truncate text-[11px] ${
+                                    item.enabled === false
+                                      ? 'text-slate-400/80 dark:text-slate-500'
+                                      : 'text-slate-500 dark:text-slate-400'
+                                  }`}
+                                >
                                   {item.suggestedAnswer}
                                 </p>
                               </div>
-                              <div className="flex shrink-0 items-center gap-1">
+                              <div className="flex shrink-0 items-center gap-1.5">
+                                {onToggleTraining && (
+                                  <StatusToggle
+                                    size="sm"
+                                    testId={`training-item-toggle-${item.id}`}
+                                    checked={item.enabled !== false}
+                                    disabled={isBusy}
+                                    label={
+                                      item.enabled !== false
+                                        ? `Desativar treino "${item.question}"`
+                                        : `Ativar treino "${item.question}"`
+                                    }
+                                    onChange={(next) => {
+                                      setBusyId(item.id);
+                                      setTrainingFeedback(null);
+                                      void onToggleTraining(item.id, next)
+                                        .catch((err) => {
+                                          setTrainingFeedback(
+                                            err instanceof Error
+                                              ? err.message
+                                              : 'Não foi possível alternar o item de treino.',
+                                          );
+                                        })
+                                        .finally(() => setBusyId(null));
+                                    }}
+                                  />
+                                )}
                                 {item.status !== 'approved' && (
                                   <button
                                     type="button"
