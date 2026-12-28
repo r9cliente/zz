@@ -7,7 +7,10 @@ import {
   GitBranch,
   GitCommit,
   Loader2,
+  Play,
   RefreshCw,
+  RotateCcw,
+  Tag,
   Zap,
 } from 'lucide-react';
 import { AdminOperationProgress } from './AdminOperationProgress';
@@ -257,6 +260,31 @@ export function AdminGitHubInstallerPanel({
     setMode('pinned_commit');
   };
 
+  const latestCommit = studio.recentCommits[0] ?? null;
+
+  const isDirty =
+    repoOwner.trim() !== studio.github.repoOwner ||
+    repoName.trim().replace(/\.git$/i, '') !== studio.github.repoName ||
+    (defaultBranch.trim() || 'main') !== (studio.github.defaultBranch || 'main') ||
+    mode !== channelConfig.mode ||
+    commitSha.trim() !== channelConfig.pinnedCommitSha ||
+    releaseTag.trim() !== channelConfig.pinnedReleaseTag ||
+    label.trim() !== channelConfig.pinnedLabel;
+
+  const handleReset = () => {
+    setRepoOwner(studio.github.repoOwner);
+    setRepoName(studio.github.repoName);
+    setDefaultBranch(studio.github.defaultBranch || 'main');
+    setMode(channelConfig.mode);
+    setCommitSha(channelConfig.pinnedCommitSha);
+    setReleaseTag(channelConfig.pinnedReleaseTag);
+    setLabel(channelConfig.pinnedLabel);
+    setFeedback({
+      type: 'ok',
+      message: 'Campos restaurados para a última configuração salva.',
+    });
+  };
+
   return (
     <form
       onSubmit={(e) => void handleSave(e)}
@@ -276,6 +304,108 @@ export function AdminGitHubInstallerPanel({
         <span className="text-[11px] font-semibold text-emerald-800 dark:text-emerald-300 shrink-0">
           Ativo: {resolved.targetLabel}
         </span>
+      </div>
+
+      {/* Quick Action Toolbar */}
+      <div
+        role="toolbar"
+        aria-label="Atalhos rápidos do repositório e instalador"
+        data-testid="installer-quick-actions-toolbar"
+        className="flex flex-wrap items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50/80 px-2.5 py-2 dark:border-slate-700/80 dark:bg-slate-950/60"
+      >
+        <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400 px-1.5 mr-0.5">
+          Ações rápidas
+        </span>
+
+        {onSyncGitHubCommits && (
+          <button
+            type="button"
+            disabled={syncing || saving || !validRepoInput}
+            onClick={() => void handleSyncCommits()}
+            className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-slate-800 bg-white hover:bg-slate-100 border border-slate-200 rounded-md cursor-pointer disabled:opacity-50 transition-colors dark:text-slate-100 dark:bg-slate-900 dark:hover:bg-slate-800 dark:border-slate-700"
+          >
+            {syncing ? (
+              <Loader2 className="w-3 h-3 animate-spin text-emerald-600 dark:text-emerald-400" />
+            ) : (
+              <RefreshCw className="w-3 h-3" />
+            )}
+            Sincronizar
+          </button>
+        )}
+
+        <button
+          type="button"
+          onClick={() => setMode('latest_release')}
+          className={`inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold border rounded-md cursor-pointer transition-colors ${
+            mode === 'latest_release'
+              ? 'text-emerald-800 bg-emerald-50 border-emerald-300 dark:text-emerald-200 dark:bg-emerald-950/60 dark:border-emerald-700'
+              : 'text-slate-700 bg-white hover:bg-slate-100 border-slate-200 dark:text-slate-200 dark:bg-slate-900 dark:hover:bg-slate-800 dark:border-slate-700'
+          }`}
+        >
+          <Tag className="w-3 h-3" />
+          Usar Latest
+        </button>
+
+        {latestCommit && (
+          <button
+            type="button"
+            onClick={() => handleSelectCommitPreset(latestCommit.sha)}
+            title={`Fixar commit mais recente: ${latestCommit.shortSha} — ${latestCommit.message}`}
+            className={`inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold border rounded-md cursor-pointer transition-colors ${
+              mode === 'pinned_commit' &&
+              (commitSha === latestCommit.sha || commitSha === latestCommit.shortSha)
+                ? 'text-emerald-800 bg-emerald-50 border-emerald-300 dark:text-emerald-200 dark:bg-emerald-950/60 dark:border-emerald-700'
+                : 'text-slate-700 bg-white hover:bg-slate-100 border-slate-200 dark:text-slate-200 dark:bg-slate-900 dark:hover:bg-slate-800 dark:border-slate-700'
+            }`}
+          >
+            <GitCommit className="w-3 h-3" />
+            Último ({latestCommit.shortSha})
+          </button>
+        )}
+
+        <button
+          type="button"
+          onClick={() => void handleCopy('toolbar-public-url', publicZipUrl)}
+          className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-slate-700 bg-white hover:bg-slate-100 border border-slate-200 rounded-md cursor-pointer transition-colors dark:text-slate-200 dark:bg-slate-900 dark:hover:bg-slate-800 dark:border-slate-700"
+        >
+          {copiedId === 'toolbar-public-url' ? (
+            <Check className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
+          ) : (
+            <Copy className="w-3 h-3" />
+          )}
+          {copiedId === 'toolbar-public-url' ? 'Link copiado' : 'Copiar link'}
+        </button>
+
+        <a
+          href={resolved.releasesLatestUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-slate-700 bg-white hover:bg-slate-100 border border-slate-200 rounded-md transition-colors dark:text-slate-200 dark:bg-slate-900 dark:hover:bg-slate-800 dark:border-slate-700"
+        >
+          <ExternalLink className="w-3 h-3" />
+          Releases
+        </a>
+
+        <a
+          href={resolved.actionsUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-slate-700 bg-white hover:bg-slate-100 border border-slate-200 rounded-md transition-colors dark:text-slate-200 dark:bg-slate-900 dark:hover:bg-slate-800 dark:border-slate-700"
+        >
+          <Play className="w-3 h-3" />
+          Actions
+        </a>
+
+        {isDirty && (
+          <button
+            type="button"
+            onClick={handleReset}
+            className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-amber-800 bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded-md cursor-pointer transition-colors ml-auto dark:text-amber-200 dark:bg-amber-950/50 dark:hover:bg-amber-900/60 dark:border-amber-800"
+          >
+            <RotateCcw className="w-3 h-3" />
+            Desfazer
+          </button>
+        )}
       </div>
 
       {/* GitHub Repository Fields */}
