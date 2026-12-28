@@ -180,6 +180,7 @@ import {
   markAdminNotificationsReadApi,
   dismissAdminNotificationApi,
   dispatchTenantAlertWebhookApi,
+  searchLeadsByDocumentApi,
   type AppStateResponse,
 } from './api';
 import { countUnreadNotifications } from '../shared/adminNotifications';
@@ -192,9 +193,19 @@ import {
   serializeSidebarCollapsed,
 } from '../shared/sidebarState';
 import {
+  extractSearchDigits,
+  mergeRemoteDocumentSuggestions,
   searchSidebarIndex,
+  type SidebarAutocompleteSuggestion,
+  type SidebarLeadFilterMode,
   type SidebarSearchResultItem,
 } from '../shared/sidebarSearch';
+import type { LeadDocumentSearchResultItem } from '../shared/leadDocumentSearch';
+import {
+  buildLeadPrefillFromQuery,
+  computeHandoffAlerts,
+  type LeadPrefillFromSearch,
+} from '../shared/handoffAlerts';
 import type { TenantInstallerExeMetadata } from '../shared/tenantInstaller';
 import { useFirebaseAuth } from './components/FirebaseAuthProvider';
 import { safeCopyToClipboard } from './utils/clipboard';
@@ -224,8 +235,15 @@ import { TenantApiKeysView } from './components/TenantApiKeysView';
 import { TenantWebhooksView } from './components/TenantWebhooksView';
 import { NichesView } from './components/NichesView';
 import { AdminLicensesView } from './components/AdminLicensesView';
+import { SuperAdminShell } from './components/SuperAdminShell';
 import { ChangelogPopover } from './components/ChangelogPopover';
 import { AccountProfileModal } from './components/AccountProfileModal';
+import {
+  CANONICAL_SUPER_ADMIN_PATH,
+  isSuperAdminPath,
+  resolveAdminGateState,
+  shouldShowTenantInspectionBar,
+} from '../shared/surfaceRouting';
 import {
   computeGraceBlockDeadlineIso,
   formatDateTimePtBr,
@@ -316,8 +334,7 @@ type SectionKey =
   | 'delivery'
   | 'configuracoes'
   | 'apps_android'
-  | 'extensao_web'
-  | 'admin';
+  | 'extensao_web';
 
 type AppSurface =
   | 'landing'
@@ -341,6 +358,7 @@ type AppSurface =
   | 'signup'
   | 'login'
   | 'reset_password'
+  | 'super_admin'
   | 'workspace';
 
 const REGULATED_SURFACE_TO_PROFESSION: Partial<Record<AppSurface, NicheSalesProfession>> = {
@@ -389,7 +407,6 @@ const NAV_ITEMS: Array<{
   { key: 'faturas', label: 'Faturas e PIX', icon: FileText, group: 'operacao' },
   { key: 'nichos', label: 'Ambientes (Nichos)', icon: Layers, group: 'gestao' },
   { key: 'apps_android', label: 'Apps Android (.apk)', icon: Smartphone, group: 'gestao' },
-  { key: 'admin', label: 'Super Admin IA', icon: ShieldCheck, group: 'gestao' },
 ];
 
 const NAV_GROUP_TITLES: Record<NavGroupKey, string | null> = {
@@ -540,8 +557,8 @@ function getInitialRoute(): { surface: AppSurface; section: SectionKey } {
   ) {
     return { surface: 'affiliate_sales', section: 'dashboard_ia' };
   }
-  if (path.startsWith('/admin')) {
-    return { surface: 'workspace', section: 'admin' };
+  if (isSuperAdminPath(path)) {
+    return { surface: 'super_admin', section: 'dashboard_ia' };
   }
   if (path.startsWith('/dashboard')) {
     return { surface: 'workspace', section: 'dashboard_ia' };
@@ -744,6 +761,7 @@ export function App() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [selectedLeadId, setSelectedLeadId] = useState<string | null>(null);
   const [newLeadOpen, setNewLeadOpen] = useState(false);
+  const [newLeadPrefill, setNewLeadPrefill] = useState<LeadPrefillFromSearch | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [welcomeTenant, setWelcomeTenant] = useState<TenantRecord | null>(null);
   const [copiedWelcomeKey, setCopiedWelcomeKey] = useState(false);
@@ -774,6 +792,10 @@ export function App() {
     }
   });
   const [sidebarSearchQuery, setSidebarSearchQuery] = useState('');
+  const [sidebarFilterMode, setSidebarFilterMode] = useState<SidebarLeadFilterMode>('all');
+  const [sidebarRemoteDocResults, setSidebarRemoteDocResults] = useState<LeadDocumentSearchResultItem[]>([]);
+  const [sidebarRemoteDocLoading, setSidebarRemoteDocLoading] = useState(false);
+  const sidebarDocReqSeqRef = useRef(0);
   const sidebarSearchInputRef = useRef<HTMLInputElement | null>(null);
   const mainScrollRef = useRef<HTMLDivElement | null>(null);
   const [profileModalOpen, setProfileModalOpen] = useState(false);
@@ -1137,9 +1159,9 @@ export function App() {
                                               ? '/suporte'
                                               : nextSurface === 'affiliate_sales'
                                               ? '/afiliados'
-                                              : (nextSection ?? section) === 'admin'
-                                              ? '/admin'
-                                              : '/app';
+                                              : nextSurface === 'super_admin'
+                                                ? CANONICAL_SUPER_ADMIN_PATH
+                                                : '/app';
       const fullTargetPath = withAppBase(targetPath);
       if (window.location.pathname !== fullTargetPath) {
         window.history.pushState({}, '', fullTargetPath);
@@ -1328,52 +1350,134 @@ export function App() {
     void reloadState().finally(() => setSyncingAdminState(false));
   }, [authReady, user?.uid, isSuperAdmin]);
 
-  // Strictly conceal Super Admin: if a non-admin tenant ever opens /admin, redirect silently to Dashboard
+  // Normalize legacy /admin or /super-admin URLs to canonical /superadmin
   useEffect(() => {
-    if (!authReady) return;
-    if (section === 'admin' && user && !isSuperAdmin) {
-      setSection('dashboard_ia');
-      if (typeof window !== 'undefined' && window.location.pathname === '/admin') {
-        window.history.replaceState({}, '', '/dashboard');
+    if (typeof window === 'undefined') return;
+    if (surface === 'super_admin') {
+      const currentPath = stripAppBase(window.location.pathname);
+      if (isSuperAdminPath(currentPath) && currentPath !== CANONICAL_SUPER_ADMIN_PATH) {
+        window.history.replaceState({}, '', withAppBase(CANONICAL_SUPER_ADMIN_PATH));
       }
     }
-  }, [authReady, section, user, isSuperAdmin]);
+  }, [surface]);
 
-  // Super Admin menu item exists ONLY for the verified owner account — completely invisible to all tenants & visitors
-  const visibleNavItems = useMemo(
-    () =>
-      NAV_ITEMS.filter((item) => {
-        if (item.key === 'admin' && !isSuperAdmin) {
-          return false;
-        }
-        return true;
-      }),
-    [isSuperAdmin],
-  );
+  // Tenant workspace navigation NEVER contains Super Admin items
+  const visibleNavItems = NAV_ITEMS;
   const isSidebarSearching = sidebarSearchQuery.trim().length > 0;
   const sidebarSearchResult = useMemo(
     () =>
-      searchSidebarIndex(sidebarSearchQuery, {
-        navItems: visibleNavItems.map((item) => ({
-          key: item.key,
-          label: item.label,
-          group: item.group,
-          badge: item.badge,
-        })),
-        leads: state?.leads,
-        invoices: state?.invoices,
-        catalogItems: state?.catalogItems,
-        sessions: state?.sessions,
-        activeTenant: state?.activeTenant,
-        settings: state?.settings,
-        platformConfig: state?.platformConfig,
-      }),
-    [sidebarSearchQuery, visibleNavItems, state],
+      searchSidebarIndex(
+        sidebarSearchQuery,
+        {
+          navItems: visibleNavItems.map((item) => ({
+            key: item.key,
+            label: item.label,
+            group: item.group,
+            badge: item.badge,
+          })),
+          leads: state?.leads,
+          invoices: state?.invoices,
+          catalogItems: state?.catalogItems,
+          sessions: state?.sessions,
+          activeTenant: state?.activeTenant,
+          settings: state?.settings,
+          platformConfig: state?.platformConfig,
+        },
+        24,
+        sidebarFilterMode,
+      ),
+    [sidebarSearchQuery, sidebarFilterMode, visibleNavItems, state],
+  );
+  const handoffSummary = useMemo(
+    () =>
+      computeHandoffAlerts(
+        state?.leads ?? [],
+        getSlaThresholds(state?.platformConfig?.followUp),
+      ),
+    [state?.leads, state?.platformConfig?.followUp],
   );
   const matchedNavKeySet = useMemo(
     () => new Set(sidebarSearchResult.matchedNavKeys),
     [sidebarSearchResult.matchedNavKeys],
   );
+
+  useEffect(() => {
+    if (surface !== 'workspace') return;
+    const digits = extractSearchDigits(sidebarSearchQuery).slice(0, 14);
+    const shouldQueryRemote =
+      digits.length >= 3 &&
+      (sidebarFilterMode === 'document' || sidebarSearchResult.detectedKind === 'document');
+
+    if (!shouldQueryRemote) {
+      sidebarDocReqSeqRef.current += 1;
+      setSidebarRemoteDocResults([]);
+      setSidebarRemoteDocLoading(false);
+      return;
+    }
+
+    const seq = ++sidebarDocReqSeqRef.current;
+    setSidebarRemoteDocLoading(true);
+    const timer = window.setTimeout(() => {
+      void searchLeadsByDocumentApi(digits)
+        .then((res) => {
+          if (seq !== sidebarDocReqSeqRef.current) return;
+          setSidebarRemoteDocResults(res.results ?? []);
+        })
+        .catch(() => {
+          if (seq !== sidebarDocReqSeqRef.current) return;
+          setSidebarRemoteDocResults([]);
+        })
+        .finally(() => {
+          if (seq === sidebarDocReqSeqRef.current) {
+            setSidebarRemoteDocLoading(false);
+          }
+        });
+    }, 220);
+
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [surface, sidebarSearchQuery, sidebarFilterMode, sidebarSearchResult.detectedKind]);
+
+  const sidebarAutocompleteSuggestions = useMemo(
+    () =>
+      mergeRemoteDocumentSuggestions(
+        sidebarSearchResult.autocompleteSuggestions,
+        sidebarRemoteDocResults,
+        state?.activeTenant?.id ?? null,
+        8,
+      ),
+    [sidebarSearchResult.autocompleteSuggestions, sidebarRemoteDocResults, state?.activeTenant?.id],
+  );
+
+  const sidebarIndexedRecords = useMemo(() => {
+    const existingIds = new Set(
+      sidebarSearchResult.records.filter((r) => r.leadId).map((r) => r.leadId),
+    );
+    const extraRemote: SidebarSearchResultItem[] = [];
+    for (const r of sidebarRemoteDocResults) {
+      if (existingIds.has(r.leadId)) continue;
+      const isCrossTenant = Boolean(state?.activeTenant?.id && r.tenantId !== state.activeTenant.id);
+      extraRemote.push({
+        id: `remote-lead:${r.compositeKey}`,
+        category: 'lead',
+        categoryLabel: 'Leads',
+        title: r.name,
+        subtitle: `${r.matchedDocument.formatted} · ${r.phone}${isCrossTenant ? ` · ${r.tenantName}` : ''}`,
+        meta: formatBRL(r.creditAmount),
+        targetSection: 'crm',
+        leadId: r.leadId,
+        tenantId: r.tenantId,
+        isCrossTenant,
+        score: r.matchType === 'exact' ? 140 : 105,
+        matchedHint:
+          r.matchType === 'exact'
+            ? `${r.matchedDocument.kind.toUpperCase()} exato ✓`
+            : r.matchedDocument.kind.toUpperCase(),
+      });
+    }
+    return [...extraRemote, ...sidebarSearchResult.records];
+  }, [sidebarSearchResult.records, sidebarRemoteDocResults, state?.activeTenant?.id]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -1621,9 +1725,7 @@ export function App() {
     setSection(target);
     if (typeof window !== 'undefined') {
       const nextUrl =
-        target === 'admin'
-          ? '/admin'
-          : target === 'dashboard_ia'
+        target === 'dashboard_ia'
             ? '/dashboard'
             : target === 'followup'
               ? '/followup'
@@ -1723,26 +1825,394 @@ export function App() {
     ? visibleNavItems.filter((item) => matchedNavKeySet.has(item.key))
     : visibleNavItems;
 
+  const clearSidebarSearch = () => {
+    setSidebarSearchQuery('');
+    setSidebarFilterMode('all');
+    setSidebarRemoteDocResults([]);
+    setSidebarRemoteDocLoading(false);
+  };
+
+  const handleCreateLeadFromSidebarSearch = () => {
+    const prefill = buildLeadPrefillFromQuery(sidebarSearchQuery, sidebarFilterMode);
+    setNewLeadPrefill(Object.keys(prefill).length > 0 ? prefill : null);
+    setNewLeadOpen(true);
+    setMobileMenuOpen(false);
+  };
+
+  const handleSelectAutocompleteSuggestion = (
+    suggestion: SidebarAutocompleteSuggestion,
+    destination: 'conversas' | 'crm' = 'crm',
+  ) => {
+    if (suggestion.isCrossTenant && isSuperAdmin) {
+      setRequestedAdminTab('super_crm');
+      navigateSurface('super_admin');
+      clearSidebarSearch();
+      setMobileMenuOpen(false);
+      return;
+    }
+    setSelectedLeadId(suggestion.leadId);
+    navigateSection(destination);
+    clearSidebarSearch();
+    setMobileMenuOpen(false);
+  };
+
   const handleSelectSearchRecord = (record: SidebarSearchResultItem) => {
+    if (record.isCrossTenant && isSuperAdmin) {
+      setRequestedAdminTab('super_crm');
+      navigateSurface('super_admin');
+      clearSidebarSearch();
+      setMobileMenuOpen(false);
+      return;
+    }
     if (record.leadId) {
       setSelectedLeadId(record.leadId);
     }
     navigateSection(record.targetSection as SectionKey);
-    setSidebarSearchQuery('');
+    clearSidebarSearch();
     setMobileMenuOpen(false);
   };
 
   const handleSubmitTopSearchResult = () => {
+    if (sidebarFilterMode !== 'all' && sidebarAutocompleteSuggestions.length > 0) {
+      handleSelectAutocompleteSuggestion(sidebarAutocompleteSuggestions[0]);
+      return;
+    }
     if (sidebarSearchResult.matchedNavKeys.length > 0) {
       navigateSection(sidebarSearchResult.matchedNavKeys[0] as SectionKey);
-      setSidebarSearchQuery('');
+      clearSidebarSearch();
       setMobileMenuOpen(false);
       return;
     }
-    if (sidebarSearchResult.records.length > 0) {
-      handleSelectSearchRecord(sidebarSearchResult.records[0]);
+    if (sidebarIndexedRecords.length > 0) {
+      handleSelectSearchRecord(sidebarIndexedRecords[0]);
     }
   };
+
+
+  if (surface === 'super_admin') {
+    const adminGateState = resolveAdminGateState({
+      authReady,
+      hasUser: Boolean(user),
+      isSuperAdmin,
+      adminAuthorized: Boolean(state?.adminAuthorized),
+      syncingAdminState,
+    });
+    const unreadAdminAlerts = state
+      ? countUnreadNotifications(state.superAdminNotifications ?? [])
+      : 0;
+
+    return (
+      <>
+        <SuperAdminShell
+          gateState={adminGateState}
+          user={user}
+          authError={authError}
+          signingIn={signingIn}
+          unreadNotifications={unreadAdminAlerts}
+          activeTenantName={state?.activeTenant?.companyName ?? null}
+          totalTenantsCount={state?.tenants.length ?? 0}
+          onSignIn={() => void signInWithGoogle()}
+          onSignOut={() => void signOut()}
+          onGoToTenantWorkspace={() => navigateSurface('workspace', 'dashboard_ia')}
+          onGoToLanding={() => navigateSurface('landing')}
+        >
+          {state && adminGateState === 'allowed' ? (
+            <AdminLicensesView
+                      tenants={state.tenants}
+                      activeTenantId={state.activeTenant.id}
+                      niches={state.niches}
+                      requestedTab={requestedAdminTab}
+                      onRequestedTabHandled={() => setRequestedAdminTab(null)}
+                      telemetrySummary={state.telemetrySummary}
+                      telemetryEvents={state.telemetryEvents}
+                      mrrAnalytics={state.mrrAnalytics}
+                      billingTransactions={state.billingTransactions}
+                      gateways={state.gateways}
+                      partners={state.partners}
+                      commissions={state.commissions}
+                      superAdminAi={state.superAdminAi}
+                      superAdminDiagnostics={state.superAdminDiagnostics}
+                      superAdminNotifications={state.superAdminNotifications ?? []}
+                      siteAnalyticsSummary={state.siteAnalyticsSummary}
+                      lgpdBannerConfig={state.lgpdBannerConfig}
+                      supabaseConfig={state.supabaseConfig}
+                      superAdminStudio={state.superAdminStudio}
+                      studioOverview={state.studioOverview}
+                      whatsappSessionsOnline={state.sessions.filter((s) => s.status === 'conectado').length}
+                      whatsappSessionsTotal={state.sessions.length}
+                      onRefreshState={reloadState}
+                      onOpenSupportPortal={() => navigateSurface('support_portal')}
+                      onMarkNotificationsRead={async (id) => {
+                        const res = await markAdminNotificationsReadApi(id);
+                        setState(res.state);
+                      }}
+                      onDismissNotification={async (id) => {
+                        const res = await dismissAdminNotificationApi(id);
+                        setState(res.state);
+                      }}
+                      onProvisionTenant={async (payload) => {
+                        const res = await provisionTenantApi(payload);
+                        setState(res.state);
+                      }}
+                      onScanTenantKnowledge={async (tenantId) => {
+                        const res = await scanTenantKnowledgeApi(tenantId);
+                        setState(res.state);
+                      }}
+                      onActivateTenant={async (tenantId) => {
+                        const res = await activateTenantApi(tenantId);
+                        setState(res.state);
+                        setSelectedLeadId(res.state.leads[0]?.id ?? null);
+                        navigateSurface('workspace', 'crm');
+                      }}
+                      onOpenTenantLead={async (tenantId, leadId) => {
+                        const res = await activateTenantApi(tenantId);
+                        setState(res.state);
+                        const match = res.state.leads.find((l) => l.id === leadId);
+                        setSelectedLeadId(match?.id ?? res.state.leads[0]?.id ?? null);
+                        navigateSurface('workspace', 'crm');
+                      }}
+                      onOpenCampaigns={() => {
+                        void reloadState();
+                        navigateSurface('workspace', 'campanhas');
+                      }}
+                      onUpdateLicense={async (tenantId, patch) => {
+                        const res = await updateTenantLicenseApi(tenantId, patch);
+                        setState(res.state);
+                      }}
+                      onDeleteTenant={async (tenantId) => {
+                        const res = await deleteTenantApi(tenantId);
+                        setState(res.state);
+                      }}
+                      onBulkUpdateTenantLicenses={async (payload) => {
+                        const res = await bulkUpdateSelectedTenantsLicenseApi(payload);
+                        setState(res.state);
+                        return {
+                          appliedCount: res.appliedCount,
+                          skippedIds: res.skippedIds,
+                          skippedReasons: res.skippedReasons,
+                        };
+                      }}
+                      onValidateLicenseKey={async (licenseKey) => validateLicenseKeyApi(licenseKey)}
+                      onSendHeartbeat={async (tenantId) => {
+                        const res = await sendTenantHeartbeatApi({
+                          tenantId,
+                          latencyMs: 380 + Math.floor(Math.random() * 190),
+                        });
+                        setState(res.state);
+                      }}
+                      onRecordBillingPayment={async (payload) => {
+                        const res = await recordBillingTransactionApi(payload);
+                        setState(res.state);
+                      }}
+                      onSaveGateway={async (gatewayId, patch) => {
+                        const res = await updateGatewayConfigApi(gatewayId, patch);
+                        setState(res.state);
+                      }}
+                      onCreateCheckout={async (payload) => {
+                        const res = await createGatewayCheckoutApi(payload);
+                        return {
+                          checkoutUrl: res.checkoutUrl,
+                          sessionId: res.sessionId,
+                          message: res.message,
+                        };
+                      }}
+                      onAddPartner={async (payload) => {
+                        const res = await addPartnerApi(payload);
+                        setState(res.state);
+                      }}
+                      onUpdatePartner={async (partnerId, patch) => {
+                        const res = await updatePartnerApi(partnerId, patch);
+                        setState(res.state);
+                      }}
+                      onUpdatePartnerStatus={async (partnerId, status) => {
+                        const res = await updatePartnerApi(partnerId, { status });
+                        setState(res.state);
+                      }}
+                      onDeletePartner={async (partnerId) => {
+                        const res = await deletePartnerApi(partnerId);
+                        setState(res.state);
+                      }}
+                      onUpdateCommissionStatus={async (commissionId, status) => {
+                        const res = await updateCommissionStatusApi(commissionId, status);
+                        setState(res.state);
+                      }}
+                      onBulkUpdateCommissions={async (payload) => {
+                        const res = await bulkUpdateCommissionsApi(payload);
+                        setState(res.state);
+                        return {
+                          updatedCount: res.updatedCount,
+                          skippedCount: res.skippedCount,
+                        };
+                      }}
+                      onSaveSupabaseConfig={async (patch) => {
+                        const res = await updateSupabaseConfigApi(patch);
+                        setState(res.state);
+                      }}
+                      onTestSupabase={async () => {
+                        const res = await testSupabaseConnectionApi();
+                        setState((prev) =>
+                          prev ? { ...prev, supabaseConfig: res.supabaseConfig } : prev,
+                        );
+                        return { ok: res.ok, message: res.message };
+                      }}
+                      onDownloadInstallerExe={async (tenantId, slug, options) =>
+                        downloadTenantInstallerExe(tenantId, slug, options)
+                      }
+                      onDownloadInstallerZip={async (tenantId, slug, options) => {
+                        await downloadTenantInstallerZip(tenantId, slug, options);
+                      }}
+                      onFetchInstallerMetadata={async (tenantId, options) =>
+                        fetchTenantInstallerMetadataApi(tenantId, options)
+                      }
+                      onFetchSupabaseSql={async () => fetchSupabaseSchemaSql()}
+                      onUpdateSuperAdminAiConfig={async (patch) => {
+                        const res = await updateSuperAdminAiConfigApi(patch);
+                        setState(res.state);
+                      }}
+                      onRunSuperAdminAudit={async () => {
+                        const res = await runSuperAdminAuditApi();
+                        setState(res.state);
+                        return {
+                          briefing: res.briefing,
+                          geminiUsed: res.geminiUsed,
+                          geminiNote: res.geminiNote,
+                        };
+                      }}
+                      onExecuteSuperAdminAction={async (actionId) => {
+                        const res = await executeSuperAdminActionApi(actionId);
+                        setState(res.state);
+                        return { message: res.message };
+                      }}
+                      onDismissSuperAdminAction={async (actionId, reason) => {
+                        const res = await dismissSuperAdminActionApi(actionId, reason);
+                        setState(res.state);
+                        return { message: res.message };
+                      }}
+                      onRunSuperAdminAutopilot={async () => {
+                        const res = await runSuperAdminAutopilotApi();
+                        setState(res.state);
+                        return {
+                          executedCount: res.executedCount,
+                          skippedApprovalCount: res.skippedApprovalCount,
+                          executedTitles: res.executedTitles,
+                        };
+                      }}
+                      onAskSuperAdminAi={async (question) => askSuperAdminAiApi(question)}
+                      onRefreshSiteAnalytics={async () => {
+                        const res = await fetchAdminSiteAnalyticsApi();
+                        setState((prev) =>
+                          prev ? { ...prev, siteAnalyticsSummary: res.summary } : prev,
+                        );
+                      }}
+                      onResetSiteAnalytics={async () => {
+                        const res = await resetAdminSiteAnalyticsApi();
+                        setState((prev) =>
+                          prev ? { ...prev, siteAnalyticsSummary: res.summary } : prev,
+                        );
+                      }}
+                      onBulkDeleteSiteVisitors={async (visitorIds) => {
+                        const res = await bulkDeleteAdminSiteVisitorsApi(visitorIds);
+                        setState((prev) =>
+                          prev ? { ...prev, siteAnalyticsSummary: res.summary } : prev,
+                        );
+                        return res.removedCount;
+                      }}
+                      onSaveLgpdBanner={async (config) => {
+                        const res = await updateAdminLgpdBannerApi(config);
+                        setState(res.state);
+                      }}
+                      onResetLgpdBanner={async () => {
+                        const res = await resetAdminLgpdBannerApi();
+                        setState(res.state);
+                      }}
+                      onSaveSiteVersion={async (payload) => {
+                        const res = await saveStudioSiteVersionApi(payload);
+                        setState(res.state);
+                      }}
+                      onActivateSiteVersion={async (versionId) => {
+                        const res = await activateStudioSiteVersionApi(versionId);
+                        setState(res.state);
+                      }}
+                      onDeleteSiteVersion={async (versionId) => {
+                        const res = await deleteStudioSiteVersionApi(versionId);
+                        setState(res.state);
+                      }}
+                      onUpdateGitHubConfig={async (payload) => {
+                        const res = await updateStudioGitHubConfigApi(payload);
+                        setState(res.state);
+                      }}
+                      onSyncGitHubCommits={async () => {
+                        const res = await syncStudioGitHubCommitsApi();
+                        setState(res.state);
+                        return { count: res.commits.length };
+                      }}
+                      onDeployGitHubCommit={async (payload) => {
+                        const res = await deployStudioGitHubCommitApi(payload);
+                        setState(res.state);
+                      }}
+                      onCreateVpsBlueprint={async (payload) => {
+                        const res = await createStudioVpsBlueprintApi(payload);
+                        setState(res.state);
+                      }}
+                      onDeleteVpsBlueprint={async (id) => {
+                        const res = await deleteStudioVpsBlueprintApi(id);
+                        setState(res.state);
+                      }}
+                      onSimulateVpsHeartbeat={async (id) => {
+                        const res = await simulateStudioVpsHeartbeatApi(id);
+                        setState(res.state);
+                      }}
+                      onDownloadVpsScript={async (id, slug) => {
+                        await downloadStudioVpsScriptApi(id, slug);
+                      }}
+                      onUpdateFleetPolicy={async (patch) => {
+                        const res = await updateStudioFleetPolicyApi(patch);
+                        setState(res.state);
+                      }}
+                      onTriggerFleetRollout={async (payload) => {
+                        const res = await triggerStudioFleetRolloutApi(payload);
+                        setState(res.state);
+                        return { affectedNodes: res.affectedNodes };
+                      }}
+                      onUpdateVpsOta={async (id, patch) => {
+                        const res = await updateStudioVpsOtaApi(id, patch);
+                        setState(res.state);
+                      }}
+                      onSimulateVpsOta={async (id, simulateRollback) => {
+                        const res = await simulateStudioVpsOtaApi(id, simulateRollback);
+                        setState(res.state);
+                      }}
+                      onCreateMasterLicense={async (payload) => {
+                        const res = await createAffiliateMasterLicenseApi(payload);
+                        setState(res.state);
+                      }}
+                      onUpdateMasterLicense={async (masterId, patch) => {
+                        const res = await updateAffiliateMasterLicenseApi(masterId, patch);
+                        setState(res.state);
+                      }}
+                      onDeleteMasterLicense={async (masterId) => {
+                        const res = await deleteAffiliateMasterLicenseApi(masterId);
+                        setState(res.state);
+                      }}
+                      onIssueSubLicense={async (masterId, payload) => {
+                        const res = await issueAffiliateSubLicenseApi(masterId, payload);
+                        setState(res.state);
+                      }}
+                      onUpdateSubLicense={async (subId, patch) => {
+                        const res = await updateAffiliateSubLicenseApi(subId, patch);
+                        setState(res.state);
+                      }}
+                      onDeleteSubLicense={async (subId) => {
+                        const res = await deleteAffiliateSubLicenseApi(subId);
+                        setState(res.state);
+                      }}
+                    />
+          ) : null}
+        </SuperAdminShell>
+        <OfflineIndicator />
+      </>
+    );
+  }
 
   return (
     <div
@@ -1812,9 +2282,16 @@ export function App() {
         {/* Busca rápida no topo do menu lateral */}
         <SidebarQuickSearchInput
           query={sidebarSearchQuery}
+          filterMode={sidebarFilterMode}
+          detectedKind={sidebarSearchResult.detectedKind}
+          suggestions={sidebarAutocompleteSuggestions}
+          remoteLoading={sidebarRemoteDocLoading}
           onChange={setSidebarSearchQuery}
-          onClear={() => setSidebarSearchQuery('')}
+          onFilterModeChange={setSidebarFilterMode}
+          onClear={clearSidebarSearch}
           onSubmitTopResult={handleSubmitTopSearchResult}
+          onSelectSuggestion={handleSelectAutocompleteSuggestion}
+          onCreateNewLead={handleCreateLeadFromSidebarSearch}
           collapsed={sidebarCollapsed}
           onExpandAndFocus={expandAndFocusSidebarSearch}
           inputRef={sidebarSearchInputRef}
@@ -1907,14 +2384,14 @@ export function App() {
                 {items.map((item) => {
                   const Icon = item.icon;
                   const active = section === item.key;
-                  const unreadAdminAlerts =
-                    item.key === 'admin' && isSuperAdmin
-                      ? countUnreadNotifications(state?.superAdminNotifications ?? [])
-                      : 0;
                   const effectiveBadge =
-                    unreadAdminAlerts > 0 ? String(unreadAdminAlerts) : item.badge;
+                    item.key === 'conversas' && handoffSummary.total > 0
+                      ? String(handoffSummary.total)
+                      : item.badge;
                   const effectiveBadgeTone =
-                    unreadAdminAlerts > 0 ? 'solid' : item.badgeTone;
+                    item.key === 'conversas' && handoffSummary.criticalCount > 0
+                      ? 'alert'
+                      : item.badgeTone;
                   return (
                     <button
                       key={item.key}
@@ -1977,9 +2454,11 @@ export function App() {
                         ) : (
                           <span
                             className={`relative z-10 shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold leading-none transition-colors duration-200 ${
-                              effectiveBadgeTone === 'solid'
-                                ? 'bg-[#00bc7d] text-white'
-                                : 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-200/70 dark:border-emerald-500/30 group-hover:bg-white dark:group-hover:bg-slate-900'
+                              effectiveBadgeTone === 'alert'
+                                ? 'bg-rose-600 text-white'
+                                : effectiveBadgeTone === 'solid'
+                                  ? 'bg-[#00bc7d] text-white'
+                                  : 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-200/70 dark:border-emerald-500/30 group-hover:bg-white dark:group-hover:bg-slate-900'
                             }`}
                           >
                             {effectiveBadge}
@@ -1994,10 +2473,11 @@ export function App() {
           {!sidebarCollapsed && (
             <SidebarIndexedResults
               query={sidebarSearchQuery}
+              filterMode={sidebarFilterMode}
               matchedNavCount={filteredNavItems.length}
-              records={sidebarSearchResult.records}
+              records={sidebarIndexedRecords}
               onSelectRecord={handleSelectSearchRecord}
-              onClear={() => setSidebarSearchQuery('')}
+              onClear={clearSidebarSearch}
             />
           )}
         </nav>
@@ -2295,9 +2775,16 @@ export function App() {
             </div>
             <SidebarQuickSearchInput
               query={sidebarSearchQuery}
+              filterMode={sidebarFilterMode}
+              detectedKind={sidebarSearchResult.detectedKind}
+              suggestions={sidebarAutocompleteSuggestions}
+              remoteLoading={sidebarRemoteDocLoading}
               onChange={setSidebarSearchQuery}
-              onClear={() => setSidebarSearchQuery('')}
+              onFilterModeChange={setSidebarFilterMode}
+              onClear={clearSidebarSearch}
               onSubmitTopResult={handleSubmitTopSearchResult}
+              onSelectSuggestion={handleSelectAutocompleteSuggestion}
+              onCreateNewLead={handleCreateLeadFromSidebarSearch}
               testId="mobile-sidebar-quick-search"
             />
             <nav aria-label="Navegação mobile" className="flex-1 p-3 space-y-3 overflow-y-auto">
@@ -2315,14 +2802,14 @@ export function App() {
                     {items.map((item) => {
                       const Icon = item.icon;
                       const active = section === item.key;
-                      const unreadAdminAlerts =
-                        item.key === 'admin' && isSuperAdmin
-                          ? countUnreadNotifications(state?.superAdminNotifications ?? [])
-                          : 0;
                       const effectiveBadge =
-                        unreadAdminAlerts > 0 ? String(unreadAdminAlerts) : item.badge;
+                        item.key === 'conversas' && handoffSummary.total > 0
+                          ? String(handoffSummary.total)
+                          : item.badge;
                       const effectiveBadgeTone =
-                        unreadAdminAlerts > 0 ? 'solid' : item.badgeTone;
+                        item.key === 'conversas' && handoffSummary.criticalCount > 0
+                          ? 'alert'
+                          : item.badgeTone;
                       return (
                         <button
                           key={item.key}
@@ -2367,10 +2854,11 @@ export function App() {
               })}
               <SidebarIndexedResults
                 query={sidebarSearchQuery}
+                filterMode={sidebarFilterMode}
                 matchedNavCount={filteredNavItems.length}
-                records={sidebarSearchResult.records}
+                records={sidebarIndexedRecords}
                 onSelectRecord={handleSelectSearchRecord}
-                onClear={() => setSidebarSearchQuery('')}
+                onClear={clearSidebarSearch}
               />
             </nav>
             <div className="p-3 border-t border-slate-200 dark:border-slate-800 space-y-2">
@@ -2436,6 +2924,33 @@ export function App() {
 
       {/* Main Content Area */}
       <div className="flex-1 min-w-0 min-h-0 md:h-dvh md:overflow-hidden flex flex-col">
+        {shouldShowTenantInspectionBar({
+          surface,
+          isSuperAdmin,
+          adminAuthorized: Boolean(state?.adminAuthorized),
+        }) && (
+          <div
+            data-testid="superadmin-inspection-banner"
+            className="shrink-0 bg-slate-900 text-white border-b border-slate-700 px-3 sm:px-6 py-2 flex items-center justify-between gap-3 text-xs"
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
+              <span className="truncate">
+                <strong className="font-semibold text-emerald-300">Modo inspeção Super Admin</strong>
+                {' · '}
+                Visualizando tenant <span className="font-mono font-semibold">{workspaceLabel}</span>
+              </span>
+            </div>
+            <button
+              type="button"
+              data-testid="back-to-superadmin-btn"
+              onClick={() => navigateSurface('super_admin')}
+              className="shrink-0 inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 px-3 py-1 text-[11px] font-semibold text-white transition-colors cursor-pointer whitespace-nowrap"
+            >
+              Voltar ao Super Admin
+            </button>
+          </div>
+        )}
         <header className="sticky top-0 z-30 md:relative shrink-0 h-14 md:h-16 bg-white/95 dark:bg-[#0f172a]/95 md:bg-white/95 border-b border-slate-200/90 dark:border-slate-800 px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-4 transition-colors duration-200">
           <div className="flex items-center gap-2 sm:gap-3 min-w-0">
             <button
@@ -2454,7 +2969,7 @@ export function App() {
                 /
               </span>
               <h1 className="text-[15px] sm:text-sm font-semibold text-slate-900 dark:text-white truncate">
-                {currentNav.key === 'admin' && !isSuperAdmin ? 'Área Restrita' : currentNav.label}
+                {currentNav.label}
               </h1>
             </div>
           </div>
@@ -2518,7 +3033,7 @@ export function App() {
                 open={changelogOpen}
                 isSuperAdmin={isSuperAdmin}
                 onClose={() => setChangelogOpen(false)}
-                onOpenStudio={() => navigateSection('admin')}
+                onOpenStudio={() => navigateSurface('super_admin')}
                 onLatestSeenChange={(_hasUnread, count) => setChangelogUnreadCount(count)}
               />
             </div>
@@ -2721,7 +3236,10 @@ export function App() {
                     const rule = activeUrgentAlertBanner.event.rule;
                     if (rule === 'sla_breached') setSection('conversas');
                     else if (rule === 'webhook_failed') setSection('webhooks');
-                    else if (rule === 'license_expiring') setSection(isSuperAdmin ? 'admin' : 'faturas');
+                    else if (rule === 'license_expiring') {
+                      if (isSuperAdmin) navigateSurface('super_admin');
+                      else setSection('faturas');
+                    }
                     else setSection('configuracoes');
                     setActiveUrgentAlertBanner(null);
                   }}
@@ -2746,7 +3264,7 @@ export function App() {
           )}
 
           {/* License alert banner if active tenant is blocked or in grace period */}
-          {state && !state.activeLicenseValidation.allowed && section !== 'admin' && (
+          {state && !state.activeLicenseValidation.allowed && (
             <div
               role="alert"
               className={`rounded-lg p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs border ${
@@ -2773,7 +3291,10 @@ export function App() {
               </div>
               <button
                 type="button"
-                onClick={() => setSection(isSuperAdmin ? 'admin' : 'faturas')}
+                onClick={() => {
+                  if (isSuperAdmin) navigateSurface('super_admin');
+                  else setSection('faturas');
+                }}
                 className={`px-3.5 py-1.5 font-semibold text-white rounded-md whitespace-nowrap cursor-pointer ${
                   isSuperAdmin ? 'bg-emerald-700 hover:bg-emerald-800' : 'bg-red-700 hover:bg-red-800'
                 }`}
@@ -2786,8 +3307,7 @@ export function App() {
           {/* Amber warning banner when active tenant license is in grace period (carencia) */}
           {state &&
             state.activeLicenseValidation.allowed &&
-            activeLicenseTone === 'grace' &&
-            section !== 'admin' && (() => {
+            activeLicenseTone === 'grace' && (() => {
               const activeSerial = resolveTenantInstallSerial(state.activeTenant);
               const blockIso = computeGraceBlockDeadlineIso(
                 state.activeTenant.expiresAt,
@@ -3790,352 +4310,6 @@ export function App() {
                 />
               )}
 
-              {section === 'admin' && (
-                <>
-                  {!authReady || (isSuperAdmin && !state.adminAuthorized && syncingAdminState) ? (
-                    <div className="bg-white border border-slate-200 rounded-lg p-8 text-center space-y-2">
-                      <p className="text-sm font-medium text-slate-900">
-                        Verificando autenticação...
-                      </p>
-                    </div>
-                  ) : !user ? (
-                    <section className="max-w-md mx-auto bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 shadow-sm space-y-5">
-                      <div className="flex items-start gap-3">
-                        <div className="w-10 h-10 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-center shrink-0">
-                          <Lock className="w-5 h-5 text-emerald-700" />
-                        </div>
-                        <div className="space-y-1">
-                          <h2 className="text-base font-bold tracking-tight text-slate-900">
-                            Área Restrita · Autenticação
-                          </h2>
-                          <p className="text-xs text-slate-600 leading-relaxed">
-                            Faça login com a conta autorizada para continuar.
-                          </p>
-                        </div>
-                      </div>
-
-                      {authError && (
-                        <div
-                          role="alert"
-                          className="bg-red-50 border border-red-200 rounded-md px-3.5 py-2.5 text-xs text-red-800"
-                        >
-                          {authError}
-                        </div>
-                      )}
-
-                      <div className="flex flex-wrap items-center gap-3 pt-1">
-                        <button
-                          type="button"
-                          disabled={signingIn}
-                          onClick={() => void signInWithGoogle()}
-                          className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors cursor-pointer disabled:opacity-60"
-                        >
-                          <LogIn className="w-4 h-4" />
-                          {signingIn ? 'Conectando ao Google...' : 'Entrar com Google'}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => navigateSurface('workspace', 'dashboard_ia')}
-                          className="px-4 py-2.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer"
-                        >
-                          Voltar ao Dashboard
-                        </button>
-                      </div>
-                    </section>
-                  ) : !isSuperAdmin || !state.adminAuthorized ? null : (
-                    <AdminLicensesView
-                      tenants={state.tenants}
-                      activeTenantId={state.activeTenant.id}
-                      niches={state.niches}
-                      requestedTab={requestedAdminTab}
-                      onRequestedTabHandled={() => setRequestedAdminTab(null)}
-                      telemetrySummary={state.telemetrySummary}
-                      telemetryEvents={state.telemetryEvents}
-                      mrrAnalytics={state.mrrAnalytics}
-                      billingTransactions={state.billingTransactions}
-                      gateways={state.gateways}
-                      partners={state.partners}
-                      commissions={state.commissions}
-                      superAdminAi={state.superAdminAi}
-                      superAdminDiagnostics={state.superAdminDiagnostics}
-                      superAdminNotifications={state.superAdminNotifications ?? []}
-                      siteAnalyticsSummary={state.siteAnalyticsSummary}
-                      lgpdBannerConfig={state.lgpdBannerConfig}
-                      supabaseConfig={state.supabaseConfig}
-                      superAdminStudio={state.superAdminStudio}
-                      studioOverview={state.studioOverview}
-                      whatsappSessionsOnline={state.sessions.filter((s) => s.status === 'conectado').length}
-                      whatsappSessionsTotal={state.sessions.length}
-                      onRefreshState={reloadState}
-                      onOpenSupportPortal={() => navigateSurface('support_portal')}
-                      onMarkNotificationsRead={async (id) => {
-                        const res = await markAdminNotificationsReadApi(id);
-                        setState(res.state);
-                      }}
-                      onDismissNotification={async (id) => {
-                        const res = await dismissAdminNotificationApi(id);
-                        setState(res.state);
-                      }}
-                      onProvisionTenant={async (payload) => {
-                        const res = await provisionTenantApi(payload);
-                        setState(res.state);
-                      }}
-                      onScanTenantKnowledge={async (tenantId) => {
-                        const res = await scanTenantKnowledgeApi(tenantId);
-                        setState(res.state);
-                      }}
-                      onActivateTenant={async (tenantId) => {
-                        const res = await activateTenantApi(tenantId);
-                        setState(res.state);
-                        setSelectedLeadId(res.state.leads[0]?.id ?? null);
-                        setSection('crm');
-                      }}
-                      onOpenTenantLead={async (tenantId, leadId) => {
-                        const res = await activateTenantApi(tenantId);
-                        setState(res.state);
-                        const match = res.state.leads.find((l) => l.id === leadId);
-                        setSelectedLeadId(match?.id ?? res.state.leads[0]?.id ?? null);
-                        setSection('crm');
-                      }}
-                      onOpenCampaigns={() => {
-                        void reloadState();
-                        navigateSection('campanhas');
-                      }}
-                      onUpdateLicense={async (tenantId, patch) => {
-                        const res = await updateTenantLicenseApi(tenantId, patch);
-                        setState(res.state);
-                      }}
-                      onDeleteTenant={async (tenantId) => {
-                        const res = await deleteTenantApi(tenantId);
-                        setState(res.state);
-                      }}
-                      onBulkUpdateTenantLicenses={async (payload) => {
-                        const res = await bulkUpdateSelectedTenantsLicenseApi(payload);
-                        setState(res.state);
-                        return {
-                          appliedCount: res.appliedCount,
-                          skippedIds: res.skippedIds,
-                          skippedReasons: res.skippedReasons,
-                        };
-                      }}
-                      onValidateLicenseKey={async (licenseKey) => validateLicenseKeyApi(licenseKey)}
-                      onSendHeartbeat={async (tenantId) => {
-                        const res = await sendTenantHeartbeatApi({
-                          tenantId,
-                          latencyMs: 380 + Math.floor(Math.random() * 190),
-                        });
-                        setState(res.state);
-                      }}
-                      onRecordBillingPayment={async (payload) => {
-                        const res = await recordBillingTransactionApi(payload);
-                        setState(res.state);
-                      }}
-                      onSaveGateway={async (gatewayId, patch) => {
-                        const res = await updateGatewayConfigApi(gatewayId, patch);
-                        setState(res.state);
-                      }}
-                      onCreateCheckout={async (payload) => {
-                        const res = await createGatewayCheckoutApi(payload);
-                        return {
-                          checkoutUrl: res.checkoutUrl,
-                          sessionId: res.sessionId,
-                          message: res.message,
-                        };
-                      }}
-                      onAddPartner={async (payload) => {
-                        const res = await addPartnerApi(payload);
-                        setState(res.state);
-                      }}
-                      onUpdatePartner={async (partnerId, patch) => {
-                        const res = await updatePartnerApi(partnerId, patch);
-                        setState(res.state);
-                      }}
-                      onUpdatePartnerStatus={async (partnerId, status) => {
-                        const res = await updatePartnerApi(partnerId, { status });
-                        setState(res.state);
-                      }}
-                      onDeletePartner={async (partnerId) => {
-                        const res = await deletePartnerApi(partnerId);
-                        setState(res.state);
-                      }}
-                      onUpdateCommissionStatus={async (commissionId, status) => {
-                        const res = await updateCommissionStatusApi(commissionId, status);
-                        setState(res.state);
-                      }}
-                      onBulkUpdateCommissions={async (payload) => {
-                        const res = await bulkUpdateCommissionsApi(payload);
-                        setState(res.state);
-                        return {
-                          updatedCount: res.updatedCount,
-                          skippedCount: res.skippedCount,
-                        };
-                      }}
-                      onSaveSupabaseConfig={async (patch) => {
-                        const res = await updateSupabaseConfigApi(patch);
-                        setState(res.state);
-                      }}
-                      onTestSupabase={async () => {
-                        const res = await testSupabaseConnectionApi();
-                        setState((prev) =>
-                          prev ? { ...prev, supabaseConfig: res.supabaseConfig } : prev,
-                        );
-                        return { ok: res.ok, message: res.message };
-                      }}
-                      onDownloadInstallerExe={async (tenantId, slug, options) =>
-                        downloadTenantInstallerExe(tenantId, slug, options)
-                      }
-                      onDownloadInstallerZip={async (tenantId, slug, options) => {
-                        await downloadTenantInstallerZip(tenantId, slug, options);
-                      }}
-                      onFetchInstallerMetadata={async (tenantId, options) =>
-                        fetchTenantInstallerMetadataApi(tenantId, options)
-                      }
-                      onFetchSupabaseSql={async () => fetchSupabaseSchemaSql()}
-                      onUpdateSuperAdminAiConfig={async (patch) => {
-                        const res = await updateSuperAdminAiConfigApi(patch);
-                        setState(res.state);
-                      }}
-                      onRunSuperAdminAudit={async () => {
-                        const res = await runSuperAdminAuditApi();
-                        setState(res.state);
-                        return {
-                          briefing: res.briefing,
-                          geminiUsed: res.geminiUsed,
-                          geminiNote: res.geminiNote,
-                        };
-                      }}
-                      onExecuteSuperAdminAction={async (actionId) => {
-                        const res = await executeSuperAdminActionApi(actionId);
-                        setState(res.state);
-                        return { message: res.message };
-                      }}
-                      onDismissSuperAdminAction={async (actionId, reason) => {
-                        const res = await dismissSuperAdminActionApi(actionId, reason);
-                        setState(res.state);
-                        return { message: res.message };
-                      }}
-                      onRunSuperAdminAutopilot={async () => {
-                        const res = await runSuperAdminAutopilotApi();
-                        setState(res.state);
-                        return {
-                          executedCount: res.executedCount,
-                          skippedApprovalCount: res.skippedApprovalCount,
-                          executedTitles: res.executedTitles,
-                        };
-                      }}
-                      onAskSuperAdminAi={async (question) => askSuperAdminAiApi(question)}
-                      onRefreshSiteAnalytics={async () => {
-                        const res = await fetchAdminSiteAnalyticsApi();
-                        setState((prev) =>
-                          prev ? { ...prev, siteAnalyticsSummary: res.summary } : prev,
-                        );
-                      }}
-                      onResetSiteAnalytics={async () => {
-                        const res = await resetAdminSiteAnalyticsApi();
-                        setState((prev) =>
-                          prev ? { ...prev, siteAnalyticsSummary: res.summary } : prev,
-                        );
-                      }}
-                      onBulkDeleteSiteVisitors={async (visitorIds) => {
-                        const res = await bulkDeleteAdminSiteVisitorsApi(visitorIds);
-                        setState((prev) =>
-                          prev ? { ...prev, siteAnalyticsSummary: res.summary } : prev,
-                        );
-                        return res.removedCount;
-                      }}
-                      onSaveLgpdBanner={async (config) => {
-                        const res = await updateAdminLgpdBannerApi(config);
-                        setState(res.state);
-                      }}
-                      onResetLgpdBanner={async () => {
-                        const res = await resetAdminLgpdBannerApi();
-                        setState(res.state);
-                      }}
-                      onSaveSiteVersion={async (payload) => {
-                        const res = await saveStudioSiteVersionApi(payload);
-                        setState(res.state);
-                      }}
-                      onActivateSiteVersion={async (versionId) => {
-                        const res = await activateStudioSiteVersionApi(versionId);
-                        setState(res.state);
-                      }}
-                      onDeleteSiteVersion={async (versionId) => {
-                        const res = await deleteStudioSiteVersionApi(versionId);
-                        setState(res.state);
-                      }}
-                      onUpdateGitHubConfig={async (payload) => {
-                        const res = await updateStudioGitHubConfigApi(payload);
-                        setState(res.state);
-                      }}
-                      onSyncGitHubCommits={async () => {
-                        const res = await syncStudioGitHubCommitsApi();
-                        setState(res.state);
-                        return { count: res.commits.length };
-                      }}
-                      onDeployGitHubCommit={async (payload) => {
-                        const res = await deployStudioGitHubCommitApi(payload);
-                        setState(res.state);
-                      }}
-                      onCreateVpsBlueprint={async (payload) => {
-                        const res = await createStudioVpsBlueprintApi(payload);
-                        setState(res.state);
-                      }}
-                      onDeleteVpsBlueprint={async (id) => {
-                        const res = await deleteStudioVpsBlueprintApi(id);
-                        setState(res.state);
-                      }}
-                      onSimulateVpsHeartbeat={async (id) => {
-                        const res = await simulateStudioVpsHeartbeatApi(id);
-                        setState(res.state);
-                      }}
-                      onDownloadVpsScript={async (id, slug) => {
-                        await downloadStudioVpsScriptApi(id, slug);
-                      }}
-                      onUpdateFleetPolicy={async (patch) => {
-                        const res = await updateStudioFleetPolicyApi(patch);
-                        setState(res.state);
-                      }}
-                      onTriggerFleetRollout={async (payload) => {
-                        const res = await triggerStudioFleetRolloutApi(payload);
-                        setState(res.state);
-                        return { affectedNodes: res.affectedNodes };
-                      }}
-                      onUpdateVpsOta={async (id, patch) => {
-                        const res = await updateStudioVpsOtaApi(id, patch);
-                        setState(res.state);
-                      }}
-                      onSimulateVpsOta={async (id, simulateRollback) => {
-                        const res = await simulateStudioVpsOtaApi(id, simulateRollback);
-                        setState(res.state);
-                      }}
-                      onCreateMasterLicense={async (payload) => {
-                        const res = await createAffiliateMasterLicenseApi(payload);
-                        setState(res.state);
-                      }}
-                      onUpdateMasterLicense={async (masterId, patch) => {
-                        const res = await updateAffiliateMasterLicenseApi(masterId, patch);
-                        setState(res.state);
-                      }}
-                      onDeleteMasterLicense={async (masterId) => {
-                        const res = await deleteAffiliateMasterLicenseApi(masterId);
-                        setState(res.state);
-                      }}
-                      onIssueSubLicense={async (masterId, payload) => {
-                        const res = await issueAffiliateSubLicenseApi(masterId, payload);
-                        setState(res.state);
-                      }}
-                      onUpdateSubLicense={async (subId, patch) => {
-                        const res = await updateAffiliateSubLicenseApi(subId, patch);
-                        setState(res.state);
-                      }}
-                      onDeleteSubLicense={async (subId) => {
-                        const res = await deleteAffiliateSubLicenseApi(subId);
-                        setState(res.state);
-                      }}
-                    />
-                  )}
-                </>
-              )}
               </motion.div>
             </AnimatePresence>
           )}
@@ -4207,10 +4381,16 @@ export function App() {
         <NewLeadModal
           open={newLeadOpen}
           activeNiche={state.activeNiche}
-          onClose={() => setNewLeadOpen(false)}
+          prefill={newLeadPrefill}
+          onClose={() => {
+            setNewLeadOpen(false);
+            setNewLeadPrefill(null);
+          }}
           onCreate={async (payload) => {
             const created = await createLead(payload);
             setState((prev) => (prev ? { ...prev, leads: [created, ...prev.leads] } : prev));
+            setSelectedLeadId(created.id);
+            setNewLeadPrefill(null);
             setSection('crm');
           }}
         />
@@ -4556,15 +4736,15 @@ export function App() {
         onOpenApks={() => navigateSection('apps_android')}
         onOpenSettings={() => navigateSection('configuracoes')}
         onOpenBilling={() => navigateSection('faturas')}
-        onOpenAdmin={() => navigateSection('admin')}
+        onOpenAdmin={() => navigateSurface('super_admin')}
         onOpenSuperCrm={() => {
           setRequestedAdminTab('super_crm');
-          navigateSection('admin');
+          navigateSurface('super_admin');
         }}
         onOpenLead={({ leadId, isCrossTenant, destination = 'crm' }) => {
           if (isCrossTenant && isSuperAdmin) {
             setRequestedAdminTab('super_crm');
-            navigateSection('admin');
+            navigateSurface('super_admin');
             return;
           }
           setSelectedLeadId(leadId);

@@ -20,6 +20,13 @@ import type { CustomLeadField } from '../../shared/customLeadFields';
 import type { CustomLeadFieldWritePayload } from '../api';
 import { AnimatedCheckIcon } from './MotionFeedback';
 import { LeadCustomFieldsPanel } from './LeadCustomFieldsPanel';
+import {
+  buildCustomFieldsFromDocCep,
+  extractDocCepFromCustomFields,
+  LeadDocumentCepFields,
+  type LeadDocumentCepValue,
+} from './LeadDocumentCepFields';
+import { buildLeadDocumentStatus } from '../../shared/handoffAlerts';
 
 interface LeadDetailDrawerProps {
   lead: Lead;
@@ -85,6 +92,9 @@ export function LeadDetailDrawer({
   const [termMonths, setTermMonths] = useState(String(lead.termMonths));
   const [stage, setStage] = useState<LeadStage>(lead.stage);
   const [notes, setNotes] = useState(lead.notes);
+  const [docCep, setDocCep] = useState<LeadDocumentCepValue>(() =>
+    extractDocCepFromCustomFields(lead.customFields),
+  );
   const [saving, setSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
 
@@ -105,9 +115,10 @@ export function LeadDetailDrawer({
     setTermMonths(String(lead.termMonths));
     setStage(lead.stage);
     setNotes(lead.notes);
+    setDocCep(extractDocCepFromCustomFields(lead.customFields));
     setSavedNotice(false);
     setError(null);
-  }, [lead.id, lead.name, lead.phone, lead.category, lead.creditAmount, lead.termMonths, lead.stage, lead.notes]);
+  }, [lead.id, lead.name, lead.phone, lead.category, lead.creditAmount, lead.termMonths, lead.stage, lead.notes, lead.customFields]);
 
   const handleSave = async (e: FormEvent) => {
     e.preventDefault();
@@ -117,6 +128,14 @@ export function LeadDetailDrawer({
       setError('Preencha nome, WhatsApp e um valor numérico válido.');
       return;
     }
+
+    const docStatus = buildLeadDocumentStatus(docCep.document);
+    if (docStatus.valid === false) {
+      setError(`Corrija o documento informado: ${docStatus.label}.`);
+      return;
+    }
+
+    const nextCustomFields = buildCustomFieldsFromDocCep(docCep, lead.customFields);
 
     setSaving(true);
     setError(null);
@@ -129,6 +148,7 @@ export function LeadDetailDrawer({
         creditAmount: numericCredit,
         termMonths: Number.isFinite(numericTerm) && numericTerm >= 1 ? Math.round(numericTerm) : 1,
         notes: notes.trim(),
+        customFields: nextCustomFields,
       });
       setSavedNotice(true);
       setTimeout(() => setSavedNotice(false), 2400);
@@ -449,6 +469,13 @@ export function LeadDetailDrawer({
                 className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-600"
               />
             </div>
+
+            <LeadDocumentCepFields
+              value={docCep}
+              onChange={setDocCep}
+              idPrefix="drawer-lead"
+              compact
+            />
 
             <div className="flex items-center justify-between pt-1">
               <button

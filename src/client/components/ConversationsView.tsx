@@ -73,6 +73,7 @@ import {
   type BulkLeadAction,
   type SlaThresholds,
 } from '../../shared/teamOps';
+import { computeHandoffAlerts } from '../../shared/handoffAlerts';
 import {
   buildWhatsAppWebUrl,
   COLLABORATOR_SNIPPETS,
@@ -555,6 +556,10 @@ export function ConversationsView({
   );
   const inboxSummary = useMemo(() => computeInboxSummaryMetrics(leads), [leads]);
   const queueCounts = useMemo(() => computeInboxQueueCounts(leads), [leads]);
+  const handoffSummary = useMemo(
+    () => computeHandoffAlerts(leads, effectiveSlaThresholds),
+    [leads, effectiveSlaThresholds],
+  );
 
   const mappedQueueFilter: InboxQueueFilter =
     railFolder === 'aguardando'
@@ -2086,6 +2091,65 @@ export function ConversationsView({
                 >
                   Ver
                 </button>
+              </div>
+            )}
+
+            {handoffSummary.total > 0 && (
+              <div
+                data-testid="chat-handoff-alert-panel"
+                className="rounded-lg border border-amber-200/90 dark:border-amber-800/70 bg-amber-50/80 dark:bg-amber-950/35 p-2 space-y-1.5"
+              >
+                <div className="flex items-center justify-between gap-1.5">
+                  <span className="inline-flex shrink-0 whitespace-nowrap items-center gap-1 text-[10px] font-bold uppercase tracking-wide text-amber-900 dark:text-amber-200">
+                    <BellRing className="w-3 h-3 text-amber-600 dark:text-amber-400 shrink-0" />
+                    Transbordo ({handoffSummary.total})
+                  </span>
+                  <span className="truncate whitespace-nowrap font-mono text-[9px] text-amber-800/90 dark:text-amber-300/90">
+                    {handoffSummary.aiPausedCount} pausada · {handoffSummary.unansweredCount} s/r
+                  </span>
+                </div>
+                <div className="space-y-1">
+                  {handoffSummary.items.slice(0, 2).map((alert) => (
+                    <div
+                      key={alert.leadId}
+                      data-testid="chat-handoff-alert-item"
+                      className="flex items-center justify-between gap-1.5 rounded-md bg-white/90 dark:bg-slate-900/90 border border-amber-200/70 dark:border-amber-900/60 px-2 py-1"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate text-[11px] font-semibold text-slate-800 dark:text-slate-100">
+                          {alert.leadName}
+                        </p>
+                        <p className="truncate text-[9.5px] text-amber-800 dark:text-amber-300">
+                          {alert.reasonLabel}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          data-testid="chat-handoff-attend-btn"
+                          onClick={() => {
+                            onSelectLead(alert.leadId);
+                            setRailFolder('humano');
+                          }}
+                          className="px-1.5 py-0.5 rounded bg-emerald-700 text-white text-[9.5px] font-semibold hover:bg-emerald-800 cursor-pointer"
+                        >
+                          Atender
+                        </button>
+                        {alert.aiPaused && (
+                          <button
+                            type="button"
+                            data-testid="chat-handoff-resume-btn"
+                            title="Retomar IA para este lead"
+                            onClick={() => void onToggleAi(alert.leadId, false)}
+                            className="px-1.5 py-0.5 rounded border border-emerald-300 dark:border-emerald-700 text-emerald-700 dark:text-emerald-300 text-[9.5px] font-semibold hover:bg-emerald-50 dark:hover:bg-emerald-950/60 cursor-pointer"
+                          >
+                            IA
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
               </div>
             )}
 

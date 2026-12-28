@@ -1336,6 +1336,19 @@ export async function fetchInvoiceById(id: string): Promise<Invoice> {
   return parseJson<Invoice>(res);
 }
 
+export async function lookupCepApi(rawCep: string): Promise<{
+  cep: string;
+  street: string;
+  neighborhood: string;
+  city: string;
+  state: string;
+  complement?: string;
+}> {
+  const digits = rawCep.replace(/\D/g, '').slice(0, 8);
+  const res = await authFetch(`/api/cep/${encodeURIComponent(digits)}`);
+  return parseJson(res);
+}
+
 export async function createLead(payload: {
   name: string;
   phone: string;
@@ -1343,6 +1356,7 @@ export async function createLead(payload: {
   creditAmount: number;
   termMonths: number;
   notes: string;
+  customFields?: Record<string, string>;
 }): Promise<Lead> {
   const res = await authFetch('/api/leads', {
     method: 'POST',

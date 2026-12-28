@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  detectSidebarQueryKind,
+  formatCepBr,
+  mergeRemoteDocumentSuggestions,
   searchSidebarIndex,
   normalizeSearchText,
   extractSearchDigits,
@@ -28,6 +31,9 @@ const sampleSource: SidebarSearchIndexSource = {
       aiPaused: false,
       lastInteraction: '2026-12-14T10:00:00Z',
       notes: 'Cliente interessado em entrega no CEP 01310-100 - Avenida Paulista, São Paulo',
+      customFields: {
+        cpf: '529.982.247-25',
+      },
       messages: [
         {
           id: 'm1',
@@ -47,7 +53,7 @@ const sampleSource: SidebarSearchIndexSource = {
       stage: 'novo',
       aiPaused: false,
       lastInteraction: '2026-12-14T11:00:00Z',
-      notes: 'Moradora de Campinas SP',
+      notes: 'Moradora de Campinas SP - CNPJ 11.222.333/0001-81',
       messages: [],
     },
   ],
@@ -202,5 +208,119 @@ test('returns empty result cleanly when nothing matches', () => {
   const result = searchSidebarIndex('termo-inexistente-xyz-999', sampleSource);
   assert.equal(result.matchedNavKeys.length, 0);
   assert.equal(result.records.length, 0);
+  assert.equal(result.autocompleteSuggestions.length, 0);
   assert.equal(result.totalCount, 0);
+});
+
+test('detectSidebarQueryKind and formatCepBr identify document, cep, phone, and name inputs', () => {
+  assert.equal(formatCepBr('01310100'), '01310-100');
+  assert.equal(detectSidebarQueryKind('Larissa'), 'name');
+  assert.equal(detectSidebarQueryKind('01310100'), 'cep');
+  assert.equal(detectSidebarQueryKind('01310-100'), 'cep');
+  assert.equal(detectSidebarQueryKind('52998224725'), 'document');
+  assert.equal(detectSidebarQueryKind('11.222.333/0001-81'), 'document');
+  assert.equal(detectSidebarQueryKind('+55 (11) 99876-5432'), 'phone');
+  assert.equal(detectSidebarQueryKind('11998765432'), 'phone');
+  assert.equal(detectSidebarQueryKind('abc', 'cep'), 'cep');
+});
+
+test('supports dedicated CPF/CNPJ, name, CEP, and phone quick filters with autocomplete', () => {
+  // CPF in 'all' mode
+  const byCpfAll = searchSidebarIndex('52998224725', sampleSource);
+  assert.equal(byCpfAll.records[0]?.id, 'lead:lead-1');
+  assert.equal(byCpfAll.autocompleteSuggestions[0]?.matchKind, 'cpf');
+  assert.equal(byCpfAll.autocompleteSuggestions[0]?.displayMatch, '529.982.247-25');
+  assert.equal(byCpfAll.autocompleteSuggestions[0]?.isExact, true);
+  assert.equal(byCpfAll.autocompleteSuggestions[0]?.isValidDoc, true);
+
+  // CNPJ in 'document' filter mode
+  const byCnpjMode = searchSidebarIndex('11222333000181', sampleSource, 24, 'document');
+  assert.equal(byCnpjMode.matchedNavKeys.length, 0);
+  assert.equal(byCnpjMode.records.length, 1);
+  assert.equal(byCnpjMode.records[0]?.leadId, 'lead-2');
+  assert.equal(byCnpjMode.autocompleteSuggestions[0]?.matchKind, 'cnpj');
+  assert.equal(byCnpjMode.autocompleteSuggestions[0]?.isValidDoc, true);
+
+  // Empty query with 'cep' filter returns quick-browse leads that have a CEP
+  const browseCep = searchSidebarIndex('', sampleSource, 24, 'cep');
+  assert.equal(browseCep.matchedNavKeys.length, 0);
+  assert.equal(browseCep.autocompleteSuggestions.length, 1);
+  assert.equal(browseCep.autocompleteSuggestions[0]?.displayMatch, '01310-100');
+
+  // 'name' mode matches accent-insensitively and prioritizes exact/prefix
+  const byNameMode = searchSidebarIndex('bruno', sampleSource, 24, 'name');
+  assert.equal(byNameMode.matchedNavKeys.length, 0);
+  assert.equal(byNameMode.autocompleteSuggestions[0]?.leadId, 'lead-1');
+  assert.equal(byNameMode.autocompleteSuggestions[0]?.matchLabel, 'Nome');
+
+  // 'phone' mode strips +55 / mask and matches exact local number
+  const byPhoneMode = searchSidebarIndex('21981112233', sampleSource, 24, 'phone');
+  assert.equal(byPhoneMode.records.length, 1);
+  assert.equal(byPhoneMode.records[0]?.leadId, 'lead-2');
+  assert.equal(byPhoneMode.autocompleteSuggestions[0]?.isExact, true);
+});
+
+test('mergeRemoteDocumentSuggestions deduplicates and ranks exact remote matches', () => {
+  const local = searchSidebarIndex('529982', sampleSource, 24, 'document').autocompleteSuggestions;
+  const merged = mergeRemoteDocumentSuggestions(
+    local,
+    [
+      {
+        compositeKey: 'tenant-1::lead-1',
+        tenantId: 'tenant-1',
+        tenantName: 'Loja Central Paulista',
+        tenantSlug: 'loja-teste',
+        nicheName: 'E-commerce',
+        planId: 'pro',
+        licenseStatus: 'ativa',
+        leadId: 'lead-1',
+        name: 'Bruno Carvalho',
+        phone: '+55 (11) 99876-5432',
+        category: 'Imóveis',
+        stage: 'proposta',
+        creditAmount: 85000,
+        aiPaused: false,
+        matchType: 'exact',
+        matchedDocument: {
+          digits: '52998224725',
+          formatted: '529.982.247-25',
+          kind: 'cpf',
+          source: 'custom_field',
+          sourceLabel: 'Campo: cpf',
+        },
+        allDocuments: [],
+      },
+      {
+        compositeKey: 'tenant-2::lead-9',
+        tenantId: 'tenant-2',
+        tenantName: 'Filial Sul',
+        tenantSlug: 'filial-sul',
+        nicheName: 'Auto',
+        planId: 'pro',
+        licenseStatus: 'ativa',
+        leadId: 'lead-9',
+        name: 'Carlos Mendes',
+        phone: '+55 (41) 99999-0000',
+        category: 'Auto',
+        stage: 'novo',
+        creditAmount: 55000,
+        aiPaused: false,
+        matchType: 'exact',
+        matchedDocument: {
+          digits: '52998224725',
+          formatted: '529.982.247-25',
+          kind: 'cpf',
+          source: 'notes',
+          sourceLabel: 'Anotações do lead',
+        },
+        allDocuments: [],
+      },
+    ],
+    'tenant-1',
+    8,
+  );
+  assert.equal(merged.length, 2);
+  assert.equal(merged[0]?.leadId, 'lead-9');
+  assert.equal(merged[0]?.isCrossTenant, true);
+  assert.equal(merged[1]?.leadId, 'lead-1');
 });

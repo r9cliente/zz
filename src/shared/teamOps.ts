@@ -143,6 +143,7 @@ export interface ValidatedLeadCreate {
   tags: string[];
   followUpAt?: string;
   allowDuplicate: boolean;
+  customFields?: Record<string, string>;
 }
 
 export function validateLeadCreateInput(
@@ -183,6 +184,31 @@ export function validateLeadCreateInput(
     return { ok: false, error: 'Data/hora de retorno inválida. Use o formato AAAA-MM-DDTHH:mm.' };
   }
 
+  let customFields: Record<string, string> | undefined;
+  if (raw.customFields && typeof raw.customFields === 'object' && !Array.isArray(raw.customFields)) {
+    const entries = Object.entries(raw.customFields as Record<string, unknown>);
+    if (entries.length <= 40) {
+      const normalized: Record<string, string> = {};
+      for (const [k, v] of entries) {
+        const cleanKey = stripControlChars(k)
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '_')
+          .replace(/^_+|_+$/g, '')
+          .slice(0, 48);
+        if (!cleanKey) continue;
+        if (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') {
+          const val = stripControlChars(String(v)).trim().slice(0, 400);
+          if (val) normalized[cleanKey] = val;
+        }
+      }
+      if (Object.keys(normalized).length > 0) {
+        customFields = normalized;
+      }
+    }
+  }
+
   const category = validCategories.includes(requestedCat)
     ? requestedCat
     : validCategories[0] ?? 'geral';
@@ -200,6 +226,7 @@ export function validateLeadCreateInput(
       tags: sanitizeLeadTags(raw.tags),
       ...(followUpAt ? { followUpAt } : {}),
       allowDuplicate: Boolean(raw.allowDuplicate),
+      ...(customFields ? { customFields } : {}),
     },
   };
 }

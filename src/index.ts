@@ -1974,6 +1974,51 @@ export async function createApp() {
     });
   });
 
+  app.get('/api/cep/:cep', async (req: Request, res: Response) => {
+    const cleanCep = String(req.params.cep ?? '').replace(/\D/g, '');
+    if (cleanCep.length !== 8) {
+      res.status(400).json({ error: 'CEP inválido. Informe exatamente 8 dígitos.' });
+      return;
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5000);
+    try {
+      const response = await fetch(`https://viacep.com.br/ws/${cleanCep}/json/`, {
+        signal: controller.signal,
+        headers: { Accept: 'application/json' },
+      });
+      if (!response.ok) {
+        res.status(502).json({ error: 'Serviço de CEP indisponível no momento.' });
+        return;
+      }
+      const data = (await response.json()) as {
+        erro?: boolean | string;
+        cep?: string;
+        logradouro?: string;
+        bairro?: string;
+        localidade?: string;
+        uf?: string;
+        complemento?: string;
+      };
+      if (data.erro) {
+        res.status(404).json({ error: 'CEP não encontrado.' });
+        return;
+      }
+      res.json({
+        cep: data.cep || `${cleanCep.slice(0, 5)}-${cleanCep.slice(5)}`,
+        street: data.logradouro || '',
+        neighborhood: data.bairro || '',
+        city: data.localidade || '',
+        state: data.uf || '',
+        complement: data.complemento || '',
+      });
+    } catch {
+      res.status(502).json({ error: 'Não foi possível consultar o CEP agora.' });
+    } finally {
+      clearTimeout(timer);
+    }
+  });
+
   app.post('/api/leads', (req: Request, res: Response) => {
     const body = (req.body ?? {}) as Record<string, unknown>;
     const activeNiche = getActiveNiche();
@@ -1995,6 +2040,7 @@ export async function createApp() {
       tags,
       followUpAt,
       allowDuplicate,
+      customFields,
     } = validation.value;
 
     const incomingDigits = normalizePhoneDigits(phone);
@@ -2029,6 +2075,7 @@ export async function createApp() {
       ...(assignee ? { assignee } : {}),
       ...(tags.length > 0 ? { tags } : {}),
       ...(followUpAt ? { followUpAt } : {}),
+      ...(customFields ? { customFields } : {}),
       waitingSinceIso: nowIso,
       lastClientMessageAt: nowIso,
       lastInteraction: `Hoje, ${getTimeStampShort()}`,
