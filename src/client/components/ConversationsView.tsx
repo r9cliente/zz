@@ -75,6 +75,14 @@ import {
 } from '../../shared/teamOps';
 import { computeHandoffAlerts } from '../../shared/handoffAlerts';
 import {
+  AUTO_RESUME_OPTIONS,
+  computeAutoResumeAiDecision,
+  getAutoResumeStorageKey,
+  parseAutoResumeMinutes,
+  pickMostUrgentUnpaidInvoice,
+  type AutoResumeMinutes,
+} from '../../shared/pixReminders';
+import {
   buildWhatsAppWebUrl,
   COLLABORATOR_SNIPPETS,
   composeMessageWithQuote,
@@ -436,6 +444,7 @@ export function ConversationsView({
   const isExtraWide = workspaceWidth >= 1340;
   const isWide4Col = workspaceWidth >= 1040;
   const isMedium = workspaceWidth >= 680 && workspaceWidth < 1040;
+  const isTightTablet = workspaceWidth >= 680 && workspaceWidth < 860;
   const isCompactMobile = workspaceWidth < 680;
 
   useEffect(() => {
@@ -561,6 +570,78 @@ export function ConversationsView({
     [leads, effectiveSlaThresholds],
   );
 
+  // Auto-resume AI timer persisted per tenant
+  const [autoResumeMinutes, setAutoResumeMinutes] = useState<AutoResumeMinutes>(() => {
+    if (typeof window === 'undefined') return 0;
+    try {
+      return parseAutoResumeMinutes(
+        window.localStorage.getItem(getAutoResumeStorageKey(tenantId)),
+      );
+    } catch {
+      return 0;
+    }
+  });
+  const [autoResumeTick, setAutoResumeTick] = useState(() => Date.now());
+  const autoResumingIdsRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      setAutoResumeMinutes(
+        parseAutoResumeMinutes(
+          window.localStorage.getItem(getAutoResumeStorageKey(tenantId)),
+        ),
+      );
+    } catch {
+      setAutoResumeMinutes(0);
+    }
+  }, [tenantId]);
+
+  const handleChangeAutoResume = (next: AutoResumeMinutes) => {
+    setAutoResumeMinutes(next);
+    if (typeof window !== 'undefined') {
+      try {
+        window.localStorage.setItem(getAutoResumeStorageKey(tenantId), String(next));
+      } catch {
+        // ignore storage quota errors
+      }
+    }
+  };
+
+  useEffect(() => {
+    if (autoResumeMinutes <= 0) return;
+    const timer = window.setInterval(() => {
+      setAutoResumeTick(Date.now());
+    }, 30_000);
+    return () => window.clearInterval(timer);
+  }, [autoResumeMinutes]);
+
+  useEffect(() => {
+    if (autoResumeMinutes <= 0) return;
+    const pausedLeads = leads.filter((l) => l.aiPaused);
+    if (pausedLeads.length === 0) return;
+    for (const lead of pausedLeads) {
+      if (autoResumingIdsRef.current.has(lead.id)) continue;
+      const decision = computeAutoResumeAiDecision(
+        lead,
+        autoResumeMinutes,
+        autoResumeTick,
+      );
+      if (decision.shouldResume) {
+        autoResumingIdsRef.current.add(lead.id);
+        void onToggleAi(lead.id, false).finally(() => {
+          autoResumingIdsRef.current.delete(lead.id);
+        });
+      }
+    }
+  }, [leads, autoResumeMinutes, autoResumeTick, onToggleAi]);
+
+  const leadsById = useMemo(() => {
+    const map = new Map<string, Lead>();
+    for (const l of leads) map.set(l.id, l);
+    return map;
+  }, [leads]);
+
   const mappedQueueFilter: InboxQueueFilter =
     railFolder === 'aguardando'
       ? 'aguardando'
@@ -679,6 +760,12 @@ export function ConversationsView({
         inv.customerName.trim().toLowerCase() === activeLead.name.trim().toLowerCase(),
     );
   }, [activeLead, invoices]);
+
+  const activeUrgentPix = useMemo(() => {
+    if (!activeLead) return null;
+    return pickMostUrgentUnpaidInvoice(activeLeadInvoices, autoResumeTick);
+  }, [activeLead, activeLeadInvoices, autoResumeTick]);
+  const [sendingPixReminder, setSendingPixReminder] = useState(false);
 
   const topCatalogOffers = useMemo(
     () => catalogItems.filter((item) => item.isEligibleForSales),
@@ -1481,7 +1568,9 @@ export function ConversationsView({
         ? 'grid-cols-[54px_280px_minmax(0,1fr)_46px]'
         : 'grid-cols-[48px_248px_minmax(0,1fr)_42px]'
     : isMedium
-      ? 'grid-cols-[48px_228px_minmax(0,1fr)_42px]'
+      ? isTightTablet
+        ? 'grid-cols-[44px_204px_minmax(0,1fr)_40px]'
+        : 'grid-cols-[48px_228px_minmax(0,1fr)_42px]'
       : 'flex flex-col';
 
   const activeLeadLost = activeLead ? isLeadLost(activeLead) : false;
@@ -1727,7 +1816,7 @@ export function ConversationsView({
           isCompactMobile
             ? extensionMode
               ? 'flex flex-col h-[calc(100dvh-194px-env(safe-area-inset-bottom,0px))] max-h-[calc(100dvh-194px-env(safe-area-inset-bottom,0px))] min-h-[340px]'
-              : 'flex flex-col h-[calc(100dvh-124px-env(safe-area-inset-bottom,0px))] max-h-[calc(100dvh-124px-env(safe-area-inset-bottom,0px))] min-h-[420px]'
+              : 'flex flex-col h-[calc(100dvh-100px-env(safe-area-inset-bottom,0px))] max-h-[calc(100dvh-100px-env(safe-area-inset-bottom,0px))] min-h-[460px]'
             : extensionMode
               ? `grid ${gridLayoutClass} h-[calc(100dvh-170px)] max-h-[calc(100dvh-170px)] min-h-[420px]`
               : `grid ${gridLayoutClass} h-[calc(100dvh-92px)] max-h-[calc(100dvh-92px)] min-h-[520px]`
@@ -2099,56 +2188,103 @@ export function ConversationsView({
                 data-testid="chat-handoff-alert-panel"
                 className="rounded-lg border border-amber-200/90 dark:border-amber-800/70 bg-amber-50/80 dark:bg-amber-950/35 p-2 space-y-1.5"
               >
-                <div className="flex items-center justify-between gap-1.5">
+                <div className="flex items-center justify-between gap-1 min-w-0">
                   <span className="inline-flex shrink-0 whitespace-nowrap items-center gap-1 text-[10px] font-bold uppercase tracking-wide text-amber-900 dark:text-amber-200">
                     <BellRing className="w-3 h-3 text-amber-600 dark:text-amber-400 shrink-0" />
                     Transbordo ({handoffSummary.total})
                   </span>
                   <span className="truncate whitespace-nowrap font-mono text-[9px] text-amber-800/90 dark:text-amber-300/90">
-                    {handoffSummary.aiPausedCount} pausada · {handoffSummary.unansweredCount} s/r
+                    {handoffSummary.aiPausedCount}p · {handoffSummary.unansweredCount}s/r
                   </span>
                 </div>
                 <div className="space-y-1">
-                  {handoffSummary.items.slice(0, 2).map((alert) => (
-                    <div
-                      key={alert.leadId}
-                      data-testid="chat-handoff-alert-item"
-                      className="flex items-center justify-between gap-1.5 rounded-md bg-white/90 dark:bg-slate-900/90 border border-amber-200/70 dark:border-amber-900/60 px-2 py-1"
-                    >
-                      <div className="min-w-0">
-                        <p className="truncate text-[11px] font-semibold text-slate-800 dark:text-slate-100">
-                          {alert.leadName}
-                        </p>
-                        <p className="truncate text-[9.5px] text-amber-800 dark:text-amber-300">
-                          {alert.reasonLabel}
-                        </p>
-                      </div>
-                      <div className="flex items-center gap-1 shrink-0">
-                        <button
-                          type="button"
-                          data-testid="chat-handoff-attend-btn"
-                          onClick={() => {
-                            onSelectLead(alert.leadId);
-                            setRailFolder('humano');
-                          }}
-                          className="px-1.5 py-0.5 rounded bg-emerald-700 text-white text-[9.5px] font-semibold hover:bg-emerald-800 cursor-pointer"
-                        >
-                          Atender
-                        </button>
-                        {alert.aiPaused && (
+                  {handoffSummary.items.slice(0, 2).map((alert) => {
+                    const alertLead = leadsById.get(alert.leadId);
+                    const resumeDecision =
+                      alert.aiPaused && alertLead && autoResumeMinutes > 0
+                        ? computeAutoResumeAiDecision(
+                            alertLead,
+                            autoResumeMinutes,
+                            autoResumeTick,
+                          )
+                        : null;
+                    return (
+                      <div
+                        key={alert.leadId}
+                        data-testid="chat-handoff-alert-item"
+                        className="flex items-center justify-between gap-1.5 rounded-md bg-white/90 dark:bg-slate-900/90 border border-amber-200/70 dark:border-amber-900/60 px-2 py-1"
+                      >
+                        <div className="min-w-0">
+                          <p className="truncate text-[11px] font-semibold text-slate-800 dark:text-slate-100">
+                            {alert.leadName}
+                          </p>
+                          <p className="truncate text-[9.5px] text-amber-800 dark:text-amber-300">
+                            {resumeDecision
+                              ? resumeDecision.shouldResume
+                                ? 'Retomando IA...'
+                                : `Pausada · retoma ${resumeDecision.remainingMinutes}m`
+                              : alert.reasonLabel}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
                           <button
                             type="button"
-                            data-testid="chat-handoff-resume-btn"
-                            title="Retomar IA para este lead"
-                            onClick={() => void onToggleAi(alert.leadId, false)}
-                            className="px-1.5 py-0.5 rounded border border-emerald-300 dark:border-emerald-700 text-emerald-700 dark:text-emerald-300 text-[9.5px] font-semibold hover:bg-emerald-50 dark:hover:bg-emerald-950/60 cursor-pointer"
+                            data-testid="chat-handoff-attend-btn"
+                            onClick={() => {
+                              onSelectLead(alert.leadId);
+                              setRailFolder('humano');
+                            }}
+                            className="px-1.5 py-0.5 rounded bg-emerald-700 text-white text-[9.5px] font-semibold hover:bg-emerald-800 cursor-pointer"
                           >
-                            IA
+                            Atender
                           </button>
-                        )}
+                          {alert.aiPaused && (
+                            <button
+                              type="button"
+                              data-testid="chat-handoff-resume-btn"
+                              title="Retomar IA para este lead"
+                              onClick={() => void onToggleAi(alert.leadId, false)}
+                              className="px-1.5 py-0.5 rounded border border-emerald-300 dark:border-emerald-700 text-emerald-700 dark:text-emerald-300 text-[9.5px] font-semibold hover:bg-emerald-50 dark:hover:bg-emerald-950/60 cursor-pointer"
+                            >
+                              IA
+                            </button>
+                          )}
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
+                </div>
+                <div className="pt-1 border-t border-amber-200/70 dark:border-amber-800/60 flex flex-col gap-1">
+                  <span className="inline-flex items-center gap-1 text-[9.5px] font-medium text-amber-900/90 dark:text-amber-200/90 whitespace-nowrap">
+                    <Clock className="w-2.5 h-2.5 shrink-0" />
+                    Auto-retomar IA sem humano:
+                  </span>
+                  <div
+                    role="group"
+                    aria-label="Tempo para retomar IA automaticamente"
+                    data-testid="chat-auto-resume-selector"
+                    className="grid grid-cols-4 gap-0.5 rounded bg-white/85 dark:bg-slate-900/85 p-0.5 border border-amber-200/80 dark:border-amber-900/60 w-full"
+                  >
+                    {AUTO_RESUME_OPTIONS.map((opt) => {
+                      const active = autoResumeMinutes === opt.value;
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          data-testid={`chat-auto-resume-${opt.value}`}
+                          aria-pressed={active}
+                          onClick={() => handleChangeAutoResume(opt.value)}
+                          className={`w-full py-1 rounded text-[9.5px] font-semibold leading-none whitespace-nowrap cursor-pointer transition-colors text-center ${
+                            active
+                              ? 'bg-amber-600 text-white shadow-xs'
+                              : 'text-amber-900/80 dark:text-amber-300 hover:bg-amber-100/80 dark:hover:bg-amber-900/40'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
             )}
@@ -3287,6 +3423,96 @@ export function ConversationsView({
                         {l.name}
                       </button>
                     ))}
+                  </div>
+                )}
+
+                {activeTarget.kind === 'lead' && activeLead && activeUrgentPix && (
+                  <div
+                    data-testid="chat-pix-reminder-bar"
+                    className={`mx-2.5 sm:mx-3 mt-1.5 px-2.5 py-1.5 rounded-lg border flex flex-wrap xl:flex-nowrap items-center justify-between gap-x-3 gap-y-1.5 text-[11px] ${
+                      activeUrgentPix.reminder.status === 'vencido'
+                        ? 'bg-rose-50/90 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800/70 text-rose-900 dark:text-rose-200'
+                        : activeUrgentPix.reminder.isUrgent
+                          ? 'bg-amber-50/90 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800/70 text-amber-900 dark:text-amber-200'
+                          : 'bg-emerald-50/80 dark:bg-emerald-950/35 border-emerald-200/80 dark:border-emerald-800/60 text-emerald-900 dark:text-emerald-200'
+                    }`}
+                  >
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <Receipt className="w-3.5 h-3.5 shrink-0" />
+                      <span className="font-semibold whitespace-nowrap">
+                        {activeUrgentPix.reminder.badgeLabel}
+                      </span>
+                      <span className="font-mono tabular-nums whitespace-nowrap">
+                        {activeUrgentPix.reminder.amountLabel}
+                      </span>
+                      <span className="hidden xl:inline truncate opacity-80">
+                        · {activeUrgentPix.invoice.id}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {activeUrgentPix.invoice.pixCode?.trim() && (
+                        <button
+                          type="button"
+                          data-testid="chat-pix-copy-btn"
+                          onClick={async () => {
+                            const ok = await safeCopyToClipboard(
+                              activeUrgentPix.invoice.pixCode,
+                            );
+                            if (ok) {
+                              setCopiedKey(`pix-${activeUrgentPix.invoice.id}`);
+                              window.setTimeout(() => setCopiedKey(null), 1800);
+                            }
+                          }}
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-white/90 dark:bg-slate-900/90 border border-current/20 text-[10.5px] font-semibold hover:opacity-90 cursor-pointer whitespace-nowrap"
+                        >
+                          {copiedKey === `pix-${activeUrgentPix.invoice.id}` ? (
+                            <>
+                              <Check className="w-3 h-3" />
+                              Copiado
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="w-3 h-3" />
+                              Copiar PIX
+                            </>
+                          )}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        data-testid="chat-pix-send-reminder-btn"
+                        disabled={sendingPixReminder}
+                        onClick={async () => {
+                          setSendingPixReminder(true);
+                          setFeedbackError(null);
+                          try {
+                            await onSendMessage(activeLead.id, {
+                              text: activeUrgentPix.reminder.messageText,
+                              sender: 'corretor',
+                              triggerAi: false,
+                            });
+                            setCopiedKey(`pix-sent-${activeUrgentPix.invoice.id}`);
+                            window.setTimeout(() => setCopiedKey(null), 2000);
+                          } catch (err) {
+                            setFeedbackError(
+                              err instanceof Error
+                                ? err.message
+                                : 'Erro ao enviar lembrete PIX.',
+                            );
+                          } finally {
+                            setSendingPixReminder(false);
+                          }
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-emerald-700 hover:bg-emerald-800 text-white text-[10.5px] font-semibold cursor-pointer whitespace-nowrap disabled:opacity-60"
+                      >
+                        <Send className="w-3 h-3" />
+                        {copiedKey === `pix-sent-${activeUrgentPix.invoice.id}`
+                          ? 'Lembrete enviado'
+                          : sendingPixReminder
+                            ? 'Enviando...'
+                            : 'Enviar lembrete PIX'}
+                      </button>
+                    </div>
                   </div>
                 )}
 

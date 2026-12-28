@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { GreenMascot } from './BrandMascots';
 import {
+  AlertTriangle,
   ArrowDownToLine,
   Check,
   CheckSquare,
@@ -11,10 +12,13 @@ import {
   GripVertical,
   Kanban,
   List,
+  MapPin,
   MessageSquare,
   Pause,
   Play,
+  Receipt,
   Search,
+  ShieldCheck,
   SlidersHorizontal,
   Sparkles,
   Square,
@@ -47,6 +51,13 @@ import {
   type SlaThresholds,
 } from '../../shared/teamOps';
 import { computeFollowUpPresetIso } from '../../shared/inbox';
+import {
+  collectLeadGeoFilterOptions,
+  extractLeadGeoAndDoc,
+  filterLeadsByCrmGeoAndDoc,
+  isLeadInHandoff,
+  pickMostUrgentUnpaidInvoice,
+} from '../../shared/pixReminders';
 import { CrmFunnelCharts } from './CrmFunnelCharts';
 import { LeadDetailDrawer } from './LeadDetailDrawer';
 import { TeamOpsMetricsPanel } from './TeamOpsMetricsPanel';
@@ -179,6 +190,10 @@ export function LeadsView({
   const [quickStatusFilter, setQuickStatusFilter] = useState<CrmQuickStatusFilter>('todos');
   const [categoryFilter, setCategoryFilter] = useState<string>('todas');
   const [assigneeFilter, setAssigneeFilter] = useState<string>('todos');
+  const [cityFilter, setCityFilter] = useState<string>('todas');
+  const [neighborhoodFilter, setNeighborhoodFilter] = useState<string>('todos');
+  const [onlyValidDoc, setOnlyValidDoc] = useState<boolean>(false);
+  const [onlyHandoff, setOnlyHandoff] = useState<boolean>(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [bulkStage, setBulkStage] = useState<LeadStage>('qualificado');
   const [bulkAssignee, setBulkAssignee] = useState<string>(operatorName || '');
@@ -328,17 +343,66 @@ export function LeadsView({
     () => countLeadsByQuickStatus(baseSearchedLeads),
     [baseSearchedLeads],
   );
+  const geoFilterOptions = useMemo(() => collectLeadGeoFilterOptions(leads), [leads]);
+  const geoAndDocCriteria = useMemo(
+    () => ({
+      city: cityFilter,
+      neighborhood: neighborhoodFilter,
+      onlyValidDoc,
+      onlyHandoff,
+    }),
+    [cityFilter, neighborhoodFilter, onlyValidDoc, onlyHandoff],
+  );
+  const hasGeoDocOrHandoffFilter =
+    cityFilter !== 'todas' ||
+    neighborhoodFilter !== 'todos' ||
+    onlyValidDoc ||
+    onlyHandoff;
+  const urgentPixByLeadId = useMemo(() => {
+    const map = new Map<string, ReturnType<typeof pickMostUrgentUnpaidInvoice>>();
+    const grouped = new Map<string, Invoice[]>();
+    for (const inv of invoices) {
+      if (inv.status === 'pago') continue;
+      const list = grouped.get(inv.leadId);
+      if (list) list.push(inv);
+      else grouped.set(inv.leadId, [inv]);
+    }
+    for (const lead of leads) {
+      const byId = grouped.get(lead.id) ?? [];
+      const byName = invoices.filter(
+        (inv) =>
+          inv.status !== 'pago' &&
+          inv.leadId !== lead.id &&
+          inv.customerName.trim().toLowerCase() === lead.name.trim().toLowerCase(),
+      );
+      const combined = byName.length > 0 ? [...byId, ...byName] : byId;
+      if (combined.length > 0) {
+        const picked = pickMostUrgentUnpaidInvoice(combined);
+        if (picked) map.set(lead.id, picked);
+      }
+    }
+    return map;
+  }, [leads, invoices]);
+
   const filteredLeads = useMemo(
     () =>
-      filterLeads(leads, search, stageFilter, categoryFilter).filter(
-        (lead) => matchesAssignee(lead) && matchesQuickStatusFilter(lead, quickStatusFilter),
+      filterLeadsByCrmGeoAndDoc(
+        filterLeads(leads, search, stageFilter, categoryFilter).filter(
+          (lead) => matchesAssignee(lead) && matchesQuickStatusFilter(lead, quickStatusFilter),
+        ),
+        geoAndDocCriteria,
+        slaThresholds,
       ),
-    [leads, search, stageFilter, categoryFilter, assigneeFilter, quickStatusFilter],
+    [leads, search, stageFilter, categoryFilter, assigneeFilter, quickStatusFilter, geoAndDocCriteria, slaThresholds],
   );
   const kanbanLeads = useMemo(
     () =>
-      baseSearchedLeads.filter((lead) => matchesQuickStatusFilter(lead, quickStatusFilter)),
-    [baseSearchedLeads, quickStatusFilter],
+      filterLeadsByCrmGeoAndDoc(
+        baseSearchedLeads.filter((lead) => matchesQuickStatusFilter(lead, quickStatusFilter)),
+        geoAndDocCriteria,
+        slaThresholds,
+      ),
+    [baseSearchedLeads, quickStatusFilter, geoAndDocCriteria, slaThresholds],
   );
   const kanbanColumns = useMemo(
     () => buildKanbanColumns(kanbanLeads, activeNiche.stageLabels),
@@ -877,19 +941,92 @@ export function LeadsView({
                   {allVisibleSelected ? 'Desmarcar visíveis' : 'Selecionar visíveis'}
                 </button>
               )}
-              {(quickStatusFilter !== 'todos' || assigneeFilter !== 'todos') && (
+              {(quickStatusFilter !== 'todos' || assigneeFilter !== 'todos' || hasGeoDocOrHandoffFilter) && (
                 <button
                   type="button"
+                  data-testid="crm-clear-filters-btn"
                   onClick={() => {
                     setQuickStatusFilter('todos');
                     setAssigneeFilter('todos');
+                    setCityFilter('todas');
+                    setNeighborhoodFilter('todos');
+                    setOnlyValidDoc(false);
+                    setOnlyHandoff(false);
                   }}
-                  className="text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white underline cursor-pointer"
+                  className="text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white underline cursor-pointer whitespace-nowrap"
                 >
                   Limpar filtros
                 </button>
               )}
             </div>
+          </div>
+
+          {/* Geo, Document Validity & Handoff Alert Filter Row */}
+          <div
+            data-testid="crm-geo-doc-filters"
+            className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100 dark:border-slate-800/80"
+          >
+            <div className="flex items-center gap-1.5">
+              <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+              <select
+                aria-label="Filtrar por cidade"
+                data-testid="crm-city-filter"
+                value={cityFilter}
+                onChange={(e) => setCityFilter(e.target.value)}
+                className="px-2.5 py-1.5 text-xs bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-600 max-w-[160px]"
+              >
+                <option value="todas">Todas cidades</option>
+                {geoFilterOptions.cities.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+              <select
+                aria-label="Filtrar por bairro"
+                data-testid="crm-neighborhood-filter"
+                value={neighborhoodFilter}
+                onChange={(e) => setNeighborhoodFilter(e.target.value)}
+                className="px-2.5 py-1.5 text-xs bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-600 max-w-[160px]"
+              >
+                <option value="todos">Todos bairros</option>
+                {geoFilterOptions.neighborhoods.map((n) => (
+                  <option key={n} value={n}>
+                    {n}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <button
+              type="button"
+              data-testid="crm-valid-doc-toggle"
+              aria-pressed={onlyValidDoc}
+              onClick={() => setOnlyValidDoc((prev) => !prev)}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap cursor-pointer ${
+                onlyValidDoc
+                  ? 'bg-emerald-700 text-white border-emerald-700 shadow-xs'
+                  : 'bg-slate-50 dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
+              }`}
+            >
+              <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+              CPF/CNPJ válido
+            </button>
+
+            <button
+              type="button"
+              data-testid="crm-handoff-toggle"
+              aria-pressed={onlyHandoff}
+              onClick={() => setOnlyHandoff((prev) => !prev)}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap cursor-pointer ${
+                onlyHandoff
+                  ? 'bg-amber-600 text-white border-amber-600 shadow-xs'
+                  : 'bg-slate-50 dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
+              }`}
+            >
+              <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+              Transbordo / IA pausada
+            </button>
           </div>
 
           {onBulkAction && selectedIds.length > 0 && (
@@ -1215,7 +1352,7 @@ export function LeadsView({
                 <LayoutGroup id="crm-kanban-board">
                   <div
                     data-testid="crm-kanban-board"
-                    className="grid grid-cols-1 md:grid-cols-3 xl:grid-cols-5 gap-3 min-w-0"
+                    className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3 min-w-0"
                   >
                     {(() => {
                       const renderKanbanColumn = (
@@ -1627,27 +1764,91 @@ export function LeadsView({
                                     </div>
                                   );
                                 })()}
-                                {(sla.level === 'warning' || sla.level === 'critical' || lead.assignee) && (
-                                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px]">
-                                    {(sla.level === 'warning' || sla.level === 'critical') && (
-                                      <span
-                                        className={`inline-flex items-center gap-0.5 font-mono font-semibold ${
-                                          sla.level === 'critical'
-                                            ? 'text-rose-700 dark:text-rose-400'
-                                            : 'text-amber-700 dark:text-amber-400'
-                                        }`}
-                                      >
-                                        <Clock className="w-2.5 h-2.5" />
-                                        SLA {sla.waitingLabel}
-                                      </span>
-                                    )}
-                                    {lead.assignee && (
-                                      <span className="text-slate-500 dark:text-slate-400 truncate">
-                                        @{lead.assignee}
-                                      </span>
-                                    )}
-                                  </div>
-                                )}
+                                {(() => {
+                                  const geoDoc = extractLeadGeoAndDoc(lead);
+                                  const urgentPix = urgentPixByLeadId.get(lead.id) ?? null;
+                                  const inHandoff = isLeadInHandoff(lead, slaThresholds);
+                                  const locationText = [geoDoc.neighborhood, geoDoc.city]
+                                    .filter(Boolean)
+                                    .join(' · ');
+                                  const hasBadges =
+                                    inHandoff ||
+                                    geoDoc.hasValidDoc ||
+                                    Boolean(locationText) ||
+                                    Boolean(urgentPix) ||
+                                    sla.level === 'warning' ||
+                                    sla.level === 'critical' ||
+                                    Boolean(lead.assignee);
+                                  if (!hasBadges) return null;
+                                  return (
+                                    <div className="flex flex-wrap items-center gap-1 text-[10px]">
+                                      {inHandoff && (
+                                        <span
+                                          data-testid="crm-card-handoff-badge"
+                                          className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded font-semibold ${
+                                            sla.level === 'critical'
+                                              ? 'bg-rose-100 text-rose-800 dark:bg-rose-950/70 dark:text-rose-300'
+                                              : 'bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300'
+                                          }`}
+                                        >
+                                          <AlertTriangle className="w-2.5 h-2.5 shrink-0" />
+                                          Transbordo
+                                        </span>
+                                      )}
+                                      {urgentPix && (
+                                        <span
+                                          data-testid="crm-card-pix-badge"
+                                          className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded font-semibold ${
+                                            urgentPix.reminder.status === 'vencido'
+                                              ? 'bg-rose-100 text-rose-800 dark:bg-rose-950/70 dark:text-rose-300'
+                                              : urgentPix.reminder.isUrgent
+                                                ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300'
+                                                : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                                          }`}
+                                        >
+                                          <Receipt className="w-2.5 h-2.5 shrink-0" />
+                                          PIX · {urgentPix.reminder.badgeLabel}
+                                        </span>
+                                      )}
+                                      {geoDoc.hasValidDoc && geoDoc.docKind && (
+                                        <span
+                                          data-testid="crm-card-doc-badge"
+                                          title={geoDoc.docFormatted ?? undefined}
+                                          className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 font-semibold"
+                                        >
+                                          <ShieldCheck className="w-2.5 h-2.5 shrink-0" />
+                                          {geoDoc.docKind.toUpperCase()} válido
+                                        </span>
+                                      )}
+                                      {locationText && (
+                                        <span
+                                          data-testid="crm-card-location-badge"
+                                          className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 max-w-full truncate"
+                                        >
+                                          <MapPin className="w-2.5 h-2.5 shrink-0" />
+                                          <span className="truncate">{locationText}</span>
+                                        </span>
+                                      )}
+                                      {(sla.level === 'warning' || sla.level === 'critical') && (
+                                        <span
+                                          className={`inline-flex items-center gap-0.5 font-mono font-semibold ${
+                                            sla.level === 'critical'
+                                              ? 'text-rose-700 dark:text-rose-400'
+                                              : 'text-amber-700 dark:text-amber-400'
+                                          }`}
+                                        >
+                                          <Clock className="w-2.5 h-2.5" />
+                                          SLA {sla.waitingLabel}
+                                        </span>
+                                      )}
+                                      {lead.assignee && (
+                                        <span className="text-slate-500 dark:text-slate-400 truncate">
+                                          @{lead.assignee}
+                                        </span>
+                                      )}
+                                    </div>
+                                  );
+                                })()}
 
                                 <div className="flex items-baseline justify-between gap-2">
                                   <span className="text-xs font-mono tabular-nums font-semibold text-slate-900 dark:text-slate-100">

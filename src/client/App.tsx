@@ -2225,7 +2225,7 @@ export function App() {
       {/* Desktop Sidebar matching site demo shell (hidden in WhatsApp Web Extension Mode) */}
       <aside
         data-collapsed={sidebarCollapsed ? 'true' : 'false'}
-        className={`${isExtensionMode ? 'hidden' : 'hidden md:flex md:flex-col'} md:h-dvh md:min-h-0 md:overflow-hidden shrink-0 bg-white dark:bg-[#0f172a] border-r border-slate-200/90 dark:border-slate-800 transition-[width,background-color,border-color] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
+        className={`${isExtensionMode ? 'hidden' : 'hidden lg:flex lg:flex-col'} lg:h-dvh lg:min-h-0 lg:overflow-hidden shrink-0 bg-white dark:bg-[#0f172a] border-r border-slate-200/90 dark:border-slate-800 transition-[width,background-color,border-color] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
           sidebarCollapsed ? 'w-[76px]' : 'w-64'
         }`}
       >
@@ -2752,7 +2752,7 @@ export function App() {
 
       {/* Mobile Drawer */}
       {mobileMenuOpen && (
-        <div className="fixed inset-0 z-40 md:hidden flex">
+        <div className="fixed inset-0 z-40 lg:hidden flex">
           <div className="fixed inset-0 bg-slate-950/60 app-backdrop-enter" onClick={() => setMobileMenuOpen(false)} />
           <aside className="relative w-72 max-w-[85vw] bg-white dark:bg-[#0f172a] border-r border-slate-200 dark:border-slate-800 flex flex-col z-10 shadow-2xl app-drawer-enter-left pt-safe pb-safe">
             <div className="h-14 px-4 flex items-center justify-between border-b border-slate-200 dark:border-slate-800 shrink-0">
@@ -2957,7 +2957,7 @@ export function App() {
               type="button"
               aria-label="Abrir menu de navegação"
               onClick={() => setMobileMenuOpen(true)}
-              className="md:hidden w-10 h-10 -ml-1.5 inline-flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white rounded-lg shrink-0 cursor-pointer"
+              className="lg:hidden w-10 h-10 -ml-1.5 inline-flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white rounded-lg shrink-0 cursor-pointer"
             >
               <Menu className="w-5 h-5" />
             </button>
@@ -4322,7 +4322,7 @@ export function App() {
           <nav
             aria-label="Navegação rápida no celular"
             data-testid="mobile-bottom-nav"
-            className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white dark:bg-[#0f172a] border-t border-slate-200 dark:border-slate-800 pb-safe shadow-[0_-4px_16px_-6px_rgba(15,23,42,0.12)]"
+            className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white dark:bg-[#0f172a] border-t border-slate-200 dark:border-slate-800 pb-safe shadow-[0_-4px_16px_-6px_rgba(15,23,42,0.12)]"
           >
             <div className="grid grid-cols-5 items-stretch h-[58px]">
               {(
