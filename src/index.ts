@@ -607,6 +607,13 @@ import {
   toggleLeadLostTag,
 } from './shared/crm.js';
 import {
+  appendAgentVersionSnapshots,
+  getAgentVersionHistory,
+  normalizeScheduleWindow,
+  restoreAgentFromSnapshot,
+} from './shared/agentVersioningAndSchedule.js';
+import { buildAgentPerformanceReport } from './shared/agentPerformanceReport.js';
+import {
   DEFAULT_BULK_COOLDOWN_MIN,
   MAX_BULK_FOLLOWUP_IDS,
   MAX_FOLLOWUP_MESSAGE_LEN,
@@ -1363,6 +1370,47 @@ export async function createApp() {
       { scope: 'active_tenant', limit: 20 },
     );
     res.json(result);
+  });
+
+  app.post('/api/profile/quick-notes/sync-crm', (req: Request, res: Response) => {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const leadId = typeof body.leadId === 'string' ? body.leadId.trim() : '';
+    const noteText =
+      typeof body.noteText === 'string'
+        ? stripControlChars(body.noteText).trim().slice(0, 400)
+        : '';
+    if (!leadId || !noteText) {
+      res.status(400).json({ error: 'Selecione um lead e informe o texto da nota.' });
+      return;
+    }
+    const lead = store.leads.find((l) => l.id === leadId);
+    if (!lead) {
+      res.status(404).json({ error: 'Lead não encontrado neste workspace.' });
+      return;
+    }
+    const actor = resolveActorName(req);
+    const stamp = new Intl.DateTimeFormat('pt-BR', {
+      day: '2-digit',
+      month: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+    }).format(new Date());
+    const formattedLine = `[Nota rápida · ${stamp}] ${noteText}`;
+    const existingNotes = (lead.notes || '').trim();
+    lead.notes = existingNotes ? `${existingNotes}\n${formattedLine}` : formattedLine;
+    appendLeadActivity(lead, {
+      action: 'updated',
+      summary: `Nota rápida sincronizada do perfil: "${noteText.slice(0, 90)}"`,
+      actor,
+    });
+    notifyStoreChanged();
+    res.json({
+      ok: true,
+      leadId: lead.id,
+      leadName: lead.name,
+      syncedAt: new Date().toISOString(),
+      state: buildStatePayload({ isSuperAdmin: req.authUser?.isSuperAdmin }),
+    });
   });
 
   app.get('/api/events', (req: Request, res: Response) => {
@@ -7228,6 +7276,74 @@ export async function createApp() {
     });
   });
 
+  app.post('/api/admin/super-crm/audiences/:id/create-campaign', requireSuperAdmin, (req: Request, res: Response) => {
+    const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    if (!id || id.length > 128) {
+      res.status(400).json({ error: 'ID de público inválido.' });
+      return;
+    }
+    const discovery = getSuperCrmIntentDiscovery();
+    const audience = discovery.savedAudiences.find((a) => a.id === id);
+    if (!audience) {
+      res.status(404).json({ error: 'Público não encontrado.' });
+      return;
+    }
+    // Also apply the niche tag to audience leads so targeting is consistent across CRM
+    tagSuperCrmAudienceLeads(id, audience.targetNicheSlug);
+
+    const activeTenant = getActiveTenant();
+    const session = store.sessions[0];
+    const tomorrow = new Date(Date.now() + 24 * 3600 * 1000);
+    const tomorrowIso = `${tomorrow.getFullYear()}-${String(tomorrow.getMonth() + 1).padStart(2, '0')}-${String(
+      tomorrow.getDate(),
+    ).padStart(2, '0')}`;
+    const targetStages = Array.from(
+      new Set(
+        audience.members
+          .map((m) => m.stage)
+          .filter((s): s is LeadStage =>
+            ['novo', 'qualificado', 'simulacao', 'proposta', 'fechado'].includes(s),
+          ),
+      ),
+    );
+    const effectiveStages: LeadStage[] =
+      targetStages.length > 0 ? targetStages : ['novo', 'qualificado', 'simulacao', 'proposta'];
+    const offerText =
+      audience.recommendedOffer?.trim() ||
+      `temos uma condição especial em ${audience.targetNicheName} para você`;
+    const messageTemplate = `Olá {{primeiro_nome}}! Aqui é da ${activeTenant.companyName}. Identificamos seu interesse e ${offerText}. Posso te enviar os detalhes agora?`;
+
+    const created: BroadcastCampaign = {
+      id: `camp-aud-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      name: `Público: ${audience.name}`.slice(0, 100),
+      targetStages: effectiveStages,
+      targetCategories: [],
+      onlyActiveAiLeads: false,
+      sessionId: session?.id || 'default',
+      messageTemplate,
+      scheduledDateIso: tomorrowIso,
+      scheduledTimeSlot: '10:00',
+      scheduledAtIso: `${tomorrowIso}T13:00:00.000Z`,
+      timezone: getTenantPlatformConfig(store.activeTenantId).aiRuntime.timezone || 'America/Sao_Paulo',
+      throttleDelaySec: 8,
+      status: 'agendada',
+      createdAt: new Date().toISOString(),
+      totalTargeted: audience.members.length,
+      sentCount: 0,
+      deliveredCount: 0,
+      recipientLogs: [],
+    };
+    const savedCampaign = upsertTenantBroadcastCampaign(store.activeTenantId, created);
+    res.status(201).json({
+      campaign: savedCampaign,
+      audienceName: audience.name,
+      leadCount: audience.members.length,
+      discovery: getSuperCrmIntentDiscovery(),
+      superCrm: listSuperCrmLeads(),
+      state: buildStatePayload({ isSuperAdmin: req.authUser?.isSuperAdmin }),
+    });
+  });
+
   app.post('/api/admin/super-crm/leads/:tenantId', requireSuperAdmin, (req: Request, res: Response) => {
     const tenantId = Array.isArray(req.params.tenantId) ? req.params.tenantId[0] : req.params.tenantId;
     if (!tenantId || tenantId.length > 128) {
@@ -11969,7 +12085,23 @@ export async function createApp() {
       patch.groups = body.groups;
     }
 
-    if (Array.isArray(body.agentTeam)) patch.agentTeam = body.agentTeam.slice(0, 12);
+    if (Array.isArray(body.agentTeam)) {
+      const currentCfgForVersions = getTenantPlatformConfig(store.activeTenantId);
+      const normalizedTeam = body.agentTeam.slice(0, 12).map((member) => ({
+        ...member,
+        ...(member.schedule
+          ? { schedule: normalizeScheduleWindow(member.schedule) }
+          : {}),
+      }));
+      patch.agentTeam = normalizedTeam;
+      patch.agentVersions = appendAgentVersionSnapshots(
+        currentCfgForVersions.agentVersions,
+        currentCfgForVersions.agentTeam,
+        normalizedTeam,
+        new Date().toISOString(),
+        resolveActorName(req),
+      );
+    }
     if (body.handoff) patch.handoff = body.handoff;
     if (body.numberFilters) patch.numberFilters = body.numberFilters;
     if (body.aiRuntime) patch.aiRuntime = body.aiRuntime;
@@ -12038,6 +12170,53 @@ export async function createApp() {
       platformConfig: updated,
       state: buildStatePayload({ isSuperAdmin: req.authUser?.isSuperAdmin }),
     });
+  });
+
+  app.post('/api/platform/agents/:id/restore-version', (req: Request, res: Response) => {
+    const agentId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const versionId = typeof body.versionId === 'string' ? body.versionId.trim() : '';
+    const cfg = getTenantPlatformConfig(store.activeTenantId);
+    const history = getAgentVersionHistory(cfg.agentVersions, agentId);
+    const targetSnapshot = versionId
+      ? history.find((v) => v.id === versionId)
+      : history[0];
+    if (!targetSnapshot) {
+      res.status(404).json({ error: 'Nenhuma versão anterior encontrada para este agente.' });
+      return;
+    }
+    const restoredTeam = restoreAgentFromSnapshot(cfg.agentTeam, targetSnapshot);
+    const nextVersions = appendAgentVersionSnapshots(
+      cfg.agentVersions,
+      cfg.agentTeam,
+      restoredTeam,
+      new Date().toISOString(),
+      resolveActorName(req),
+    );
+    const updated = updateTenantPlatformConfig(store.activeTenantId, {
+      agentTeam: restoredTeam,
+      agentVersions: nextVersions,
+    });
+    res.json({
+      restoredVersionId: targetSnapshot.id,
+      platformConfig: updated,
+      state: buildStatePayload({ isSuperAdmin: req.authUser?.isSuperAdmin }),
+    });
+  });
+
+  app.get('/api/platform/agents/performance', (_req: Request, res: Response) => {
+    const active = getActiveTenant();
+    const cfg = getTenantPlatformConfig(active.id);
+    const { brain } = getTenantMascotBrainWithReadiness(active.id, active.companyName);
+    const report = buildAgentPerformanceReport({
+      leads: store.leads,
+      agentTeam: cfg.agentTeam,
+      trainingItems: cfg.trainingItems,
+      versions: cfg.agentVersions,
+      mascotBrain: brain,
+      timezone: cfg.aiRuntime.timezone || 'America/Sao_Paulo',
+    });
+    res.json(report);
   });
 
   app.post('/api/agent-studio/quick-create', (req: Request, res: Response) => {
@@ -12849,6 +13028,7 @@ export async function createApp() {
       handoff: cfg.handoff,
       trainingItems: cfg.trainingItems,
       separateLinksFromAudio: cfg.aiRuntime.separateLinksFromAudio,
+      timezone: cfg.aiRuntime.timezone || 'America/Sao_Paulo',
     });
     res.json(result);
   });

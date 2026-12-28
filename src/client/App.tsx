@@ -122,6 +122,7 @@ import {
   bulkDecideTrainingQaApi,
   decideTrainingQaApi,
   toggleTrainingQaApi,
+  syncProfileQuickNoteToCrmApi,
   deleteBroadcastCampaignApi,
   dispatchBroadcastCampaignApi,
   rotateMcpTokenApi,
@@ -3896,6 +3897,10 @@ export function App() {
                         setSelectedLeadId(match?.id ?? res.state.leads[0]?.id ?? null);
                         setSection('crm');
                       }}
+                      onOpenCampaigns={() => {
+                        void reloadState();
+                        navigateSection('campanhas');
+                      }}
                       onUpdateLicense={async (tenantId, patch) => {
                         const res = await updateTenantLicenseApi(tenantId, patch);
                         setState(res.state);
@@ -4556,14 +4561,24 @@ export function App() {
           setRequestedAdminTab('super_crm');
           navigateSection('admin');
         }}
-        onOpenLead={({ leadId, isCrossTenant }) => {
+        onOpenLead={({ leadId, isCrossTenant, destination = 'crm' }) => {
           if (isCrossTenant && isSuperAdmin) {
             setRequestedAdminTab('super_crm');
             navigateSection('admin');
             return;
           }
           setSelectedLeadId(leadId);
-          navigateSection('crm');
+          navigateSection(destination);
+        }}
+        leads={(state?.leads ?? []).map((l) => ({ id: l.id, name: l.name, phone: l.phone }))}
+        onSyncQuickNoteToCrm={async (leadId, noteText) => {
+          const res = await syncProfileQuickNoteToCrmApi(leadId, noteText);
+          setState(res.state);
+          return {
+            leadId: res.leadId,
+            leadName: res.leadName,
+            syncedAt: res.syncedAt,
+          };
         }}
         onRenewDays={
           isSuperAdmin && state?.activeTenant

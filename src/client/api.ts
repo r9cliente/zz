@@ -310,6 +310,50 @@ export async function searchLeadsByDocumentApi(
   return parseJson<LeadDocumentSearchResponse>(res);
 }
 
+export async function syncProfileQuickNoteToCrmApi(
+  leadId: string,
+  noteText: string,
+): Promise<{
+  ok: boolean;
+  leadId: string;
+  leadName: string;
+  syncedAt: string;
+  state: AppStateResponse;
+}> {
+  const res = await authFetch('/api/profile/quick-notes/sync-crm', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ leadId, noteText }),
+  });
+  return parseJson(res);
+}
+
+export async function restoreAgentVersionApi(
+  agentId: string,
+  versionId?: string,
+): Promise<{
+  restoredVersionId: string;
+  platformConfig: TenantPlatformConfig;
+  state: AppStateResponse;
+}> {
+  const res = await authFetch(
+    `/api/platform/agents/${encodeURIComponent(agentId)}/restore-version`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(versionId ? { versionId } : {}),
+    },
+  );
+  return parseJson(res);
+}
+
+export async function fetchAgentPerformanceReportApi(): Promise<
+  import('../shared/agentPerformanceReport').AgentPerformanceReport
+> {
+  const res = await authFetch('/api/platform/agents/performance');
+  return parseJson(res);
+}
+
 export async function fetchAdminOverviewApi(): Promise<AppStateResponse> {
   const res = await authFetch('/api/admin/overview');
   return parseJson<AppStateResponse>(res);
@@ -467,6 +511,24 @@ export async function tagSuperCrmAudienceLeadsApi(
     discovery: IntentAudienceDiscoveryResponse;
     superCrm: SuperCrmResponse;
   }>(res);
+}
+
+export async function createCampaignFromSuperCrmAudienceApi(id: string): Promise<{
+  campaign: import('../shared/broadcastCampaigns').BroadcastCampaign;
+  audienceName: string;
+  leadCount: number;
+  discovery: IntentAudienceDiscoveryResponse;
+  superCrm: SuperCrmResponse;
+  state: AppStateResponse;
+}> {
+  const res = await authFetch(
+    `/api/admin/super-crm/audiences/${encodeURIComponent(id)}/create-campaign`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+    },
+  );
+  return parseJson(res);
 }
 
 export async function applyNiche(payload: {

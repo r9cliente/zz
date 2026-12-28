@@ -70,7 +70,18 @@ interface AccountProfileModalProps {
   onOpenBilling?: () => void;
   onOpenAdmin?: () => void;
   onOpenSuperCrm?: () => void;
-  onOpenLead?: (target: { tenantId: string; leadId: string; isCrossTenant: boolean }) => void;
+  onOpenLead?: (target: {
+    tenantId: string;
+    leadId: string;
+    isCrossTenant: boolean;
+    destination?: 'crm' | 'conversas' | 'followup';
+  }) => void;
+  leads?: Array<{ id: string; name: string; phone: string }>;
+  onSyncQuickNoteToCrm?: (leadId: string, noteText: string) => Promise<{
+    leadId: string;
+    leadName: string;
+    syncedAt: string;
+  }>;
   onRenewDays?: (days: 30 | 90) => Promise<void>;
 }
 
@@ -132,6 +143,8 @@ export function AccountProfileModal({
   onOpenAdmin,
   onOpenSuperCrm,
   onOpenLead,
+  leads = [],
+  onSyncQuickNoteToCrm,
   onRenewDays,
 }: AccountProfileModalProps) {
   const [copiedField, setCopiedField] = useState<'serial' | 'license' | 'both' | null>(null);
@@ -822,7 +835,12 @@ export function AccountProfileModal({
           />
 
           {/* Expandable Quick-Notes Notepad */}
-          <ProfileQuickNotesSection tenantId={activeTenant?.id} nowMs={nowMs} />
+          <ProfileQuickNotesSection
+            tenantId={activeTenant?.id}
+            nowMs={nowMs}
+            leads={leads}
+            onSyncNoteToCrm={onSyncQuickNoteToCrm}
+          />
         </div>
 
         {/* Export feedback bar */}

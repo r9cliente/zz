@@ -8,6 +8,7 @@ import {
   ExternalLink,
   Flame,
   Loader2,
+  Megaphone,
   Plus,
   RefreshCw,
   Search,
@@ -19,6 +20,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  createCampaignFromSuperCrmAudienceApi,
   createSuperCrmAudienceApi,
   deleteSuperCrmAudienceApi,
   fetchSuperCrmAudienceDiscoveryApi,
@@ -49,6 +51,7 @@ interface SuperCrmIntentAudiencesPanelProps {
   leads: SuperCrmLeadRecord[];
   onSuperCrmUpdated: (next: SuperCrmResponse) => void;
   onOpenTenantLead: (tenantId: string, leadId: string) => Promise<void>;
+  onOpenCampaigns?: () => void;
 }
 
 type AudienceSubView = 'suggestions' | 'builder' | 'saved' | 'profiles';
@@ -101,6 +104,7 @@ export function SuperCrmIntentAudiencesPanel({
   leads,
   onSuperCrmUpdated,
   onOpenTenantLead,
+  onOpenCampaigns,
 }: SuperCrmIntentAudiencesPanelProps) {
   const [discovery, setDiscovery] = useState<IntentAudienceDiscoveryResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -321,6 +325,26 @@ export function SuperCrmIntentAudiencesPanel({
       );
     } catch (err) {
       showToast('err', err instanceof Error ? err.message : 'Falha ao aplicar tag nos leads.');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleCreateCampaignFromAudience = async (aud: IntentAudienceRecord) => {
+    setBusyId(`camp-${aud.id}`);
+    try {
+      const res = await createCampaignFromSuperCrmAudienceApi(aud.id);
+      setDiscovery(res.discovery);
+      onSuperCrmUpdated(res.superCrm);
+      showToast(
+        'ok',
+        `Campanha "${res.campaign.name}" criada com ${res.leadCount} lead(s)!`,
+      );
+      if (onOpenCampaigns) {
+        onOpenCampaigns();
+      }
+    } catch (err) {
+      showToast(err instanceof Error ? 'err' : 'err', err instanceof Error ? err.message : 'Falha ao criar campanha.');
     } finally {
       setBusyId(null);
     }
@@ -1106,6 +1130,17 @@ export function SuperCrmIntentAudiencesPanel({
                     >
                       {busyId === `tag-${aud.id}` ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Tag className="w-3.5 h-3.5" />}
                       Aplicar tag #{aud.targetNicheSlug}
+                    </button>
+
+                    <button
+                      type="button"
+                      data-testid={`create-campaign-audience-${aud.id}`}
+                      disabled={busyId === `camp-${aud.id}` || aud.metrics.leadCount === 0}
+                      onClick={() => void handleCreateCampaignFromAudience(aud)}
+                      className="inline-flex h-8 items-center gap-1.5 px-3 rounded-lg text-xs font-semibold text-emerald-800 dark:text-emerald-200 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-300 dark:border-emerald-700 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 cursor-pointer disabled:opacity-55"
+                    >
+                      {busyId === `camp-${aud.id}` ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Megaphone className="w-3.5 h-3.5" />}
+                      Criar campanha
                     </button>
 
                     <button

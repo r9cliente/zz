@@ -68,6 +68,7 @@ interface AdminSuperCrmPanelProps {
   tenants: TenantRecord[];
   niches: NicheCatalogItem[];
   onOpenTenantLead: (tenantId: string, leadId: string) => Promise<void>;
+  onOpenCampaigns?: () => void;
 }
 
 const STAGE_BADGE_CLASSES: Record<LeadStage, string> = {
@@ -139,6 +140,7 @@ export function AdminSuperCrmPanel({
   tenants,
   niches,
   onOpenTenantLead,
+  onOpenCampaigns,
 }: AdminSuperCrmPanelProps) {
   const [data, setData] = useState<SuperCrmResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -734,6 +736,7 @@ export function AdminSuperCrmPanel({
           leads={data?.leads ?? []}
           onSuperCrmUpdated={(next) => setData(next)}
           onOpenTenantLead={onOpenTenantLead}
+          onOpenCampaigns={onOpenCampaigns}
         />
       ) : summary && (
         <>

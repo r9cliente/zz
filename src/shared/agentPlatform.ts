@@ -12,6 +12,11 @@ import {
   type ExternalStockConnectorConfig,
 } from './externalStockApi.js';
 import type { CustomLeadField, LeadCollectionGlobalRules } from './customLeadFields.js';
+import {
+  isAgentActiveBySchedule,
+  type AgentScheduleWindow,
+  type AgentVersionSnapshot,
+} from './agentVersioningAndSchedule.js';
 
 export type HumanPauseDuration = '1h' | '6h' | '12h' | '24h' | '48h' | '72h' | 'permanent';
 
@@ -87,6 +92,7 @@ export interface AgentTeamMember {
   enabled: boolean;
   mascotId?: string;
   mascotFaceSpec?: string;
+  schedule?: AgentScheduleWindow;
 }
 
 export interface CustomFunnelStage {
@@ -250,6 +256,7 @@ export interface TenantPlatformConfig {
   externalStock?: ExternalStockConnectorConfig;
   customLeadFields?: CustomLeadField[];
   leadCollectionRules?: LeadCollectionGlobalRules;
+  agentVersions?: AgentVersionSnapshot[];
 }
 
 export const FUNNEL_COLOR_PALETTE = [
@@ -1241,10 +1248,14 @@ export function simulateAgentSandboxReply(params: {
   handoff: HumanHandoffConfig;
   trainingItems: TrainingQaItem[];
   separateLinksFromAudio: boolean;
+  now?: Date;
+  timezone?: string;
 }): AgentSandboxResult {
   const lower = params.message.toLowerCase();
   const normalized = normalizeForIntentMatch(params.message);
-  const enabledTeam = params.team.filter((a) => a.enabled);
+  const enabledTeam = params.team.filter((a) =>
+    isAgentActiveBySchedule(a, params.now ?? new Date(), params.timezone || 'America/Sao_Paulo'),
+  );
   const entryAgent = enabledTeam.find((a) => a.isEntryAgent) ?? enabledTeam[0];
 
   // Check custom handoff keywords

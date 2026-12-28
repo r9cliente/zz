@@ -283,6 +283,7 @@ interface AdminLicensesViewProps {
   onScanTenantKnowledge?: (tenantId: string) => Promise<void>;
   onActivateTenant: (tenantId: string) => Promise<void>;
   onOpenTenantLead?: (tenantId: string, leadId: string) => Promise<void>;
+  onOpenCampaigns?: () => void;
   requestedTab?: AdminTabKey | null;
   onRequestedTabHandled?: () => void;
   onUpdateLicense: (
@@ -610,6 +611,7 @@ export function AdminLicensesView({
   onProvisionTenant,
   onActivateTenant,
   onOpenTenantLead,
+  onOpenCampaigns,
   requestedTab,
   onRequestedTabHandled,
   onUpdateLicense,
@@ -1842,6 +1844,7 @@ export function AdminLicensesView({
           onOpenTenantLead={
             onOpenTenantLead ?? (async (tenantId) => onActivateTenant(tenantId))
           }
+          onOpenCampaigns={onOpenCampaigns}
         />
       )}
 

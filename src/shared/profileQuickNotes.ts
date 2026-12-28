@@ -4,6 +4,9 @@ export interface ProfileQuickNote {
   createdAt: string;
   done: boolean;
   pinned?: boolean;
+  syncedLeadId?: string;
+  syncedLeadName?: string;
+  syncedAt?: string;
 }
 
 export const PROFILE_QUICK_NOTES_MAX_LENGTH = 300;
@@ -52,6 +55,15 @@ export function parseProfileQuickNotes(raw: string | null | undefined): ProfileQ
         createdAt,
         done: Boolean(candidate.done),
         pinned: Boolean(candidate.pinned),
+        ...(typeof candidate.syncedLeadId === 'string' && candidate.syncedLeadId.trim()
+          ? { syncedLeadId: candidate.syncedLeadId.trim() }
+          : {}),
+        ...(typeof candidate.syncedLeadName === 'string' && candidate.syncedLeadName.trim()
+          ? { syncedLeadName: candidate.syncedLeadName.trim() }
+          : {}),
+        ...(typeof candidate.syncedAt === 'string' && Number.isFinite(Date.parse(candidate.syncedAt))
+          ? { syncedAt: candidate.syncedAt }
+          : {}),
       });
       if (valid.length >= PROFILE_QUICK_NOTES_MAX_ITEMS) break;
     }

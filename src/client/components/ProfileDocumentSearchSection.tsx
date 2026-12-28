@@ -6,9 +6,11 @@ import {
   Check,
   CheckCircle2,
   ChevronDown,
+  Clock,
   Copy,
   FileSearch,
   Loader2,
+  MessageSquare,
   Phone,
   Search,
   X,
@@ -28,7 +30,12 @@ import { safeCopyToClipboard } from '../utils/clipboard';
 interface ProfileDocumentSearchSectionProps {
   isSuperAdmin: boolean;
   activeTenantId?: string | null;
-  onOpenLead?: (target: { tenantId: string; leadId: string; isCrossTenant: boolean }) => void;
+  onOpenLead?: (target: {
+    tenantId: string;
+    leadId: string;
+    isCrossTenant: boolean;
+    destination?: 'crm' | 'conversas' | 'followup';
+  }) => void;
 }
 
 const STAGE_LABEL_PT: Record<string, string> = {
@@ -131,13 +138,17 @@ export function ProfileDocumentSearchSection({
     });
   };
 
-  const handleOpenResult = (item: LeadDocumentSearchResultItem) => {
+  const handleOpenResult = (
+    item: LeadDocumentSearchResultItem,
+    destination: 'crm' | 'conversas' | 'followup' = 'crm',
+  ) => {
     if (!onOpenLead) return;
     const isCrossTenant = Boolean(activeTenantId && item.tenantId !== activeTenantId);
     onOpenLead({
       tenantId: item.tenantId,
       leadId: item.leadId,
       isCrossTenant,
+      destination,
     });
   };
 
@@ -355,15 +366,37 @@ export function ProfileDocumentSearchSection({
                       {copiedDoc === item.matchedDocument.formatted ? 'Copiado' : 'Doc'}
                     </button>
                     {onOpenLead && (
-                      <button
-                        type="button"
-                        data-testid="profile-doc-open-lead-btn"
-                        onClick={() => handleOpenResult(item)}
-                        className="inline-flex h-7 items-center gap-1 px-2.5 rounded-md text-[11px] font-semibold text-white bg-emerald-700 hover:bg-emerald-800 cursor-pointer whitespace-nowrap"
-                      >
-                        Abrir CRM
-                        <ArrowUpRight className="w-3 h-3" />
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          data-testid="profile-doc-open-chat-btn"
+                          title="Abrir conversa no WhatsApp"
+                          onClick={() => handleOpenResult(item, 'conversas')}
+                          className="inline-flex h-7 items-center gap-1 px-2 rounded-md text-[11px] font-semibold text-emerald-800 dark:text-emerald-200 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 cursor-pointer whitespace-nowrap"
+                        >
+                          <MessageSquare className="w-3 h-3" />
+                          Conversa
+                        </button>
+                        <button
+                          type="button"
+                          data-testid="profile-doc-open-followup-btn"
+                          title="Abrir Follow-up"
+                          onClick={() => handleOpenResult(item, 'followup')}
+                          className="inline-flex h-7 items-center gap-1 px-2 rounded-md text-[11px] font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer whitespace-nowrap"
+                        >
+                          <Clock className="w-3 h-3" />
+                          Follow-up
+                        </button>
+                        <button
+                          type="button"
+                          data-testid="profile-doc-open-lead-btn"
+                          onClick={() => handleOpenResult(item, 'crm')}
+                          className="inline-flex h-7 items-center gap-1 px-2.5 rounded-md text-[11px] font-semibold text-white bg-emerald-700 hover:bg-emerald-800 cursor-pointer whitespace-nowrap"
+                        >
+                          Abrir CRM
+                          <ArrowUpRight className="w-3 h-3" />
+                        </button>
+                      </>
                     )}
                   </div>
                 </li>

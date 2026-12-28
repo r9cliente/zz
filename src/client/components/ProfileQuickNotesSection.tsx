@@ -3,8 +3,10 @@ import {
   Check,
   ChevronDown,
   Copy,
+  Loader2,
   Pin,
   Plus,
+  Send,
   StickyNote,
   Trash2,
 } from 'lucide-react';
@@ -24,9 +26,21 @@ import {
 } from '../../shared/profileQuickNotes';
 import { safeCopyToClipboard } from '../utils/clipboard';
 
+interface QuickNoteLeadOption {
+  id: string;
+  name: string;
+  phone: string;
+}
+
 interface ProfileQuickNotesSectionProps {
   tenantId?: string | null;
   nowMs: number;
+  leads?: QuickNoteLeadOption[];
+  onSyncNoteToCrm?: (leadId: string, noteText: string) => Promise<{
+    leadId: string;
+    leadName: string;
+    syncedAt: string;
+  }>;
 }
 
 function readNotesFromStorage(tenantId?: string | null): ProfileQuickNote[] {
@@ -58,11 +72,17 @@ function writeNotesToStorage(
 export function ProfileQuickNotesSection({
   tenantId,
   nowMs,
+  leads = [],
+  onSyncNoteToCrm,
 }: ProfileQuickNotesSectionProps) {
   const [expanded, setExpanded] = useState(false);
   const [notes, setNotes] = useState<ProfileQuickNote[]>(() => readNotesFromStorage(tenantId));
   const [draft, setDraft] = useState('');
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [syncingNoteId, setSyncingNoteId] = useState<string | null>(null);
+  const [openSyncNoteId, setOpenSyncNoteId] = useState<string | null>(null);
+  const [selectedLeadId, setSelectedLeadId] = useState('');
+  const [syncFeedback, setSyncFeedback] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   useEffect(() => {
@@ -111,6 +131,38 @@ export function ProfileQuickNotesSection({
         setCopiedId((prev) => (prev === note.id ? null : prev));
       }, 1500);
     });
+  };
+
+  const handleSyncNoteToLead = async (note: ProfileQuickNote) => {
+    if (!onSyncNoteToCrm || !selectedLeadId) return;
+    setSyncingNoteId(note.id);
+    setSyncFeedback(null);
+    try {
+      const res = await onSyncNoteToCrm(selectedLeadId, note.text);
+      const next = notes.map((item) =>
+        item.id === note.id
+          ? {
+              ...item,
+              syncedLeadId: res.leadId,
+              syncedLeadName: res.leadName,
+              syncedAt: res.syncedAt,
+            }
+          : item,
+      );
+      commitNotes(next);
+      setOpenSyncNoteId(null);
+      setSyncFeedback({
+        kind: 'ok',
+        text: `Nota sincronizada no CRM de ${res.leadName}.`,
+      });
+    } catch (err) {
+      setSyncFeedback({
+        kind: 'err',
+        text: err instanceof Error ? err.message : 'Falha ao sincronizar nota com o CRM.',
+      });
+    } finally {
+      setSyncingNoteId(null);
+    }
   };
 
   const pendingCount = countPendingProfileQuickNotes(notes);
@@ -198,6 +250,20 @@ export function ProfileQuickNotesSection({
             </div>
           </form>
 
+          {syncFeedback && (
+            <p
+              role={syncFeedback.kind === 'err' ? 'alert' : 'status'}
+              data-testid="profile-quick-note-sync-feedback"
+              className={`text-[11px] rounded-md px-2.5 py-1.5 border font-medium ${
+                syncFeedback.kind === 'ok'
+                  ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-900 text-emerald-800 dark:text-emerald-200'
+                  : 'bg-red-50 dark:bg-red-950/50 border-red-200 dark:border-red-900 text-red-800 dark:text-red-200'
+              }`}
+            >
+              {syncFeedback.text}
+            </p>
+          )}
+
           {notes.length === 0 ? (
             <p
               data-testid="profile-quick-notes-empty"
@@ -247,14 +313,53 @@ export function ProfileQuickNotesSection({
                     >
                       {note.text}
                     </p>
-                    <p className="mt-1 flex items-center gap-1.5 text-[10px] text-slate-500 dark:text-slate-400 font-mono tabular-nums">
+                    <p className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px] text-slate-500 dark:text-slate-400 font-mono tabular-nums">
                       <span>{formatQuickNoteRelativeTime(note.createdAt, nowMs)}</span>
                       {note.pinned && (
                         <span className="font-sans font-semibold text-amber-700 dark:text-amber-400">
                           · Fixada
                         </span>
                       )}
+                      {note.syncedLeadName && (
+                        <span
+                          data-testid="profile-quick-note-synced-badge"
+                          className="font-sans font-semibold text-emerald-700 dark:text-emerald-400"
+                        >
+                          · No CRM ({note.syncedLeadName})
+                        </span>
+                      )}
                     </p>
+                    {openSyncNoteId === note.id && onSyncNoteToCrm && leads.length > 0 && (
+                      <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                        <select
+                          aria-label="Selecionar lead para sincronizar nota"
+                          data-testid="profile-quick-note-lead-select"
+                          value={selectedLeadId}
+                          onChange={(e) => setSelectedLeadId(e.target.value)}
+                          className="h-7 flex-1 min-w-[140px] rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 text-[11px] text-slate-800 dark:text-slate-100"
+                        >
+                          {leads.map((l) => (
+                            <option key={l.id} value={l.id}>
+                              {l.name} ({l.phone})
+                            </option>
+                          ))}
+                        </select>
+                        <button
+                          type="button"
+                          data-testid="profile-quick-note-sync-confirm"
+                          disabled={syncingNoteId === note.id || !selectedLeadId}
+                          onClick={() => void handleSyncNoteToLead(note)}
+                          className="inline-flex h-7 items-center gap-1 px-2.5 rounded-md text-[11px] font-semibold text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 cursor-pointer"
+                        >
+                          {syncingNoteId === note.id ? (
+                            <Loader2 className="w-3 h-3 animate-spin" />
+                          ) : (
+                            <Send className="w-3 h-3" />
+                          )}
+                          Enviar
+                        </button>
+                      </div>
+                    )}
                   </div>
 
                   <div className="flex items-center gap-0.5 shrink-0">
@@ -285,6 +390,29 @@ export function ProfileQuickNotesSection({
                         <Copy className="w-3 h-3" />
                       )}
                     </button>
+                    {onSyncNoteToCrm && leads.length > 0 && (
+                      <button
+                        type="button"
+                        data-testid="profile-quick-note-sync-btn"
+                        aria-label="Sincronizar nota com CRM"
+                        title="Enviar nota para um lead no CRM"
+                        onClick={() => {
+                          if (openSyncNoteId === note.id) {
+                            setOpenSyncNoteId(null);
+                            return;
+                          }
+                          setOpenSyncNoteId(note.id);
+                          setSelectedLeadId(note.syncedLeadId || leads[0]?.id || '');
+                        }}
+                        className={`h-6 w-6 inline-flex items-center justify-center rounded transition-colors cursor-pointer ${
+                          note.syncedLeadId
+                            ? 'text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/40'
+                            : 'text-slate-400 hover:text-emerald-700 dark:hover:text-emerald-400 hover:bg-slate-100 dark:hover:bg-slate-800'
+                        }`}
+                      >
+                        <Send className="w-3 h-3" />
+                      </button>
+                    )}
                     <button
                       type="button"
                       data-testid="profile-quick-note-delete"

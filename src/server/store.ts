@@ -3001,6 +3001,9 @@ export function updateTenantPlatformConfig(
     ...(patch.leadCollectionRules
       ? { leadCollectionRules: patch.leadCollectionRules }
       : {}),
+    ...(patch.agentVersions
+      ? { agentVersions: patch.agentVersions.slice(0, 180) }
+      : {}),
   };
 
   tenant.platformConfig = next;
