@@ -681,6 +681,10 @@ import {
   type PlanId,
 } from './shared/tenants.js';
 import {
+  evaluateLicenseGateAccess,
+  resolveLicenseGatePolicy,
+} from './shared/licenseAccessGate.js';
+import {
   computeMrrAnalytics,
   evaluateCommissionTransition,
   evaluateTenantQuotaGate,
@@ -1206,6 +1210,82 @@ export async function createApp() {
       res.status(503).json({
         error: killBlock.message,
         pausedSubsystem: killBlock.subsystem,
+      });
+      return;
+    }
+
+    next();
+  });
+
+  // 4. Strict License Access Gate middleware:
+  // Blocks protected /api/* routes with HTTP 402 unless the caller holds a valid, active license
+  // (or is a cryptographically verified Super Admin). In production or when LICENSE_REQUIRED=true,
+  // only active PAID licenses pass by default (unless LICENSE_ALLOW_TRIAL / LICENSE_ALLOW_GRACE=true).
+  const safeLicenseKeyMatches = (provided: string, expected: string): boolean => {
+    const a = crypto.createHash('sha256').update(provided.trim()).digest();
+    const b = crypto.createHash('sha256').update(expected.trim()).digest();
+    return crypto.timingSafeEqual(a, b);
+  };
+
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    if (!req.path.startsWith('/api/')) {
+      next();
+      return;
+    }
+    const policy = resolveLicenseGatePolicy(process.env);
+    const isSuperAdmin = Boolean(req.authUser?.isSuperAdmin);
+    const rawHeaderKey = req.headers['x-license-key'];
+    const providedLicenseKey =
+      typeof rawHeaderKey === 'string' && rawHeaderKey.trim().length > 0
+        ? rawHeaderKey.trim()
+        : '';
+
+    let matchedTenantValidation = null;
+    if (providedLicenseKey) {
+      const matched = store.tenants.find(
+        (t) => t.licenseKey && safeLicenseKeyMatches(providedLicenseKey, t.licenseKey),
+      );
+      matchedTenantValidation = matched ? evaluateLicenseStatus(matched) : null;
+    }
+
+    let activeTenantValidation = null;
+    if (!providedLicenseKey && !isSuperAdmin) {
+      if (req.authUser?.email && req.authUser.emailVerified) {
+        const emailLower = req.authUser.email.toLowerCase();
+        const ownedTenants = store.tenants.filter(
+          (t) => t.ownerEmail.toLowerCase() === emailLower,
+        );
+        if (ownedTenants.length > 0) {
+          const evaluations = ownedTenants.map((t) => evaluateLicenseStatus(t));
+          activeTenantValidation =
+            evaluations.find((ev) => ev.effectiveStatus === 'ativa') ??
+            evaluations.find((ev) => ev.allowed) ??
+            evaluations[0];
+        }
+      } else if (!policy.strictMode) {
+        const active = store.tenants.find((t) => t.id === store.activeTenantId) ?? null;
+        activeTenantValidation = active ? evaluateLicenseStatus(active) : null;
+      }
+    }
+
+    const decision = evaluateLicenseGateAccess({
+      pathname: req.path,
+      method: req.method,
+      isSuperAdmin,
+      licenseKeyProvided: Boolean(providedLicenseKey),
+      matchedTenantValidation,
+      activeTenantValidation,
+      policy,
+    });
+
+    if (!decision.allowed) {
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(decision.statusCode).json({
+        error: decision.reason,
+        code: decision.code,
+        effectiveStatus: decision.effectiveStatus,
+        paymentRequired: true,
+        strictMode: policy.strictMode,
       });
       return;
     }
