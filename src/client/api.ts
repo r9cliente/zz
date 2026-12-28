@@ -21,6 +21,7 @@ import type {
   IntentAudienceFilters,
   IntentAudienceRecord,
 } from '../shared/intentAudiences';
+import type { LeadDocumentSearchResponse } from '../shared/leadDocumentSearch';
 import type { BulkLeadAction, TeamOpsMetricsResponse } from '../shared/teamOps';
 import type { BulkInvoiceAction } from '../shared/opsHardening';
 import type { BulkToggleDeleteAction, BulkTrainingAction } from '../shared/studioHardening';
@@ -269,6 +270,44 @@ async function parseJson<T>(res: Response): Promise<T> {
 export async function fetchAppState(): Promise<AppStateResponse> {
   const res = await authFetch('/api/state');
   return parseJson<AppStateResponse>(res);
+}
+
+export async function exportProfileConsolidatedXlsxApi(payload: {
+  ownerDisplayName?: string;
+  ownerEmail?: string;
+  quickNotes?: unknown[];
+}): Promise<{ blob: Blob; filename: string; sheetCount: number }> {
+  const res = await authFetch('/api/profile/export-xlsx', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    let message = `Erro HTTP ${res.status}`;
+    try {
+      const data = (await res.json()) as { error?: string };
+      if (data?.error) message = data.error;
+    } catch {
+      // ignore non-JSON error body
+    }
+    throw new ApiError(message, res.status);
+  }
+  const disposition = res.headers.get('Content-Disposition') || '';
+  const match = disposition.match(/filename="([^"]+)"/i);
+  const stamp = new Date().toISOString().slice(0, 10);
+  const filename = match?.[1] || `zapsaas-dados-consolidados-${stamp}.xlsx`;
+  const sheetCount = Number(res.headers.get('X-Export-Sheets') || '0') || 0;
+  const blob = await res.blob();
+  return { blob, filename, sheetCount };
+}
+
+export async function searchLeadsByDocumentApi(
+  query: string,
+): Promise<LeadDocumentSearchResponse> {
+  const res = await authFetch(
+    `/api/profile/leads/search-document?q=${encodeURIComponent(query)}`,
+  );
+  return parseJson<LeadDocumentSearchResponse>(res);
 }
 
 export async function fetchAdminOverviewApi(): Promise<AppStateResponse> {

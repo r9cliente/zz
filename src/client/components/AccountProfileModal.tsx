@@ -6,6 +6,7 @@ import {
   Copy,
   CreditCard,
   Download,
+  FileSpreadsheet,
   KeyRound,
   Loader2,
   Lock,
@@ -39,6 +40,12 @@ import {
   getLicenseVisualTone,
 } from '../../shared/androidAndLicenseHelpers';
 import { safeCopyToClipboard } from '../utils/clipboard';
+import {
+  getProfileQuickNotesStorageKey,
+  parseProfileQuickNotes,
+} from '../../shared/profileQuickNotes';
+import { exportProfileConsolidatedXlsxApi } from '../api';
+import { ProfileDocumentSearchSection } from './ProfileDocumentSearchSection';
 import { ProfileQuickNotesSection } from './ProfileQuickNotesSection';
 
 interface AccountProfileModalProps {
@@ -63,6 +70,7 @@ interface AccountProfileModalProps {
   onOpenBilling?: () => void;
   onOpenAdmin?: () => void;
   onOpenSuperCrm?: () => void;
+  onOpenLead?: (target: { tenantId: string; leadId: string; isCrossTenant: boolean }) => void;
   onRenewDays?: (days: 30 | 90) => Promise<void>;
 }
 
@@ -123,17 +131,21 @@ export function AccountProfileModal({
   onOpenBilling,
   onOpenAdmin,
   onOpenSuperCrm,
+  onOpenLead,
   onRenewDays,
 }: AccountProfileModalProps) {
   const [copiedField, setCopiedField] = useState<'serial' | 'license' | 'both' | null>(null);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [renewingDays, setRenewingDays] = useState<30 | 90 | null>(null);
   const [renewFeedback, setRenewFeedback] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+  const [exportingXlsx, setExportingXlsx] = useState(false);
+  const [exportFeedback, setExportFeedback] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
 
   useEffect(() => {
     if (!open) return;
     setNowMs(Date.now());
     setRenewFeedback(null);
+    setExportFeedback(null);
     const interval = window.setInterval(() => setNowMs(Date.now()), 60_000);
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
@@ -201,6 +213,53 @@ export function AccountProfileModal({
       setCopiedField(field);
       setTimeout(() => setCopiedField((prev) => (prev === field ? null : prev)), 1800);
     });
+  };
+
+  const handleExportXlsx = async () => {
+    if (exportingXlsx) return;
+    setExportingXlsx(true);
+    setExportFeedback(null);
+    try {
+      let quickNotes: unknown[] = [];
+      try {
+        quickNotes = parseProfileQuickNotes(
+          window.localStorage.getItem(getProfileQuickNotesStorageKey(activeTenant?.id)),
+        );
+      } catch {
+        quickNotes = [];
+      }
+      const { blob, filename, sheetCount } = await exportProfileConsolidatedXlsxApi({
+        ownerDisplayName: activeTenant?.ownerName || ownerDisplayName,
+        ownerEmail: ownerEmail || undefined,
+        quickNotes,
+      });
+      const objectUrl = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = objectUrl;
+      anchor.download = filename;
+      anchor.rel = 'noopener';
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1500);
+      setExportFeedback({
+        kind: 'ok',
+        text:
+          sheetCount > 0
+            ? `Planilha Excel (.xlsx) exportada com ${sheetCount} abas.`
+            : 'Planilha Excel (.xlsx) exportada com sucesso.',
+      });
+    } catch (err) {
+      setExportFeedback({
+        kind: 'err',
+        text:
+          err instanceof Error
+            ? err.message
+            : 'Não foi possível exportar a planilha Excel agora.',
+      });
+    } finally {
+      setExportingXlsx(false);
+    }
   };
 
   return (
@@ -748,23 +807,82 @@ export function AccountProfileModal({
             </section>
           )}
 
+          {/* Expandable CPF/CNPJ Quick Lead Search */}
+          <ProfileDocumentSearchSection
+            isSuperAdmin={isSuperAdmin}
+            activeTenantId={activeTenant?.id}
+            onOpenLead={
+              onOpenLead
+                ? (target) => {
+                    onClose();
+                    onOpenLead(target);
+                  }
+                : undefined
+            }
+          />
+
           {/* Expandable Quick-Notes Notepad */}
           <ProfileQuickNotesSection tenantId={activeTenant?.id} nowMs={nowMs} />
         </div>
 
+        {/* Export feedback bar */}
+        {exportFeedback && (
+          <div
+            role={exportFeedback.kind === 'err' ? 'alert' : 'status'}
+            data-testid="profile-export-feedback"
+            className={`shrink-0 px-5 py-2 border-t text-xs font-medium flex items-center justify-between gap-2 ${
+              exportFeedback.kind === 'ok'
+                ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-900 text-emerald-800 dark:text-emerald-200'
+                : 'bg-red-50 dark:bg-red-950/50 border-red-200 dark:border-red-900 text-red-800 dark:text-red-200'
+            }`}
+          >
+            <span className="truncate">{exportFeedback.text}</span>
+            <button
+              type="button"
+              aria-label="Fechar aviso de exportação"
+              onClick={() => setExportFeedback(null)}
+              className="opacity-70 hover:opacity-100 cursor-pointer shrink-0"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
         {/* Footer */}
         <div className="shrink-0 px-5 py-3 border-t border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/60 flex flex-wrap items-center justify-between gap-2">
-          <button
-            type="button"
-            onClick={() => {
-              onClose();
-              onOpenSettings();
-            }}
-            className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors cursor-pointer"
-          >
-            <Settings className="w-3.5 h-3.5" />
-            Configurações da empresa
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onOpenSettings();
+              }}
+              className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors cursor-pointer"
+            >
+              <Settings className="w-3.5 h-3.5" />
+              Configurações da empresa
+            </button>
+
+            <button
+              type="button"
+              data-testid="profile-export-xlsx-btn"
+              disabled={exportingXlsx}
+              onClick={() => void handleExportXlsx()}
+              title={
+                isSuperAdmin
+                  ? 'Exportar planilha Excel (.xlsx) consolidada com Resumo, Leads, Faturas, Todos os Tenants, Super CRM, Públicos e Anotações Rápidas'
+                  : 'Exportar planilha Excel (.xlsx) consolidada com Resumo, Leads, Faturas e Anotações Rápidas'
+              }
+              className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-xs font-semibold text-emerald-800 dark:text-emerald-200 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-300 dark:border-emerald-700 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 disabled:opacity-60 disabled:cursor-wait transition-colors cursor-pointer whitespace-nowrap"
+            >
+              {exportingXlsx ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <FileSpreadsheet className="w-3.5 h-3.5" />
+              )}
+              {exportingXlsx ? 'Exportando...' : 'Exportar Excel (.xlsx)'}
+            </button>
+          </div>
 
           <div className="flex items-center gap-2">
             {user ? (

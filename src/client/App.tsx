@@ -4551,6 +4551,15 @@ export function App() {
           setRequestedAdminTab('super_crm');
           navigateSection('admin');
         }}
+        onOpenLead={({ leadId, isCrossTenant }) => {
+          if (isCrossTenant && isSuperAdmin) {
+            setRequestedAdminTab('super_crm');
+            navigateSection('admin');
+            return;
+          }
+          setSelectedLeadId(leadId);
+          navigateSection('crm');
+        }}
         onRenewDays={
           isSuperAdmin && state?.activeTenant
             ? async (days) => {

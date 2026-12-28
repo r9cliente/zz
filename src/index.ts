@@ -690,6 +690,8 @@ import {
 } from './server/billing.js';
 import { attachAuthMiddleware, requireSuperAdmin } from './server/auth.js';
 import { buildZipBuffer } from './server/zipBuilder.js';
+import { buildProfileConsolidatedExportFromStore } from './server/profileExportService.js';
+import { searchLeadsByDocument } from './shared/leadDocumentSearch.js';
 import {
   buildProviderReadmeText,
   getLicenseDeployProviderSpec,
@@ -1283,6 +1285,84 @@ export async function createApp() {
 
   app.get('/api/state', (req: Request, res: Response) => {
     res.json(buildStatePayload({ isSuperAdmin: Boolean(req.authUser?.isSuperAdmin) }));
+  });
+
+  app.post('/api/profile/export-xlsx', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'profile_export_xlsx', 20, 60_000)) {
+      res.status(429).json({
+        error: 'Muitas exportações seguidas. Aguarde alguns segundos e tente novamente.',
+      });
+      return;
+    }
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const isSuperAdmin = Boolean(req.authUser?.isSuperAdmin);
+    const ownerDisplayName =
+      typeof body.ownerDisplayName === 'string'
+        ? body.ownerDisplayName.trim().slice(0, 120)
+        : undefined;
+    const ownerEmail = req.authUser?.email
+      ? req.authUser.email
+      : typeof body.ownerEmail === 'string'
+        ? body.ownerEmail.trim().slice(0, 160)
+        : undefined;
+    const built = buildProfileConsolidatedExportFromStore({
+      isSuperAdmin,
+      ownerDisplayName,
+      ownerEmail,
+      whatsappConnected: whatsappManager.hasConnectedSession(),
+      rawQuickNotes: body.quickNotes,
+    });
+    res.setHeader('Content-Type', built.contentType);
+    res.setHeader('Content-Disposition', `attachment; filename="${built.filename}"`);
+    res.setHeader('X-Export-Sheets', String(built.sheetNames.length));
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(built.buffer);
+  });
+
+  app.get('/api/profile/leads/search-document', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'profile_doc_search', 60, 60_000)) {
+      res.status(429).json({
+        error: 'Muitas buscas seguidas. Aguarde alguns segundos e tente novamente.',
+      });
+      return;
+    }
+    const rawQuery = typeof req.query.q === 'string' ? req.query.q.slice(0, 40) : '';
+    const isSuperAdmin = Boolean(req.authUser?.isSuperAdmin);
+    if (isSuperAdmin) {
+      const superCrm = listSuperCrmLeads();
+      const result = searchLeadsByDocument(
+        superCrm.leads.map((entry) => ({
+          tenantId: entry.tenantId,
+          tenantName: entry.tenantName,
+          tenantSlug: entry.tenantSlug,
+          nicheName: entry.nicheName,
+          planId: entry.tenantPlanId,
+          licenseStatus: entry.tenantLicenseStatus,
+          lead: entry.lead,
+        })),
+        rawQuery,
+        { scope: 'all_tenants', limit: 25 },
+      );
+      res.json(result);
+      return;
+    }
+
+    const activeTenant = getActiveTenant();
+    const activeNiche = getActiveNiche();
+    const result = searchLeadsByDocument(
+      store.leads.map((lead) => ({
+        tenantId: activeTenant.id,
+        tenantName: activeTenant.companyName,
+        tenantSlug: activeTenant.slug,
+        nicheName: activeNiche.name,
+        planId: activeTenant.planId,
+        licenseStatus: evaluateLicenseStatus(activeTenant).effectiveStatus,
+        lead,
+      })),
+      rawQuery,
+      { scope: 'active_tenant', limit: 20 },
+    );
+    res.json(result);
   });
 
   app.get('/api/events', (req: Request, res: Response) => {
