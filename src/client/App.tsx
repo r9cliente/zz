@@ -150,6 +150,7 @@ import {
   executeSuperAdminActionApi,
   dismissSuperAdminActionApi,
   runSuperAdminAutopilotApi,
+  runSuperAdminCommandApi,
   askSuperAdminAiApi,
   fetchAdminSiteAnalyticsApi,
   resetAdminSiteAnalyticsApi,
@@ -2097,7 +2098,25 @@ export function App() {
                           executedTitles: res.executedTitles,
                         };
                       }}
-                      onAskSuperAdminAi={async (question) => askSuperAdminAiApi(question)}
+                      onRunSuperAdminCommand={async (command) => {
+                        const res = await runSuperAdminCommandApi(command);
+                        if (res.state) {
+                          setState(res.state);
+                        }
+                        return { result: res.result, employeeName: res.employeeName };
+                      }}
+                      onAskSuperAdminAi={async (question) => {
+                        const res = await askSuperAdminAiApi(question);
+                        if (res.state) {
+                          setState(res.state);
+                        }
+                        return {
+                          answer: res.answer,
+                          answeredAt: res.answeredAt,
+                          employeeName: res.employeeName,
+                          commandResult: res.commandResult,
+                        };
+                      }}
                       onRefreshSiteAnalytics={async () => {
                         const res = await fetchAdminSiteAnalyticsApi();
                         setState((prev) =>

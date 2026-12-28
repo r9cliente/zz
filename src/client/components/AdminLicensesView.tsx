@@ -126,6 +126,7 @@ import type {
   SuperAdminBriefing,
   SuperAdminMandateId,
 } from '../../shared/superAdminAi';
+import type { VegaCommandExecutionResult } from '../../shared/superAdminCommands';
 import {
   buildTenantsCsv,
   computeHeaderAuditSummary,
@@ -407,10 +408,15 @@ interface AdminLicensesViewProps {
     skippedApprovalCount: number;
     executedTitles: string[];
   }>;
+  onRunSuperAdminCommand: (command: string) => Promise<{
+    result: VegaCommandExecutionResult;
+    employeeName: string;
+  }>;
   onAskSuperAdminAi: (question: string) => Promise<{
     answer: string;
     answeredAt: string;
     employeeName: string;
+    commandResult?: VegaCommandExecutionResult;
   }>;
   onRefreshSiteAnalytics: () => Promise<void>;
   onResetSiteAnalytics: () => Promise<void>;
@@ -641,6 +647,7 @@ export function AdminLicensesView({
   onExecuteSuperAdminAction,
   onDismissSuperAdminAction,
   onRunSuperAdminAutopilot,
+  onRunSuperAdminCommand,
   onAskSuperAdminAi,
   onRefreshSiteAnalytics,
   onResetSiteAnalytics,
@@ -1882,6 +1889,7 @@ export function AdminLicensesView({
           onExecuteAction={onExecuteSuperAdminAction}
           onDismissAction={onDismissSuperAdminAction}
           onRunAutopilot={onRunSuperAdminAutopilot}
+          onRunCommand={onRunSuperAdminCommand}
           onAskAi={onAskSuperAdminAi}
         />
       )}

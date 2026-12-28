@@ -118,6 +118,7 @@ import type {
   SuperAdminBriefing,
   SuperAdminMandateId,
 } from '../shared/superAdminAi';
+import type { VegaCommandExecutionResult } from '../shared/superAdminCommands';
 import type { SiteAnalyticsSummary } from '../shared/siteAnalytics';
 import type { LgpdBannerConfig } from '../shared/lgpdBanner';
 import type {
@@ -2261,10 +2262,25 @@ export async function runSuperAdminAutopilotApi(): Promise<{
   return parseJson(res);
 }
 
+export async function runSuperAdminCommandApi(command: string): Promise<{
+  result: VegaCommandExecutionResult;
+  employeeName: string;
+  state?: AppStateResponse;
+}> {
+  const res = await authFetch('/api/admin/ai-employee/command', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ command }),
+  });
+  return parseJson(res);
+}
+
 export async function askSuperAdminAiApi(question: string): Promise<{
   answer: string;
   answeredAt: string;
   employeeName: string;
+  commandResult?: VegaCommandExecutionResult;
+  state?: AppStateResponse;
 }> {
   const res = await authFetch('/api/admin/ai-employee/ask', {
     method: 'POST',

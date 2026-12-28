@@ -502,6 +502,13 @@ import {
   type SuperAdminMandateId,
 } from './shared/superAdminAi.js';
 import {
+  executeVegaCommand,
+  formatCommandResultAsText,
+  parseVegaCommand,
+  resolveCommandForText,
+  type VegaCommandExecutionResult,
+} from './shared/superAdminCommands.js';
+import {
   deleteSiteAnalyticsVisitors,
   getLgpdBannerConfig,
   getSiteAnalyticsSummary,
@@ -9354,20 +9361,128 @@ export async function createApp() {
     });
   });
 
+  function runVegaCommandLocally(rawInput: string): VegaCommandExecutionResult {
+    const parsed = resolveCommandForText(rawInput) ?? parseVegaCommand('/ajuda')!;
+    const studioState = getStudioState();
+    const diagnostics = getSuperAdminDiagnosticsSnapshot();
+    const mrrAnalytics = computeMrrAnalytics(
+      store.tenants,
+      store.billingTransactions,
+      store.commissions,
+    );
+    const activeGateways = getPublicGatewayConfigs()
+      .filter((g) => g.enabled)
+      .map((g) => g.id);
+
+    return executeVegaCommand(
+      parsed,
+      {
+        config: store.superAdminAi,
+        diagnostics,
+        mrrAnalytics,
+        tenants: store.tenants,
+        commissions: store.commissions,
+        partners: store.partners,
+        telemetryEvents: store.telemetryEvents,
+        activeGateways,
+        fleetPolicy: studioState.fleetPolicy,
+        vpsBlueprints: studioState.vpsBlueprints,
+      },
+      {
+        runAudit: () => {
+          const audit = applySuperAdminAudit();
+          return { diagnostics: audit.diagnostics, headline: audit.briefing.headline };
+        },
+        runAutopilot: () => runSuperAdminAutopilot(),
+        executeAction: (actionId) => executeSuperAdminAiAction(actionId, 'super_admin'),
+        dismissAction: (actionId, reason) => dismissSuperAdminAiAction(actionId, reason),
+        approveCommission: (commissionId) => {
+          const updated = updateCommissionStatus(commissionId, 'aprovada');
+          return updated ? { ok: true, partnerName: updated.partnerName } : { ok: false };
+        },
+        renewTenant: (tenantId, days) => {
+          const updated = updateTenantLicense(tenantId, { renewDays: days, status: 'ativa' });
+          return updated ? { ok: true, companyName: updated.companyName } : { ok: false };
+        },
+        extendTenantGrace: (tenantId, hours) => {
+          const updated = updateTenantLicense(tenantId, { graceHours: hours });
+          return updated ? { ok: true, companyName: updated.companyName } : { ok: false };
+        },
+        suspendTenant: (tenantId) => {
+          const updated = updateTenantLicense(tenantId, { status: 'suspensa' });
+          return updated ? { ok: true, companyName: updated.companyName } : { ok: false };
+        },
+        setAutonomyMode: (mode) => {
+          updateSuperAdminAiConfig({ autonomyMode: mode });
+          return { ok: true, mode };
+        },
+        triggerOta: (mode) => {
+          const res = triggerFleetOtaRollout({ mode });
+          if (!res.ok) return { ok: false, error: res.error };
+          return {
+            ok: true,
+            affectedNodes: res.affectedNodes,
+            targetVersionTag: res.policy.targetVersionTag,
+          };
+        },
+      },
+    );
+  }
+
+  app.post('/api/admin/ai-employee/command', requireSuperAdmin, (req: Request, res: Response) => {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const rawCommand = typeof body.command === 'string' ? body.command.trim() : '';
+    if (!rawCommand || rawCommand.length > 600) {
+      res.status(400).json({ error: 'Informe um comando válido (1 a 600 caracteres).' });
+      return;
+    }
+    const result = runVegaCommandLocally(rawCommand);
+    res.json({
+      result,
+      employeeName: store.superAdminAi.employeeName,
+      state: result.stateChanged ? buildStatePayload({ isSuperAdmin: true }) : undefined,
+    });
+  });
+
   app.post('/api/admin/ai-employee/ask', requireSuperAdmin, async (req: Request, res: Response) => {
     const body = req.body as Record<string, unknown>;
     const question = typeof body.question === 'string' ? body.question.trim() : '';
     if (!question || question.length > 600) {
-      res.status(400).json({ error: 'Digite uma pergunta executiva (1 a 600 caracteres).' });
+      res.status(400).json({ error: 'Digite uma pergunta ou comando (1 a 600 caracteres).' });
       return;
     }
-    if (!hasGeminiKey()) {
-      res.status(400).json({
-        error:
-          'GEMINI_API_KEY não configurada no servidor. Configure a chave para conversar em linguagem natural com o Diretor de Operações IA.',
+
+    // Always execute deterministic commands directly without calling an AI model.
+    const matchedCommand = resolveCommandForText(question);
+    if (matchedCommand) {
+      const result = runVegaCommandLocally(question);
+      res.json({
+        answer: formatCommandResultAsText(result),
+        answeredAt: result.executedAt,
+        employeeName: store.superAdminAi.employeeName,
+        commandResult: result,
+        state: result.stateChanged ? buildStatePayload({ isSuperAdmin: true }) : undefined,
       });
       return;
     }
+
+    if (!hasGeminiKey()) {
+      const helpResult = runVegaCommandLocally('/ajuda');
+      const fallbackResult = {
+        ...helpResult,
+        title: `Modo direto (sem IA) — ${store.superAdminAi.employeeName}`,
+        summary:
+          'GEMINI_API_KEY não configurada para perguntas abertas, mas todos os comandos abaixo executam diretamente com dados reais:',
+      };
+      res.json({
+        answer: formatCommandResultAsText(fallbackResult),
+        answeredAt: fallbackResult.executedAt,
+        employeeName: store.superAdminAi.employeeName,
+        commandResult: fallbackResult,
+      });
+      return;
+    }
+
     try {
       const diagnostics = getSuperAdminDiagnosticsSnapshot();
       const mrrAnalytics = computeMrrAnalytics(

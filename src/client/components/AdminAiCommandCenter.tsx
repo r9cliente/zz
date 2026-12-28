@@ -16,6 +16,7 @@ import {
   ShieldCheck,
   Sliders,
   Sparkles,
+  Terminal,
   TrendingUp,
   X,
 } from 'lucide-react';
@@ -30,6 +31,11 @@ import type {
   SuperAdminBriefing,
   SuperAdminMandateId,
 } from '../../shared/superAdminAi';
+import {
+  formatCommandResultAsText,
+  matchVegaAutocomplete,
+  type VegaCommandExecutionResult,
+} from '../../shared/superAdminCommands';
 import { GreenMascot, OrangeMascot } from './BrandMascots';
 
 interface AdminAiCommandCenterProps {
@@ -64,10 +70,15 @@ interface AdminAiCommandCenterProps {
     skippedApprovalCount: number;
     executedTitles: string[];
   }>;
+  onRunCommand: (command: string) => Promise<{
+    result: VegaCommandExecutionResult;
+    employeeName: string;
+  }>;
   onAskAi: (question: string) => Promise<{
     answer: string;
     answeredAt: string;
     employeeName: string;
+    commandResult?: VegaCommandExecutionResult;
   }>;
 }
 
@@ -79,7 +90,23 @@ interface ExecutiveChatMessage {
   role: 'user' | 'assistant';
   text: string;
   timestamp: string;
+  commandResult?: VegaCommandExecutionResult;
 }
+
+const QUICK_EXECUTABLE_COMMANDS: Array<{ command: string; label: string; isAction?: boolean }> = [
+  { command: '/mrr', label: '/mrr' },
+  { command: '/churn', label: '/churn' },
+  { command: '/upsell', label: '/upsell' },
+  { command: '/licencas', label: '/licencas' },
+  { command: '/telemetria', label: '/telemetria' },
+  { command: '/comissoes', label: '/comissoes' },
+  { command: '/acoes', label: '/acoes' },
+  { command: '/auditar', label: '/auditar', isAction: true },
+  { command: '/autopilot', label: '/autopilot', isAction: true },
+  { command: '/aprovar-comissoes', label: '/aprovar-comissoes', isAction: true },
+  { command: '/ota status', label: '/ota status' },
+  { command: '/ajuda', label: '/ajuda' },
+];
 
 const AUTONOMY_MODES: Array<{
   id: SuperAdminAutonomyMode;
@@ -152,6 +179,7 @@ export function AdminAiCommandCenter({
   onExecuteAction,
   onDismissAction,
   onRunAutopilot,
+  onRunCommand,
   onAskAi,
 }: AdminAiCommandCenterProps) {
   const [activeSection, setActiveSection] = useState<CommandSectionKey>('acoes');
@@ -187,6 +215,12 @@ export function AdminAiCommandCenter({
   const [askingAi, setAskingAi] = useState(false);
   const [chatError, setChatError] = useState<string | null>(null);
   const [chatMessages, setChatMessages] = useState<ExecutiveChatMessage[]>([]);
+  const [autocompleteIdx, setAutocompleteIdx] = useState(0);
+
+  const slashSuggestions = useMemo(() => matchVegaAutocomplete(chatInput), [chatInput]);
+  useEffect(() => {
+    setAutocompleteIdx(0);
+  }, [chatInput]);
 
   const pendingActions = useMemo(
     () => config.actions.filter((a) => a.status === 'pendente'),
@@ -338,9 +372,50 @@ export function AdminAiCommandCenter({
     }
   };
 
+  const handleExecuteCommand = async (rawCommand: string) => {
+    const trimmed = rawCommand.trim();
+    if (!trimmed || askingAi) return;
+    setChatError(null);
+    setAskingAi(true);
+    const userMsg: ExecutiveChatMessage = {
+      id: `u-${Date.now()}`,
+      role: 'user',
+      text: trimmed,
+      timestamp: new Date().toISOString(),
+    };
+    setChatMessages((prev) => [...prev, userMsg]);
+    setChatInput('');
+    try {
+      const res = await onRunCommand(trimmed);
+      setChatMessages((prev) => [
+        ...prev,
+        {
+          id: `c-${Date.now()}`,
+          role: 'assistant',
+          text: formatCommandResultAsText(res.result),
+          timestamp: res.result.executedAt,
+          commandResult: res.result,
+        },
+      ]);
+      if (res.result.stateChanged) {
+        setFeedback(`${res.result.title}: ${res.result.summary}`);
+      }
+    } catch (err) {
+      setChatError(
+        err instanceof Error ? err.message : 'Não foi possível executar o comando agora.',
+      );
+    } finally {
+      setAskingAi(false);
+    }
+  };
+
   const handleAskQuestion = async (questionText: string) => {
     const trimmed = questionText.trim();
     if (!trimmed || askingAi) return;
+    if (trimmed.startsWith('/')) {
+      await handleExecuteCommand(trimmed);
+      return;
+    }
     setChatError(null);
     setAskingAi(true);
     const userMsg: ExecutiveChatMessage = {
@@ -360,8 +435,12 @@ export function AdminAiCommandCenter({
           role: 'assistant',
           text: res.answer,
           timestamp: res.answeredAt,
+          commandResult: res.commandResult,
         },
       ]);
+      if (res.commandResult?.stateChanged) {
+        setFeedback(`${res.commandResult.title}: ${res.commandResult.summary}`);
+      }
     } catch (err) {
       setChatError(
         err instanceof Error
@@ -909,23 +988,64 @@ export function AdminAiCommandCenter({
       {/* SECTION 2: Executive Copilot Chat */}
       {activeSection === 'copiloto' && (
         <section className="bg-white border border-slate-200 rounded-xl overflow-hidden flex flex-col dark:bg-slate-900 dark:border-slate-700/80">
-          <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 flex items-center gap-3 dark:border-slate-700/80">
-            <OrangeMascot size={36} status={askingAi ? 'digitando' : 'respondendo'} className="shrink-0" />
-            <div className="min-w-0">
-              <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
-                Converse com {config.employeeName}
-              </h3>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                Conectado aos dados reais de MRR, licenças e telemetria.
-              </p>
+          <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-3 dark:border-slate-700/80">
+            <div className="flex items-center gap-3 min-w-0">
+              <OrangeMascot size={36} status={askingAi ? 'digitando' : 'respondendo'} className="shrink-0" />
+              <div className="min-w-0">
+                <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
+                  Converse com {config.employeeName}
+                </h3>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Conectado aos dados reais de MRR, licenças e telemetria. Comandos <span className="font-mono font-semibold text-emerald-700 dark:text-emerald-400">/</span> executam direto, sem IA.
+                </p>
+              </div>
             </div>
+            {chatMessages.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setChatMessages([]);
+                  setChatError(null);
+                }}
+                className="shrink-0 px-2.5 py-1.5 text-[11px] font-medium text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 rounded-md transition-colors cursor-pointer dark:text-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700"
+              >
+                Limpar
+              </button>
+            )}
           </div>
 
-          <div className="p-4 space-y-3 bg-slate-50/60 min-h-[260px] max-h-[420px] overflow-y-auto dark:bg-slate-950/60">
+          {/* One-click executable command toolbar (works without any AI key) */}
+          <div
+            role="toolbar"
+            aria-label="Comandos executáveis de Vega"
+            className="px-3 sm:px-4 py-2 border-b border-slate-200 bg-slate-50/90 flex items-center gap-1.5 overflow-x-auto dark:border-slate-700/80 dark:bg-slate-950/70"
+          >
+            <span className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400 shrink-0 pr-1">
+              <Terminal className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
+              Sem IA:
+            </span>
+            {QUICK_EXECUTABLE_COMMANDS.map((item) => (
+              <button
+                key={item.command}
+                type="button"
+                disabled={askingAi}
+                onClick={() => void handleExecuteCommand(item.command)}
+                className={`shrink-0 px-2.5 py-1 text-[11px] font-mono font-semibold rounded-md border transition-colors cursor-pointer disabled:opacity-50 ${
+                  item.isAction
+                    ? 'bg-emerald-600 text-white border-emerald-600 hover:bg-emerald-700 dark:bg-emerald-700 dark:border-emerald-600 dark:hover:bg-emerald-600'
+                    : 'bg-white text-slate-700 border-slate-200 hover:border-emerald-400 hover:bg-emerald-50 hover:text-emerald-800 dark:bg-slate-900 dark:text-slate-200 dark:border-slate-700 dark:hover:border-emerald-500/60 dark:hover:bg-emerald-950/60'
+                }`}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="p-4 space-y-3 bg-slate-50/60 min-h-[260px] max-h-[440px] overflow-y-auto dark:bg-slate-950/60">
             {chatMessages.length === 0 ? (
               <div className="space-y-3">
                 <p className="text-xs text-slate-600 leading-relaxed dark:text-slate-300">
-                  Pergunte qualquer coisa sobre sua operação SaaS sem abrir planilhas:
+                  Clique em um comando acima, digite <span className="font-mono font-semibold text-emerald-700 dark:text-emerald-400">/</span> para ver todas as ações executáveis ou escolha um atalho abaixo:
                 </p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   {QUICK_EXECUTIVE_PROMPTS.map((prompt) => (
@@ -942,23 +1062,122 @@ export function AdminAiCommandCenter({
                 </div>
               </div>
             ) : (
-              chatMessages.map((msg) => (
-                <div
-                  key={msg.id}
-                  className={`rounded-lg px-3.5 py-2.5 text-xs leading-relaxed whitespace-pre-wrap ${
-                    msg.role === 'user'
-                      ? 'bg-slate-900 text-white ml-8 dark:bg-emerald-700'
-                      : 'bg-white border border-slate-200 text-slate-800 mr-4 dark:bg-slate-900 dark:border-slate-700/80 dark:text-slate-200'
-                  }`}
-                >
-                  <p>{msg.text}</p>
-                </div>
-              ))
+              chatMessages.map((msg) => {
+                if (msg.role === 'user') {
+                  return (
+                    <div
+                      key={msg.id}
+                      className="rounded-lg px-3.5 py-2.5 text-xs leading-relaxed whitespace-pre-wrap bg-slate-900 text-white ml-8 dark:bg-emerald-700 font-mono"
+                    >
+                      <p>{msg.text}</p>
+                    </div>
+                  );
+                }
+
+                const cmd = msg.commandResult;
+                if (!cmd) {
+                  return (
+                    <div
+                      key={msg.id}
+                      className="rounded-lg px-3.5 py-2.5 text-xs leading-relaxed whitespace-pre-wrap bg-white border border-slate-200 text-slate-800 mr-4 dark:bg-slate-900 dark:border-slate-700/80 dark:text-slate-200"
+                    >
+                      <p>{msg.text}</p>
+                    </div>
+                  );
+                }
+
+                return (
+                  <div
+                    key={msg.id}
+                    className={`rounded-xl border p-3.5 mr-2 sm:mr-6 space-y-2.5 bg-white dark:bg-slate-900 ${
+                      cmd.ok
+                        ? cmd.stateChanged
+                          ? 'border-emerald-300 dark:border-emerald-700/70'
+                          : 'border-slate-200 dark:border-slate-700/80'
+                        : 'border-red-300 dark:border-red-800/80'
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span
+                          className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wide shrink-0 ${
+                            !cmd.ok
+                              ? 'bg-red-100 text-red-700 dark:bg-red-950/60 dark:text-red-300'
+                              : cmd.stateChanged
+                                ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                                : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                          }`}
+                        >
+                          <Terminal className="w-2.5 h-2.5" />
+                          {!cmd.ok ? 'Erro' : cmd.stateChanged ? 'Ação aplicada' : 'Sem IA'}
+                        </span>
+                        <h4 className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
+                          {cmd.title}
+                        </h4>
+                      </div>
+                      <span className="font-mono text-[10px] text-slate-500 dark:text-slate-400">
+                        {cmd.command}
+                      </span>
+                    </div>
+
+                    <p className="text-xs text-slate-700 leading-relaxed dark:text-slate-300">
+                      {cmd.summary}
+                    </p>
+
+                    {cmd.items && cmd.items.length > 0 && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 pt-0.5">
+                        {cmd.items.map((item, idx) => {
+                          const toneClass =
+                            item.tone === 'good'
+                              ? 'text-emerald-700 dark:text-emerald-400'
+                              : item.tone === 'warn'
+                                ? 'text-amber-700 dark:text-amber-400'
+                                : item.tone === 'bad'
+                                  ? 'text-red-700 dark:text-red-400'
+                                  : 'text-slate-900 dark:text-slate-100';
+                          return (
+                            <div
+                              key={`${msg.id}-i-${idx}`}
+                              className="rounded-lg border border-slate-200/80 bg-slate-50/70 px-2.5 py-2 dark:border-slate-800 dark:bg-slate-950/60"
+                            >
+                              <p className="text-[10px] font-medium text-slate-500 dark:text-slate-400 truncate">
+                                {item.label}
+                              </p>
+                              <p className={`text-[11px] font-semibold leading-snug ${toneClass}`}>
+                                {item.value}
+                              </p>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {cmd.suggestedFollowUps && cmd.suggestedFollowUps.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-slate-100 dark:border-slate-800">
+                        <span className="text-[10px] text-slate-500 dark:text-slate-400">
+                          Atalhos:
+                        </span>
+                        {cmd.suggestedFollowUps.map((followUp) => (
+                          <button
+                            key={followUp}
+                            type="button"
+                            disabled={askingAi}
+                            onClick={() => void handleExecuteCommand(followUp)}
+                            className="px-2 py-0.5 rounded font-mono text-[10px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100 transition-colors cursor-pointer disabled:opacity-50 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800/70 dark:hover:bg-emerald-900/60"
+                          >
+                            {followUp}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })
             )}
 
             {askingAi && (
               <div className="bg-white border border-slate-200 rounded-lg px-3.5 py-2.5 text-xs text-slate-500 mr-8 animate-pulse dark:bg-slate-900 dark:border-slate-700/80 dark:text-slate-400">
-                {config.employeeName} está analisando MRR, licenças e telemetria da frota...
+                {config.employeeName} está consultando MRR, licenças e telemetria...
               </div>
             )}
 
@@ -972,27 +1191,120 @@ export function AdminAiCommandCenter({
             )}
           </div>
 
-          <form
-            onSubmit={handleChatSubmit}
-            className="p-3 border-t border-slate-200 bg-white flex items-center gap-2 dark:border-slate-700/80 dark:bg-slate-900"
-          >
-            <input
-              type="text"
-              value={chatInput}
-              onChange={(e) => setChatInput(e.target.value)}
-              maxLength={600}
-              placeholder={`Pergunte à ${config.employeeName}...`}
-              className="flex-1 min-w-0 min-h-[40px] px-3 py-2 text-xs bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600 dark:border-slate-600"
-            />
-            <button
-              type="submit"
-              disabled={askingAi || !chatInput.trim()}
-              className="inline-flex items-center justify-center gap-1.5 min-h-[40px] px-3.5 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors cursor-pointer disabled:opacity-50 shrink-0"
+          <div className="relative border-t border-slate-200 bg-white dark:border-slate-700/80 dark:bg-slate-900">
+            {slashSuggestions.length > 0 && (
+              <div
+                role="listbox"
+                aria-label="Sugestões de comandos"
+                className="absolute bottom-full left-2 right-2 mb-1.5 max-h-56 overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-lg p-1.5 space-y-0.5 z-20 dark:border-slate-700 dark:bg-slate-900"
+              >
+                {slashSuggestions.map((def, idx) => {
+                  const selected = idx === autocompleteIdx;
+                  return (
+                    <button
+                      key={def.command}
+                      type="button"
+                      role="option"
+                      aria-selected={selected}
+                      onMouseEnter={() => setAutocompleteIdx(idx)}
+                      onClick={() => {
+                        setChatInput(def.usage.includes('<') || def.usage.includes('[') ? `${def.command} ` : def.command);
+                        if (!def.usage.includes('<') && !def.usage.includes('[')) {
+                          void handleExecuteCommand(def.command);
+                        }
+                      }}
+                      className={`w-full text-left px-2.5 py-2 rounded-lg flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                        selected
+                          ? 'bg-emerald-50 text-emerald-950 dark:bg-emerald-950/60 dark:text-emerald-100'
+                          : 'hover:bg-slate-50 text-slate-800 dark:hover:bg-slate-800 dark:text-slate-200'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <p className="font-mono text-[11px] font-bold text-emerald-700 dark:text-emerald-400">
+                          {def.usage}
+                        </p>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                          {def.description}
+                        </p>
+                      </div>
+                      <span
+                        className={`shrink-0 text-[9px] font-bold uppercase px-1.5 py-0.5 rounded ${
+                          def.category === 'acao'
+                            ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-300'
+                            : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+                        }`}
+                      >
+                        {def.category === 'acao' ? 'Ação' : 'Consulta'}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            <form
+              onSubmit={handleChatSubmit}
+              className="p-3 flex items-center gap-2"
             >
-              <Send className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Enviar</span>
-            </button>
-          </form>
+              <input
+                type="text"
+                value={chatInput}
+                onChange={(e) => setChatInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (slashSuggestions.length === 0) return;
+                  if (e.key === 'ArrowDown') {
+                    e.preventDefault();
+                    setAutocompleteIdx((prev) => (prev + 1) % slashSuggestions.length);
+                  } else if (e.key === 'ArrowUp') {
+                    e.preventDefault();
+                    setAutocompleteIdx(
+                      (prev) => (prev - 1 + slashSuggestions.length) % slashSuggestions.length,
+                    );
+                  } else if (e.key === 'Tab') {
+                    e.preventDefault();
+                    const pick = slashSuggestions[autocompleteIdx];
+                    if (pick) {
+                      setChatInput(
+                        pick.usage.includes('<') || pick.usage.includes('[')
+                          ? `${pick.command} `
+                          : pick.command,
+                      );
+                    }
+                  } else if (e.key === 'Enter' && slashSuggestions.length > 0) {
+                    const trimmed = chatInput.trim().toLowerCase();
+                    const exactMatch = slashSuggestions.find(
+                      (s) => s.command.toLowerCase() === trimmed,
+                    );
+                    if (!exactMatch) {
+                      const pick = slashSuggestions[autocompleteIdx];
+                      if (pick) {
+                        e.preventDefault();
+                        if (pick.usage.includes('<') || pick.usage.includes('[')) {
+                          setChatInput(`${pick.command} `);
+                        } else {
+                          void handleExecuteCommand(pick.command);
+                        }
+                      }
+                    }
+                  } else if (e.key === 'Escape') {
+                    setChatInput('');
+                  }
+                }}
+                maxLength={600}
+                aria-label="Comando ou pergunta para Vega"
+                placeholder="Digite /mrr, /auditar, /autopilot ou /ajuda..."
+                className="flex-1 min-w-0 min-h-[40px] px-3 py-2 text-xs font-mono bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600 dark:border-slate-600"
+              />
+              <button
+                type="submit"
+                disabled={askingAi || !chatInput.trim()}
+                className="inline-flex items-center justify-center gap-1.5 min-h-[40px] px-3.5 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors cursor-pointer disabled:opacity-50 shrink-0"
+              >
+                <Send className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Executar</span>
+              </button>
+            </form>
+          </div>
         </section>
       )}
 
