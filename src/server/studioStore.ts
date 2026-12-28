@@ -32,6 +32,14 @@ import {
 } from '../shared/superAdminStudio.js';
 import type { PlanId } from '../shared/tenants.js';
 import {
+  createDefaultInstallerChannelConfig,
+  resolveInstallerChannelTarget,
+  validateInstallerChannelInput,
+  type InstallerChannelConfig,
+  type InstallerChannelInput,
+  type ResolvedInstallerChannelPayload,
+} from '../shared/installerChannel.js';
+import {
   deleteTenantKeySecret,
   getTenantKeySecret,
   storeTenantKeySecret,
@@ -89,6 +97,12 @@ function loadStudioState(): SuperAdminStudioState {
             },
           })),
           affiliateLicenses: parsed.affiliateLicenses.slice(0, 80),
+          installerChannel: parsed.installerChannel
+            ? {
+                ...createDefaultInstallerChannelConfig(),
+                ...parsed.installerChannel,
+              }
+            : createDefaultInstallerChannelConfig(),
         };
       }
     }
@@ -302,6 +316,37 @@ export function updateGitHubDeployConfig(raw: {
   };
   schedulePersistStudio();
   return { valid: true, config: studioState.github };
+}
+
+export function getPublicInstallerChannelPayload(): ResolvedInstallerChannelPayload {
+  const channel = studioState.installerChannel ?? createDefaultInstallerChannelConfig();
+  return resolveInstallerChannelTarget(channel, {
+    repoOwner: studioState.github.repoOwner,
+    repoName: studioState.github.repoName,
+    defaultBranch: studioState.github.defaultBranch,
+  });
+}
+
+export function updateInstallerChannelConfig(
+  raw: InstallerChannelInput,
+  actor = 'Super Admin',
+):
+  | {
+      valid: true;
+      channel: InstallerChannelConfig;
+      resolved: ResolvedInstallerChannelPayload;
+    }
+  | { valid: false; error: string } {
+  const current = studioState.installerChannel ?? createDefaultInstallerChannelConfig();
+  const check = validateInstallerChannelInput(raw, current, actor);
+  if (!check.valid) return check;
+  studioState.installerChannel = check.next;
+  schedulePersistStudio();
+  return {
+    valid: true,
+    channel: check.next,
+    resolved: getPublicInstallerChannelPayload(),
+  };
 }
 
 export async function syncGitHubCommitsFromApi(): Promise<

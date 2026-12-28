@@ -675,14 +675,27 @@ test('universal Windows installer scripts use native GUI and System Tray with ze
   const winDir = path.join(process.cwd(), 'installer', 'windows');
   const issContent = fs.readFileSync(path.join(winDir, 'ZapSaaSPro.iss'), 'utf-8');
   assert.equal(/\.bat\b/i.test(issContent), false, 'ZapSaaSPro.iss must not reference .bat files');
+  assert.ok(issContent.includes('wscript.exe'), 'ZapSaaSPro.iss must launch UI helpers silently via wscript.exe');
   assert.ok(issContent.includes('ZapSaaSPro-Launcher.vbs'));
-  assert.ok(issContent.includes('ZapSaaSPro-Setup-GUI.ps1'));
-  assert.ok(issContent.includes('ZapSaaSPro-Stop.ps1'));
+  assert.ok(issContent.includes('ZapSaaSPro-Setup-Launcher.vbs'));
+  assert.ok(issContent.includes('ZapSaaSPro-Update-Launcher.vbs'));
+  assert.ok(issContent.includes('ZapSaaSPro-Stop-Launcher.vbs'));
   assert.ok(issContent.includes('zapsaaspro.ico'));
 
-  const vbsContent = fs.readFileSync(path.join(winDir, 'ZapSaaSPro-Launcher.vbs'), 'utf-8');
-  assert.ok(vbsContent.includes('ZapSaaSPro-Tray.ps1'));
-  assert.ok(vbsContent.includes(', 0, False'), 'Launcher VBS must run PowerShell completely hidden (window style 0)');
+  const vbsPairs: Array<[string, string]> = [
+    ['ZapSaaSPro-Launcher.vbs', 'ZapSaaSPro-Tray.ps1'],
+    ['ZapSaaSPro-Setup-Launcher.vbs', 'ZapSaaSPro-Setup-GUI.ps1'],
+    ['ZapSaaSPro-Update-Launcher.vbs', 'ZapSaaSPro-Update-GUI.ps1'],
+    ['ZapSaaSPro-Stop-Launcher.vbs', 'ZapSaaSPro-Stop.ps1'],
+  ];
+  for (const [vbsName, psTarget] of vbsPairs) {
+    const vbsContent = fs.readFileSync(path.join(winDir, vbsName), 'utf-8');
+    assert.ok(vbsContent.includes(psTarget), `${vbsName} must invoke ${psTarget}`);
+    assert.ok(
+      vbsContent.includes(', 0, False'),
+      `${vbsName} must run PowerShell completely hidden (window style 0)`,
+    );
+  }
 
   for (const psName of [
     'ZapSaaSPro-Tray.ps1',

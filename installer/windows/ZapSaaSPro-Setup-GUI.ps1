@@ -95,7 +95,7 @@ $Header.Controls.Add($LblBrandSub)
 
 # Trust Strip
 $TrustLbl = New-Object System.Windows.Forms.Label
-$TrustLbl.Text = "✓ Sem prompt de comando   •   ✓ Ícone na bandeja do Windows   •   ✓ Remoção fácil"
+$TrustLbl.Text = "✓ Zero tela preta   •   ✓ Pacotes embarcados   •   ✓ Proteção anti-adulteração"
 $TrustLbl.ForeColor = [System.Drawing.Color]::FromArgb(4, 120, 87)
 $TrustLbl.BackColor = [System.Drawing.Color]::FromArgb(236, 253, 245)
 $TrustLbl.TextAlign = [System.Drawing.ContentAlignment]::MiddleCenter
@@ -237,20 +237,39 @@ $NoteLbl.Size = [System.Drawing.Size]::new(536, 22)
 $ProgCard.Controls.Add($NoteLbl)
 
 $LinkLog = New-Object System.Windows.Forms.LinkLabel
-$LinkLog.Text = "Ver detalhes técnicos"
+$LinkLog.Text = "Ver detalhes da instalação"
 $LinkLog.LinkColor = [System.Drawing.Color]::FromArgb(4, 120, 87)
 $LinkLog.Location = [System.Drawing.Point]::new(18, 228)
-$LinkLog.Size = [System.Drawing.Size]::new(160, 22)
+$LinkLog.Size = [System.Drawing.Size]::new(190, 22)
 $ProgCard.Controls.Add($LinkLog)
 
-# Collapsible technical log
+$BtnCopyLog = New-Object System.Windows.Forms.Button
+$BtnCopyLog.Text = "Copiar resumo"
+$BtnCopyLog.Font = New-Object System.Drawing.Font("Segoe UI", 8.2)
+$BtnCopyLog.Location = [System.Drawing.Point]::new(436, 224)
+$BtnCopyLog.Size = [System.Drawing.Size]::new(118, 26)
+$BtnCopyLog.BackColor = [System.Drawing.Color]::FromArgb(241, 245, 249)
+$BtnCopyLog.ForeColor = [System.Drawing.Color]::FromArgb(51, 65, 85)
+$BtnCopyLog.FlatStyle = [System.Windows.Forms.FlatStyle]::Flat
+$BtnCopyLog.FlatAppearance.BorderColor = [System.Drawing.Color]::FromArgb(203, 213, 225)
+$BtnCopyLog.Cursor = [System.Windows.Forms.Cursors]::Hand
+$BtnCopyLog.Add_Click({
+  if ($TxtLog.Text) {
+    try { [System.Windows.Forms.Clipboard]::SetText($TxtLog.Text) } catch {}
+    $BtnCopyLog.Text = "Copiado!"
+  }
+})
+$ProgCard.Controls.Add($BtnCopyLog)
+
+# Collapsible clean light-mode summary (no scary black terminal box)
 $TxtLog = New-Object System.Windows.Forms.TextBox
 $TxtLog.Multiline = $true
 $TxtLog.ReadOnly = $true
 $TxtLog.ScrollBars = "Vertical"
-$TxtLog.BackColor = [System.Drawing.Color]::FromArgb(15, 23, 42)
-$TxtLog.ForeColor = [System.Drawing.Color]::FromArgb(226, 232, 240)
-$TxtLog.Font = New-Object System.Drawing.Font("Consolas", 8.3)
+$TxtLog.BackColor = [System.Drawing.Color]::FromArgb(248, 250, 252)
+$TxtLog.ForeColor = [System.Drawing.Color]::FromArgb(51, 65, 85)
+$TxtLog.BorderStyle = [System.Windows.Forms.BorderStyle]::FixedSingle
+$TxtLog.Font = New-Object System.Drawing.Font("Segoe UI", 8.5)
 $TxtLog.Location = [System.Drawing.Point]::new(24, 482)
 $TxtLog.Size = [System.Drawing.Size]::new(572, 110)
 $TxtLog.Visible = $false
@@ -260,7 +279,7 @@ $LinkLog.Add_LinkClicked({
   if ($TxtLog.Visible) {
     $TxtLog.Visible = $false
     $Form.ClientSize = [System.Drawing.Size]::new(620, 492)
-    $LinkLog.Text = "Ver detalhes técnicos"
+    $LinkLog.Text = "Ver detalhes da instalação"
   } else {
     $TxtLog.Visible = $true
     $Form.ClientSize = [System.Drawing.Size]::new(620, 610)
@@ -316,9 +335,36 @@ $WorkerScript = {
   try {
     $Sync.Step = 1
     $Sync.TargetPercent = 18
-    $Sync.Headline = "Verificando seu computador..."
-    $Sync.Subline = "Checando requisitos e preparando o ambiente em segundo plano."
-    Add-Log "Iniciando instalação silenciosa sem tela preta."
+    $Sync.Headline = "Verificando integridade do instalador..."
+    $Sync.Subline = "Confirmando assinatura dos arquivos oficiais e preparando ambiente silencioso."
+    Add-Log "Iniciando instalação 100% visual e silenciosa (zero tela preta)."
+
+    # Anti-tamper SHA-256 verification before installing or launching anything
+    $manifestPath = Join-Path $RootDir "integrity-manifest.json"
+    if (Test-Path $manifestPath) {
+      $manifest = Get-Content -Path $manifestPath -Raw -Encoding UTF8 | ConvertFrom-Json
+      if ($null -ne $manifest -and $null -ne $manifest.entries) {
+        $tampered = @()
+        foreach ($entry in $manifest.entries) {
+          $relPath = ([string]$entry.path) -replace '/', '\'
+          $targetFile = Join-Path $RootDir $relPath
+          if (-not (Test-Path $targetFile)) {
+            $tampered += ("ausente: " + $entry.path)
+            continue
+          }
+          $actualHash = (Get-FileHash -Path $targetFile -Algorithm SHA256).Hash.ToLowerInvariant()
+          $expectedHash = ([string]$entry.sha256).ToLowerInvariant()
+          if ($actualHash -ne $expectedHash) {
+            $tampered += ("alterado: " + $entry.path)
+          }
+        }
+        if ($tampered.Count -gt 0) {
+          Add-Log ("Alerta de integridade: " + ($tampered -join ", "))
+          throw "Alguns arquivos deste instalador foram alterados ou corrompidos. Baixe novamente a versão oficial do ZapSaaSPro."
+        }
+        Add-Log ("Integridade oficial confirmada (" + $manifest.entries.Count + " arquivos verificados via SHA-256).")
+      }
+    }
 
     if ($Sync.CompanyName) { $env:ZAPSAASPRO_COMPANY_NAME = $Sync.CompanyName }
     if ($Sync.ContactName) { $env:ZAPSAASPRO_CONTACT_NAME = $Sync.ContactName }
@@ -330,8 +376,8 @@ $WorkerScript = {
 
     $Sync.Step = 2
     $Sync.TargetPercent = 42
-    $Sync.Headline = "Preparando componentes do aplicativo..."
-    $Sync.Subline = "Isso pode levar alguns minutos na primeira vez. Pode deixar com a gente!"
+    $Sync.Headline = "Preparando pacotes embarcados..."
+    $Sync.Subline = "Tudo é configurado automaticamente em segundo plano — pode deixar com a gente!"
 
     $logPath = Join-Path $RootDir "logs\setup-gui.log"
     New-Item -ItemType Directory -Force -Path (Join-Path $RootDir "logs") | Out-Null

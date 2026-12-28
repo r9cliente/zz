@@ -1,5 +1,5 @@
 ; ZapSaaSPro - Instalador Oficial Windows (Inno Setup)
-; Experiência 100% visual (zero tela preta CMD) com aplicativo nativo na bandeja do Windows.
+; Experiência 100% visual (zero tela preta CMD), todos os pacotes embarcados e verificação anti-adulteração SHA-256.
 ; Compilado automaticamente pelo GitHub Actions (.github/workflows/build-installer.yml)
 
 #ifndef AppVersion
@@ -48,10 +48,10 @@ Name: "autostart"; Description: "Iniciar automaticamente com o Windows (na bande
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{group}\{#AppName}"; Filename: "{sys}\wscript.exe"; Parameters: "//B //Nologo ""{app}\installer\windows\ZapSaaSPro-Launcher.vbs"""; WorkingDir: "{app}\installer\windows"; IconFilename: "{app}\installer\windows\zapsaaspro.ico"; Comment: "Abrir ZapSaaSPro (ativo na bandeja do Windows)"
-Name: "{group}\Configurar {#AppName}"; Filename: "powershell.exe"; Parameters: "-STA -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File ""{app}\installer\windows\ZapSaaSPro-Setup-GUI.ps1"""; WorkingDir: "{app}"; IconFilename: "{app}\installer\windows\zapsaaspro.ico"
-Name: "{group}\Atualizar {#AppName}"; Filename: "powershell.exe"; Parameters: "-STA -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File ""{app}\installer\windows\ZapSaaSPro-Update-GUI.ps1"""; WorkingDir: "{app}"; IconFilename: "{app}\installer\windows\zapsaaspro.ico"
-Name: "{group}\Encerrar {#AppName}"; Filename: "powershell.exe"; Parameters: "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File ""{app}\installer\windows\ZapSaaSPro-Stop.ps1"""; WorkingDir: "{app}"; IconFilename: "{app}\installer\windows\zapsaaspro.ico"
+Name: "{group}\{#AppName}"; Filename: "{sys}\wscript.exe"; Parameters: "//B //Nologo ""{app}\installer\windows\ZapSaaSPro-Launcher.vbs"""; WorkingDir: "{app}\installer\windows"; IconFilename: "{app}\installer\windows\zapsaaspro.ico"; Comment: "Abrir ZapSaaSPro (ativo na bandeja do Windows, sem tela preta)"
+Name: "{group}\Configurar {#AppName}"; Filename: "{sys}\wscript.exe"; Parameters: "//B //Nologo ""{app}\installer\windows\ZapSaaSPro-Setup-Launcher.vbs"""; WorkingDir: "{app}\installer\windows"; IconFilename: "{app}\installer\windows\zapsaaspro.ico"; Comment: "Abrir Assistente Visual de Configuração"
+Name: "{group}\Atualizar {#AppName}"; Filename: "{sys}\wscript.exe"; Parameters: "//B //Nologo ""{app}\installer\windows\ZapSaaSPro-Update-Launcher.vbs"""; WorkingDir: "{app}\installer\windows"; IconFilename: "{app}\installer\windows\zapsaaspro.ico"; Comment: "Verificar atualizações com segurança"
+Name: "{group}\Encerrar {#AppName}"; Filename: "{sys}\wscript.exe"; Parameters: "//B //Nologo ""{app}\installer\windows\ZapSaaSPro-Stop-Launcher.vbs"""; WorkingDir: "{app}\installer\windows"; IconFilename: "{app}\installer\windows\zapsaaspro.ico"; Comment: "Encerrar com segurança"
 Name: "{group}\Desinstalar {#AppName}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\{#AppName}"; Filename: "{sys}\wscript.exe"; Parameters: "//B //Nologo ""{app}\installer\windows\ZapSaaSPro-Launcher.vbs"""; WorkingDir: "{app}\installer\windows"; IconFilename: "{app}\installer\windows\zapsaaspro.ico"; Tasks: desktopicon; Comment: "Abrir ZapSaaSPro (ativo na bandeja do Windows)"
 
@@ -59,12 +59,12 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{sys}\wscript.exe"; Parameters: "//
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "ZapSaaSPro-Desktop"; ValueData: "wscript.exe //B //Nologo ""{app}\installer\windows\ZapSaaSPro-Launcher.vbs"""; Flags: uninsdeletevalue; Tasks: autostart
 
 [Run]
-Filename: "powershell.exe"; Parameters: "-STA -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File ""{app}\installer\windows\ZapSaaSPro-Setup-GUI.ps1"""; Description: "Abrir o Assistente Visual de Configuração e iniciar na bandeja"; Flags: postinstall nowait skipifsilent
+Filename: "{sys}\wscript.exe"; Parameters: "//B //Nologo ""{app}\installer\windows\ZapSaaSPro-Setup-Launcher.vbs"""; Description: "Abrir o Assistente Visual de Configuração e ativar na bandeja"; Flags: postinstall nowait skipifsilent
 
 [UninstallRun]
-Filename: "powershell.exe"; Parameters: "-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File ""{app}\installer\windows\ZapSaaSPro-Stop.ps1"" -Silent"; Flags: runhidden; RunOnceId: "StopZapSaaSPro"
+Filename: "{sys}\wscript.exe"; Parameters: "//B //Nologo ""{app}\installer\windows\ZapSaaSPro-Stop-Launcher.vbs"""; Flags: runhidden; RunOnceId: "StopZapSaaSPro"
 
 [Messages]
-WelcomeLabel2=Este assistente vai instalar o [name/ver] no seu computador.%n%nTudo funciona com interface visual amigável — sem telas pretas de prompt de comando. Ao finalizar, o aplicativo fica ativo ao lado do relógio do Windows com acesso rápido.
-FinishedLabelNoIcons=A instalação do [name] {#AppVersion} foi concluída com sucesso!%n%nClique em Concluir para abrir o Assistente Visual e ativar o ícone do [name] na bandeja do Windows.
-FinishedLabel=A instalação do [name] {#AppVersion} foi concluída com sucesso!%n%nClique em Concluir para abrir o Assistente Visual e ativar o ícone do [name] na bandeja do Windows.
+WelcomeLabel2=Este assistente vai instalar o [name/ver] no seu computador.%n%n• Todos os pacotes necessários já vêm dentro deste instalador.%n• Experiência 100% visual — nenhuma tela preta será aberta.%n• Verificação automática de integridade contra adulterações e cópias não autorizadas.
+FinishedLabelNoIcons=A instalação do [name] {#AppVersion} foi concluída com sucesso!%n%nClique em Concluir para abrir o Assistente Visual e ativar o ícone oficial na bandeja do Windows (sem telas pretas).
+FinishedLabel=A instalação do [name] {#AppVersion} foi concluída com sucesso!%n%nClique em Concluir para abrir o Assistente Visual e ativar o ícone oficial na bandeja do Windows (sem telas pretas).

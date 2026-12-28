@@ -46,12 +46,44 @@ if (-not $createdNew) {
   exit 0
 }
 
-# Refresh PATH with common Node.js locations
+# Refresh PATH with bundled runtime first, then local and system Node.js locations
+$BundledRuntimeDir = Join-Path $RootDir "runtime"
 $LocalRuntimeDir = Join-Path $env:LOCALAPPDATA "ZapSaaSPro\runtime"
-$env:Path = $LocalRuntimeDir + ";" + [Environment]::GetEnvironmentVariable("Path","Machine") + ";" + [Environment]::GetEnvironmentVariable("Path","User") + ";C:\Program Files\nodejs"
+$env:Path = $BundledRuntimeDir + ";" + $LocalRuntimeDir + ";" + [Environment]::GetEnvironmentVariable("Path","Machine") + ";" + [Environment]::GetEnvironmentVariable("Path","User") + ";C:\Program Files\nodejs"
+
+# Anti-debug hygiene for public desktop builds
+if ($env:NODE_OPTIONS -and ($env:NODE_OPTIONS -match '--inspect')) {
+  $env:NODE_OPTIONS = ""
+}
+
+# Anti-tamper SHA-256 integrity check against official manifest
+$ManifestFile = Join-Path $RootDir "integrity-manifest.json"
+if (Test-Path $ManifestFile) {
+  try {
+    $manifest = Get-Content -Path $ManifestFile -Raw -Encoding UTF8 | ConvertFrom-Json
+    if ($null -ne $manifest -and $null -ne $manifest.entries) {
+      foreach ($entry in $manifest.entries) {
+        $rel = ([string]$entry.path) -replace '/', '\'
+        $fp = Join-Path $RootDir $rel
+        if (-not (Test-Path $fp)) {
+          [void][System.Windows.Forms.MessageBox]::Show("Arquivo oficial ausente (" + $entry.path + "). Reinstale usando o instalador oficial do ZapSaaSPro.", "ZapSaaSPro — Integridade", [System.Windows.Forms.MessageBoxButtons]::OK, [System.Windows.Forms.MessageBoxIcon]::Warning)
+          try { $mutex.ReleaseMutex() } catch {}
+          exit 1
+        }
+        $actual = (Get-FileHash -Path $fp -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($actual -ne ([string]$entry.sha256).ToLowerInvariant()) {
+          [void][System.Windows.Forms.MessageBox]::Show("Alteração não autorizada detectada (" + $entry.path + "). Baixe novamente o instalador oficial do ZapSaaSPro.", "ZapSaaSPro — Proteção Anti-Adulteração", [System.Windows.Forms.MessageBoxButtons]::OK, [System.Windows.Forms.MessageBoxIcon]::Warning)
+          try { $mutex.ReleaseMutex() } catch {}
+          exit 1
+        }
+      }
+    }
+  } catch {}
+}
 
 function Resolve-NodeExe {
   $candidates = @(
+    (Join-Path $BundledRuntimeDir "node.exe"),
     (Join-Path $LocalRuntimeDir "node.exe"),
     "C:\Program Files\nodejs\node.exe",
     "C:\Program Files (x86)\nodejs\node.exe"
@@ -66,7 +98,10 @@ function Resolve-NodeExe {
 
 # If dependencies or build are missing, open the friendly GUI Setup instead of failing silently
 if (-not (Resolve-NodeExe) -or -not (Test-Path (Join-Path $RootDir "node_modules")) -or -not (Test-Path (Join-Path $RootDir "dist\index.js"))) {
-  if (Test-Path $SetupGuiPs1) {
+  $SetupVbs = Join-Path $WinDir "ZapSaaSPro-Setup-Launcher.vbs"
+  if (Test-Path $SetupVbs) {
+    Start-Process -FilePath "wscript.exe" -ArgumentList ('//B //Nologo "' + $SetupVbs + '"') -WorkingDirectory $WinDir
+  } elseif (Test-Path $SetupGuiPs1) {
     Start-Process -FilePath "powershell.exe" -ArgumentList ('-STA -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "' + $SetupGuiPs1 + '"') -WorkingDirectory $RootDir
   }
   try { $mutex.ReleaseMutex() } catch {}

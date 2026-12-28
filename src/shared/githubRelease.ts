@@ -28,7 +28,7 @@ export const RELEASE_ASSET_DEFINITIONS: ReadonlyArray<
     filename: 'ZapSaaSPro-Setup-Windows.exe',
     label: 'Instalador Windows (.exe)',
     platform: 'Windows 10/11 (x64)',
-    description: 'Assistente completo com atalhos e desinstalador automático.',
+    description: 'Assistente 100% visual (zero tela preta CMD), pacotes embarcados e verificação anti-adulteração SHA-256.',
   },
   {
     id: 'windows_zip',

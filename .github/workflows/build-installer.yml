@@ -108,13 +108,13 @@ jobs:
       - name: Build frontend & backend
         run: npm run build
 
-      - name: Stage release & build Windows Portable ZIP
+      - name: Stage release (with bundled Node.js + offline deps + anti-tamper manifest) & build Windows Portable ZIP
         env:
           RELEASE_VERSION: ${{ needs.resolve-version.outputs.version }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           GITHUB_SHA: ${{ github.sha }}
           LICENSE_SERVER_URL: ${{ vars.LICENSE_SERVER_URL }}
-        run: node scripts/build-release-assets.mjs --windows
+        run: node scripts/build-release-assets.mjs --windows --bundle-deps --bundle-node
 
       - name: Ensure Inno Setup (ISCC) is available
         shell: pwsh
@@ -217,8 +217,8 @@ jobs:
       - name: Type-check
         run: npm run lint
 
-      - name: Run trial license unit tests
-        run: node node_modules/tsx/dist/cli.mjs --test src/shared/trialLicense.test.ts src/server/trialLicenseStore.test.ts src/shared/githubRelease.test.ts
+      - name: Run trial license & installer security unit tests
+        run: node node_modules/tsx/dist/cli.mjs --test src/shared/trialLicense.test.ts src/server/trialLicenseStore.test.ts src/shared/githubRelease.test.ts src/shared/installerSecurity.test.ts
 
       - name: Show resolved version
         env:

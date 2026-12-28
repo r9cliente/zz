@@ -11,6 +11,9 @@ const args = new Set(process.argv.slice(2));
 const checksumsOnly = args.has('--checksums-only');
 const buildWindows = args.has('--windows') || args.has('--all');
 const buildLinux = args.has('--linux') || args.has('--all');
+const bundleDeps = args.has('--bundle-deps') || (buildWindows && !args.has('--no-bundle-deps'));
+const bundleNodePathArg = (process.env.ZAPSAASPRO_BUNDLE_NODE_EXE || '').trim();
+const autoBundleNode = args.has('--bundle-node') || Boolean(bundleNodePathArg);
 
 function copyIfExists(relSrc, relDest = relSrc) {
   const src = path.join(ROOT, relSrc);
@@ -25,7 +28,106 @@ function readPackageVersion() {
   return String(process.env.RELEASE_VERSION || pkg.version || '1.0.0').replace(/^v/, '');
 }
 
-function writeBuildInfo(version) {
+function stripReverseEngineeringArtifacts(targetDir) {
+  if (!fs.existsSync(targetDir)) return 0;
+  let removed = 0;
+  const walk = (dir) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        walk(full);
+      } else if (entry.isFile()) {
+        const lower = entry.name.toLowerCase();
+        if (lower.endsWith('.map') || lower.endsWith('.d.ts') || lower.endsWith('.d.mts') || lower.endsWith('.d.cts')) {
+          fs.rmSync(full, { force: true });
+          removed += 1;
+        }
+      }
+    }
+  };
+  walk(targetDir);
+  return removed;
+}
+
+function copyBundledNodeModules() {
+  const srcNm = path.join(ROOT, 'node_modules');
+  const destNm = path.join(STAGE_DIR, 'node_modules');
+  if (!fs.existsSync(srcNm)) {
+    console.warn('Aviso: node_modules não encontrado para embarque offline.');
+    return { bundled: false, skippedDev: 0 };
+  }
+
+  // Read devDependencies to avoid bloating the installer with test/build-only packages
+  let devDeps = new Set();
+  try {
+    const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+    if (pkg.devDependencies && typeof pkg.devDependencies === 'object') {
+      devDeps = new Set(Object.keys(pkg.devDependencies));
+    }
+  } catch {
+    // keep going
+  }
+
+  fs.mkdirSync(destNm, { recursive: true });
+  let skippedDev = 0;
+  const entries = fs.readdirSync(srcNm, { withFileTypes: true });
+  for (const entry of entries) {
+    const name = entry.name;
+    if (name === '.cache' || name === '.bin' || name === '.vite') continue;
+    if (name.startsWith('@') && entry.isDirectory()) {
+      const scopeSrc = path.join(srcNm, name);
+      const scopeDest = path.join(destNm, name);
+      for (const scoped of fs.readdirSync(scopeSrc, { withFileTypes: true })) {
+        const pkgName = `${name}/${scoped.name}`;
+        if (devDeps.has(pkgName)) {
+          skippedDev += 1;
+          continue;
+        }
+        fs.mkdirSync(scopeDest, { recursive: true });
+        fs.cpSync(path.join(scopeSrc, scoped.name), path.join(scopeDest, scoped.name), {
+          recursive: true,
+          filter: (srcPath) => {
+            const base = path.basename(srcPath).toLowerCase();
+            if (base.endsWith('.map') || base.endsWith('.md') || base.endsWith('.d.ts')) return false;
+            return true;
+          },
+        });
+      }
+      continue;
+    }
+    if (devDeps.has(name)) {
+      skippedDev += 1;
+      continue;
+    }
+    fs.cpSync(path.join(srcNm, name), path.join(destNm, name), {
+      recursive: true,
+      filter: (srcPath) => {
+        const base = path.basename(srcPath).toLowerCase();
+        if (base.endsWith('.map') || base.endsWith('.md') || base.endsWith('.d.ts')) return false;
+        return true;
+      },
+    });
+  }
+  return { bundled: true, skippedDev };
+}
+
+function stagePortableNodeRuntime() {
+  let sourceExe = bundleNodePathArg;
+  if (!sourceExe && autoBundleNode && process.platform === 'win32') {
+    sourceExe = process.execPath;
+  }
+  if (!sourceExe || !fs.existsSync(sourceExe)) {
+    return false;
+  }
+  const runtimeDir = path.join(STAGE_DIR, 'runtime');
+  fs.mkdirSync(runtimeDir, { recursive: true });
+  const destExe = path.join(runtimeDir, 'node.exe');
+  fs.copyFileSync(sourceExe, destExe);
+  console.log(`Bundled portable Node.js runtime: ${destExe}`);
+  return true;
+}
+
+function writeBuildInfo(version, extras) {
   const repo = process.env.GITHUB_REPOSITORY || '';
   const commit = (process.env.GITHUB_SHA || 'local').slice(0, 7);
   const licenseServerUrl = (process.env.LICENSE_SERVER_URL || '').trim().replace(/\/+$/, '');
@@ -41,9 +143,67 @@ function writeBuildInfo(version) {
     licensePortalPath: '/licenca',
     singleUseTrial: true,
     hardwareLock: true,
+    antiTamperManifest: 'integrity-manifest.json',
     signatureAlgorithm: 'Ed25519',
+    zeroConsoleMode: true,
+    offlineDepsBundled: Boolean(extras?.offlineDepsBundled),
+    portableNodeBundled: Boolean(extras?.portableNodeBundled),
   };
   fs.writeFileSync(path.join(STAGE_DIR, 'build-info.json'), `${JSON.stringify(info, null, 2)}\n`);
+}
+
+function writeIntegrityManifest(version) {
+  const criticalFiles = [];
+  const collectDir = (relDir, allowedExts) => {
+    const absDir = path.join(STAGE_DIR, relDir);
+    if (!fs.existsSync(absDir)) return;
+    const walk = (dir) => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          walk(full);
+        } else if (entry.isFile()) {
+          const ext = path.extname(entry.name).toLowerCase();
+          if (!allowedExts.has(ext)) continue;
+          const relPath = path.relative(STAGE_DIR, full).replace(/\\/g, '/');
+          criticalFiles.push(relPath);
+        }
+      }
+    };
+    walk(absDir);
+  };
+
+  collectDir('dist', new Set(['.js', '.mjs', '.cjs']));
+  collectDir('installer', new Set(['.ps1', '.vbs', '.sh']));
+
+  for (const topFile of ['build-info.json', 'package.json', 'setup.js']) {
+    if (fs.existsSync(path.join(STAGE_DIR, topFile))) {
+      criticalFiles.push(topFile);
+    }
+  }
+
+  const uniqueSorted = [...new Set(criticalFiles)].sort((a, b) => a.localeCompare(b, 'en'));
+  const entries = uniqueSorted.map((relPath) => {
+    const full = path.join(STAGE_DIR, relPath);
+    const raw = fs.readFileSync(full);
+    return {
+      path: relPath,
+      sha256: createHash('sha256').update(raw).digest('hex'),
+      sizeBytes: raw.length,
+    };
+  });
+
+  const manifest = {
+    schemaVersion: 1,
+    appName: 'ZapSaaSPro',
+    version,
+    generatedAt: new Date().toISOString(),
+    fileCount: entries.length,
+    entries,
+  };
+  const outPath = path.join(STAGE_DIR, 'integrity-manifest.json');
+  fs.writeFileSync(outPath, `${JSON.stringify(manifest, null, 2)}\n`);
+  console.log(`Generated anti-tamper integrity manifest (${entries.length} files): ${outPath}`);
 }
 
 function writeChecksums() {
@@ -88,16 +248,14 @@ function stageAppFiles() {
     '.env.example',
     'README.md',
     'LEIA-ME-AGENTE.md',
-    'INSTALAR.bat',
-    'INICIAR.bat',
-    'ATUALIZAR.bat',
-    'PARAR.bat',
-    'DESINSTALAR.bat',
     'installer/install.ps1',
     'installer/launch.ps1',
     'installer/update.ps1',
     'installer/stop.ps1',
     'installer/windows/ZapSaaSPro-Launcher.vbs',
+    'installer/windows/ZapSaaSPro-Setup-Launcher.vbs',
+    'installer/windows/ZapSaaSPro-Update-Launcher.vbs',
+    'installer/windows/ZapSaaSPro-Stop-Launcher.vbs',
     'installer/windows/ZapSaaSPro-Tray.ps1',
     'installer/windows/ZapSaaSPro-Setup-GUI.ps1',
     'installer/windows/ZapSaaSPro-Update-GUI.ps1',
@@ -105,7 +263,18 @@ function stageAppFiles() {
     'installer/linux/install.sh',
   ];
 
+  // Keep .bat launchers ONLY for non-Windows-EXE portable fallback when explicitly requested
+  if (args.has('--include-bat')) {
+    entries.push('INSTALAR.bat', 'INICIAR.bat', 'ATUALIZAR.bat', 'PARAR.bat', 'DESINSTALAR.bat');
+  }
+
   for (const rel of entries) copyIfExists(rel);
+
+  // Strip source maps and TypeScript declarations to harden public downloads against tampering/reversing
+  const strippedCount = stripReverseEngineeringArtifacts(path.join(STAGE_DIR, 'dist'));
+  if (strippedCount > 0) {
+    console.log(`Hardened dist/: removed ${strippedCount} source-map/declaration artifact(s)`);
+  }
 
   // Ensure UTF-8 BOM on staged PowerShell 5.1 scripts so Portuguese accents render cleanly
   const psFilesToBom = [
@@ -113,6 +282,7 @@ function stageAppFiles() {
     'installer/windows/ZapSaaSPro-Setup-GUI.ps1',
     'installer/windows/ZapSaaSPro-Update-GUI.ps1',
     'installer/windows/ZapSaaSPro-Stop.ps1',
+    'installer/install.ps1',
   ];
   for (const rel of psFilesToBom) {
     const full = path.join(STAGE_DIR, rel);
@@ -121,6 +291,17 @@ function stageAppFiles() {
     if (raw.length >= 3 && raw[0] === 0xef && raw[1] === 0xbb && raw[2] === 0xbf) continue;
     fs.writeFileSync(full, Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), raw]));
   }
+
+  let offlineDepsBundled = false;
+  if (bundleDeps) {
+    const nmRes = copyBundledNodeModules();
+    offlineDepsBundled = nmRes.bundled;
+    if (nmRes.bundled) {
+      console.log(`Bundled production node_modules inside installer (skipped ${nmRes.skippedDev} dev packages)`);
+    }
+  }
+
+  const portableNodeBundled = stagePortableNodeRuntime();
 
   // Generate multi-resolution mascot .ico for Inno Setup + Windows System Tray
   const icoOutPath = path.join(STAGE_DIR, 'installer', 'windows', 'zapsaaspro.ico');
@@ -147,7 +328,8 @@ function stageAppFiles() {
   }
 
   const version = readPackageVersion();
-  writeBuildInfo(version);
+  writeBuildInfo(version, { offlineDepsBundled, portableNodeBundled });
+  writeIntegrityManifest(version);
   console.log(`Staged ZapSaaSPro v${version} in ${STAGE_DIR}`);
   return version;
 }

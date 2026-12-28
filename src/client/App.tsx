@@ -4649,11 +4649,11 @@ export function App() {
                 </div>
               )}
               {installerModalMeta?.sha256 && (
-                <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-200/80 dark:border-slate-800">
+                <div className="flex items-start justify-between gap-2 pt-1 border-t border-slate-200/80 dark:border-slate-800">
                   <span className="text-[11px] text-slate-500 dark:text-slate-400 shrink-0">SHA-256:</span>
                   <span
                     data-testid="modal-exe-sha256"
-                    className="font-mono text-[11px] text-slate-700 dark:text-slate-300 truncate"
+                    className="font-mono text-[10px] leading-tight text-slate-700 dark:text-slate-300 min-w-0 break-all text-right"
                     title={installerModalMeta.sha256}
                   >
                     {installerModalMeta.sha256}
@@ -4662,10 +4662,10 @@ export function App() {
               )}
               <ul className="pt-1.5 space-y-1 text-[11px] text-slate-600 dark:text-slate-300">
                 {(installerModalMeta?.obfuscationLayers ?? [
-                  'Instalador GUI Windows x64 (.exe) com ícone dos mascotes e sem tela preta',
-                  'Todas as dependências WhatsApp, QR Code e Pino embarcadas dentro do .exe (zero npm install)',
-                  'Runtime Node.js v20 portátil provisionado automaticamente sem janela de Administrador',
-                  'Dupla ofuscação em memória (XOR x64 + Deflate ZSPB/ZSPN) com Serial & Selo Offline',
+                  'Assistente GUI Windows x64 (.exe) 100% amigável — zero tela preta CMD',
+                  'Runtime Node.js e todas as dependências WhatsApp/QR/Pino embarcados dentro do instalador',
+                  'Verificação anti-adulteração SHA-256 (manifesto integrity-manifest.json + ZSPX)',
+                  'Bloqueio de hardware SHA-256, licença assinada Ed25519 e checksums públicos na release',
                 ]).map((layer) => (
                   <li key={layer} className="flex items-center gap-1.5">
                     <Check className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400 shrink-0" />

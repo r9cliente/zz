@@ -1,4 +1,8 @@
 import type { PlanId } from './tenants.js';
+import {
+  createDefaultInstallerChannelConfig,
+  type InstallerChannelConfig,
+} from './installerChannel.js';
 
 export type SiteAccentPreset = 'emerald' | 'blue' | 'violet' | 'slate';
 export type SiteVersionStatus = 'published' | 'draft' | 'archived';
@@ -220,6 +224,7 @@ export interface SuperAdminStudioState {
   deployments: DeploymentRecord[];
   vpsBlueprints: VpsBlueprintRecord[];
   affiliateLicenses: AffiliateMasterLicense[];
+  installerChannel: InstallerChannelConfig;
 }
 
 export interface StudioTelemetryOverview {
@@ -1180,6 +1185,7 @@ export function createInitialStudioState(nowMs = Date.now()): SuperAdminStudioSt
       activeVersionTag: 'v1.0.0',
       lastSyncedAt: isoAgo(1),
     },
+    installerChannel: createDefaultInstallerChannelConfig(isoAgo(1)),
     fleetPolicy: {
       autoRolloutEnabled: true,
       canaryFirstEnabled: true,

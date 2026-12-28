@@ -10,9 +10,33 @@ Set-Location $Root
 Write-Host '==> ZapSaaSPro - Instalador Universal Windows (Dependencias Completas + Hardware Lock + Telemetria + Assinatura Digital)' -ForegroundColor Cyan
 
 function Update-SessionPath {
+  $bundledRuntime = Join-Path $Root 'runtime'
   $machinePath = [Environment]::GetEnvironmentVariable('Path', 'Machine')
   $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
-  $env:Path = "$machinePath;$userPath"
+  $env:Path = "$bundledRuntime;$machinePath;$userPath"
+}
+Update-SessionPath
+
+# Verify official anti-tamper manifest before installing or activating
+$manifestPath = Join-Path $Root 'integrity-manifest.json'
+if (Test-Path $manifestPath) {
+  $manifest = Get-Content -Path $manifestPath -Raw -Encoding UTF8 | ConvertFrom-Json
+  if ($null -ne $manifest -and $null -ne $manifest.entries) {
+    foreach ($entry in $manifest.entries) {
+      $rel = ([string]$entry.path) -replace '/', '\'
+      $target = Join-Path $Root $rel
+      if (-not (Test-Path $target)) {
+        Write-Host "[BLOQUEADO] Arquivo oficial ausente: $($entry.path)" -ForegroundColor Red
+        exit 1
+      }
+      $actual = (Get-FileHash -Path $target -Algorithm SHA256).Hash.ToLowerInvariant()
+      if ($actual -ne ([string]$entry.sha256).ToLowerInvariant()) {
+        Write-Host "[BLOQUEADO] Integridade violada em: $($entry.path)" -ForegroundColor Red
+        exit 1
+      }
+    }
+    Write-Host "==> [OK] Integridade oficial verificada via SHA-256 ($($manifest.entries.Count) arquivos)." -ForegroundColor Green
+  }
 }
 
 function Install-SystemPackage {
@@ -187,18 +211,29 @@ if (Test-Path $buildInfoPath) {
   }
 }
 
-# 4. Install ALL project dependencies (runtime + build/CLI tools)
-Write-Host '==> Instalando todas as dependencias do projeto (npm)...' -ForegroundColor Cyan
-$npmInstalled = $false
-if (Test-Path (Join-Path $Root 'package-lock.json')) {
-  npm ci --no-audit --no-fund --legacy-peer-deps
-  if ($LASTEXITCODE -eq 0) { $npmInstalled = $true }
+# 4. Install dependencies ONLY when offline bundled node_modules is missing or incomplete
+$checkScript = "const mods=['express','dotenv','qrcode','pino','@whiskeysockets/baileys','@google/genai','firebase','sharp']; Promise.all(mods.map(m=>import(m))).then(()=>process.exit(0)).catch(e=>{console.error(e.message);process.exit(1);});"
+$depsReady = $false
+if (Test-Path (Join-Path $Root 'node_modules')) {
+  node --input-type=module -e $checkScript 2>$null
+  if ($LASTEXITCODE -eq 0) {
+    $depsReady = $true
+    Write-Host '==> [OK] Todas as dependencias ja vieram embarcadas dentro do instalador (offline).' -ForegroundColor Green
+  }
 }
-if (-not $npmInstalled) {
-  npm install --no-audit --no-fund --legacy-peer-deps
-  if ($LASTEXITCODE -ne 0) {
-    Write-Host '[ERRO] Falha ao instalar dependencias npm. Verifique sua conexao e execute novamente.' -ForegroundColor Red
-    exit $LASTEXITCODE
+if (-not $depsReady) {
+  Write-Host '==> Instalando dependencias do projeto (npm)...' -ForegroundColor Cyan
+  $npmInstalled = $false
+  if (Test-Path (Join-Path $Root 'package-lock.json')) {
+    npm ci --no-audit --no-fund --legacy-peer-deps
+    if ($LASTEXITCODE -eq 0) { $npmInstalled = $true }
+  }
+  if (-not $npmInstalled) {
+    npm install --no-audit --no-fund --legacy-peer-deps
+    if ($LASTEXITCODE -ne 0) {
+      Write-Host '[ERRO] Falha ao instalar dependencias npm. Verifique sua conexao e execute novamente.' -ForegroundColor Red
+      exit $LASTEXITCODE
+    }
   }
 }
 

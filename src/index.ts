@@ -532,8 +532,16 @@ import {
   updateAffiliateSubLicense,
   updateFleetUpdatePolicy,
   updateGitHubDeployConfig,
+  getPublicInstallerChannelPayload,
+  updateInstallerChannelConfig,
   updateVpsBlueprintOtaSettings,
 } from './server/studioStore.js';
+import {
+  buildOnlineBootstrapperPs1,
+  buildOnlineBootstrapperReadme,
+  buildOnlineBootstrapperVbs,
+} from './shared/installerChannel.js';
+import { isTrustedLicenseServerUrl } from './shared/installerSecurity.js';
 import {
   buildVpsSetupScript,
   type VpsMaintenanceWindow,
@@ -9570,6 +9578,70 @@ export async function createApp() {
     res.json(getPublishedSitePayload());
   });
 
+  const resolvePublicInstallerBaseUrl = (req: Request): string => {
+    const fromEnv = sanitizeOriginUrl(process.env.APP_URL?.trim() || '');
+    if (fromEnv && isTrustedLicenseServerUrl(fromEnv)) return fromEnv;
+    const configuredTarget = sanitizeOriginUrl(getStudioState().github.deployTargetUrl?.trim() || '');
+    if (configuredTarget && isTrustedLicenseServerUrl(configuredTarget)) return configuredTarget;
+    const rawHost = String(req.headers['x-forwarded-host'] || req.get('host') || '')
+      .split(',')[0]
+      .trim();
+    const rawProto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https')
+      .split(',')[0]
+      .trim()
+      .toLowerCase();
+    const proto = rawProto === 'http' ? 'http' : 'https';
+    const candidate = sanitizeOriginUrl(`${proto}://${rawHost}`);
+    return candidate && isTrustedLicenseServerUrl(candidate) ? candidate : '';
+  };
+
+  app.get('/api/public/installer-channel', (_req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(getPublicInstallerChannelPayload());
+  });
+
+  app.get('/api/public/installer-online/ps1', (req: Request, res: Response) => {
+    const target = getPublicInstallerChannelPayload();
+    const appBaseUrl = resolvePublicInstallerBaseUrl(req);
+    const ps1 = '\uFEFF' + buildOnlineBootstrapperPs1({ appBaseUrl, target });
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="ZapSaaSPro-Online-Setup.ps1"');
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(ps1);
+  });
+
+  app.get('/api/public/installer-online/vbs', (_req: Request, res: Response) => {
+    const vbs = buildOnlineBootstrapperVbs();
+    res.setHeader('Content-Type', 'text/plain; charset=ascii');
+    res.setHeader('Content-Disposition', 'attachment; filename="Iniciar-Instalador-Online.vbs"');
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(vbs);
+  });
+
+  app.get('/api/public/installer-online/zip', (req: Request, res: Response) => {
+    const target = getPublicInstallerChannelPayload();
+    const appBaseUrl = resolvePublicInstallerBaseUrl(req);
+    const channelEndpointUrl = appBaseUrl ? `${appBaseUrl}/api/public/installer-channel` : '';
+    const zipBuffer = buildZipBuffer([
+      {
+        name: 'Iniciar-Instalador-Online.vbs',
+        content: Buffer.from(buildOnlineBootstrapperVbs(), 'ascii'),
+      },
+      {
+        name: 'ZapSaaSPro-Online-Setup.ps1',
+        content: Buffer.from('\uFEFF' + buildOnlineBootstrapperPs1({ appBaseUrl, target }), 'utf8'),
+      },
+      {
+        name: 'LEIA-ME.txt',
+        content: Buffer.from(buildOnlineBootstrapperReadme(target, channelEndpointUrl), 'utf8'),
+      },
+    ]);
+    res.setHeader('Content-Type', 'application/zip');
+    res.setHeader('Content-Disposition', 'attachment; filename="ZapSaaSPro-Instalador-Online.zip"');
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(zipBuffer);
+  });
+
   app.get('/api/studio/vps/release-manifest', (req: Request, res: Response) => {
     const blueprintId =
       typeof req.query.blueprintId === 'string' ? req.query.blueprintId.trim() : '';
@@ -9709,6 +9781,22 @@ export async function createApp() {
     }
     res.json({
       github: result.config,
+      studio: getStudioState(),
+      overview: getStudioOverview(),
+      state: buildStatePayload({ isSuperAdmin: true }),
+    });
+  });
+
+  app.put('/api/admin/studio/installer-channel', requireSuperAdmin, (req: Request, res: Response) => {
+    const actor = req.authUser?.name || req.authUser?.email || 'Super Admin';
+    const result = updateInstallerChannelConfig(req.body ?? {}, actor);
+    if (!result.valid) {
+      res.status(400).json({ error: result.error });
+      return;
+    }
+    res.json({
+      channel: result.channel,
+      resolved: result.resolved,
       studio: getStudioState(),
       overview: getStudioOverview(),
       state: buildStatePayload({ isSuperAdmin: true }),

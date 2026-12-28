@@ -139,6 +139,11 @@ import type {
   VpsUpdateChannel,
 } from '../shared/superAdminStudio';
 import type {
+  InstallerChannelConfig,
+  InstallerChannelMode,
+  ResolvedInstallerChannelPayload,
+} from '../shared/installerChannel';
+import type {
   BotCommandLogEntry,
   WhatsAppBotModeConfig,
   WhatsAppBotModeUpdateInput,
@@ -2414,6 +2419,27 @@ export async function updateStudioGitHubConfigApi(payload: {
   state: AppStateResponse;
 }> {
   const res = await authFetch('/api/admin/studio/github', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson(res);
+}
+
+export async function updateStudioInstallerChannelApi(payload: {
+  mode: InstallerChannelMode;
+  pinnedCommitSha?: string;
+  pinnedBranch?: string;
+  pinnedReleaseTag?: string;
+  pinnedLabel?: string;
+}): Promise<{
+  channel: InstallerChannelConfig;
+  resolved: ResolvedInstallerChannelPayload;
+  studio: SuperAdminStudioState;
+  overview: StudioTelemetryOverview;
+  state: AppStateResponse;
+}> {
+  const res = await authFetch('/api/admin/studio/installer-channel', {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
