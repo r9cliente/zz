@@ -82,6 +82,7 @@ import { AdminMrrPanel } from './AdminMrrPanel';
 import { AdminGatewaysPanel } from './AdminGatewaysPanel';
 import { AdminCommissionsPanel } from './AdminCommissionsPanel';
 import { AdminInstallerSupabasePanel } from './AdminInstallerSupabasePanel';
+import { AdminGitHubInstallerPanel } from './AdminGitHubInstallerPanel';
 import type { TenantInstallerExeMetadata } from '../../shared/tenantInstaller';
 import { AdminAiCommandCenter } from './AdminAiCommandCenter';
 import { AdminSiteAnalyticsPanel } from './AdminSiteAnalyticsPanel';
@@ -1968,16 +1969,28 @@ export function AdminLicensesView({
       )}
 
       {activeTab === 'instalador' && (
-        <AdminInstallerSupabasePanel
-          tenants={tenants}
-          supabaseConfig={supabaseConfig}
-          onSaveSupabaseConfig={onSaveSupabaseConfig}
-          onTestSupabase={onTestSupabase}
-          onDownloadInstallerExe={onDownloadInstallerExe}
-          onDownloadInstallerZip={onDownloadInstallerZip}
-          onFetchInstallerMetadata={onFetchInstallerMetadata}
-          onFetchSupabaseSql={onFetchSupabaseSql}
-        />
+        <div className="space-y-5">
+          {superAdminStudio && (
+            <AdminGitHubInstallerPanel
+              studio={superAdminStudio}
+              onUpdateGitHubConfig={onUpdateGitHubConfig}
+              onSyncGitHubCommits={onSyncGitHubCommits}
+              onChannelSaved={() => {
+                void onRefreshState?.();
+              }}
+            />
+          )}
+          <AdminInstallerSupabasePanel
+            tenants={tenants}
+            supabaseConfig={supabaseConfig}
+            onSaveSupabaseConfig={onSaveSupabaseConfig}
+            onTestSupabase={onTestSupabase}
+            onDownloadInstallerExe={onDownloadInstallerExe}
+            onDownloadInstallerZip={onDownloadInstallerZip}
+            onFetchInstallerMetadata={onFetchInstallerMetadata}
+            onFetchSupabaseSql={onFetchSupabaseSql}
+          />
+        </div>
       )}
 
       {activeTab === 'data_stack' && (

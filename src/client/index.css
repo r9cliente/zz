@@ -1789,3 +1789,31 @@ html.dark .app-card-lift:active {
   }
 }
 
+@keyframes admin-progress-shimmer-kf {
+  0% {
+    transform: translate3d(-100%, 0, 0);
+  }
+  100% {
+    transform: translate3d(200%, 0, 0);
+  }
+}
+
+.admin-progress-shimmer {
+  position: absolute;
+  inset: 0;
+  width: 60%;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(255, 255, 255, 0.48),
+    transparent
+  );
+  animation: admin-progress-shimmer-kf 1.35s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .admin-progress-shimmer {
+    animation: none !important;
+    opacity: 0;
+  }
+}

@@ -7,6 +7,7 @@ import {
   Download,
   FileArchive,
   KeyRound,
+  Loader2,
   Lock,
   RefreshCw,
   Save,
@@ -14,6 +15,7 @@ import {
   Smartphone,
   Terminal,
 } from 'lucide-react';
+import { AdminOperationProgress } from './AdminOperationProgress';
 import { PLAN_SPECS, resolveTenantInstallSerial, type TenantRecord } from '../../shared/tenants';
 import {
   buildTenantEnvTemplate,
@@ -72,6 +74,9 @@ export function AdminInstallerSupabasePanel({
   const [previewTab, setPreviewTab] = useState<'env' | 'windows' | 'unix'>('env');
   const [downloadingExe, setDownloadingExe] = useState(false);
   const [downloadingZip, setDownloadingZip] = useState(false);
+  const [buildKind, setBuildKind] = useState<'exe' | 'zip'>('exe');
+  const [buildDoneMsg, setBuildDoneMsg] = useState<string | null>(null);
+  const [buildErrMsg, setBuildErrMsg] = useState<string | null>(null);
   const [apkModalOpen, setApkModalOpen] = useState(false);
   const [exeMeta, setExeMeta] = useState<TenantInstallerExeMetadata | null>(null);
   const [loadingMeta, setLoadingMeta] = useState(false);
@@ -172,6 +177,9 @@ export function AdminInstallerSupabasePanel({
 
   const handleDownloadExe = async () => {
     if (!selectedTenant) return;
+    setBuildKind('exe');
+    setBuildDoneMsg(null);
+    setBuildErrMsg(null);
     setDownloadingExe(true);
     setFeedback(null);
     try {
@@ -180,14 +188,18 @@ export function AdminInstallerSupabasePanel({
         supabaseUrl: projectUrl,
         port: localPort,
       });
+      const okMsg = `Executável compilado e ofuscado gerado: ${res.filename} · Serial ${res.installSerial || resolvedSerial} · SHA-256 ${res.sha256 ? res.sha256.slice(0, 16) + '...' : 'verificado'}.`;
+      setBuildDoneMsg(okMsg);
       setFeedback({
         kind: 'ok',
-        text: `Executável compilado e ofuscado gerado: ${res.filename} · Serial ${res.installSerial || resolvedSerial} · SHA-256 ${res.sha256 ? res.sha256.slice(0, 16) + '...' : 'verificado'}.`,
+        text: okMsg,
       });
     } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Erro ao compilar o instalador .exe.';
+      setBuildErrMsg(msg);
       setFeedback({
         kind: 'err',
-        text: err instanceof Error ? err.message : 'Erro ao compilar o instalador .exe.',
+        text: msg,
       });
     } finally {
       setDownloadingExe(false);
@@ -196,6 +208,9 @@ export function AdminInstallerSupabasePanel({
 
   const handleDownloadZip = async () => {
     if (!selectedTenant) return;
+    setBuildKind('zip');
+    setBuildDoneMsg(null);
+    setBuildErrMsg(null);
     setDownloadingZip(true);
     setFeedback(null);
     try {
@@ -204,14 +219,18 @@ export function AdminInstallerSupabasePanel({
         supabaseUrl: projectUrl,
         port: localPort,
       });
+      const okMsg = `Pacote completo (.zip) gerado para ${selectedTenant.companyName} contendo o executável .exe ofuscado + scripts macOS/Linux + schema SQL.`;
+      setBuildDoneMsg(okMsg);
       setFeedback({
         kind: 'ok',
-        text: `Pacote completo (.zip) gerado para ${selectedTenant.companyName} contendo o executável .exe ofuscado + scripts macOS/Linux + schema SQL.`,
+        text: okMsg,
       });
     } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Erro ao gerar pacote .zip do instalador.';
+      setBuildErrMsg(msg);
       setFeedback({
         kind: 'err',
-        text: err instanceof Error ? err.message : 'Erro ao gerar pacote .zip do instalador.',
+        text: msg,
       });
     } finally {
       setDownloadingZip(false);
@@ -298,26 +317,61 @@ export function AdminInstallerSupabasePanel({
               <button
                 type="button"
                 data-testid="admin-download-exe-btn"
-                disabled={downloadingExe}
+                disabled={downloadingExe || downloadingZip}
                 onClick={() => void handleDownloadExe()}
                 className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-md disabled:opacity-50 cursor-pointer"
               >
-                <Download className="w-4 h-4" />
+                {downloadingExe ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Download className="w-4 h-4" />
+                )}
                 {downloadingExe ? 'Compilando .exe...' : 'Baixar Instalador (.exe Ofuscado)'}
               </button>
               <button
                 type="button"
                 data-testid="admin-download-zip-btn"
-                disabled={downloadingZip}
+                disabled={downloadingZip || downloadingExe}
                 onClick={() => void handleDownloadZip()}
                 className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-md disabled:opacity-50 cursor-pointer"
               >
-                <FileArchive className="w-3.5 h-3.5" />
+                {downloadingZip ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-600 dark:text-emerald-400" />
+                ) : (
+                  <FileArchive className="w-3.5 h-3.5" />
+                )}
                 {downloadingZip ? 'Empacotando...' : 'Pacote .zip (Linux/macOS)'}
               </button>
             </div>
           )}
         </div>
+
+        <AdminOperationProgress
+          active={downloadingExe || downloadingZip}
+          testId="admin-installer-compile-progress"
+          title={
+            buildKind === 'exe'
+              ? `Compilando instalador Windows (.exe) para ${selectedTenant?.companyName || 'tenant'}`
+              : `Gerando pacote completo (.zip) para ${selectedTenant?.companyName || 'tenant'}`
+          }
+          stages={
+            buildKind === 'exe'
+              ? [
+                  'Preparando licença, serial e metadados da conta...',
+                  'Empacotando interface gráfica e ícone dos mascotes...',
+                  'Aplicando ofuscação e cálculo de integridade SHA-256...',
+                  'Finalizando executável PE32+ x64 (.exe)...',
+                ]
+              : [
+                  'Compilando executável Windows (.exe)...',
+                  'Gerando scripts macOS, Linux e inicializadores silenciosos...',
+                  'Anexando schema SQL e compactando pacote (.zip)...',
+                ]
+          }
+          estimatedMs={buildKind === 'exe' ? 3800 : 4200}
+          completeMessage={buildDoneMsg}
+          errorMessage={buildErrMsg}
+        />
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
           <div>

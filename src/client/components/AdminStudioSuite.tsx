@@ -17,6 +17,7 @@ import {
   HardDrive,
   KeyRound,
   Layers,
+  Loader2,
   Palette,
   Pause,
   Play,
@@ -61,11 +62,12 @@ import type { PartnerAffiliateRecord } from '../../shared/billing';
 import { buildGitHubReleaseSummary } from '../../shared/githubRelease';
 import {
   createDefaultInstallerChannelConfig,
-  resolveInstallerChannelTarget,
   type InstallerChannelConfig,
   type InstallerChannelMode,
 } from '../../shared/installerChannel';
 import { updateStudioInstallerChannelApi } from '../api';
+import { AdminGitHubInstallerPanel } from './AdminGitHubInstallerPanel';
+import { AdminOperationProgress } from './AdminOperationProgress';
 
 type StudioSubTab = 'site_editor' | 'github_deploy' | 'vps_setup' | 'affiliate_licenses';
 
@@ -320,57 +322,26 @@ export function AdminStudioSuite({
   const [channelConfig, setChannelConfig] = useState<InstallerChannelConfig>(
     () => studio.installerChannel ?? createDefaultInstallerChannelConfig(),
   );
-  const [channelMode, setChannelMode] = useState<InstallerChannelMode>(
-    () => studio.installerChannel?.mode ?? 'latest_release',
-  );
-  const [channelSha, setChannelSha] = useState(
-    () => studio.installerChannel?.pinnedCommitSha ?? '',
-  );
-  const [channelBranch, setChannelBranch] = useState(
-    () => studio.installerChannel?.pinnedBranch ?? studio.github.defaultBranch ?? 'main',
-  );
-  const [channelTag, setChannelTag] = useState(
-    () => studio.installerChannel?.pinnedReleaseTag ?? '',
-  );
-  const [channelLabel, setChannelLabel] = useState(
-    () => studio.installerChannel?.pinnedLabel ?? '',
-  );
+  const [syncDoneMsg, setSyncDoneMsg] = useState<string | null>(null);
+  const [syncErrMsg, setSyncErrMsg] = useState<string | null>(null);
+  const [deployDoneMsg, setDeployDoneMsg] = useState<string | null>(null);
+  const [deployErrMsg, setDeployErrMsg] = useState<string | null>(null);
+  const [lastDeployKind, setLastDeployKind] = useState<'deploy' | 'pin'>('deploy');
+  const [lastDeployRef, setLastDeployRef] = useState<string>('');
 
   useEffect(() => {
-    const incoming = studio.installerChannel;
-    if (!incoming) return;
-    setChannelConfig(incoming);
-    setChannelMode(incoming.mode);
-    setChannelSha(incoming.pinnedCommitSha);
-    setChannelBranch(incoming.pinnedBranch);
-    setChannelTag(incoming.pinnedReleaseTag);
-    setChannelLabel(incoming.pinnedLabel);
+    if (studio.installerChannel) {
+      setChannelConfig(studio.installerChannel);
+    }
   }, [studio.installerChannel]);
 
-  const resolvedInstallerChannel = useMemo(
-    () =>
-      resolveInstallerChannelTarget(
-        {
-          ...channelConfig,
-          mode: channelMode,
-          pinnedCommitSha: channelSha.trim(),
-          pinnedBranch: channelBranch.trim() || ghBranch.trim() || 'main',
-          pinnedReleaseTag: channelTag.trim(),
-          pinnedLabel: channelLabel.trim(),
-        },
-        {
-          repoOwner: ghOwner,
-          repoName: ghRepo,
-          defaultBranch: ghBranch,
-        },
-      ),
-    [channelConfig, channelMode, channelSha, channelBranch, channelTag, channelLabel, ghOwner, ghRepo, ghBranch],
+  const studioWithActiveChannel = useMemo(
+    () => ({
+      ...studio,
+      installerChannel: channelConfig,
+    }),
+    [studio, channelConfig],
   );
-
-  const onlineInstallerZipUrl = useMemo(() => {
-    if (typeof window === 'undefined') return '/api/public/installer-online/zip';
-    return `${window.location.origin}/api/public/installer-online/zip`;
-  }, []);
 
   // --- VPS Setup state ---
   const [showVpsForm, setShowVpsForm] = useState(false);
@@ -549,10 +520,16 @@ export function AdminStudioSuite({
 
   const handleSyncCommits = async () => {
     setBusyKey('sync_gh');
+    setSyncDoneMsg(null);
+    setSyncErrMsg(null);
     try {
       const res = await onSyncGitHubCommits();
-      notify(`${res.count} commit(s) sincronizados do GitHub (${ghOwner}/${ghRepo}).`);
+      const okMsg = `${res.count} commit(s) sincronizados do GitHub (${ghOwner}/${ghRepo}).`;
+      setSyncDoneMsg(okMsg);
+      notify(okMsg);
     } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Não foi possível sincronizar commits do GitHub.';
+      setSyncErrMsg(msg);
       notifyError(err, 'Não foi possível sincronizar commits do GitHub.');
     } finally {
       setBusyKey(null);
@@ -560,42 +537,38 @@ export function AdminStudioSuite({
   };
 
   const handleSaveInstallerChannel = async (
-    override?: Partial<{
+    override: {
       mode: InstallerChannelMode;
       pinnedCommitSha: string;
-      pinnedBranch: string;
-      pinnedReleaseTag: string;
-      pinnedLabel: string;
-    }>,
+      pinnedBranch?: string;
+      pinnedReleaseTag?: string;
+      pinnedLabel?: string;
+    },
     busyId = 'save_installer_channel',
   ) => {
     setBusyKey(busyId);
+    setLastDeployKind('pin');
+    setLastDeployRef(override.pinnedCommitSha.trim().slice(0, 7));
+    setDeployDoneMsg(null);
+    setDeployErrMsg(null);
     try {
-      const nextMode = override?.mode ?? channelMode;
-      const nextSha = (override?.pinnedCommitSha ?? channelSha).trim();
-      const nextBranch = (override?.pinnedBranch ?? channelBranch).trim() || ghBranch.trim() || 'main';
-      const nextTag = (override?.pinnedReleaseTag ?? channelTag).trim();
-      const nextLabel = (override?.pinnedLabel ?? channelLabel).trim();
-
       const res = await updateStudioInstallerChannelApi({
-        mode: nextMode,
-        pinnedCommitSha: nextSha,
-        pinnedBranch: nextBranch,
-        pinnedReleaseTag: nextTag,
-        pinnedLabel: nextLabel,
+        mode: override.mode,
+        pinnedCommitSha: override.pinnedCommitSha.trim(),
+        pinnedBranch: (override.pinnedBranch ?? ghBranch).trim() || 'main',
+        pinnedReleaseTag: (override.pinnedReleaseTag ?? '').trim(),
+        pinnedLabel: (override.pinnedLabel ?? '').trim(),
       });
       setChannelConfig(res.channel);
-      setChannelMode(res.channel.mode);
-      setChannelSha(res.channel.pinnedCommitSha);
-      setChannelBranch(res.channel.pinnedBranch);
-      setChannelTag(res.channel.pinnedReleaseTag);
-      setChannelLabel(res.channel.pinnedLabel);
-      notify(
+      const okMsg =
         res.channel.mode === 'latest_release'
           ? 'Instalador online configurado para baixar sempre a última release (latest).'
-          : `Commit ${res.channel.pinnedCommitSha.slice(0, 7)} fixado no instalador online!`,
-      );
+          : `Commit ${res.channel.pinnedCommitSha.slice(0, 7)} fixado no instalador online!`;
+      setDeployDoneMsg(okMsg);
+      notify(okMsg);
     } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Não foi possível salvar o canal do instalador online.';
+      setDeployErrMsg(msg);
       notifyError(err, 'Não foi possível salvar o canal do instalador online.');
     } finally {
       setBusyKey(null);
@@ -610,6 +583,10 @@ export function AdminStudioSuite({
     versionId?: string,
   ) => {
     setBusyKey(`deploy-${commitSha}`);
+    setLastDeployKind('deploy');
+    setLastDeployRef(commitSha.slice(0, 7));
+    setDeployDoneMsg(null);
+    setDeployErrMsg(null);
     try {
       await onDeployGitHubCommit({
         commitSha,
@@ -618,8 +595,12 @@ export function AdminStudioSuite({
         environment: env,
         siteVersionId: versionId || undefined,
       });
-      notify(`Deploy do commit ${commitSha.slice(0, 7)} registrado em ${env}.`);
+      const okMsg = `Deploy do commit ${commitSha.slice(0, 7)} registrado em ${env}.`;
+      setDeployDoneMsg(okMsg);
+      notify(okMsg);
     } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Erro ao disparar deploy.';
+      setDeployErrMsg(msg);
       notifyError(err, 'Erro ao disparar deploy.');
     } finally {
       setBusyKey(null);
@@ -1461,7 +1442,11 @@ export function AdminStudioSuite({
                   onClick={() => void handleSyncCommits()}
                   className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-emerald-900 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg cursor-pointer disabled:opacity-50 dark:text-emerald-200 dark:bg-emerald-950/50 dark:hover:bg-emerald-900/60 dark:border-emerald-800/80"
                 >
-                  <RefreshCw className={`w-3.5 h-3.5 ${busyKey === 'sync_gh' ? 'animate-spin' : ''}`} />
+                  {busyKey === 'sync_gh' ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-700 dark:text-emerald-400" />
+                  ) : (
+                    <RefreshCw className="w-3.5 h-3.5" />
+                  )}
                   {busyKey === 'sync_gh' ? 'Sincronizando...' : 'Sincronizar commits GitHub'}
                 </button>
                 <button
@@ -1473,6 +1458,20 @@ export function AdminStudioSuite({
                 </button>
               </div>
             </div>
+
+            <AdminOperationProgress
+              active={busyKey === 'sync_gh'}
+              testId="studio-github-sync-progress"
+              title={`Sincronizando commits e releases de ${ghOwner || 'GitHub'}/${ghRepo || 'repositório'}`}
+              stages={[
+                'Conectando à API oficial do GitHub...',
+                'Consultando histórico de commits da branch padrão...',
+                'Atualizando lista de SHAs e metadados da release...',
+              ]}
+              estimatedMs={2200}
+              completeMessage={syncDoneMsg}
+              errorMessage={syncErrMsg}
+            />
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
               <div className="space-y-1">
@@ -1708,187 +1707,13 @@ export function AdminStudioSuite({
           </div>
 
           {/* Online Bootstrapper Installer Channel (Latest Release or Pinned GitHub Commit) */}
-          <div
-            data-testid="installer-channel-config-card"
-            className="bg-white border border-slate-200 rounded-xl p-5 space-y-4 dark:bg-slate-900 dark:border-slate-700/80"
-          >
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-200 dark:border-slate-700/80">
-              <div>
-                <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2 dark:text-slate-100">
-                  <Zap className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-                  Instalador Online Inteligente (Latest ou Commit Fixado)
-                </h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  Compartilhe um único instalador leve (100% visual, zero tela preta). Ao abrir, ele busca automaticamente a versão ativa que você definir aqui.
-                </p>
-              </div>
-              <span className="text-[11px] font-semibold text-emerald-800 dark:text-emerald-300 shrink-0">
-                Ativo: {resolvedInstallerChannel.targetLabel}
-              </span>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              <button
-                type="button"
-                data-testid="installer-mode-latest-btn"
-                onClick={() => setChannelMode('latest_release')}
-                className={`text-left rounded-lg border p-3.5 transition-colors cursor-pointer ${
-                  channelMode === 'latest_release'
-                    ? 'border-emerald-600 bg-emerald-50/70 dark:border-emerald-500 dark:bg-emerald-950/40'
-                    : 'border-slate-200 bg-slate-50/60 hover:bg-slate-100/80 dark:border-slate-700 dark:bg-slate-950/40 dark:hover:bg-slate-800/60'
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-bold text-slate-900 dark:text-slate-100">
-                    Sempre última release (latest)
-                  </span>
-                  {channelMode === 'latest_release' && (
-                    <Check className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0" />
-                  )}
-                </div>
-                <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-1">
-                  Baixa sempre o instalador mais recente publicado no GitHub Releases, com conferência SHA-256 automática.
-                </p>
-              </button>
-
-              <button
-                type="button"
-                data-testid="installer-mode-pinned-btn"
-                onClick={() => setChannelMode('pinned_commit')}
-                className={`text-left rounded-lg border p-3.5 transition-colors cursor-pointer ${
-                  channelMode === 'pinned_commit'
-                    ? 'border-emerald-600 bg-emerald-50/70 dark:border-emerald-500 dark:bg-emerald-950/40'
-                    : 'border-slate-200 bg-slate-50/60 hover:bg-slate-100/80 dark:border-slate-700 dark:bg-slate-950/40 dark:hover:bg-slate-800/60'
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-bold text-slate-900 dark:text-slate-100">
-                    Fixar commit específico do GitHub
-                  </span>
-                  {channelMode === 'pinned_commit' && (
-                    <Check className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0" />
-                  )}
-                </div>
-                <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-1">
-                  Aponte um SHA exato abaixo ou clique em “Marcar p/ Instalador” em qualquer commit sincronizado.
-                </p>
-              </button>
-            </div>
-
-            {channelMode === 'pinned_commit' && (
-              <div className="grid grid-cols-1 md:grid-cols-12 gap-3 bg-slate-50 p-3.5 rounded-lg border border-slate-200 dark:bg-slate-950/60 dark:border-slate-700/80">
-                <div className="md:col-span-4 space-y-1">
-                  <label htmlFor="installer-pin-sha" className="block text-[11px] font-medium text-slate-700 dark:text-slate-300">
-                    Commit SHA (7 a 40 hex)
-                  </label>
-                  <input
-                    id="installer-pin-sha"
-                    type="text"
-                    value={channelSha}
-                    onChange={(e) => setChannelSha(e.target.value)}
-                    placeholder="ex: 9c4f2a1d8e7b"
-                    className="w-full px-2.5 py-1.5 text-xs font-mono bg-white border border-slate-300 rounded-md dark:bg-slate-900 dark:border-slate-600"
-                  />
-                </div>
-                <div className="md:col-span-3 space-y-1">
-                  <label htmlFor="installer-pin-tag" className="block text-[11px] font-medium text-slate-700 dark:text-slate-300">
-                    Tag da Release (opcional)
-                  </label>
-                  <input
-                    id="installer-pin-tag"
-                    type="text"
-                    value={channelTag}
-                    onChange={(e) => setChannelTag(e.target.value)}
-                    placeholder="ex: v2.4.1"
-                    className="w-full px-2.5 py-1.5 text-xs font-mono bg-white border border-slate-300 rounded-md dark:bg-slate-900 dark:border-slate-600"
-                  />
-                </div>
-                <div className="md:col-span-5 space-y-1">
-                  <label htmlFor="installer-pin-label" className="block text-[11px] font-medium text-slate-700 dark:text-slate-300">
-                    Descrição rápida (opcional)
-                  </label>
-                  <input
-                    id="installer-pin-label"
-                    type="text"
-                    value={channelLabel}
-                    onChange={(e) => setChannelLabel(e.target.value)}
-                    placeholder="Ex: Versão estável aprovada para clientes"
-                    className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md dark:bg-slate-900 dark:border-slate-600"
-                  />
-                </div>
-              </div>
-            )}
-
-            <div className="rounded-lg border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-950/50 p-3 space-y-2.5">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <span className="text-[11px] font-medium text-slate-600 dark:text-slate-400">
-                  Destino atual do instalador online ({resolvedInstallerChannel.downloadKind === 'release_exe' ? 'executável oficial .exe + SHA-256' : 'pacote do commit .zip'}):
-                </span>
-                <button
-                  type="button"
-                  data-testid="save-installer-channel-btn"
-                  disabled={busyKey === 'save_installer_channel' || (channelMode === 'pinned_commit' && !channelSha.trim())}
-                  onClick={() => void handleSaveInstallerChannel()}
-                  className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-md cursor-pointer disabled:opacity-50 shrink-0"
-                >
-                  <Check className="w-3.5 h-3.5" />
-                  {busyKey === 'save_installer_channel' ? 'Salvando...' : 'Salvar canal'}
-                </button>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <code className="flex-1 min-w-0 truncate rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-[11px] font-mono text-slate-700 dark:text-slate-300">
-                  {resolvedInstallerChannel.downloadKind === 'release_exe'
-                    ? resolvedInstallerChannel.exeUrl
-                    : resolvedInstallerChannel.sourceArchiveUrl}
-                </code>
-                <button
-                  type="button"
-                  onClick={() =>
-                    void copyText(
-                      'online-target-url',
-                      resolvedInstallerChannel.downloadKind === 'release_exe'
-                        ? resolvedInstallerChannel.exeUrl
-                        : resolvedInstallerChannel.sourceArchiveUrl,
-                    )
-                  }
-                  className="inline-flex items-center gap-1 shrink-0 px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 bg-white hover:bg-slate-100 border border-slate-200 rounded-md cursor-pointer dark:text-slate-200 dark:bg-slate-900 dark:hover:bg-slate-800 dark:border-slate-700"
-                >
-                  {copiedId === 'online-target-url' ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
-                  {copiedId === 'online-target-url' ? 'Copiado' : 'Copiar'}
-                </button>
-              </div>
-              <div className="flex flex-wrap items-center gap-2 pt-1">
-                <a
-                  href="/api/public/installer-online/zip"
-                  data-testid="download-online-installer-zip"
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 dark:bg-emerald-700 dark:hover:bg-emerald-600 rounded-lg transition-colors"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  Baixar Instalador Online (.zip)
-                </a>
-                <a
-                  href="/api/public/installer-online/ps1"
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-800 bg-white hover:bg-slate-100 border border-slate-200 rounded-lg transition-colors dark:text-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 dark:border-slate-700"
-                >
-                  Script (.ps1)
-                </a>
-                <a
-                  href="/api/public/installer-online/vbs"
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-800 bg-white hover:bg-slate-100 border border-slate-200 rounded-lg transition-colors dark:text-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 dark:border-slate-700"
-                >
-                  Inicializador (.vbs)
-                </a>
-                <button
-                  type="button"
-                  onClick={() => void copyText('online-installer-public-url', onlineInstallerZipUrl)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg cursor-pointer dark:text-emerald-200 dark:bg-emerald-950/50 dark:hover:bg-emerald-900/60 dark:border-emerald-800"
-                >
-                  {copiedId === 'online-installer-public-url' ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                  {copiedId === 'online-installer-public-url' ? 'Link copiado' : 'Copiar link público'}
-                </button>
-              </div>
-            </div>
-          </div>
+          <AdminGitHubInstallerPanel
+            compact
+            studio={studioWithActiveChannel}
+            onUpdateGitHubConfig={onUpdateGitHubConfig}
+            onSyncGitHubCommits={onSyncGitHubCommits}
+            onChannelSaved={(ch) => setChannelConfig(ch)}
+          />
 
           {/* Commit Selector + Manual Commit Deploy */}
           <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4 dark:bg-slate-900 dark:border-slate-700/80">
@@ -1925,6 +1750,32 @@ export function AdminStudioSuite({
                 </select>
               </div>
             </div>
+
+            <AdminOperationProgress
+              active={Boolean(busyKey && (busyKey.startsWith('deploy-') || busyKey.startsWith('pin-')))}
+              testId="studio-commit-release-progress"
+              title={
+                lastDeployKind === 'pin'
+                  ? `Fixando commit ${lastDeployRef || ''} no instalador online`
+                  : `Publicando release do commit ${lastDeployRef || ''} (${deployEnv})`
+              }
+              stages={
+                lastDeployKind === 'pin'
+                  ? [
+                      'Validando hash SHA e branch do commit...',
+                      'Gravando release padrão do instalador automático...',
+                      'Confirmando links públicos de download...',
+                    ]
+                  : [
+                      'Registrando commit e ambiente selecionado...',
+                      'Disparando webhook de build / atualização...',
+                      'Atualizando histórico de deploys e fila OTA...',
+                    ]
+              }
+              estimatedMs={lastDeployKind === 'pin' ? 1700 : 2800}
+              completeMessage={deployDoneMsg}
+              errorMessage={deployErrMsg}
+            />
 
             {studio.fleetPolicy.autoRolloutEnabled && (
               <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 dark:bg-emerald-950/50 dark:border-emerald-800/80 dark:text-emerald-200">
@@ -2058,7 +1909,11 @@ export function AdminStudioSuite({
                             : 'text-slate-700 bg-white hover:bg-slate-100 border-slate-200 dark:text-slate-200 dark:bg-slate-900 dark:hover:bg-slate-800 dark:border-slate-700'
                         }`}
                       >
-                        <Download className="w-3 h-3" />
+                        {busyKey === `pin-${commit.sha}` ? (
+                          <Loader2 className="w-3 h-3 animate-spin" />
+                        ) : (
+                          <Download className="w-3 h-3" />
+                        )}
                         {channelConfig.mode === 'pinned_commit' &&
                         channelConfig.pinnedCommitSha.startsWith(commit.shortSha)
                           ? 'No Instalador'
@@ -2080,7 +1935,11 @@ export function AdminStudioSuite({
                         }
                         className="inline-flex items-center gap-1 px-3 py-1.5 text-[11px] font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-md cursor-pointer disabled:opacity-50"
                       >
-                        <Rocket className="w-3 h-3" />
+                        {busyKey === `deploy-${commit.sha}` ? (
+                          <Loader2 className="w-3 h-3 animate-spin" />
+                        ) : (
+                          <Rocket className="w-3 h-3" />
+                        )}
                         {busyKey === `deploy-${commit.sha}` ? 'Publicando...' : 'Fazer Deploy'}
                       </button>
                     </div>
