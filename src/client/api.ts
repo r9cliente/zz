@@ -5761,6 +5761,18 @@ export async function sendDeliveryRuleChatApi(
   return parseJson(res);
 }
 
+export async function askDeliverySquadApi(payload: {
+  agentId: import('../shared/deliverySquad').DeliverySquadAgentId;
+  question: string;
+}): Promise<import('../shared/deliverySquad').SquadConversationResult> {
+  const res = await authFetch('/api/delivery/squad/ask', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson(res);
+}
+
 export async function resetDeliveryRulesApi(): Promise<DeliverySnapshotPayload> {
   const res = await authFetch('/api/delivery/rules/reset', { method: 'POST' });
   return parseJson(res);

@@ -68,6 +68,11 @@ import {
   updateDeliveryCourier,
   updateDeliveryOrderStatus,
 } from './server/deliveryStore.js';
+import { askDeliverySquad } from './server/deliverySquadService.js';
+import {
+  isValidSquadAgentId,
+  sanitizeSquadQuestion,
+} from './shared/deliverySquad.js';
 import {
   acceptJobApplication,
   applyToTenantJob,
@@ -5555,6 +5560,33 @@ export async function createApp() {
     }
     const active = getActiveTenant();
     res.json(getDeliverySnapshot(active.id));
+  });
+
+  app.post('/api/delivery/squad/ask', async (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'delivery_squad_ask', 25, 60_000)) {
+      res.status(429).json({ error: 'Muitas perguntas seguidas ao esquadrão. Aguarde alguns segundos.' });
+      return;
+    }
+    const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+    const agentId = isValidSquadAgentId(body.agentId) ? body.agentId : 'azulinho';
+    const check = sanitizeSquadQuestion(body.question);
+    if (!check.ok) {
+      res.status(400).json({ error: check.error });
+      return;
+    }
+    try {
+      const active = getActiveTenant();
+      const snapshot = getDeliverySnapshot(active.id);
+      const result = await askDeliverySquad({
+        agentId,
+        question: check.text,
+        deliveryState: snapshot.state,
+      });
+      res.json(result);
+    } catch (err) {
+      console.error('[DeliverySquad] Erro ao consultar esquadrão:', err instanceof Error ? err.message : err);
+      res.status(500).json({ error: 'Não foi possível consultar a equipe de agentes agora.' });
+    }
   });
 
   app.patch('/api/delivery/config', (req: Request, res: Response) => {

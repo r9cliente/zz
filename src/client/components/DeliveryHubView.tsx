@@ -43,8 +43,9 @@ import {
   updateDeliveryOrderStatusApi,
 } from '../api';
 import { DeliveryRouteMap } from './DeliveryRouteMap';
+import { DeliverySquadPanel } from './DeliverySquadPanel';
 
-type DeliveryTabKey = 'routing' | 'orders' | 'map' | 'couriers';
+type DeliveryTabKey = 'routing' | 'squad' | 'orders' | 'map' | 'couriers';
 
 interface DeliveryHubViewProps {
   tenantId: string;
@@ -424,6 +425,7 @@ export function DeliveryHubView({ tenantId, companyName }: DeliveryHubViewProps)
           {(
             [
               { key: 'routing', label: 'Roteirização Automática', icon: Route },
+              { key: 'squad', label: 'Esquadrão 11 IA', icon: Sparkles },
               { key: 'orders', label: 'Pedidos & Pronto', icon: PackageCheck, count: counts.pronto },
               { key: 'map', label: 'Mapa & Rotas', icon: MapPin, count: counts.activeRoutes },
               { key: 'couriers', label: 'Fila de Motoboys', icon: Users, count: counts.availableCouriers },
@@ -477,6 +479,11 @@ export function DeliveryHubView({ tenantId, companyName }: DeliveryHubViewProps)
             <X className="w-4 h-4" />
           </button>
         </div>
+      )}
+
+      {/* TAB: ESQUADRÃO 11 AGENTES IA */}
+      {tab === 'squad' && (
+        <DeliverySquadPanel deliveryState={state} companyName={companyName} />
       )}
 
       {/* TAB 1: ROTEIRIZAÇÃO AUTOMÁTICA */}
