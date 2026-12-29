@@ -615,100 +615,24 @@ export function AgentStudioView({
 
   return (
     <div className="space-y-5">
-      {/* Compact Header + 3-Mode Switcher + MascotDuo */}
-      <header className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
-        <div className="flex items-center gap-3 min-w-0">
-          <MascotTeamCluster
-            agents={draftConfig.agentTeam}
-            size={34}
-            maxVisible={4}
-            className="hidden sm:inline-flex shrink-0"
-          />
-          <div className="min-w-0">
-            <h1 className="text-lg font-bold tracking-tight text-slate-900 dark:text-white leading-tight">
-              Agentes &amp; Estúdio IA
-            </h1>
-            <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
-              Configure o ritmo das mensagens, teste ao vivo ou crie um agente em &lt; 2 min.
-            </p>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 min-w-0 max-w-full">
-          {/* 3-Mode Switcher */}
-          <div className="flex items-center gap-0.5 rounded-xl bg-white dark:bg-slate-900 p-1 border border-slate-200 dark:border-slate-700 shadow-xs max-w-full overflow-x-auto no-scrollbar">
-            <button
-              type="button"
-              data-testid="studio-mode-advanced-editor"
-              onClick={() => setStudioMode('advanced_editor')}
-              className={`inline-flex items-center gap-1.5 min-h-[36px] sm:min-h-0 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap shrink-0 ${
-                studioMode === 'advanced_editor'
-                  ? 'bg-[#00bc7d] text-white shadow-xs'
-                  : 'text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-              }`}
-            >
-              <Layers className="w-3.5 h-3.5" />
-              <span>Editar</span>
-              <span className="hidden sm:inline">Agente</span>
-            </button>
-            <button
-              type="button"
-              data-testid="studio-mode-simple"
-              onClick={() => setStudioMode('simple_mode')}
-              className={`inline-flex items-center gap-1.5 min-h-[36px] sm:min-h-0 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap shrink-0 ${
-                studioMode === 'simple_mode'
-                  ? 'bg-emerald-600 text-white shadow-xs'
-                  : 'text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-              }`}
-            >
-              <Wand2 className="w-3.5 h-3.5" />
-              <span className="sm:hidden">Simples</span>
-              <span className="hidden sm:inline">Modo Simples</span>
-            </button>
-            <button
-              type="button"
-              data-testid="studio-mode-quick-creator"
-              onClick={() => setStudioMode('quick_creator')}
-              className={`inline-flex items-center gap-1.5 min-h-[36px] sm:min-h-0 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap shrink-0 ${
-                studioMode === 'quick_creator'
-                  ? 'bg-slate-900 dark:bg-emerald-600 text-white shadow-xs'
-                  : 'text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-              }`}
-            >
-              <Sparkles className="w-3.5 h-3.5" />
-              <span className="sm:hidden">Criar</span>
-              <span className="hidden sm:inline">Criar Agente (&lt; 2 min)</span>
-            </button>
-            <button
-              type="button"
-              data-testid="studio-mode-agent-cards"
-              onClick={() => setStudioMode('agent_cards')}
-              className={`inline-flex items-center gap-1.5 min-h-[36px] sm:min-h-0 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap shrink-0 ${
-                studioMode === 'agent_cards'
-                  ? 'bg-slate-900 dark:bg-emerald-600 text-white shadow-xs'
-                  : 'text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-              }`}
-            >
-              <Bot className="w-3.5 h-3.5" />
-              <span className="sm:hidden">Agentes ({draftConfig.agentTeam.length})</span>
-              <span className="hidden sm:inline">Meus Agentes ({draftConfig.agentTeam.length})</span>
-            </button>
-            <button
-              type="button"
-              data-testid="studio-mode-performance"
-              onClick={() => {
-                setPerfRefreshKey((k) => k + 1);
-                setStudioMode('performance');
-              }}
-              className={`inline-flex items-center gap-1.5 min-h-[36px] sm:min-h-0 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap shrink-0 ${
-                studioMode === 'performance'
-                  ? 'bg-slate-900 dark:bg-emerald-600 text-white shadow-xs'
-                  : 'text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-              }`}
-            >
-              <BarChart3 className="w-3.5 h-3.5" />
-              <span>Desempenho</span>
-            </button>
+      {/* Compact Header + Mode Switcher + MascotCluster */}
+      <header className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <MascotTeamCluster
+              agents={draftConfig.agentTeam}
+              size={34}
+              maxVisible={4}
+              className="hidden sm:inline-flex shrink-0"
+            />
+            <div className="min-w-0">
+              <h1 className="text-lg font-bold tracking-tight text-slate-900 dark:text-white leading-tight">
+                Agentes &amp; Estúdio IA
+              </h1>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Configure o ritmo das mensagens, teste ao vivo ou crie um agente em &lt; 2 min.
+              </p>
+            </div>
           </div>
 
           <button
@@ -720,6 +644,94 @@ export function AgentStudioView({
             <Save className="w-3.5 h-3.5" />
             {saving ? 'Salvando...' : 'Salvar'}
           </button>
+        </div>
+
+        <div className="flex items-center min-w-0 max-w-full">
+          {/* Mode Switcher */}
+          <div
+            role="tablist"
+            aria-label="Modos do Estúdio de Agentes"
+            className="flex flex-wrap items-center gap-1 rounded-xl bg-white dark:bg-slate-900 p-1 border border-slate-200 dark:border-slate-700 shadow-xs max-w-full"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={studioMode === 'advanced_editor'}
+              data-testid="studio-mode-advanced-editor"
+              onClick={() => setStudioMode('advanced_editor')}
+              className={`inline-flex items-center gap-1.5 min-h-[36px] sm:min-h-0 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap shrink-0 ${
+                studioMode === 'advanced_editor'
+                  ? 'bg-[#00bc7d] text-white shadow-xs'
+                  : 'text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              <Layers className="w-3.5 h-3.5 shrink-0" />
+              Editar Agente
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={studioMode === 'simple_mode'}
+              data-testid="studio-mode-simple"
+              onClick={() => setStudioMode('simple_mode')}
+              className={`inline-flex items-center gap-1.5 min-h-[36px] sm:min-h-0 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap shrink-0 ${
+                studioMode === 'simple_mode'
+                  ? 'bg-emerald-600 text-white shadow-xs'
+                  : 'text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              <Wand2 className="w-3.5 h-3.5 shrink-0" />
+              Modo Simples
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={studioMode === 'quick_creator'}
+              data-testid="studio-mode-quick-creator"
+              onClick={() => setStudioMode('quick_creator')}
+              className={`inline-flex items-center gap-1.5 min-h-[36px] sm:min-h-0 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap shrink-0 ${
+                studioMode === 'quick_creator'
+                  ? 'bg-slate-900 dark:bg-emerald-600 text-white shadow-xs'
+                  : 'text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              <Sparkles className="w-3.5 h-3.5 shrink-0" />
+              Criar Agente (&lt; 2 min)
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={studioMode === 'agent_cards'}
+              data-testid="studio-mode-agent-cards"
+              onClick={() => setStudioMode('agent_cards')}
+              className={`inline-flex items-center gap-1.5 min-h-[36px] sm:min-h-0 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap shrink-0 ${
+                studioMode === 'agent_cards'
+                  ? 'bg-slate-900 dark:bg-emerald-600 text-white shadow-xs'
+                  : 'text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              <Bot className="w-3.5 h-3.5 shrink-0" />
+              Meus Agentes ({draftConfig.agentTeam.length})
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={studioMode === 'performance'}
+              data-testid="studio-mode-performance"
+              onClick={() => {
+                setPerfRefreshKey((k) => k + 1);
+                setStudioMode('performance');
+              }}
+              className={`inline-flex items-center gap-1.5 min-h-[36px] sm:min-h-0 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap shrink-0 ${
+                studioMode === 'performance'
+                  ? 'bg-slate-900 dark:bg-emerald-600 text-white shadow-xs'
+                  : 'text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              <BarChart3 className="w-3.5 h-3.5 shrink-0" />
+              Desempenho
+            </button>
+          </div>
         </div>
       </header>
 

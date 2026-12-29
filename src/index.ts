@@ -99,6 +99,7 @@ import {
 import {
   isRouteAllowedInLicenseOnlyMode,
 } from './shared/licenseTunnel.js';
+import { validateRoutingApplyInput } from './shared/leadRouting.js';
 import {
   evaluateAffiliateAntiFraud,
   inspectTextContentSafety,
@@ -2070,6 +2071,61 @@ export async function createApp() {
       deletedCount,
       skippedCount,
       errors,
+      state: buildStatePayload({ isSuperAdmin: Boolean(req.authUser?.isSuperAdmin) }),
+    });
+  });
+
+  app.post('/api/leads/routing/apply', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'leads_routing', 20, 60_000)) {
+      res.status(429).json({
+        error: 'Muitas execuções de roteamento seguidas. Aguarde alguns segundos e tente novamente.',
+      });
+      return;
+    }
+
+    const validation = validateRoutingApplyInput((req.body ?? {}) as Record<string, unknown>);
+    if (!validation.ok) {
+      res.status(400).json({ error: validation.error });
+      return;
+    }
+
+    const { strategy, assignments } = validation.value;
+    const actor = resolveActorName(req);
+    let assignedCount = 0;
+    let skippedCount = 0;
+
+    for (const item of assignments) {
+      const lead = store.leads.find((l) => l.id === item.leadId);
+      if (!lead) {
+        skippedCount += 1;
+        continue;
+      }
+      const prevAssignee = (lead.assignee ?? '').trim();
+      if (prevAssignee === item.assignee) {
+        skippedCount += 1;
+        continue;
+      }
+      lead.assignee = item.assignee;
+      const reasonSuffix = item.reason ? ` — ${item.reason}` : '';
+      const summary = prevAssignee
+        ? `Roteamento (${strategy}): reatribuído de @${prevAssignee} para @${item.assignee}${reasonSuffix}.`
+        : `Roteamento (${strategy}): atribuído para @${item.assignee}${reasonSuffix}.`;
+      appendLeadActivity(lead, {
+        action: 'assigned',
+        summary,
+        actor,
+      });
+      assignedCount += 1;
+    }
+
+    if (assignedCount > 0) {
+      notifyStoreChanged();
+    }
+
+    res.json({
+      ok: true,
+      assignedCount,
+      skippedCount,
       state: buildStatePayload({ isSuperAdmin: Boolean(req.authUser?.isSuperAdmin) }),
     });
   });
@@ -9380,6 +9436,7 @@ export async function createApp() {
         config: store.superAdminAi,
         diagnostics,
         mrrAnalytics,
+        billingTransactions: store.billingTransactions,
         tenants: store.tenants,
         commissions: store.commissions,
         partners: store.partners,

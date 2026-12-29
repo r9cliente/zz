@@ -23,6 +23,7 @@ import type {
 } from '../shared/intentAudiences';
 import type { LeadDocumentSearchResponse } from '../shared/leadDocumentSearch';
 import type { BulkLeadAction, TeamOpsMetricsResponse } from '../shared/teamOps';
+import type { RoutingAssignmentPayload, RoutingStrategy } from '../shared/leadRouting';
 import type { BulkInvoiceAction } from '../shared/opsHardening';
 import type { BulkToggleDeleteAction, BulkTrainingAction } from '../shared/studioHardening';
 import type {
@@ -2001,6 +2002,23 @@ export async function bulkUpdateLeadsApi(payload: {
   state: AppStateResponse;
 }> {
   const res = await authFetch('/api/leads/bulk', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson(res);
+}
+
+export async function applyLeadRoutingPlanApi(payload: {
+  strategy: RoutingStrategy;
+  assignments: RoutingAssignmentPayload[];
+}): Promise<{
+  ok: boolean;
+  assignedCount: number;
+  skippedCount: number;
+  state: AppStateResponse;
+}> {
+  const res = await authFetch('/api/leads/routing/apply', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),

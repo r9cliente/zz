@@ -61,6 +61,8 @@ import {
 import { CrmFunnelCharts } from './CrmFunnelCharts';
 import { LeadDetailDrawer } from './LeadDetailDrawer';
 import { TeamOpsMetricsPanel } from './TeamOpsMetricsPanel';
+import { LeadRoutingEnginePanel } from './LeadRoutingEnginePanel';
+import type { RoutingAssignmentPayload, RoutingStrategy } from '../../shared/leadRouting';
 import { CrmCustomFieldsManager } from './CrmCustomFieldsManager';
 import type { AgentTeamMember } from '../../shared/agentPlatform';
 import {
@@ -121,6 +123,7 @@ interface LeadsViewProps {
     mode: 'merge' | 'replace';
     applyTone?: boolean;
   }) => Promise<{ presetName: string; createdCount: number; totalCount: number }>;
+  tenantId?: string;
   onBulkAction?: (payload: {
     leadIds: string[];
     action: BulkLeadAction;
@@ -129,6 +132,10 @@ interface LeadsViewProps {
     tags?: string[];
     followUpAt?: string;
   }) => Promise<{ updatedCount: number; deletedCount: number; skippedCount: number }>;
+  onApplyLeadRouting?: (payload: {
+    strategy: RoutingStrategy;
+    assignments: RoutingAssignmentPayload[];
+  }) => Promise<{ assignedCount: number; skippedCount: number }>;
 }
 
 type CrmDisplayMode = 'kanban' | 'lista' | 'campos';
@@ -182,7 +189,9 @@ export function LeadsView({
   onDeleteCustomField,
   onSaveLeadCollectionRules,
   onApplyCustomFieldPreset,
+  tenantId,
   onBulkAction,
+  onApplyLeadRouting,
 }: LeadsViewProps) {
   const [displayMode, setDisplayMode] = useState<CrmDisplayMode>('kanban');
   const [search, setSearch] = useState('');
@@ -706,6 +715,19 @@ export function LeadsView({
         stageLabels={activeNiche.stageLabels}
         onFilterByAssignee={(assignee) => setAssigneeFilter(assignee)}
       />
+
+      {onApplyLeadRouting && (
+        <LeadRoutingEnginePanel
+          tenantKey={tenantId}
+          leads={leads}
+          stageLabels={activeNiche.stageLabels}
+          slaThresholds={slaThresholds}
+          operatorName={operatorName}
+          agents={agents}
+          onApplyRouting={onApplyLeadRouting}
+          onFilterByAssignee={(assignee) => setAssigneeFilter(assignee)}
+        />
+      )}
 
       <CrmFunnelCharts
         activeNiche={activeNiche}

@@ -130,6 +130,7 @@ import {
   sendFollowUpDraftApi,
   sendBulkFollowUpApi,
   bulkUpdateLeadsApi,
+  applyLeadRoutingPlanApi,
   testAgentSandboxApi,
   updateBroadcastCampaignApi,
   updatePlatformConfigApi,
@@ -3773,6 +3774,7 @@ export function App() {
                   operatorName={user?.displayName || user?.email?.split('@')[0] || state.activeTenant.ownerName}
                   customFields={state.platformConfig.customLeadFields ?? []}
                   leadCollectionRules={state.platformConfig.leadCollectionRules}
+                  tenantId={state.activeTenant.id}
                   tenantNicheId={state.activeTenant.nicheId}
                   tenantCompanyName={state.activeTenant.companyName}
                   agents={state.platformConfig.agentTeam}
@@ -3807,6 +3809,14 @@ export function App() {
                     return {
                       updatedCount: res.updatedCount,
                       deletedCount: res.deletedCount,
+                      skippedCount: res.skippedCount,
+                    };
+                  }}
+                  onApplyLeadRouting={async (payload) => {
+                    const res = await applyLeadRoutingPlanApi(payload);
+                    setState(res.state);
+                    return {
+                      assignedCount: res.assignedCount,
                       skippedCount: res.skippedCount,
                     };
                   }}

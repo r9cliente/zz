@@ -247,4 +247,30 @@ describe('superAdminCommands deterministic engine', () => {
     assert.equal(otaRes.ok, true);
     assert.ok(calls.includes('triggerOta:canary_first'));
   });
+
+  it('executes all 7 zero-AI intelligence engine commands cleanly', () => {
+    const { ctx, effects } = makeFixture();
+    const commands = [
+      '/previsao',
+      '/anomalias',
+      '/nichos',
+      '/roi-parceiros',
+      '/simular 10 30 5',
+      '/unit-economics',
+      '/playbook',
+    ];
+    for (const cmd of commands) {
+      const parsed = parseVegaCommand(cmd);
+      assert.ok(parsed, `should parse ${cmd}`);
+      const res = executeVegaCommand(parsed, ctx, effects);
+      assert.equal(res.ok, true, `should succeed for ${cmd}`);
+      assert.equal(res.source, 'comando_local');
+      assert.equal(res.stateChanged, false);
+    }
+
+    assert.equal(resolveCommandForText('qual a previsao de 90 dias')?.command, '/previsao');
+    assert.equal(resolveCommandForText('detectar anomalia na frota')?.command, '/anomalias');
+    assert.equal(resolveCommandForText('unit economics e ltv')?.command, '/unit-economics');
+    assert.equal(resolveCommandForText('o que fazer hoje')?.command, '/playbook');
+  });
 });

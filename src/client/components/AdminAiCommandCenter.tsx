@@ -6,6 +6,7 @@ import {
   ChevronDown,
   ChevronUp,
   Clock,
+  Cpu,
   History,
   MessageSquare,
   Play,
@@ -21,7 +22,14 @@ import {
   X,
 } from 'lucide-react';
 import { formatBRL } from '../../shared/consortium';
-import type { MrrAnalyticsSummary } from '../../shared/billing';
+import type {
+  BillingTransactionRecord,
+  CommissionRecord,
+  MrrAnalyticsSummary,
+  PartnerAffiliateRecord,
+} from '../../shared/billing';
+import type { TenantRecord } from '../../shared/tenants';
+import type { VpsBlueprintRecord } from '../../shared/superAdminStudio';
 import type {
   FleetDiagnosticsReport,
   SuperAdminActionCategory,
@@ -37,11 +45,17 @@ import {
   type VegaCommandExecutionResult,
 } from '../../shared/superAdminCommands';
 import { GreenMascot, OrangeMascot } from './BrandMascots';
+import { AdminIntelligenceEnginesPanel } from './AdminIntelligenceEnginesPanel';
 
 interface AdminAiCommandCenterProps {
   config: SuperAdminAiConfig;
   diagnostics: FleetDiagnosticsReport;
   mrrAnalytics: MrrAnalyticsSummary | null;
+  tenants?: TenantRecord[];
+  billingTransactions?: BillingTransactionRecord[];
+  commissions?: CommissionRecord[];
+  partners?: PartnerAffiliateRecord[];
+  vpsBlueprints?: VpsBlueprintRecord[];
   onUpdateConfig: (patch: {
     employeeName?: string;
     employeeTitle?: string;
@@ -83,7 +97,7 @@ interface AdminAiCommandCenterProps {
 }
 
 type ActionFilter = 'pendentes' | 'critico' | 'oportunidade' | 'executadas';
-type CommandSectionKey = 'acoes' | 'copiloto' | 'radar' | 'regras';
+type CommandSectionKey = 'acoes' | 'motores' | 'copiloto' | 'radar' | 'regras';
 
 interface ExecutiveChatMessage {
   id: string;
@@ -94,6 +108,13 @@ interface ExecutiveChatMessage {
 }
 
 const QUICK_EXECUTABLE_COMMANDS: Array<{ command: string; label: string; isAction?: boolean }> = [
+  { command: '/playbook', label: '/playbook', isAction: true },
+  { command: '/previsao', label: '/previsao' },
+  { command: '/anomalias', label: '/anomalias' },
+  { command: '/nichos', label: '/nichos' },
+  { command: '/roi-parceiros', label: '/roi-parceiros' },
+  { command: '/simular', label: '/simular' },
+  { command: '/unit-economics', label: '/unit-economics' },
   { command: '/mrr', label: '/mrr' },
   { command: '/churn', label: '/churn' },
   { command: '/upsell', label: '/upsell' },
@@ -174,6 +195,11 @@ export function AdminAiCommandCenter({
   config,
   diagnostics,
   mrrAnalytics,
+  tenants = [],
+  billingTransactions = [],
+  commissions = [],
+  partners = [],
+  vpsBlueprints = [],
   onUpdateConfig,
   onRunAudit,
   onExecuteAction,
@@ -681,7 +707,7 @@ export function AdminAiCommandCenter({
       <nav
         data-testid="ai-command-subtabs"
         aria-label="Seções da Central de IA"
-        className="grid grid-cols-4 gap-1 p-1 bg-slate-100 dark:bg-slate-800/90 border border-slate-200/80 dark:border-slate-700/80 rounded-xl"
+        className="grid grid-cols-5 gap-1 p-1 bg-slate-100 dark:bg-slate-800/90 border border-slate-200/80 dark:border-slate-700/80 rounded-xl"
       >
         {(
           [
@@ -690,6 +716,12 @@ export function AdminAiCommandCenter({
               label: 'Ações',
               icon: Sparkles,
               badge: pendingActions.length > 0 ? pendingActions.length : null,
+            },
+            {
+              key: 'motores' as const,
+              label: 'Motores',
+              icon: Cpu,
+              badge: 7,
             },
             {
               key: 'copiloto' as const,
@@ -747,6 +779,23 @@ export function AdminAiCommandCenter({
           );
         })}
       </nav>
+
+      {activeSection === 'motores' && (
+        <AdminIntelligenceEnginesPanel
+          config={config}
+          diagnostics={diagnostics}
+          mrrAnalytics={mrrAnalytics}
+          tenants={tenants}
+          billingTransactions={billingTransactions}
+          commissions={commissions}
+          partners={partners}
+          vpsBlueprints={vpsBlueprints}
+          onExecuteCommand={(cmd) => {
+            setActiveSection('copiloto');
+            void handleExecuteCommand(cmd);
+          }}
+        />
+      )}
 
       {/* SECTION 1: Briefing (collapsible) + Action Queue */}
       {activeSection === 'acoes' && (

@@ -1884,6 +1884,11 @@ export function AdminLicensesView({
           config={superAdminAi}
           diagnostics={superAdminDiagnostics}
           mrrAnalytics={mrrAnalytics}
+          tenants={tenants}
+          billingTransactions={billingTransactions}
+          commissions={commissions}
+          partners={partners}
+          vpsBlueprints={superAdminStudio?.vpsBlueprints ?? []}
           onUpdateConfig={onUpdateSuperAdminAiConfig}
           onRunAudit={onRunSuperAdminAudit}
           onExecuteAction={onExecuteSuperAdminAction}

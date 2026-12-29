@@ -1,5 +1,6 @@
 import { formatBRL } from './consortium.js';
 import type {
+  BillingTransactionRecord,
   CommissionRecord,
   MrrAnalyticsSummary,
   PartnerAffiliateRecord,
@@ -12,8 +13,17 @@ import type {
   SuperAdminAiConfig,
   SuperAdminAutonomyMode,
 } from './superAdminAi.js';
+import {
+  buildDailyPriorityPlaybook,
+  computeNicheAndPlanPerformance,
+  computePartnerRoiInsights,
+  computeRevenueForecast,
+  computeUnitEconomics,
+  detectFleetAnomalies,
+  simulateWhatIfScenario,
+} from './superAdminIntelligence.js';
 
-export type VegaCommandCategory = 'consulta' | 'acao';
+export type VegaCommandCategory = 'consulta' | 'acao' | 'motor';
 
 export interface VegaCommandItemMetric {
   label: string;
@@ -55,6 +65,7 @@ export interface VegaCommandContext {
   config: SuperAdminAiConfig;
   diagnostics: FleetDiagnosticsReport;
   mrrAnalytics: MrrAnalyticsSummary;
+  billingTransactions?: BillingTransactionRecord[];
   tenants: TenantRecord[];
   commissions: CommissionRecord[];
   partners: PartnerAffiliateRecord[];
@@ -241,6 +252,69 @@ export const VEGA_COMMANDS: VegaCommandDefinition[] = [
     mutatesState: true,
   },
   {
+    command: '/previsao',
+    aliases: ['forecast', 'projecao', 'curva'],
+    category: 'motor',
+    label: 'Previsão 90d',
+    description: 'Motor estatístico de projeção de MRR 30/60/90d (Conservador, Base e Expansão) e NRR.',
+    usage: '/previsao',
+    mutatesState: false,
+  },
+  {
+    command: '/anomalias',
+    aliases: ['outliers', 'alertas', 'zscore'],
+    category: 'motor',
+    label: 'Anomalias',
+    description: 'Motor de z-score e regras para detectar outliers de latência, uptime, WhatsApp, versão e VPS.',
+    usage: '/anomalias',
+    mutatesState: false,
+  },
+  {
+    command: '/nichos',
+    aliases: ['segmentos', 'planos'],
+    category: 'motor',
+    label: 'Nichos',
+    description: 'Motor de segmentação de MRR, ARPA, saúde e cota por nicho e plano.',
+    usage: '/nichos',
+    mutatesState: false,
+  },
+  {
+    command: '/roi-parceiros',
+    aliases: ['roi', 'canais', 'ranking-parceiros'],
+    category: 'motor',
+    label: 'ROI Parceiros',
+    description: 'Motor de ROI e concentração do canal de afiliados com receita gerada vs comissão.',
+    usage: '/roi-parceiros',
+    mutatesState: false,
+  },
+  {
+    command: '/simular',
+    aliases: ['whatif', 'cenario'],
+    category: 'motor',
+    label: 'Simulador',
+    description: 'Simulador What-If de impacto no MRR/ARR: churn reduzido %, upsell % e reajuste preço %.',
+    usage: '/simular [churn%] [upsell%] [preco%]',
+    mutatesState: false,
+  },
+  {
+    command: '/unit-economics',
+    aliases: ['margem', 'economia', 'ltv'],
+    category: 'motor',
+    label: 'Unit Economics',
+    description: 'Motor de margem líquida após taxas/comissões, LTV estimado e risco de concentração.',
+    usage: '/unit-economics',
+    mutatesState: false,
+  },
+  {
+    command: '/playbook',
+    aliases: ['prioridades', 'hoje', 'plano'],
+    category: 'motor',
+    label: 'Playbook',
+    description: 'Motor de priorização financeira que ranqueia o plano do dia com comandos de 1 clique.',
+    usage: '/playbook',
+    mutatesState: false,
+  },
+  {
     command: '/ajuda',
     aliases: ['help', 'comandos'],
     category: 'consulta',
@@ -354,6 +428,27 @@ export function resolveCommandForText(input: string): ParsedVegaCommand | null {
   }
   if (/\b(licencas|tenants|empresas ativas)\b/.test(norm)) {
     return { command: '/licencas', args: [], rawArgs: '', raw: input.trim(), explicitSlash: false };
+  }
+  if (/\b(previsao|forecast|projecao|90 dias|60 dias|nrr)\b/.test(norm)) {
+    return { command: '/previsao', args: [], rawArgs: '', raw: input.trim(), explicitSlash: false };
+  }
+  if (/\b(anomalia|outlier|z-score|zscore|desvio)\b/.test(norm)) {
+    return { command: '/anomalias', args: [], rawArgs: '', raw: input.trim(), explicitSlash: false };
+  }
+  if (/\b(nicho|segmento|por plano|melhor nicho)\b/.test(norm)) {
+    return { command: '/nichos', args: [], rawArgs: '', raw: input.trim(), explicitSlash: false };
+  }
+  if (/\b(roi|ranking de parceiro|performance de afiliado|canal de parceiro)\b/.test(norm)) {
+    return { command: '/roi-parceiros', args: [], rawArgs: '', raw: input.trim(), explicitSlash: false };
+  }
+  if (/\b(simular|what-if|whatif|cenario|reajuste de preco)\b/.test(norm)) {
+    return { command: '/simular', args: [], rawArgs: '', raw: input.trim(), explicitSlash: false };
+  }
+  if (/\b(unit economics|margem liquida|ltv|concentracao de receita|taxa efetiva)\b/.test(norm)) {
+    return { command: '/unit-economics', args: [], rawArgs: '', raw: input.trim(), explicitSlash: false };
+  }
+  if (/\b(playbook|prioridade|o que fazer hoje|plano de acao|plano do dia)\b/.test(norm)) {
+    return { command: '/playbook', args: [], rawArgs: '', raw: input.trim(), explicitSlash: false };
   }
   if (/\b(ota|rollout|canary)\b/.test(norm)) {
     return { command: '/ota', args: ['status'], rawArgs: 'status', raw: input.trim(), explicitSlash: false };
@@ -1119,12 +1214,216 @@ export function executeVegaCommand(
     });
   }
 
+  if (
+    command === '/previsao' ||
+    command === '/anomalias' ||
+    command === '/nichos' ||
+    command === '/roi-parceiros' ||
+    command === '/simular' ||
+    command === '/unit-economics' ||
+    command === '/playbook'
+  ) {
+    const engineInput = {
+      tenants,
+      diagnostics,
+      mrrAnalytics,
+      billingTransactions: ctx.billingTransactions ?? [],
+      commissions,
+      partners,
+      vpsBlueprints,
+      config,
+    };
+
+    if (command === '/previsao') {
+      const r = computeRevenueForecast(engineInput);
+      return makeResult({
+        ok: true,
+        command,
+        title: 'Motor de Previsão 30/60/90d',
+        summary: r.headline,
+        stateChanged: false,
+        items: [
+          { label: 'MRR atual', value: formatBRL(r.currentMrrBRL), tone: 'neutral' },
+          {
+            label: 'NRR projetado (30d)',
+            value: `${r.projectedNrrPercent}%`,
+            tone: r.projectedNrrPercent >= 100 ? 'good' : 'warn',
+          },
+          {
+            label: 'Renovação próx. 7d / 30d',
+            value: `${formatBRL(r.renewingNext7dBRL)} / ${formatBRL(r.renewingNext30dBRL)}`,
+            tone: 'neutral',
+          },
+          ...r.horizons.map((h) => ({
+            label: `Horizonte ${h.label} (Cons. · Base · Exp.)`,
+            value: `${formatBRL(h.conservativeBRL)} · ${formatBRL(h.baseBRL)} · ${formatBRL(h.expansionBRL)}`,
+            tone: (h.baseBRL >= r.currentMrrBRL ? 'good' : 'warn') as 'good' | 'warn',
+          })),
+        ],
+        suggestedFollowUps: ['/simular 10 30 5', '/churn', '/upsell', '/unit-economics'],
+      });
+    }
+
+    if (command === '/anomalias') {
+      const r = detectFleetAnomalies(engineInput);
+      return makeResult({
+        ok: true,
+        command,
+        title: 'Motor de Detecção de Anomalias',
+        summary: `${r.headline} Baseline de latência: ${r.baselineLatencyMs} ms (σ ${r.latencyStdDevMs} ms).`,
+        stateChanged: false,
+        items:
+          r.anomalies.length > 0
+            ? r.anomalies.slice(0, 8).map((a) => ({
+                label: `[${a.severity.toUpperCase()}] ${a.targetName} · ${a.metric}`,
+                value: `${a.observedValue} (base: ${a.baselineValue}) → ${a.recommendedCommand}`,
+                tone: a.severity === 'critica' ? 'bad' : a.severity === 'alta' ? 'warn' : 'neutral',
+              }))
+            : [{ label: 'Status da frota', value: '0 outliers detectados', tone: 'good' }],
+        suggestedFollowUps: ['/playbook', '/telemetria', '/auditar'],
+      });
+    }
+
+    if (command === '/nichos') {
+      const r = computeNicheAndPlanPerformance(engineInput);
+      return makeResult({
+        ok: true,
+        command,
+        title: 'Motor de Performance por Nicho & Plano',
+        summary: r.headline,
+        stateChanged: false,
+        items: [
+          ...r.byNiche.slice(0, 6).map((n) => ({
+            label: `Nicho: ${n.nicheId} (${n.tenantsCount} emp.)`,
+            value: `${formatBRL(n.mrrBRL)}/mês (${n.sharePercent}%) · Saúde ${n.avgHealthScore} · Cota ${n.avgQuotaPercent}%`,
+            tone: (n.avgHealthScore >= 80 ? 'good' : n.avgHealthScore >= 60 ? 'warn' : 'bad') as
+              | 'good'
+              | 'warn'
+              | 'bad',
+          })),
+          ...r.byPlan.slice(0, 4).map((p) => ({
+            label: `Plano ${p.planId.toUpperCase()} (${p.tenantsCount})`,
+            value: `${formatBRL(p.mrrBRL)}/mês (${p.sharePercent}%)`,
+            tone: 'neutral' as const,
+          })),
+        ],
+        suggestedFollowUps: ['/unit-economics', '/upsell', '/previsao'],
+      });
+    }
+
+    if (command === '/roi-parceiros') {
+      const r = computePartnerRoiInsights(engineInput);
+      return makeResult({
+        ok: true,
+        command,
+        title: 'Motor de ROI de Parceiros & Afiliados',
+        summary: r.headline,
+        stateChanged: false,
+        items:
+          r.ranking.length > 0
+            ? r.ranking.slice(0, 8).map((p, idx) => ({
+                label: `#${idx + 1} ${p.partnerName} (${p.referralCode})`,
+                value: `${formatBRL(p.grossRevenueBRL)} gerados · ROI ${p.roiMultiple}x · Pend. ${formatBRL(p.pendingCommissionBRL)}`,
+                tone: p.pendingCommissionBRL > 0 ? 'warn' : 'good',
+              }))
+            : [{ label: 'Canal', value: 'Sem parceiros ou comissões registradas.', tone: 'neutral' }],
+        suggestedFollowUps: ['/comissoes', '/aprovar-comissoes', '/unit-economics'],
+      });
+    }
+
+    if (command === '/simular') {
+      const nums = args.map((v) => Number(v.replace('%', '').replace(',', '.'))).filter(Number.isFinite);
+      const r = simulateWhatIfScenario(engineInput, {
+        churnReductionPct: nums[0],
+        upsellConversionPct: nums[1],
+        priceIncreasePct: nums[2],
+      });
+      return makeResult({
+        ok: true,
+        command,
+        title: `Simulador What-If (${r.params.churnReductionPct}% churn · ${r.params.upsellConversionPct}% upsell · ${r.params.priceIncreasePct}% preço)`,
+        summary: r.headline,
+        stateChanged: false,
+        items: [
+          { label: 'MRR atual → simulado', value: `${formatBRL(r.currentMrrBRL)} → ${formatBRL(r.simulatedMrrBRL)}`, tone: r.deltaMrrBRL >= 0 ? 'good' : 'bad' },
+          { label: 'Delta ARR projetado', value: `${r.deltaArrBRL >= 0 ? '+' : ''}${formatBRL(r.deltaArrBRL)}/ano`, tone: r.deltaArrBRL >= 0 ? 'good' : 'bad' },
+          { label: 'Ganho por retenção', value: `+${formatBRL(r.retentionGainBRL)}/mês`, tone: 'good' },
+          { label: 'Ganho por upsell', value: `+${formatBRL(r.upsellGainBRL)}/mês`, tone: 'good' },
+          { label: 'Efeito de preço', value: `${r.priceGainBRL >= 0 ? '+' : ''}${formatBRL(r.priceGainBRL)}/mês`, tone: r.priceGainBRL >= 0 ? 'neutral' : 'bad' },
+          { label: 'ARPA atual → simulado', value: `${formatBRL(r.currentArpaBRL)} → ${formatBRL(r.simulatedArpaBRL)}`, tone: 'neutral' },
+        ],
+        suggestedFollowUps: ['/simular 15 40 10', '/simular 10 20 0', '/previsao', '/playbook'],
+      });
+    }
+
+    if (command === '/unit-economics') {
+      const r = computeUnitEconomics(engineInput);
+      return makeResult({
+        ok: true,
+        command,
+        title: `Motor de Unit Economics (${r.healthLabel})`,
+        summary: r.headline,
+        stateChanged: false,
+        items: [
+          {
+            label: 'Margem líquida',
+            value: `${r.netMarginPercent}%`,
+            tone: r.netMarginPercent >= 65 ? 'good' : 'warn',
+          },
+          { label: 'LTV estimado', value: formatBRL(r.estimatedLtvBRL), tone: 'good' },
+          {
+            label: 'Taxa efetiva gateway',
+            value: `${r.effectiveGatewayFeePercent}% (${formatBRL(r.totalGatewayFeesBRL)})`,
+            tone: 'neutral',
+          },
+          {
+            label: 'Taxa efetiva comissão',
+            value: `${r.effectiveCommissionPercent}% (${formatBRL(r.totalCommissionsBRL)})`,
+            tone: 'neutral',
+          },
+          {
+            label: 'Concentração Top 1',
+            value: `${r.topTenantName} (${r.topTenantSharePercent}%)`,
+            tone: r.topTenantSharePercent >= 50 ? 'bad' : 'good',
+          },
+          {
+            label: 'Churn mensal estimado',
+            value: `${r.estimatedMonthlyChurnPercent}%`,
+            tone: r.estimatedMonthlyChurnPercent <= 5 ? 'good' : 'warn',
+          },
+        ],
+        suggestedFollowUps: ['/nichos', '/roi-parceiros', '/previsao'],
+      });
+    }
+
+    const r = buildDailyPriorityPlaybook(engineInput);
+    return makeResult({
+      ok: true,
+      command,
+      title: 'Playbook Prioritário do Dia (sem IA)',
+      summary: r.headline,
+      stateChanged: false,
+      items:
+        r.items.length > 0
+          ? r.items.map((item) => ({
+              label: `#${item.rank} [${item.bucketLabel}] ${item.title}`,
+              value: `${item.impactBRL > 0 ? `${formatBRL(item.impactBRL)} · ` : ''}Execute: ${item.command}`,
+              tone: item.bucket === 'agora' ? 'bad' : item.bucket === 'hoje' ? 'warn' : 'good',
+            }))
+          : [{ label: 'Status', value: 'Nenhuma ação pendente no playbook.', tone: 'good' }],
+      suggestedFollowUps:
+        r.items.length > 0
+          ? [...new Set(r.items.slice(0, 4).map((i) => i.command))]
+          : ['/auditar', '/previsao', '/anomalias'],
+    });
+  }
+
   return makeResult({
     ok: false,
     command,
     title: `Comando desconhecido: ${command}`,
     summary: 'Digite /ajuda para listar todos os comandos executáveis sem precisar de IA.',
     stateChanged: false,
-    suggestedFollowUps: ['/ajuda', '/mrr', '/churn', '/acoes', '/auditar'],
+    suggestedFollowUps: ['/ajuda', '/playbook', '/previsao', '/anomalias', '/simular'],
   });
 }

@@ -161,9 +161,9 @@
           "trackingActive": true,
           "status": "disponivel",
           "queuePosition": 3,
-          "lat": -23.5569,
-          "lng": -46.6589,
-          "lastPingAt": "2026-12-24T22:31:20.462Z",
+          "lat": -23.555415,
+          "lng": -46.660682,
+          "lastPingAt": "2026-12-29T14:37:10.719Z",
           "completedToday": 5
         },
         {
@@ -292,7 +292,7 @@
           "createdAt": "2026-12-24T22:31:20.535Z"
         }
       ],
-      "updatedAt": "2026-12-24T22:31:47.835Z"
+      "updatedAt": "2026-12-29T14:37:10.719Z"
     }
   }
 }
