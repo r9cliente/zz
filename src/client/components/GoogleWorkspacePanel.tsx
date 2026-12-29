@@ -2,7 +2,10 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Check,
+  CheckCircle2,
+  Circle,
   Code2,
+  Database,
   Download,
   ExternalLink,
   FileSpreadsheet,
@@ -10,9 +13,11 @@ import {
   FolderPlus,
   Loader2,
   LogOut,
+  Play,
   RefreshCw,
   Search,
   ShieldCheck,
+  Sparkles,
   Table2,
   Trash2,
   UploadCloud,
@@ -21,9 +26,13 @@ import type { CatalogProduct } from '../../shared/catalog';
 import type { Invoice, Lead } from '../../shared/consortium';
 import {
   buildWorkspaceConfirmationSummary,
+  evaluateTenantGoogleSetupProgress,
   GOOGLE_WORKSPACE_CAPABILITIES,
   GOOGLE_WORKSPACE_SCOPES,
   type DriveFileSummary,
+  type FirebaseProjectSummary,
+  type TenantGoogleSetupRecord,
+  type TenantGoogleSetupStepKey,
   type WorkspaceMutationAction,
 } from '../../shared/googleWorkspace';
 import {
@@ -39,6 +48,8 @@ import {
   deleteTenantDriveFile,
   GoogleWorkspaceAuthError,
   listTenantDriveFiles,
+  listTenantFirebaseProjects,
+  runOneClickTenantGoogleSetup,
   saveTenantAppsScriptFile,
   syncTenantDataToSpreadsheet,
 } from '../googleWorkspaceApi';
@@ -52,7 +63,42 @@ interface GoogleWorkspacePanelProps {
   leads: Lead[];
   invoices: Invoice[];
   catalogItems: CatalogProduct[];
+  initialSetup?: TenantGoogleSetupRecord | null;
+  onSaveSetup?: (record: TenantGoogleSetupRecord) => Promise<void>;
 }
+
+const SETUP_STEP_LABELS: Record<TenantGoogleSetupStepKey, { title: string; subtitle: string; linkLabel: string }> = {
+  auth: {
+    title: 'Conta Google & Permissões',
+    subtitle: 'Sessão OAuth ativa na memória com Drive, Sheets, Apps Script, Gemini e Firebase.',
+    linkLabel: 'Ver conta',
+  },
+  drive_folder: {
+    title: 'Pasta no Google Drive',
+    subtitle: 'Cria ou reutiliza a pasta dedicada do seu workspace.',
+    linkLabel: 'Abrir Drive',
+  },
+  sheets: {
+    title: 'Planilha no Google Sheets',
+    subtitle: 'Abas Leads, Faturas, Catalogo e Config_Agente sincronizadas com dados reais.',
+    linkLabel: 'Abrir Sheets',
+  },
+  apps_script: {
+    title: 'Google Apps Script',
+    subtitle: 'Projeto real vinculado à planilha e backup .gs salvo no Drive.',
+    linkLabel: 'Abrir Script',
+  },
+  gemini: {
+    title: 'API Gemini',
+    subtitle: 'Valida o acesso da sua conta Google à API Gemini (Generative Language).',
+    linkLabel: 'AI Studio',
+  },
+  firebase: {
+    title: 'Firebase',
+    subtitle: 'Detecta e vincula seu projeto Firebase ou mantém o banco padrão da plataforma.',
+    linkLabel: 'Abrir Firebase',
+  },
+};
 
 const FILE_TYPE_FILTERS: Array<{ id: DriveFileTypeFilter; label: string }> = [
   { id: 'todos', label: 'Todos' },
@@ -92,6 +138,8 @@ export function GoogleWorkspacePanel({
   leads,
   invoices,
   catalogItems,
+  initialSetup,
+  onSaveSetup,
 }: GoogleWorkspacePanelProps) {
   const {
     user,
@@ -114,6 +162,18 @@ export function GoogleWorkspacePanel({
   const [panelSuccess, setPanelSuccess] = useState<string | null>(null);
   const [fileSearch, setFileSearch] = useState('');
   const [fileTypeFilter, setFileTypeFilter] = useState<DriveFileTypeFilter>('todos');
+  const [setupState, setSetupState] = useState<TenantGoogleSetupRecord | null>(initialSetup ?? null);
+  const [runningInitialSetup, setRunningInitialSetup] = useState(false);
+  const [discoveredFirebaseProjects, setDiscoveredFirebaseProjects] = useState<FirebaseProjectSummary[]>([]);
+  const [savingFirebaseChoice, setSavingFirebaseChoice] = useState(false);
+
+  useEffect(() => {
+    if (initialSetup) {
+      setSetupState(initialSetup);
+    }
+  }, [initialSetup]);
+
+  const setupProgress = useMemo(() => evaluateTenantGoogleSetupProgress(setupState), [setupState]);
 
   const filesSummary = useMemo(() => computeDriveFilesSummary(files), [files]);
 
@@ -192,8 +252,64 @@ export function GoogleWorkspacePanel({
     const res = await connectGoogleWorkspace(GOOGLE_WORKSPACE_SCOPES);
     if (res?.accessToken) {
       setPanelSuccess(
-        'Conta Google conectada com autorização para Google Sheets, Drive e Apps Script.',
+        'Conta Google conectada com permissões para Sheets, Drive, Apps Script, API Gemini e Firebase.',
       );
+    }
+  };
+
+  const handleSelectFirebaseProject = async (projectId: string) => {
+    if (!setupState || !onSaveSetup) return;
+    const chosen = discoveredFirebaseProjects.find((p) => p.projectId === projectId);
+    if (!chosen) return;
+    setSavingFirebaseChoice(true);
+    setPanelError(null);
+    try {
+      const next: TenantGoogleSetupRecord = {
+        ...setupState,
+        firebaseProjectId: chosen.projectId,
+        firebaseProjectName: chosen.displayName || chosen.projectId,
+        firebaseStatus: 'connected',
+        firebaseMessage: `Projeto Firebase selecionado: ${chosen.displayName || chosen.projectId}.`,
+        steps: setupState.steps.map((s) =>
+          s.key === 'firebase'
+            ? {
+                ...s,
+                status: 'completed',
+                message: `Projeto Firebase vinculado: ${chosen.displayName || chosen.projectId} (${chosen.projectId}).`,
+                resourceId: chosen.projectId,
+                resourceUrl: `https://console.firebase.google.com/project/${encodeURIComponent(chosen.projectId)}/overview`,
+                updatedAt: new Date().toISOString(),
+              }
+            : s,
+        ),
+        updatedAt: new Date().toISOString(),
+      };
+      setSetupState(next);
+      await onSaveSetup(next);
+      setPanelSuccess(`Projeto Firebase "${chosen.displayName || chosen.projectId}" vinculado ao tenant.`);
+    } catch (err) {
+      setPanelError(err instanceof Error ? err.message : 'Não foi possível salvar o projeto Firebase.');
+    } finally {
+      setSavingFirebaseChoice(false);
+    }
+  };
+
+  const handleDiscoverFirebaseOnly = async () => {
+    if (!workspaceAccessToken) return;
+    setPanelError(null);
+    try {
+      const res = await listTenantFirebaseProjects(workspaceAccessToken);
+      setDiscoveredFirebaseProjects(res.projects);
+      if (res.projects.length === 0) {
+        setPanelSuccess(res.message);
+      } else {
+        setPanelSuccess(`${res.projects.length} projeto(s) Firebase encontrado(s).`);
+      }
+    } catch (err) {
+      if (err instanceof GoogleWorkspaceAuthError) {
+        clearWorkspaceToken();
+      }
+      setPanelError(err instanceof Error ? err.message : 'Falha ao consultar projetos Firebase.');
     }
   };
 
@@ -206,6 +322,53 @@ export function GoogleWorkspacePanel({
 
     try {
       switch (action.type) {
+        case 'run_initial_setup': {
+          setPendingAction(null);
+          setRunningInitialSetup(true);
+          const origin =
+            typeof window !== 'undefined' && window.location.origin
+              ? window.location.origin
+              : 'https://zapsaaspro.app';
+          const result = await runOneClickTenantGoogleSetup(
+            workspaceAccessToken,
+            {
+              tenantId,
+              companyName,
+              agentName,
+              agentRole,
+              userEmail: user?.email || undefined,
+              grantedScopes: grantedWorkspaceScopes,
+              leads,
+              invoices,
+              catalogItems,
+              existingFiles: files,
+              existingSetup: setupState,
+              webhookBaseUrl: origin,
+            },
+            (progressRecord, fbProjects) => {
+              setSetupState(progressRecord);
+              if (fbProjects.length > 0) {
+                setDiscoveredFirebaseProjects(fbProjects);
+              }
+            },
+          );
+          setSetupState(result.record);
+          setDiscoveredFirebaseProjects(result.firebaseProjects);
+          if (result.record.spreadsheetId) {
+            setSelectedSpreadsheetId(result.record.spreadsheetId);
+          }
+          if (onSaveSetup) {
+            await onSaveSetup(result.record);
+          }
+          const summary = evaluateTenantGoogleSetupProgress(result.record);
+          setPanelSuccess(
+            `Configuração inicial concluída (${summary.completedCount}/${summary.totalSteps} etapas ativas${
+              summary.warningCount > 0 ? `, ${summary.warningCount} com aviso` : ''
+            }).`,
+          );
+          setRunningInitialSetup(false);
+          break;
+        }
         case 'create_folder': {
           const folder = await createTenantDriveFolder(workspaceAccessToken, companyName);
           setPanelSuccess(`Pasta "${folder.name}" criada no seu Google Drive.`);
@@ -281,6 +444,7 @@ export function GoogleWorkspacePanel({
       setPendingAction(null);
     } finally {
       setExecutingMutation(false);
+      setRunningInitialSetup(false);
     }
   };
 
@@ -319,12 +483,13 @@ export function GoogleWorkspacePanel({
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                Conecte sua conta Google Workspace
+                Configuração inicial em 1 clique com sua conta Google
               </h3>
               <p className="text-xs text-slate-600 dark:text-slate-300 mt-1 leading-relaxed">
-                Autorize o acesso direto ao seu <strong>Google Sheets</strong>,{' '}
-                <strong>Google Drive</strong> e <strong>Google Apps Script</strong> para criar
-                planilhas reais do seu negócio, organizar pastas e salvar scripts de automação.
+                Conecte sua conta Google e autorize o acesso para preparar automaticamente{' '}
+                <strong>Google Sheets</strong>, <strong>Google Drive</strong>,{' '}
+                <strong>Apps Script</strong>, <strong>API Gemini</strong> e{' '}
+                <strong>Firebase</strong> no seu workspace.
               </p>
             </div>
             <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 px-2.5 py-1 rounded-md self-start sm:self-center shrink-0 whitespace-nowrap">
@@ -333,7 +498,7 @@ export function GoogleWorkspacePanel({
             </span>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
             {GOOGLE_WORKSPACE_CAPABILITIES.map((cap) => (
               <div
                 key={cap.id}
@@ -348,6 +513,12 @@ export function GoogleWorkspacePanel({
                   )}
                   {cap.id === 'apps_script' && (
                     <Code2 className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                  )}
+                  {cap.id === 'gemini' && (
+                    <Sparkles className="w-4 h-4 text-violet-600 dark:text-violet-400 shrink-0" />
+                  )}
+                  {cap.id === 'firebase' && (
+                    <Database className="w-4 h-4 text-orange-600 dark:text-orange-400 shrink-0" />
                   )}
                   <span>{cap.title}</span>
                 </div>
@@ -401,7 +572,7 @@ export function GoogleWorkspacePanel({
               <span>
                 {signingIn
                   ? 'Autorizando no Google...'
-                  : 'Entrar com o Google (Sheets, Drive & Apps Script)'}
+                  : 'Conectar Google e configurar tudo'}
               </span>
             </button>
           </div>
@@ -505,6 +676,158 @@ export function GoogleWorkspacePanel({
           </div>
         </div>
       )}
+
+      {/* One-Click Initial Setup Studio (Drive + Sheets + Apps Script + Gemini + Firebase) */}
+      <div
+        data-testid="gw-oneclick-setup-card"
+        className="rounded-xl border border-emerald-200 dark:border-emerald-800/80 bg-white dark:bg-slate-900 p-4 space-y-3.5 shadow-sm"
+      >
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="min-w-0">
+            <h4 className="text-xs font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
+              <Sparkles className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+              Configuração Inicial 1-Clique (Drive, Sheets, Apps Script, Gemini &amp; Firebase)
+            </h4>
+            <p className="text-[11px] text-slate-600 dark:text-slate-300 mt-0.5">
+              Prepara toda a estrutura do workspace na sua conta Google em uma única execução, sempre com sua confirmação prévia.
+            </p>
+          </div>
+          <button
+            type="button"
+            data-testid="gw-run-oneclick-setup-btn"
+            disabled={runningInitialSetup || executingMutation}
+            onClick={() =>
+              setPendingAction({
+                type: 'run_initial_setup',
+                companyName: companyName.trim() || 'Meu Workspace',
+              })
+            }
+            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition cursor-pointer disabled:opacity-60 whitespace-nowrap shrink-0"
+          >
+            {runningInitialSetup ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <Play className="w-3.5 h-3.5" />
+            )}
+            {runningInitialSetup
+              ? 'Configurando...'
+              : setupProgress.completedCount > 0
+                ? 'Reexecutar configuração'
+                : 'Configurar tudo agora'}
+          </button>
+        </div>
+
+        {/* Progress Bar */}
+        <div className="space-y-1">
+          <div className="flex items-center justify-between text-[11px] font-medium text-slate-600 dark:text-slate-400 tabular-nums">
+            <span>
+              {setupProgress.completedCount}/{setupProgress.totalSteps} etapa(s) concluída(s)
+              {setupProgress.warningCount > 0 ? ` · ${setupProgress.warningCount} com aviso` : ''}
+            </span>
+            <span className="font-mono font-semibold text-emerald-700 dark:text-emerald-400">
+              {setupProgress.percent}%
+            </span>
+          </div>
+          <div className="h-1.5 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+            <div
+              className="h-full bg-emerald-600 transition-all duration-300"
+              style={{ width: `${setupProgress.percent}%` }}
+            />
+          </div>
+        </div>
+
+        {/* Step-by-Step Checklist */}
+        {setupState && setupState.steps.length > 0 && (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+            {setupState.steps.map((step) => {
+              const meta = SETUP_STEP_LABELS[step.key];
+              return (
+                <div
+                  key={step.key}
+                  className={`rounded-lg border px-3 py-2 flex items-start justify-between gap-2 text-xs ${
+                    step.status === 'completed'
+                      ? 'border-emerald-200 dark:border-emerald-800/70 bg-emerald-50/40 dark:bg-emerald-950/20'
+                      : step.status === 'warning'
+                        ? 'border-amber-200 dark:border-amber-800/70 bg-amber-50/40 dark:bg-amber-950/20'
+                        : step.status === 'error'
+                          ? 'border-red-200 dark:border-red-800/70 bg-red-50/40 dark:bg-red-950/20'
+                          : 'border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/40'
+                  }`}
+                >
+                  <div className="flex items-start gap-2 min-w-0">
+                    {step.status === 'running' ? (
+                      <Loader2 className="w-3.5 h-3.5 text-emerald-600 animate-spin shrink-0 mt-0.5" />
+                    ) : step.status === 'completed' ? (
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                    ) : step.status === 'warning' ? (
+                      <AlertTriangle className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                    ) : step.status === 'error' ? (
+                      <AlertTriangle className="w-3.5 h-3.5 text-red-600 dark:text-red-400 shrink-0 mt-0.5" />
+                    ) : (
+                      <Circle className="w-3.5 h-3.5 text-slate-400 shrink-0 mt-0.5" />
+                    )}
+                    <div className="min-w-0">
+                      <p className="font-semibold text-slate-900 dark:text-slate-100 leading-tight">
+                        {meta.title}
+                      </p>
+                      <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5 leading-snug">
+                        {step.message || meta.subtitle}
+                      </p>
+                    </div>
+                  </div>
+                  {step.resourceUrl && (
+                    <a
+                      href={step.resourceUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 px-2 py-1 text-[10px] font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded hover:bg-slate-100 dark:hover:bg-slate-700 whitespace-nowrap shrink-0"
+                    >
+                      {meta.linkLabel}
+                      <ExternalLink className="w-2.5 h-2.5" />
+                    </a>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Discovered Firebase Project Selector */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800 text-[11px]">
+          <div className="flex items-center gap-2 min-w-0 text-slate-600 dark:text-slate-300">
+            <Database className="w-3.5 h-3.5 text-orange-600 dark:text-orange-400 shrink-0" />
+            {discoveredFirebaseProjects.length > 0 ? (
+              <label className="flex items-center gap-2 min-w-0">
+                <span className="font-semibold whitespace-nowrap">Projeto Firebase:</span>
+                <select
+                  aria-label="Selecionar projeto Firebase do tenant"
+                  disabled={savingFirebaseChoice}
+                  value={setupState?.firebaseProjectId || discoveredFirebaseProjects[0].projectId}
+                  onChange={(e) => void handleSelectFirebaseProject(e.target.value)}
+                  className="px-2 py-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-[11px] font-medium"
+                >
+                  {discoveredFirebaseProjects.map((p) => (
+                    <option key={p.projectId} value={p.projectId}>
+                      {p.displayName || p.projectId} ({p.projectId})
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : (
+              <span className="truncate">
+                Firebase: {setupState?.firebaseProjectId ? `${setupState.firebaseProjectName || setupState.firebaseProjectId}` : 'Banco padrão da plataforma ativo'}
+              </span>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => void handleDiscoverFirebaseOnly()}
+            className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer whitespace-nowrap"
+          >
+            Detectar meus projetos Firebase
+          </button>
+        </div>
+      </div>
 
       {/* KPI Summary Strip */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5" data-testid="gw-summary-strip">

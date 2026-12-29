@@ -669,6 +669,125 @@ export async function exportSuperCrmAdCampaignApi(payload: {
   return parseJson(res);
 }
 
+export async function fetchUiDisplayConfigApi(): Promise<{
+  config: import('../shared/uiDisplayConfig').UiDisplayConfig;
+}> {
+  const res = await fetch('/api/ui/display-config');
+  return parseJson(res);
+}
+
+export async function updateUiDisplayConfigApi(
+  config: Partial<import('../shared/uiDisplayConfig').UiDisplayConfig>,
+): Promise<{
+  config: import('../shared/uiDisplayConfig').UiDisplayConfig;
+}> {
+  const res = await authFetch('/api/admin/ui/display-config', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(config),
+  });
+  return parseJson(res);
+}
+
+export async function resetUiDisplayConfigApi(): Promise<{
+  config: import('../shared/uiDisplayConfig').UiDisplayConfig;
+}> {
+  const res = await authFetch('/api/admin/ui/display-config/reset', {
+    method: 'POST',
+  });
+  return parseJson(res);
+}
+
+export async function saveTenantGoogleSetupApi(
+  setup: import('../shared/googleWorkspace').TenantGoogleSetupRecord,
+): Promise<{
+  setup: import('../shared/googleWorkspace').TenantGoogleSetupRecord;
+  state: AppStateResponse;
+}> {
+  const res = await authFetch('/api/tenant/google-setup', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(setup),
+  });
+  return parseJson(res);
+}
+
+export async function fetchTenantTrackingApi(): Promise<{
+  tracking: import('../shared/tenantTracking').TenantTrackingPublicConfig;
+}> {
+  const res = await authFetch('/api/tenant/tracking');
+  return parseJson(res);
+}
+
+export async function saveTenantTrackingApi(
+  payload: import('../shared/tenantTracking').TenantTrackingUpdateInput,
+): Promise<{
+  tracking: import('../shared/tenantTracking').TenantTrackingPublicConfig;
+  state: AppStateResponse;
+}> {
+  const res = await authFetch('/api/tenant/tracking', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson(res);
+}
+
+export async function recordTenantTrackingEventApi(
+  payload:
+    | import('../shared/tenantTracking').TrackingEventName
+    | {
+        eventName: import('../shared/tenantTracking').TrackingEventName;
+        pagePath?: string;
+        source?: string;
+        value?: number;
+        currency?: string;
+        clientId?: string;
+      },
+): Promise<{
+  tracking: import('../shared/tenantTracking').TenantTrackingPublicConfig;
+  ga4MpDelivered?: boolean;
+}> {
+  const body = typeof payload === 'string' ? { eventName: payload } : payload;
+  const res = await authFetch('/api/tenant/tracking/event', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  return parseJson(res);
+}
+
+export async function fetchSuperCrmTrackingApi(): Promise<
+  import('../shared/tenantTracking').SuperCrmTrackingSnapshot
+> {
+  const res = await authFetch('/api/admin/super-crm/tracking');
+  return parseJson(res);
+}
+
+export async function saveSuperCrmTenantTrackingApi(
+  tenantId: string,
+  payload: import('../shared/tenantTracking').TenantTrackingUpdateInput,
+): Promise<{
+  tracking: import('../shared/tenantTracking').TenantTrackingPublicConfig;
+  snapshot: import('../shared/tenantTracking').SuperCrmTrackingSnapshot;
+}> {
+  const res = await authFetch(`/api/admin/super-crm/tracking/${encodeURIComponent(tenantId)}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson(res);
+}
+
+export async function fetchTenantRetargetingBlueprintApi(tenantId: string): Promise<{
+  blueprint: import('../shared/tenantTracking').TenantRetargetingBlueprint;
+}> {
+  const res = await authFetch(
+    `/api/admin/super-crm/tracking/${encodeURIComponent(tenantId)}/retargeting-blueprint`,
+  );
+  return parseJson(res);
+}
+
 export async function applyNiche(payload: {
   nicheId: string;
   loadDemoData: boolean;

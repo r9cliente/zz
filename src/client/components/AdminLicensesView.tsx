@@ -99,6 +99,8 @@ import { AdminFreelanceEscrowPanel } from './AdminFreelanceEscrowPanel';
 import { AdminServiceModulesPanel } from './AdminServiceModulesPanel';
 import { AdminSecurityCenterPanel } from './AdminSecurityCenterPanel';
 import { AdminSuperCrmPanel } from './AdminSuperCrmPanel';
+import { AdminDisplayEffectsPanel } from './AdminDisplayEffectsPanel';
+import type { UiDisplayConfig } from '../../shared/uiDisplayConfig';
 import {
   CompanyIntelligenceFields,
   createEmptyCompanyIntelligenceDraft,
@@ -171,7 +173,8 @@ type AdminTabKey =
   | 'data_stack'
   | 'scale_arch'
   | 'env_config'
-  | 'security_center';
+  | 'security_center'
+  | 'display_effects';
 
 type AdminGroupKey = 'comando' | 'negocio' | 'crescimento' | 'infra';
 
@@ -220,6 +223,7 @@ const ADMIN_TAB_GROUPS: Array<{
     shortLabel: 'Site',
     tabs: [
       { key: 'analytics', label: 'Métricas & LGPD', shortLabel: 'Métricas', icon: BarChart3 },
+      { key: 'display_effects', label: 'Efeitos & Layout', shortLabel: 'Efeitos', icon: SlidersHorizontal },
       { key: 'admin_tools', label: 'Ferramentas Admin', shortLabel: 'Ferramentas', icon: Wrench },
     ],
   },
@@ -267,6 +271,7 @@ interface AdminLicensesViewProps {
   whatsappSessionsOnline?: number;
   whatsappSessionsTotal?: number;
   onRefreshState?: () => Promise<void> | void;
+  onDisplayConfigUpdated?: (next: UiDisplayConfig) => void;
   onOpenSupportPortal?: () => void;
   onMarkNotificationsRead?: (id?: string) => Promise<void>;
   onDismissNotification?: (id: string) => Promise<void>;
@@ -616,6 +621,7 @@ export function AdminLicensesView({
   whatsappSessionsOnline = 0,
   whatsappSessionsTotal = 0,
   onRefreshState,
+  onDisplayConfigUpdated,
   onOpenSupportPortal,
   onMarkNotificationsRead,
   onDismissNotification,
@@ -2218,6 +2224,10 @@ export function AdminLicensesView({
       )}
 
       {activeTab === 'security_center' && <AdminSecurityCenterPanel />}
+
+      {activeTab === 'display_effects' && (
+        <AdminDisplayEffectsPanel onConfigUpdated={onDisplayConfigUpdated} />
+      )}
 
       {activeTab === 'license_tunnel' && (
         <AdminLicenseTunnelPanel

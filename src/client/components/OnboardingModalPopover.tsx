@@ -881,6 +881,9 @@ export function OnboardingModalPopover({
                         : 'Continuar com o Google'}
                     </span>
                   </button>
+                  <p className="text-[11px] text-center text-slate-500 dark:text-slate-400 leading-snug -mt-1.5">
+                    Configura Drive, Sheets, Apps Script, API Gemini e Firebase com sua permissão.
+                  </p>
 
                   <div className="relative flex items-center justify-center">
                     <div className="w-full border-t border-slate-200 dark:border-slate-800" />

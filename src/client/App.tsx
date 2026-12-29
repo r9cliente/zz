@@ -179,12 +179,20 @@ import {
   issueAffiliateSubLicenseApi,
   updateAffiliateSubLicenseApi,
   deleteAffiliateSubLicenseApi,
+  fetchUiDisplayConfigApi,
+  saveTenantGoogleSetupApi,
+  saveTenantTrackingApi,
   markAdminNotificationsReadApi,
   dismissAdminNotificationApi,
   dispatchTenantAlertWebhookApi,
   searchLeadsByDocumentApi,
   type AppStateResponse,
 } from './api';
+import {
+  dispatchAutoPageView,
+  dispatchTenantTrackingEvent,
+  ensureTenantTrackingLoaded,
+} from './trackingDispatcher';
 import { countUnreadNotifications } from '../shared/adminNotifications';
 import { formatBRL, type Invoice, type LeadStage } from '../shared/consortium';
 import { PLAN_SPECS, resolveTenantInstallSerial, type TenantRecord } from '../shared/tenants';
@@ -280,6 +288,23 @@ import {
 } from '../shared/browserExtension';
 import { OfflineIndicator } from './components/PWAInstallPrompt';
 import { getSectionMotionPreset } from '../shared/theme';
+import {
+  DEFAULT_UI_DISPLAY_CONFIG,
+  getActiveBgClasses,
+  getActiveIndicatorClasses,
+  getActiveShadowClass,
+  getButtonAlignClass,
+  getButtonDensityClass,
+  getButtonRadiusClass,
+  getHoverButtonClasses,
+  getIconMotionClass,
+  getSectionDurationScale,
+  getSidebarMotionTransition,
+  getSidebarWidthClass,
+  resolveEffectiveItemOrder,
+  resolveEffectiveNavGroupOrder,
+  type UiDisplayConfig,
+} from '../shared/uiDisplayConfig';
 import type { PublicVerticalPath } from '../shared/ecommercePlaybook';
 import {
   NOTIFICATION_CHIME_STORAGE_KEY,
@@ -793,6 +818,29 @@ export function App() {
       return false;
     }
   });
+  const [uiDisplayConfig, setUiDisplayConfig] = useState<UiDisplayConfig>(DEFAULT_UI_DISPLAY_CONFIG);
+
+  useEffect(() => {
+    let active = true;
+    fetchUiDisplayConfigApi()
+      .then((res) => {
+        if (!active || !res?.config) return;
+        setUiDisplayConfig(res.config);
+        try {
+          if (window.localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY) === null && res.config.sidebarDefaultCollapsed) {
+            setSidebarCollapsed(true);
+          }
+        } catch {
+          // ignore storage restrictions
+        }
+      })
+      .catch(() => {
+        // fallback cleanly to DEFAULT_UI_DISPLAY_CONFIG
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
   const [sidebarSearchQuery, setSidebarSearchQuery] = useState('');
   const [sidebarFilterMode, setSidebarFilterMode] = useState<SidebarLeadFilterMode>('all');
   const [sidebarRemoteDocResults, setSidebarRemoteDocResults] = useState<LeadDocumentSearchResultItem[]>([]);
@@ -870,6 +918,38 @@ export function App() {
       playStageChangeChime(prefs, { isWon: hasWon });
     }
   }, [state?.activeTenant?.id, state?.leads]);
+
+  // Inject active tenant's GA4/GTM snippet and dispatch automatic PageView on section changes
+  useEffect(() => {
+    const activeTenant = state?.activeTenant;
+    if (!activeTenant) return;
+    const cfg = activeTenant.trackingConfig;
+    ensureTenantTrackingLoaded(cfg, activeTenant.id);
+    const hasActiveTracker = Boolean(
+      cfg?.ga4?.enabled || cfg?.gtm?.enabled || cfg?.metaPixel?.enabled,
+    );
+    if (!hasActiveTracker) return;
+    const currentPath =
+      typeof window !== 'undefined' ? window.location.pathname || `/${section}` : `/${section}`;
+    dispatchAutoPageView(activeTenant.id, currentPath, (updatedTracking) => {
+      setState((prev) =>
+        prev && prev.activeTenant && prev.activeTenant.id === activeTenant.id
+          ? {
+              ...prev,
+              activeTenant: { ...prev.activeTenant, trackingConfig: updatedTracking },
+            }
+          : prev,
+      );
+    });
+  }, [
+    state?.activeTenant?.id,
+    state?.activeTenant?.trackingConfig?.ga4?.enabled,
+    state?.activeTenant?.trackingConfig?.ga4?.measurementId,
+    state?.activeTenant?.trackingConfig?.gtm?.enabled,
+    state?.activeTenant?.trackingConfig?.gtm?.containerId,
+    state?.activeTenant?.trackingConfig?.metaPixel?.enabled,
+    section,
+  ]);
 
   // Per-tenant urgent alerts (visual banner, subtle sound, browser push, SSRF-safe webhook)
   const [tenantAlertConfig, setTenantAlertConfig] = useState<TenantUrgentAlertConfig>(
@@ -1511,6 +1591,11 @@ export function App() {
     return matchLeadIdByWhatsAppContext(state.leads, wppExtContext);
   }, [wppExtContext, state?.leads]);
 
+  const hiddenNavSet = useMemo(
+    () => new Set(uiDisplayConfig.hiddenNavItems),
+    [uiDisplayConfig.hiddenNavItems],
+  );
+
   if (
     surface === 'landing' ||
     surface === 'niche_advogados' ||
@@ -1813,6 +1898,10 @@ export function App() {
       const refreshed = await fetchAppState();
       setState(refreshed);
       setSelectedLeadId(createdLead.id);
+      void dispatchTenantTrackingEvent('Lead', {
+        source: 'whatsapp_extension',
+        value: createdLead.creditAmount > 0 ? createdLead.creditAmount : undefined,
+      });
       navigateSection('conversas');
     } catch {
       // Keep UI responsive; user can retry via + Novo Lead modal
@@ -1822,10 +1911,21 @@ export function App() {
     }
   };
 
-  const navGroupOrder: NavGroupKey[] = ['root', 'agentes', 'conectar', 'operacao', 'gestao'];
-  const filteredNavItems = isSidebarSearching
-    ? visibleNavItems.filter((item) => matchedNavKeySet.has(item.key))
-    : visibleNavItems;
+  const navGroupOrder: NavGroupKey[] = resolveEffectiveNavGroupOrder(uiDisplayConfig.navGroupOrder);
+  const filteredNavItems = (
+    isSidebarSearching
+      ? visibleNavItems.filter((item) => matchedNavKeySet.has(item.key))
+      : visibleNavItems.filter((item) => !hiddenNavSet.has(item.key))
+  );
+  const sidebarMotionTransition = getSidebarMotionTransition(uiDisplayConfig, Boolean(prefersReducedMotion));
+  const sidebarActiveBgClass = getActiveBgClasses(uiDisplayConfig);
+  const sidebarActiveBarClass = getActiveIndicatorClasses(uiDisplayConfig);
+  const sidebarActiveShadowClass = getActiveShadowClass(uiDisplayConfig.shadowIntensity);
+  const sidebarHoverClass = getHoverButtonClasses(uiDisplayConfig);
+  const sidebarBtnRadiusClass = getButtonRadiusClass(uiDisplayConfig.buttonRadius);
+  const sidebarIconMotionClass = getIconMotionClass(uiDisplayConfig.iconMotion, Boolean(prefersReducedMotion || uiDisplayConfig.reduceMotion));
+  const effectiveReducedMotion = Boolean(prefersReducedMotion || uiDisplayConfig.reduceMotion || uiDisplayConfig.transitionSpeed === 'off');
+  const sectionDurationScale = getSectionDurationScale(uiDisplayConfig);
 
   const clearSidebarSearch = () => {
     setSidebarSearchQuery('');
@@ -1943,6 +2043,7 @@ export function App() {
                       whatsappSessionsOnline={state.sessions.filter((s) => s.status === 'conectado').length}
                       whatsappSessionsTotal={state.sessions.length}
                       onRefreshState={reloadState}
+                      onDisplayConfigUpdated={(next) => setUiDisplayConfig(next)}
                       onOpenSupportPortal={() => navigateSurface('support_portal')}
                       onMarkNotificationsRead={async (id) => {
                         const res = await markAdminNotificationsReadApi(id);
@@ -2245,9 +2346,15 @@ export function App() {
       {/* Desktop Sidebar matching site demo shell (hidden in WhatsApp Web Extension Mode) */}
       <aside
         data-collapsed={sidebarCollapsed ? 'true' : 'false'}
-        className={`${isExtensionMode ? 'hidden' : 'hidden lg:flex lg:flex-col'} lg:h-dvh lg:min-h-0 lg:overflow-hidden shrink-0 bg-white dark:bg-[#0f172a] border-r border-slate-200/90 dark:border-slate-800 transition-[width,background-color,border-color] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
-          sidebarCollapsed ? 'w-[76px]' : 'w-64'
-        }`}
+        data-sidebar-position={uiDisplayConfig.sidebarPosition}
+        className={`${isExtensionMode ? 'hidden' : 'hidden lg:flex lg:flex-col'} lg:h-dvh lg:min-h-0 lg:overflow-hidden shrink-0 bg-white dark:bg-[#0f172a] ${
+          uiDisplayConfig.sidebarPosition === 'right'
+            ? 'order-last border-l border-slate-200/90 dark:border-slate-800'
+            : 'border-r border-slate-200/90 dark:border-slate-800'
+        } transition-[width,background-color,border-color] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${getSidebarWidthClass(
+          uiDisplayConfig.sidebarWidth,
+          sidebarCollapsed,
+        )}`}
       >
         <div
           className={`border-b border-slate-100 dark:border-slate-800 flex items-center transition-all duration-300 ${
@@ -2385,8 +2492,16 @@ export function App() {
           }`}
         >
           {navGroupOrder.map((groupKey) => {
-            const items = filteredNavItems.filter((item) => item.group === groupKey);
-            if (items.length === 0) return null;
+            const rawGroupItems = filteredNavItems.filter((item) => item.group === groupKey);
+            if (rawGroupItems.length === 0) return null;
+            const orderedKeys = resolveEffectiveItemOrder(
+              groupKey,
+              rawGroupItems.map((i) => i.key),
+              uiDisplayConfig,
+            );
+            const items = orderedKeys
+              .map((k) => rawGroupItems.find((i) => i.key === k))
+              .filter((x): x is (typeof rawGroupItems)[number] => Boolean(x));
             const title = NAV_GROUP_TITLES[groupKey];
             return (
               <div key={groupKey} className="space-y-1">
@@ -2405,9 +2520,11 @@ export function App() {
                   const Icon = item.icon;
                   const active = section === item.key;
                   const effectiveBadge =
-                    item.key === 'conversas' && handoffSummary.total > 0
-                      ? String(handoffSummary.total)
-                      : item.badge;
+                    uiDisplayConfig.showBadges
+                      ? item.key === 'conversas' && handoffSummary.total > 0
+                        ? String(handoffSummary.total)
+                        : item.badge
+                      : undefined;
                   const effectiveBadgeTone =
                     item.key === 'conversas' && handoffSummary.criticalCount > 0
                       ? 'alert'
@@ -2421,49 +2538,57 @@ export function App() {
                       title={sidebarCollapsed ? item.label : undefined}
                       aria-label={item.label}
                       aria-current={active ? 'page' : undefined}
-                      className={`group relative flex items-center rounded-xl text-[13px] font-medium border whitespace-nowrap cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#009966] ${
-                        sidebarCollapsed
-                          ? 'w-11 h-10 mx-auto justify-center px-0'
-                          : 'w-full justify-between gap-2 px-3 py-2'
-                      } ${
+                      className={`group relative flex items-center gap-2 font-medium border whitespace-nowrap cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#009966] ${sidebarBtnRadiusClass} ${getButtonDensityClass(
+                        uiDisplayConfig.menuDensity,
+                        sidebarCollapsed,
+                      )} ${getButtonAlignClass(uiDisplayConfig.buttonContentAlign, sidebarCollapsed)} ${
                         active
-                          ? 'text-emerald-900 dark:text-emerald-200 font-semibold border-emerald-200/80 dark:border-emerald-500/30 shadow-[0_2px_8px_-3px_rgba(0,153,102,0.24)] hover:border-emerald-300/80 dark:hover:border-emerald-500/45'
-                          : 'text-slate-600 dark:text-slate-300 border-transparent hover:bg-gradient-to-r hover:from-emerald-50/95 hover:to-teal-50/55 dark:hover:from-emerald-500/15 dark:hover:to-teal-500/10 hover:text-emerald-900 dark:hover:text-emerald-200 hover:border-emerald-200/80 dark:hover:border-emerald-500/30 hover:shadow-[0_8px_18px_-8px_rgba(15,23,42,0.18),0_2px_8px_-2px_rgba(0,188,125,0.2)]'
+                          ? `text-emerald-900 dark:text-emerald-200 font-semibold border-emerald-200/80 dark:border-emerald-500/30 ${sidebarActiveShadowClass} hover:border-emerald-300/80 dark:hover:border-emerald-500/45`
+                          : `text-slate-600 dark:text-slate-300 border-transparent ${sidebarHoverClass}`
                       }`}
                     >
-                      {active && (
+                      {active && sidebarActiveBgClass && (
                         <motion.span
                           layoutId="app-sidebar-active-bg"
                           aria-hidden="true"
-                          transition={
-                            prefersReducedMotion
-                              ? { duration: 0 }
-                              : { type: 'spring', stiffness: 280, damping: 28, mass: 0.8 }
-                          }
-                          className="absolute inset-0 rounded-xl bg-emerald-50/95 dark:bg-emerald-500/15"
+                          transition={sidebarMotionTransition}
+                          className={sidebarActiveBgClass}
                         />
                       )}
-                      {active && (
+                      {active && sidebarActiveBarClass && (
                         <motion.span
                           layoutId="app-sidebar-active-bar"
                           aria-hidden="true"
-                          transition={
-                            prefersReducedMotion
-                              ? { duration: 0 }
-                              : { type: 'spring', stiffness: 320, damping: 28, mass: 0.75 }
-                          }
-                          className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r-full bg-[#00bc7d] z-10"
+                          transition={sidebarMotionTransition}
+                          className={sidebarActiveBarClass}
                         />
                       )}
-                      <span className="relative z-10 flex items-center gap-2.5 min-w-0">
+                      <span
+                        className={`relative z-10 flex items-center gap-2.5 min-w-0 ${
+                          uiDisplayConfig.iconPosition === 'right' ? 'flex-row-reverse' : 'flex-row'
+                        }`}
+                      >
                         <Icon
                           className={`w-4 h-4 shrink-0 ${
                             active
                               ? 'text-[#009966] dark:text-[#00d492]'
-                              : 'text-slate-400 dark:text-slate-400 group-hover:text-[#009966] dark:group-hover:text-[#00d492] group-hover:scale-110'
+                              : `text-slate-400 dark:text-slate-400 group-hover:text-[#009966] dark:group-hover:text-[#00d492] ${sidebarIconMotionClass}`
                           }`}
                         />
                         {!sidebarCollapsed && <span className="truncate">{item.label}</span>}
+                        {!sidebarCollapsed && effectiveBadge && uiDisplayConfig.badgePosition === 'inline' && (
+                          <span
+                            className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold leading-none transition-colors duration-200 ${
+                              effectiveBadgeTone === 'alert'
+                                ? 'bg-rose-600 text-white'
+                                : effectiveBadgeTone === 'solid'
+                                  ? 'bg-[#00bc7d] text-white'
+                                  : 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-200/70 dark:border-emerald-500/30'
+                            }`}
+                          >
+                            {effectiveBadge}
+                          </span>
+                        )}
                       </span>
                       {effectiveBadge &&
                         (sidebarCollapsed ? (
@@ -2471,7 +2596,7 @@ export function App() {
                             aria-hidden="true"
                             className="relative z-10 absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-[#00bc7d] ring-2 ring-white dark:ring-slate-900"
                           />
-                        ) : (
+                        ) : uiDisplayConfig.badgePosition === 'right' ? (
                           <span
                             className={`relative z-10 shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold leading-none transition-colors duration-200 ${
                               effectiveBadgeTone === 'alert'
@@ -2483,7 +2608,7 @@ export function App() {
                           >
                             {effectiveBadge}
                           </span>
-                        ))}
+                        ) : null)}
                     </button>
                   );
                 })}
@@ -2809,8 +2934,16 @@ export function App() {
             />
             <nav aria-label="Navegação mobile" className="flex-1 p-3 space-y-3 overflow-y-auto">
               {navGroupOrder.map((groupKey) => {
-                const items = filteredNavItems.filter((item) => item.group === groupKey);
-                if (items.length === 0) return null;
+                const rawGroupItems = filteredNavItems.filter((item) => item.group === groupKey);
+                if (rawGroupItems.length === 0) return null;
+                const orderedKeys = resolveEffectiveItemOrder(
+                  groupKey,
+                  rawGroupItems.map((i) => i.key),
+                  uiDisplayConfig,
+                );
+                const items = orderedKeys
+                  .map((k) => rawGroupItems.find((i) => i.key === k))
+                  .filter((x): x is (typeof rawGroupItems)[number] => Boolean(x));
                 const title = NAV_GROUP_TITLES[groupKey];
                 return (
                   <div key={groupKey} className="space-y-0.5">
@@ -2822,10 +2955,11 @@ export function App() {
                     {items.map((item) => {
                       const Icon = item.icon;
                       const active = section === item.key;
-                      const effectiveBadge =
-                        item.key === 'conversas' && handoffSummary.total > 0
+                      const effectiveBadge = uiDisplayConfig.showBadges
+                        ? item.key === 'conversas' && handoffSummary.total > 0
                           ? String(handoffSummary.total)
-                          : item.badge;
+                          : item.badge
+                        : undefined;
                       const effectiveBadgeTone =
                         item.key === 'conversas' && handoffSummary.criticalCount > 0
                           ? 'alert'
@@ -2839,23 +2973,41 @@ export function App() {
                             navigateSection(item.key);
                             setMobileMenuOpen(false);
                           }}
-                          className={`group w-full min-h-[44px] flex items-center justify-between gap-2 px-3 py-2.5 text-sm font-medium rounded-xl border cursor-pointer ${
+                          className={`group w-full min-h-[44px] flex items-center gap-2 px-3 py-2.5 text-sm font-medium border cursor-pointer ${sidebarBtnRadiusClass} ${getButtonAlignClass(
+                            uiDisplayConfig.buttonContentAlign,
+                            false,
+                          )} ${
                             active
-                              ? 'bg-emerald-50/95 dark:bg-emerald-500/15 text-emerald-900 dark:text-emerald-200 font-semibold border-emerald-200/80 dark:border-emerald-500/30 shadow-[0_2px_8px_-3px_rgba(0,153,102,0.22)] hover:bg-emerald-100/75 hover:border-emerald-300/80'
-                              : 'text-slate-600 dark:text-slate-300 border-transparent hover:bg-gradient-to-r hover:from-emerald-50/95 hover:to-teal-50/55 dark:hover:from-emerald-500/15 dark:hover:to-teal-500/10 hover:text-emerald-900 dark:hover:text-emerald-200 hover:border-emerald-200/80 dark:hover:border-emerald-500/30 hover:shadow-[0_8px_18px_-8px_rgba(15,23,42,0.16),0_2px_8px_-2px_rgba(0,188,125,0.18)]'
+                              ? `bg-emerald-50/95 dark:bg-emerald-500/15 text-emerald-900 dark:text-emerald-200 font-semibold border-emerald-200/80 dark:border-emerald-500/30 ${sidebarActiveShadowClass}`
+                              : `text-slate-600 dark:text-slate-300 border-transparent ${sidebarHoverClass}`
                           }`}
                         >
-                          <span className="flex items-center gap-2.5 min-w-0">
+                          <span
+                            className={`flex items-center gap-2.5 min-w-0 ${
+                              uiDisplayConfig.iconPosition === 'right' ? 'flex-row-reverse' : 'flex-row'
+                            }`}
+                          >
                             <Icon
                               className={`w-4 h-4 shrink-0 ${
                                 active
                                   ? 'text-[#009966] dark:text-[#00d492]'
-                                  : 'text-slate-400 group-hover:text-[#009966] dark:group-hover:text-[#00d492] group-hover:scale-110'
+                                  : `text-slate-400 group-hover:text-[#009966] dark:group-hover:text-[#00d492] ${sidebarIconMotionClass}`
                               }`}
                             />
                             <span className="truncate">{item.label}</span>
+                            {effectiveBadge && uiDisplayConfig.badgePosition === 'inline' && (
+                              <span
+                                className={`rounded-full px-2 py-0.5 text-[10px] font-bold leading-none ${
+                                  effectiveBadgeTone === 'solid'
+                                    ? 'bg-[#00bc7d] text-white'
+                                    : 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                                }`}
+                              >
+                                {effectiveBadge}
+                              </span>
+                            )}
                           </span>
-                          {effectiveBadge && (
+                          {effectiveBadge && uiDisplayConfig.badgePosition === 'right' && (
                             <span
                               className={`rounded-full px-2 py-0.5 text-[10px] font-bold leading-none ${
                                 effectiveBadgeTone === 'solid'
@@ -3196,9 +3348,16 @@ export function App() {
               <div className="flex flex-wrap items-center gap-2 shrink-0">
                 <button
                   type="button"
+                  onClick={() => navigateSection('integracoes')}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-md cursor-pointer"
+                >
+                  Configurar com Google
+                </button>
+                <button
+                  type="button"
                   disabled={downloadingInstaller}
                   onClick={() => void handleDownloadActiveTenantExe(welcomeTenant)}
-                  className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-md cursor-pointer disabled:opacity-60"
+                  className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-emerald-900 dark:text-emerald-100 bg-white dark:bg-slate-900 border border-emerald-300 dark:border-emerald-700 rounded-md hover:bg-emerald-100/50 dark:hover:bg-emerald-900/40 cursor-pointer disabled:opacity-60"
                 >
                   <Download className="w-3.5 h-3.5" />
                   {downloadingInstaller ? 'Compilando .exe...' : 'Baixar Instalador (.exe)'}
@@ -3425,7 +3584,7 @@ export function App() {
                 key={section}
                 data-section-animated={section}
                 initial={
-                  prefersReducedMotion
+                  effectiveReducedMotion
                     ? false
                     : {
                         opacity: 0,
@@ -3435,16 +3594,18 @@ export function App() {
                 }
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={
-                  prefersReducedMotion
+                  effectiveReducedMotion
                     ? undefined
                     : {
                         opacity: 0,
                         y: getSectionMotionPreset(section).exitY,
-                        transition: { duration: 0.14, ease: [0.4, 0, 1, 1] },
+                        transition: { duration: 0.14 * sectionDurationScale, ease: [0.4, 0, 1, 1] },
                       }
                 }
                 transition={{
-                  duration: prefersReducedMotion ? 0 : getSectionMotionPreset(section).durationSec,
+                  duration: effectiveReducedMotion
+                    ? 0
+                    : getSectionMotionPreset(section).durationSec * sectionDurationScale,
                   ease: [0.22, 1, 0.36, 1],
                 }}
                 className={
@@ -3669,6 +3830,17 @@ export function App() {
                   invoices={state.invoices}
                   catalogItems={state.catalogItems}
                   platformConfig={state.platformConfig}
+                  googleInitialSetup={state.activeTenant.googleInitialSetup}
+                  onSaveGoogleSetup={async (record) => {
+                    const res = await saveTenantGoogleSetupApi(record);
+                    setState(res.state);
+                  }}
+                  trackingConfig={state.activeTenant.trackingConfig}
+                  onSaveTracking={async (payload) => {
+                    const res = await saveTenantTrackingApi(payload);
+                    setState(res.state);
+                    ensureTenantTrackingLoaded(res.tracking, res.state.activeTenant?.id);
+                  }}
                   onSavePlatformConfig={async (patch) => {
                     const res = await updatePlatformConfigApi(patch);
                     setState(res.state);
@@ -3676,6 +3848,9 @@ export function App() {
                   onCreateCalendarEvent={async (payload) => {
                     const res = await createCalendarEventApi(payload);
                     setState(res.state);
+                    void dispatchTenantTrackingEvent('Schedule', {
+                      source: 'calendar_booking',
+                    });
                   }}
                   onSendCalendarReminder={async (eventId) => {
                     const res = await sendCalendarReminderApi(eventId);
@@ -4049,6 +4224,11 @@ export function App() {
                     setState((prev) =>
                       prev ? { ...prev, invoices: [created, ...prev.invoices] } : prev,
                     );
+                    void dispatchTenantTrackingEvent('InitiateCheckout', {
+                      source: 'invoice_created',
+                      value: created.amount,
+                      currency: 'BRL',
+                    });
                   }}
                   onUpdateStatus={async (id, status) => {
                     const updated = await updateInvoiceStatus(id, status);
@@ -4057,6 +4237,13 @@ export function App() {
                         ? { ...prev, invoices: prev.invoices.map((inv) => (inv.id === id ? updated : inv)) }
                         : prev,
                     );
+                    if (status === 'pago') {
+                      void dispatchTenantTrackingEvent('Purchase', {
+                        source: 'invoice_paid',
+                        value: updated.amount,
+                        currency: 'BRL',
+                      });
+                    }
                   }}
                   onUpdateInvoice={async (id, patch) => {
                     const updated = await updateInvoiceApi(id, patch);
@@ -4424,6 +4611,10 @@ export function App() {
             setState((prev) => (prev ? { ...prev, leads: [created, ...prev.leads] } : prev));
             setSelectedLeadId(created.id);
             setNewLeadPrefill(null);
+            void dispatchTenantTrackingEvent('Lead', {
+              source: 'crm_modal',
+              value: created.creditAmount > 0 ? created.creditAmount : undefined,
+            });
             setSection('crm');
           }}
         />

@@ -21,7 +21,14 @@ export const SUPER_ADMIN_EMAIL = 'r9cliente@gmail.com';
 
 const app = initializeApp(firebaseConfig);
 export const auth = getAuth(app);
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+export const FIRESTORE_DATABASE_ID =
+  (firebaseConfig as { firestoreDatabaseId?: string }).firestoreDatabaseId ||
+  (import.meta.env.VITE_FIRESTORE_DATABASE_ID as string | undefined) ||
+  'ai-studio-vendazap-863acfe1-2362-42ea-8946-55d91d21dec2';
+export const db =
+  FIRESTORE_DATABASE_ID === '(default)'
+    ? getFirestore(app)
+    : getFirestore(app, FIRESTORE_DATABASE_ID);
 export const googleProvider = new GoogleAuthProvider();
 GOOGLE_WORKSPACE_SCOPES.forEach((scope) => googleProvider.addScope(scope));
 googleProvider.setCustomParameters({ prompt: 'select_account' });

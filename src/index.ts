@@ -382,6 +382,18 @@ import {
   listSuperCrmAdCampaigns,
   recordSuperCrmAdCampaignExport,
   updateSuperCrmAdCampaign,
+  getUiDisplayConfig,
+  resetUiDisplayConfig,
+  updateUiDisplayConfig,
+  updateActiveTenantGoogleSetup,
+  getActiveTenantTracking,
+  getActiveTenantGa4DispatchTarget,
+  buildActiveTenantGa4MpPayload,
+  updateActiveTenantTracking,
+  updateTenantTrackingById,
+  getTenantRetargetingBlueprintById,
+  recordActiveTenantTrackingEvent,
+  getSuperCrmTrackingSnapshot,
   createSuperCrmLead,
   deleteSuperCrmAudience,
   deleteSuperCrmLead,
@@ -873,6 +885,10 @@ import {
   matchSalesObjections,
   retrieveRelevantKnowledgePassages,
 } from './shared/mascotSalesBrain.js';
+import {
+  isValidGa4MeasurementId,
+  sanitizeTrackingEventPayload,
+} from './shared/tenantTracking.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -4121,6 +4137,111 @@ export async function createApp() {
     notifyStoreChanged();
     res.json(store.settings);
   });
+
+  app.put('/api/tenant/google-setup', (req: Request, res: Response) => {
+    const setup = updateActiveTenantGoogleSetup(req.body ?? {});
+    res.json({
+      setup,
+      state: buildStatePayload({ isSuperAdmin: Boolean(req.authUser?.isSuperAdmin) }),
+    });
+  });
+
+  app.get('/api/tenant/tracking', (_req: Request, res: Response) => {
+    res.json({ tracking: getActiveTenantTracking() });
+  });
+
+  app.put('/api/tenant/tracking', (req: Request, res: Response) => {
+    const result = updateActiveTenantTracking(req.body ?? {});
+    if (!result.ok) {
+      res.status(400).json({ error: result.error });
+      return;
+    }
+    res.json({
+      tracking: result.tracking,
+      state: buildStatePayload({ isSuperAdmin: Boolean(req.authUser?.isSuperAdmin) }),
+    });
+  });
+
+  app.post('/api/tenant/tracking/event', async (req: Request, res: Response) => {
+    const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+    const target = getActiveTenantGa4DispatchTarget();
+
+    // Validate before attempting any outbound call
+    const preview = sanitizeTrackingEventPayload(body);
+    if (!preview.ok) {
+      res.status(400).json({ error: preview.error });
+      return;
+    }
+
+    let ga4MpDelivered = false;
+    if (
+      target.enabled &&
+      target.apiSecret &&
+      isValidGa4MeasurementId(target.measurementId)
+    ) {
+      try {
+        const endpoint = new URL('https://www.google-analytics.com/mp/collect');
+        endpoint.searchParams.set('measurement_id', target.measurementId);
+        endpoint.searchParams.set('api_secret', target.apiSecret);
+        const mpRes = await fetch(endpoint.toString(), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(buildActiveTenantGa4MpPayload(preview.event)),
+          signal: AbortSignal.timeout(4000),
+        });
+        ga4MpDelivered = mpRes.ok;
+      } catch {
+        ga4MpDelivered = false;
+      }
+    }
+
+    const result = recordActiveTenantTrackingEvent(preview.event, {
+      deliveredToGa4Mp: ga4MpDelivered,
+    });
+    if (!result.ok) {
+      res.status(400).json({ error: result.error });
+      return;
+    }
+    res.json({
+      tracking: result.tracking,
+      ga4MpDelivered,
+    });
+  });
+
+  app.get('/api/admin/super-crm/tracking', requireSuperAdmin, (_req: Request, res: Response) => {
+    res.json(getSuperCrmTrackingSnapshot());
+  });
+
+  app.put('/api/admin/super-crm/tracking/:tenantId', requireSuperAdmin, (req: Request, res: Response) => {
+    const tenantId = String(req.params.tenantId || '').trim();
+    if (!tenantId) {
+      res.status(400).json({ error: 'tenantId é obrigatório.' });
+      return;
+    }
+    const result = updateTenantTrackingById(tenantId, req.body ?? {});
+    if (!result.ok) {
+      res.status(result.statusCode || 400).json({ error: result.error });
+      return;
+    }
+    res.json({
+      tracking: result.tracking,
+      snapshot: getSuperCrmTrackingSnapshot(),
+    });
+  });
+
+  app.get(
+    '/api/admin/super-crm/tracking/:tenantId/retargeting-blueprint',
+    requireSuperAdmin,
+    (req: Request, res: Response) => {
+      const tenantId = String(req.params.tenantId || '').trim();
+      const blueprint = getTenantRetargetingBlueprintById(tenantId);
+      if (!blueprint) {
+        res.status(404).json({ error: 'Tenant não encontrado.' });
+        return;
+      }
+      res.json({ blueprint });
+    },
+  );
 
   app.post('/api/settings/tts-preview', async (req: Request, res: Response) => {
     const body = req.body as Record<string, unknown>;
@@ -7761,6 +7882,30 @@ export async function createApp() {
       return;
     }
     res.json({ ok: true, campaigns: listSuperCrmAdCampaigns() });
+  });
+
+  app.get('/api/ui/display-config', (_req: Request, res: Response) => {
+    res.json({ config: getUiDisplayConfig() });
+  });
+
+  app.put('/api/admin/ui/display-config', requireSuperAdmin, (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'admin_ui_display_config', 30, 60_000)) {
+      res.status(429).json({ error: 'Muitas atualizações visuais em sequência. Aguarde um minuto.' });
+      return;
+    }
+    const actor = req.authUser?.email || 'superadmin';
+    const next = updateUiDisplayConfig(req.body ?? {}, actor);
+    res.json({ config: next });
+  });
+
+  app.post('/api/admin/ui/display-config/reset', requireSuperAdmin, (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'admin_ui_display_reset', 15, 60_000)) {
+      res.status(429).json({ error: 'Muitas restaurações em sequência. Aguarde um minuto.' });
+      return;
+    }
+    const actor = req.authUser?.email || 'superadmin';
+    const next = resetUiDisplayConfig(actor);
+    res.json({ config: next });
   });
 
   app.post('/api/admin/super-crm/ads/export', requireSuperAdmin, async (req: Request, res: Response) => {

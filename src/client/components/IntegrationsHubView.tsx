@@ -3,6 +3,7 @@ import { MascotDuo } from './BrandMascots';
 import {
   AlertTriangle,
   ArrowRight,
+  BarChart3,
   Bell,
   BookOpen,
   Boxes,
@@ -40,8 +41,18 @@ import type {
 import { ExternalStockConnectorTab } from './ExternalStockConnectorTab';
 import { useFirebaseAuth } from './FirebaseAuthProvider';
 import { GoogleWorkspacePanel } from './GoogleWorkspacePanel';
+import { TenantTrackingPanel } from './TenantTrackingPanel';
 import { GuidedConfigModal, type GuidedModalStep } from './GuidedConfigModal';
 import { IntegrationsInteractiveDocs } from './IntegrationsInteractiveDocs';
+import {
+  evaluateTenantGoogleSetupProgress,
+  type TenantGoogleSetupRecord,
+} from '../../shared/googleWorkspace';
+import {
+  evaluateTenantTrackingReadiness,
+  type TenantTrackingPublicConfig,
+  type TenantTrackingUpdateInput,
+} from '../../shared/tenantTracking';
 import type { IntegrationDocCategory } from '../../shared/integrationsDocs';
 import {
   downloadCsvFile,
@@ -124,10 +135,15 @@ interface IntegrationsHubViewProps {
     action: BulkBackorderAction;
     managerNote?: string;
   }) => Promise<number>;
+  googleInitialSetup?: TenantGoogleSetupRecord | null;
+  onSaveGoogleSetup?: (record: TenantGoogleSetupRecord) => Promise<void>;
+  trackingConfig?: TenantTrackingPublicConfig | null;
+  onSaveTracking?: (payload: TenantTrackingUpdateInput) => Promise<void>;
 }
 
 type IntegrationModalId =
   | 'google_workspace'
+  | 'tracking_pixels'
   | 'calendar'
   | 'external_stock'
   | 'claude_mcp'
@@ -216,8 +232,20 @@ export function IntegrationsHubView({
   onCreateBackorderRequest,
   onDecideBackorderRequest,
   onBulkBackordersRequest,
+  googleInitialSetup,
+  onSaveGoogleSetup,
+  trackingConfig,
+  onSaveTracking,
 }: IntegrationsHubViewProps) {
   const { hasWorkspaceAuth, grantedWorkspaceScopes } = useFirebaseAuth();
+  const googleSetupProgress = useMemo(
+    () => evaluateTenantGoogleSetupProgress(googleInitialSetup),
+    [googleInitialSetup],
+  );
+  const trackingReadiness = useMemo(
+    () => evaluateTenantTrackingReadiness(trackingConfig),
+    [trackingConfig],
+  );
   const [activeView, setActiveView] = useState<'connectors' | 'docs'>('connectors');
   const [docsFocusCategory, setDocsFocusCategory] = useState<'all' | IntegrationDocCategory>('all');
   const [docsFocusId, setDocsFocusId] = useState<string | null>(null);
@@ -577,8 +605,12 @@ export function IntegrationsHubView({
   };
 
   const showWorkspaceCard = matchesConnectorFilter(
-    'google workspace sheets drive apps script oauth planilhas',
-    hasWorkspaceAuth,
+    'google workspace sheets drive apps script gemini firebase oauth planilhas configuracao inicial',
+    hasWorkspaceAuth || googleSetupProgress.completedCount > 0,
+  );
+  const showTrackingCard = matchesConnectorFilter(
+    'ga4 google analytics tag manager gtm meta pixel facebook capi conversoes publicos ads tracking',
+    trackingReadiness.activeCount > 0,
   );
   const showCalendarCard = matchesConnectorFilter(
     'google calendar agenda lembretes meet reunioes',
@@ -598,6 +630,7 @@ export function IntegrationsHubView({
   );
   const visibleConnectorCount = [
     showWorkspaceCard,
+    showTrackingCard,
     showCalendarCard,
     showStockCard,
     showMcpCard,
@@ -750,26 +783,32 @@ export function IntegrationsHubView({
                 </div>
                 <div className="min-w-0">
                   <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                    Google Sheets, Drive &amp; Apps Script
+                    Setup Google: Drive, Sheets, Apps Script, Gemini &amp; Firebase
                   </h2>
                   <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
                     {hasWorkspaceAuth
-                      ? `Autorizado (${grantedWorkspaceScopes.length} escopo(s) ativo(s) na sessão)`
-                      : 'Crie e edite planilhas reais, pastas no Drive e scripts Apps Script com OAuth Google'}
+                      ? `Autorizado (${grantedWorkspaceScopes.length} permissões) · ${googleSetupProgress.completedCount}/${googleSetupProgress.totalSteps} etapas`
+                      : 'Configure todo o workspace inicial em 1 clique conectando sua conta Google'}
                   </p>
                 </div>
               </div>
               <span
                 className={`text-[11px] font-semibold whitespace-nowrap shrink-0 ${
-                  hasWorkspaceAuth ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-500 dark:text-slate-400'
+                  hasWorkspaceAuth || googleSetupProgress.completedCount > 0
+                    ? 'text-emerald-700 dark:text-emerald-400'
+                    : 'text-slate-500 dark:text-slate-400'
                 }`}
               >
-                {hasWorkspaceAuth ? 'Google conectado' : 'Conectar conta'}
+                {googleSetupProgress.completedCount === googleSetupProgress.totalSteps
+                  ? 'Configurado 6/6'
+                  : hasWorkspaceAuth
+                    ? 'Google conectado'
+                    : '1-Clique Google'}
               </span>
             </div>
 
             <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-              Sincronize leads, faturas e catálogo reais do seu workspace com o Google Sheets, organize documentos no Google Drive e salve scripts de automação Google Apps Script (.gs) — sempre com confirmação explícita antes de criar, editar ou excluir.
+              Crie pasta no Drive, planilha real no Sheets, projeto de automação no Apps Script, valide acesso à API Gemini e detecte seu projeto Firebase em uma única autorização Google.
             </p>
           </div>
 
@@ -783,7 +822,64 @@ export function IntegrationsHubView({
               onClick={() => openModal('google_workspace', 0)}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
             >
-              {hasWorkspaceAuth ? 'Gerenciar Sheets, Drive & Apps Script' : 'Conectar Google Workspace'}
+              {hasWorkspaceAuth ? 'Abrir Setup Google 1-Clique' : 'Conectar Google e configurar'}
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </article>
+        )}
+
+        {/* Card 0B: GA4, Tag Manager & Meta Pixel */}
+        {showTrackingCard && (
+        <article className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 flex flex-col justify-between gap-4 hover:border-slate-300 dark:hover:border-slate-700 transition-colors">
+          <div className="space-y-3">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-9 h-9 rounded-lg bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-400 flex items-center justify-center shrink-0">
+                  <BarChart3 className="w-4.5 h-4.5" />
+                </div>
+                <div className="min-w-0">
+                  <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                    GA4, Tag Manager &amp; Meta Pixel
+                  </h2>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                    {trackingReadiness.activeCount > 0
+                      ? `${trackingReadiness.activeCount}/3 tags ativas · sincronizado com o Super CRM`
+                      : 'Configure Measurement ID, GTM e Pixel para públicos e campanhas Ads'}
+                  </p>
+                </div>
+              </div>
+              <span
+                className={`text-[11px] font-semibold whitespace-nowrap shrink-0 ${
+                  trackingReadiness.activeCount > 0
+                    ? 'text-emerald-700 dark:text-emerald-400'
+                    : 'text-slate-500 dark:text-slate-400'
+                }`}
+              >
+                {trackingReadiness.activeCount === 3
+                  ? 'Completo 3/3'
+                  : trackingReadiness.activeCount > 0
+                    ? `Ativo ${trackingReadiness.activeCount}/3`
+                    : 'Pendente'}
+              </span>
+            </div>
+
+            <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+              Vincule seu Google Analytics 4, Google Tag Manager e Meta Pixel (com suporte opcional a API de Conversões server-side) para alimentar públicos e campanhas no Super CRM.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+            <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
+              {trackingConfig?.ga4.measurementId || 'Sem GA4'} · {trackingConfig?.gtm.containerId || 'Sem GTM'} · {trackingConfig?.metaPixel.pixelId ? 'Pixel OK' : 'Sem Pixel'}
+            </span>
+            <button
+              type="button"
+              data-testid="integrations-tab-tracking_pixels"
+              onClick={() => openModal('tracking_pixels', 0)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-slate-900 dark:bg-emerald-700 hover:bg-slate-800 dark:hover:bg-emerald-800 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+            >
+              Configurar Tags &amp; Pixel
               <ArrowRight className="w-3.5 h-3.5" />
             </button>
           </div>
@@ -1017,12 +1113,12 @@ export function IntegrationsHubView({
         </div>
       )}
 
-      {/* MODAL 0: Google Sheets, Drive & Apps Script */}
+      {/* MODAL 0: Google 1-Click Setup (Drive, Sheets, Apps Script, Gemini & Firebase) */}
       <GuidedConfigModal
         open={activeModal === 'google_workspace'}
         onClose={closeModal}
-        title="Google Sheets, Google Drive & Apps Script"
-        subtitle="Autorize sua conta Google para criar e editar planilhas, pastas e scripts reais do seu workspace."
+        title="Setup Google 1-Clique (Drive, Sheets, Apps Script, Gemini & Firebase)"
+        subtitle="Conecte sua conta Google e prepare toda a configuração inicial do workspace com sua permissão."
         size="xl"
         finishLabel="Concluir"
       >
@@ -1034,6 +1130,29 @@ export function IntegrationsHubView({
           leads={leads}
           invoices={invoices}
           catalogItems={catalogItems}
+          initialSetup={googleInitialSetup}
+          onSaveSetup={onSaveGoogleSetup}
+        />
+      </GuidedConfigModal>
+
+      {/* MODAL 0B: GA4, Tag Manager & Meta Pixel */}
+      <GuidedConfigModal
+        open={activeModal === 'tracking_pixels'}
+        onClose={closeModal}
+        title="GA4, Google Tag Manager & Meta Pixel"
+        subtitle="Configure seus IDs de rastreamento e eventos de conversão para públicos e campanhas Ads no Super CRM."
+        size="xl"
+        finishLabel="Concluir"
+      >
+        <TenantTrackingPanel
+          companyName={companyName || 'Meu Workspace'}
+          trackingConfig={trackingConfig}
+          onSaveTracking={
+            onSaveTracking ??
+            (async () => {
+              throw new Error('Salvamento de tracking não configurado.');
+            })
+          }
         />
       </GuidedConfigModal>
 

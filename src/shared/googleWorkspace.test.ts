@@ -1,19 +1,27 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  GOOGLE_WORKSPACE_CAPABILITIES,
   GOOGLE_WORKSPACE_SCOPES,
+  buildAppsScriptProjectPayload,
   buildTenantAppsScriptTemplate,
   buildTenantSheetSyncRows,
   buildTenantSpreadsheetSpec,
   buildWorkspaceConfirmationSummary,
+  evaluateTenantGoogleSetupProgress,
+  sanitizeTenantGoogleSetupRecord,
 } from './googleWorkspace';
 import { createDefaultPlatformConfig } from './agentPlatform';
 import { getNichePreset } from './niches';
 
-test('GOOGLE_WORKSPACE_SCOPES includes Sheets, Drive file, and Drive Apps Script scopes', () => {
+test('GOOGLE_WORKSPACE_SCOPES includes Sheets, Drive, Apps Script Projects, Gemini API, and Firebase scopes', () => {
   assert.ok(GOOGLE_WORKSPACE_SCOPES.includes('https://www.googleapis.com/auth/spreadsheets'));
   assert.ok(GOOGLE_WORKSPACE_SCOPES.includes('https://www.googleapis.com/auth/drive.file'));
   assert.ok(GOOGLE_WORKSPACE_SCOPES.includes('https://www.googleapis.com/auth/drive.scripts'));
+  assert.ok(GOOGLE_WORKSPACE_SCOPES.includes('https://www.googleapis.com/auth/script.projects'));
+  assert.ok(GOOGLE_WORKSPACE_SCOPES.includes('https://www.googleapis.com/auth/generative-language.retriever'));
+  assert.ok(GOOGLE_WORKSPACE_SCOPES.includes('https://www.googleapis.com/auth/firebase'));
+  assert.equal(GOOGLE_WORKSPACE_CAPABILITIES.length, 5);
 });
 
 test('createDefaultPlatformConfig with emptyData: true starts completely clean with zero fictional items', () => {
@@ -73,4 +81,67 @@ test('buildTenantAppsScriptTemplate and buildWorkspaceConfirmationSummary build 
   });
   assert.equal(deleteConfirm.danger, true);
   assert.ok(deleteConfirm.title.includes('Planilha Antiga'));
+
+  const setupConfirm = buildWorkspaceConfirmationSummary({
+    type: 'run_initial_setup',
+    companyName: 'Studio Alfa',
+  });
+  assert.equal(setupConfirm.danger, false);
+  assert.ok(setupConfirm.description.includes('API Gemini'));
+  assert.ok(setupConfirm.description.includes('Firebase'));
 });
+
+test('sanitizeTenantGoogleSetupRecord strips unsafe URLs, unknown scopes, and extra token fields', () => {
+  const sanitized = sanitizeTenantGoogleSetupRecord({
+    connectedEmail: 'tenant@empresa.com',
+    accessToken: 'SHOULD_BE_DROPPED',
+    grantedScopes: [
+      'https://www.googleapis.com/auth/drive.file',
+      'https://evil.example/scope',
+    ],
+    driveFolderUrl: 'https://drive.google.com/drive/folders/abc123',
+    spreadsheetUrl: 'javascript:alert(1)',
+    appsScriptProjectUrl: 'https://evil.example/phish',
+    geminiStatus: 'connected',
+    firebaseStatus: 'connected',
+    firebaseProjectId: 'meu-projeto-123',
+    steps: [
+      { key: 'auth', status: 'completed', message: 'Conectado' },
+      { key: 'drive_folder', status: 'completed', message: 'Pasta criada', resourceUrl: 'https://drive.google.com/drive/folders/abc123' },
+      { key: 'sheets', status: 'completed', message: 'Planilha criada', resourceUrl: 'https://docs.google.com/spreadsheets/d/xyz' },
+      { key: 'apps_script', status: 'warning', message: 'Backup .gs salvo' },
+      { key: 'gemini', status: 'completed', message: 'API Gemini ativa' },
+      { key: 'firebase', status: 'completed', message: 'Projeto vinculado' },
+      { key: 'invalid_step', status: 'completed', message: 'Ignorado' },
+    ],
+  });
+
+  assert.equal('accessToken' in sanitized, false);
+  assert.deepEqual(sanitized.grantedScopes, ['https://www.googleapis.com/auth/drive.file']);
+  assert.equal(sanitized.driveFolderUrl, 'https://drive.google.com/drive/folders/abc123');
+  assert.equal(sanitized.spreadsheetUrl, undefined);
+  assert.equal(sanitized.appsScriptProjectUrl, undefined);
+  assert.equal(sanitized.steps.length, 6);
+
+  const progress = evaluateTenantGoogleSetupProgress(sanitized);
+  assert.equal(progress.completedCount, 5);
+  assert.equal(progress.warningCount, 1);
+  assert.equal(progress.percent, 100);
+  assert.equal(progress.isComplete, false);
+});
+
+test('buildAppsScriptProjectPayload returns valid appsscript manifest and Code.gs file', () => {
+  const payload = buildAppsScriptProjectPayload({
+    companyName: 'Clínica Vida',
+    tenantId: 't-vida',
+    agentName: 'Clara',
+    webhookBaseUrl: 'https://app.zapsaaspro.com.br',
+  });
+  assert.equal(payload.files.length, 2);
+  assert.equal(payload.files[0].name, 'appsscript');
+  assert.equal(payload.files[0].type, 'JSON');
+  assert.equal(payload.files[1].name, 'Code');
+  assert.equal(payload.files[1].type, 'SERVER_JS');
+  assert.ok(payload.files[1].source.includes('Clínica Vida'));
+});
+

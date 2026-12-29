@@ -74,7 +74,10 @@ export function getFirebaseCloudMetadata(): {
   const currentUser = auth.currentUser;
   return {
     projectId: firebaseConfig.projectId,
-    databaseId: firebaseConfig.firestoreDatabaseId,
+    databaseId:
+      (firebaseConfig as { firestoreDatabaseId?: string }).firestoreDatabaseId ||
+      (import.meta.env.VITE_FIRESTORE_DATABASE_ID as string | undefined) ||
+      'ai-studio-vendazap-863acfe1-2362-42ea-8946-55d91d21dec2',
     authenticatedAsAdmin: isUserSuperAdmin(currentUser),
     adminEmail: currentUser?.email ?? null,
   };

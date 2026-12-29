@@ -494,15 +494,53 @@ export function AudienceAdCampaignModal({
     });
   };
 
+  const selectedProjectTenant = useMemo(
+    () => tenants.find((t) => t.id === draft.projectTenantId) ?? null,
+    [draft.projectTenantId, tenants],
+  );
+  const selectedTenantTracking = selectedProjectTenant?.trackingConfig ?? null;
+
   const handleDownloadJsonBundle = () => {
-    const json = buildAdCampaignJsonBundle(normalizedDraft, audience.members, audience.metrics);
+    const raw = JSON.parse(
+      buildAdCampaignJsonBundle(normalizedDraft, audience.members, audience.metrics),
+    ) as Record<string, unknown>;
+    if (selectedTenantTracking) {
+      raw.tracking = {
+        ga4MeasurementId: selectedTenantTracking.ga4.enabled
+          ? selectedTenantTracking.ga4.measurementId
+          : null,
+        gtmContainerId: selectedTenantTracking.gtm.enabled
+          ? selectedTenantTracking.gtm.containerId
+          : null,
+        metaPixelId: selectedTenantTracking.metaPixel.enabled
+          ? selectedTenantTracking.metaPixel.pixelId
+          : null,
+        metaAdAccountId: selectedTenantTracking.metaPixel.adAccountId ?? null,
+        events: selectedTenantTracking.events,
+      };
+    }
+    const json = JSON.stringify(raw, null, 2);
     downloadFile(`campanha-ads-${fileSlug}.json`, json, 'application/json;charset=utf-8;');
     void logExportIfSaved('json_bundle', 'csv_download', 'Pacote JSON completo da campanha');
     setNotice({ kind: 'ok', text: 'Pacote JSON estruturado da campanha baixado.' });
   };
 
   const handleCopyBrief = async () => {
-    const brief = buildTrafficManagerBrief(normalizedDraft, audience.metrics);
+    const baseBrief = buildTrafficManagerBrief(normalizedDraft, audience.metrics);
+    const trackingLines: string[] = [];
+    if (selectedTenantTracking?.ga4.enabled && selectedTenantTracking.ga4.measurementId) {
+      trackingLines.push(`GA4 Measurement ID: ${selectedTenantTracking.ga4.measurementId}`);
+    }
+    if (selectedTenantTracking?.gtm.enabled && selectedTenantTracking.gtm.containerId) {
+      trackingLines.push(`Tag Manager (GTM): ${selectedTenantTracking.gtm.containerId}`);
+    }
+    if (selectedTenantTracking?.metaPixel.enabled && selectedTenantTracking.metaPixel.pixelId) {
+      trackingLines.push(`Meta Pixel ID: ${selectedTenantTracking.metaPixel.pixelId}`);
+    }
+    const brief =
+      trackingLines.length > 0
+        ? `${baseBrief}\n\n--- Rastreamento do Tenant ---\n${trackingLines.join('\n')}`
+        : baseBrief;
     const ok = await safeCopyToClipboard(brief);
     if (ok) {
       setCopiedKey('brief');
@@ -746,6 +784,46 @@ export function AudienceAdCampaignModal({
                       />
                     </label>
                   </div>
+
+                  {selectedProjectTenant && (
+                    <div
+                      data-testid="ad-modal-tenant-tracking-strip"
+                      className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-950/60 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px]"
+                    >
+                      <span className="font-semibold text-slate-600 dark:text-slate-300">
+                        Tracking de {selectedProjectTenant.companyName}:
+                      </span>
+                      <div className="flex flex-wrap items-center gap-2 font-mono">
+                        <span
+                          className={`px-2 py-0.5 rounded border ${
+                            selectedTenantTracking?.ga4.enabled && selectedTenantTracking.ga4.measurementId
+                              ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300'
+                              : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-400'
+                          }`}
+                        >
+                          GA4: {selectedTenantTracking?.ga4.enabled && selectedTenantTracking.ga4.measurementId ? selectedTenantTracking.ga4.measurementId : 'não config.'}
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 rounded border ${
+                            selectedTenantTracking?.gtm.enabled && selectedTenantTracking.gtm.containerId
+                              ? 'bg-blue-50 dark:bg-blue-950/50 border-blue-200 dark:border-blue-800 text-blue-800 dark:text-blue-300'
+                              : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-400'
+                          }`}
+                        >
+                          GTM: {selectedTenantTracking?.gtm.enabled && selectedTenantTracking.gtm.containerId ? selectedTenantTracking.gtm.containerId : 'não config.'}
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 rounded border ${
+                            selectedTenantTracking?.metaPixel.enabled && selectedTenantTracking.metaPixel.pixelId
+                              ? 'bg-indigo-50 dark:bg-indigo-950/50 border-indigo-200 dark:border-indigo-800 text-indigo-800 dark:text-indigo-300'
+                              : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-400'
+                          }`}
+                        >
+                          Pixel: {selectedTenantTracking?.metaPixel.enabled && selectedTenantTracking.metaPixel.pixelId ? selectedTenantTracking.metaPixel.pixelId : 'não config.'}
+                        </span>
+                      </div>
+                    </div>
+                  )}
 
                   <label className="block space-y-1">
                     <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">

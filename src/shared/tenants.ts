@@ -155,6 +155,8 @@ export interface TenantRecord {
   androidAppConfig?: TenantAndroidAppConfig;
   androidApkBuilds?: TenantApkBuildRecord[];
   browserExtensionConfig?: BrowserExtensionConfig;
+  googleInitialSetup?: import('./googleWorkspace').TenantGoogleSetupRecord;
+  trackingConfig?: import('./tenantTracking').TenantTrackingPublicConfig;
 }
 
 export type TelemetryEventType =

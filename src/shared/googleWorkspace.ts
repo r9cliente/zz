@@ -5,12 +5,17 @@ export const GOOGLE_WORKSPACE_SCOPES = [
   'https://www.googleapis.com/auth/spreadsheets',
   'https://www.googleapis.com/auth/drive.file',
   'https://www.googleapis.com/auth/drive.scripts',
+  'https://www.googleapis.com/auth/script.projects',
+  'https://www.googleapis.com/auth/generative-language.retriever',
+  'https://www.googleapis.com/auth/firebase',
 ] as const;
 
 export type GoogleWorkspaceScope = (typeof GOOGLE_WORKSPACE_SCOPES)[number];
 
+export type GoogleCapabilityId = 'sheets' | 'drive' | 'apps_script' | 'gemini' | 'firebase';
+
 export interface GoogleWorkspaceCapabilityInfo {
-  id: 'sheets' | 'drive' | 'apps_script';
+  id: GoogleCapabilityId;
   scope: GoogleWorkspaceScope;
   title: string;
   description: string;
@@ -31,11 +36,243 @@ export const GOOGLE_WORKSPACE_CAPABILITIES: GoogleWorkspaceCapabilityInfo[] = [
   },
   {
     id: 'apps_script',
-    scope: 'https://www.googleapis.com/auth/drive.scripts',
+    scope: 'https://www.googleapis.com/auth/script.projects',
     title: 'Google Apps Script',
-    description: 'Criar e atualizar scripts de automação vinculados às planilhas no seu Google Drive.',
+    description: 'Criar projeto real de automação vinculado à planilha e salvar backup .gs no Drive.',
+  },
+  {
+    id: 'gemini',
+    scope: 'https://www.googleapis.com/auth/generative-language.retriever',
+    title: 'API Gemini',
+    description: 'Conectar o acesso à API Gemini da sua conta Google para recuperação e IA.',
+  },
+  {
+    id: 'firebase',
+    scope: 'https://www.googleapis.com/auth/firebase',
+    title: 'Firebase',
+    description: 'Detectar e vincular seu projeto Firebase para dados, autenticação e sincronização.',
   },
 ];
+
+export type TenantGoogleSetupStepKey =
+  | 'auth'
+  | 'drive_folder'
+  | 'sheets'
+  | 'apps_script'
+  | 'gemini'
+  | 'firebase';
+
+export type TenantGoogleSetupStepStatus =
+  | 'pending'
+  | 'running'
+  | 'completed'
+  | 'warning'
+  | 'error';
+
+export const TENANT_GOOGLE_SETUP_STEP_ORDER: readonly TenantGoogleSetupStepKey[] = [
+  'auth',
+  'drive_folder',
+  'sheets',
+  'apps_script',
+  'gemini',
+  'firebase',
+] as const;
+
+export interface TenantGoogleSetupStepState {
+  key: TenantGoogleSetupStepKey;
+  status: TenantGoogleSetupStepStatus;
+  message: string;
+  resourceId?: string;
+  resourceUrl?: string;
+  updatedAt?: string;
+}
+
+export interface FirebaseProjectSummary {
+  projectId: string;
+  displayName?: string;
+  projectNumber?: string;
+  state?: string;
+}
+
+export interface TenantGoogleSetupRecord {
+  connectedEmail?: string;
+  grantedScopes: string[];
+  driveFolderId?: string;
+  driveFolderUrl?: string;
+  spreadsheetId?: string;
+  spreadsheetUrl?: string;
+  appsScriptProjectId?: string;
+  appsScriptProjectUrl?: string;
+  appsScriptFileId?: string;
+  appsScriptFileUrl?: string;
+  geminiStatus?: 'connected' | 'needs_api_enable' | 'scope_limited' | 'error' | 'pending';
+  geminiMessage?: string;
+  firebaseProjectId?: string;
+  firebaseProjectName?: string;
+  firebaseStatus?: 'connected' | 'platform_default' | 'no_project' | 'needs_api_enable' | 'error' | 'pending';
+  firebaseMessage?: string;
+  steps: TenantGoogleSetupStepState[];
+  completedAt?: string;
+  updatedAt: string;
+}
+
+const VALID_STEP_STATUSES = new Set<TenantGoogleSetupStepStatus>([
+  'pending',
+  'running',
+  'completed',
+  'warning',
+  'error',
+]);
+
+const VALID_GEMINI_STATUSES = new Set<NonNullable<TenantGoogleSetupRecord['geminiStatus']>>([
+  'connected',
+  'needs_api_enable',
+  'scope_limited',
+  'error',
+  'pending',
+]);
+
+const VALID_FIREBASE_STATUSES = new Set<NonNullable<TenantGoogleSetupRecord['firebaseStatus']>>([
+  'connected',
+  'platform_default',
+  'no_project',
+  'needs_api_enable',
+  'error',
+  'pending',
+]);
+
+function safeString(value: unknown, maxLen: number): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  if (!trimmed) return undefined;
+  return trimmed.slice(0, maxLen);
+}
+
+function safeHttpsUrl(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  if (!trimmed) return undefined;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:') return undefined;
+    const allowedHosts = [
+      'drive.google.com',
+      'docs.google.com',
+      'script.google.com',
+      'console.firebase.google.com',
+      'console.cloud.google.com',
+      'aistudio.google.com',
+    ];
+    if (!allowedHosts.some((host) => parsed.hostname === host || parsed.hostname.endsWith(`.${host}`))) {
+      return undefined;
+    }
+    return parsed.toString().slice(0, 500);
+  } catch {
+    return undefined;
+  }
+}
+
+export function sanitizeTenantGoogleSetupRecord(raw: unknown): TenantGoogleSetupRecord {
+  const input = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const allowedScopeSet = new Set<string>(GOOGLE_WORKSPACE_SCOPES);
+
+  const grantedScopes = Array.isArray(input.grantedScopes)
+    ? Array.from(
+        new Set(
+          input.grantedScopes
+            .filter((s): s is string => typeof s === 'string')
+            .filter((s) => allowedScopeSet.has(s)),
+        ),
+      )
+    : [];
+
+  const rawSteps = Array.isArray(input.steps) ? input.steps : [];
+  const stepMap = new Map<TenantGoogleSetupStepKey, TenantGoogleSetupStepState>();
+
+  for (const item of rawSteps) {
+    if (!item || typeof item !== 'object') continue;
+    const s = item as Record<string, unknown>;
+    const key = s.key as TenantGoogleSetupStepKey;
+    if (!TENANT_GOOGLE_SETUP_STEP_ORDER.includes(key)) continue;
+    const status = VALID_STEP_STATUSES.has(s.status as TenantGoogleSetupStepStatus)
+      ? (s.status as TenantGoogleSetupStepStatus)
+      : 'pending';
+    stepMap.set(key, {
+      key,
+      status,
+      message: safeString(s.message, 260) || '',
+      resourceId: safeString(s.resourceId, 160),
+      resourceUrl: safeHttpsUrl(s.resourceUrl),
+      updatedAt: safeString(s.updatedAt, 48),
+    });
+  }
+
+  const steps: TenantGoogleSetupStepState[] = TENANT_GOOGLE_SETUP_STEP_ORDER.map(
+    (key) => stepMap.get(key) ?? { key, status: 'pending', message: '' },
+  );
+
+  const geminiStatus = VALID_GEMINI_STATUSES.has(
+    input.geminiStatus as NonNullable<TenantGoogleSetupRecord['geminiStatus']>,
+  )
+    ? (input.geminiStatus as TenantGoogleSetupRecord['geminiStatus'])
+    : 'pending';
+
+  const firebaseStatus = VALID_FIREBASE_STATUSES.has(
+    input.firebaseStatus as NonNullable<TenantGoogleSetupRecord['firebaseStatus']>,
+  )
+    ? (input.firebaseStatus as TenantGoogleSetupRecord['firebaseStatus'])
+    : 'pending';
+
+  return {
+    connectedEmail: safeString(input.connectedEmail, 160),
+    grantedScopes,
+    driveFolderId: safeString(input.driveFolderId, 160),
+    driveFolderUrl: safeHttpsUrl(input.driveFolderUrl),
+    spreadsheetId: safeString(input.spreadsheetId, 160),
+    spreadsheetUrl: safeHttpsUrl(input.spreadsheetUrl),
+    appsScriptProjectId: safeString(input.appsScriptProjectId, 160),
+    appsScriptProjectUrl: safeHttpsUrl(input.appsScriptProjectUrl),
+    appsScriptFileId: safeString(input.appsScriptFileId, 160),
+    appsScriptFileUrl: safeHttpsUrl(input.appsScriptFileUrl),
+    geminiStatus,
+    geminiMessage: safeString(input.geminiMessage, 280),
+    firebaseProjectId: safeString(input.firebaseProjectId, 120),
+    firebaseProjectName: safeString(input.firebaseProjectName, 140),
+    firebaseStatus,
+    firebaseMessage: safeString(input.firebaseMessage, 280),
+    steps,
+    completedAt: safeString(input.completedAt, 48),
+    updatedAt: safeString(input.updatedAt, 48) || new Date().toISOString(),
+  };
+}
+
+export function createInitialTenantGoogleSetupSteps(): TenantGoogleSetupStepState[] {
+  return TENANT_GOOGLE_SETUP_STEP_ORDER.map((key) => ({
+    key,
+    status: 'pending',
+    message: '',
+  }));
+}
+
+export function evaluateTenantGoogleSetupProgress(
+  record?: TenantGoogleSetupRecord | null,
+): { completedCount: number; warningCount: number; totalSteps: number; percent: number; isComplete: boolean } {
+  const totalSteps = TENANT_GOOGLE_SETUP_STEP_ORDER.length;
+  if (!record || !Array.isArray(record.steps) || record.steps.length === 0) {
+    return { completedCount: 0, warningCount: 0, totalSteps, percent: 0, isComplete: false };
+  }
+  const completedCount = record.steps.filter((s) => s.status === 'completed').length;
+  const warningCount = record.steps.filter((s) => s.status === 'warning').length;
+  const doneEquivalent = completedCount + warningCount;
+  const percent = Math.round((doneEquivalent / totalSteps) * 100);
+  return {
+    completedCount,
+    warningCount,
+    totalSteps,
+    percent,
+    isComplete: completedCount === totalSteps,
+  };
+}
 
 export interface DriveFileSummary {
   id: string;
@@ -46,6 +283,7 @@ export interface DriveFileSummary {
 }
 
 export type WorkspaceMutationAction =
+  | { type: 'run_initial_setup'; companyName: string }
   | { type: 'create_folder'; folderName: string }
   | { type: 'create_spreadsheet'; title: string; folderName?: string }
   | {
@@ -70,6 +308,14 @@ export function buildWorkspaceConfirmationSummary(
   action: WorkspaceMutationAction,
 ): WorkspaceConfirmationCopy {
   switch (action.type) {
+    case 'run_initial_setup':
+      return {
+        title: `Executar configuração inicial completa para "${action.companyName}"?`,
+        description:
+          'Com sua permissão, o app vai criar (ou reutilizar) a pasta no Google Drive, a planilha no Google Sheets com abas reais, o projeto de automação no Google Apps Script, validar o acesso à API Gemini e vincular seu projeto Firebase.',
+        confirmLabel: 'Confirmar e configurar tudo',
+        danger: false,
+      };
     case 'create_folder':
       return {
         title: 'Criar pasta no Google Drive?',
@@ -271,3 +517,38 @@ function sincronizarLeadsComAgente() {
 }
 `;
 }
+
+export function buildAppsScriptProjectPayload(input: {
+  companyName: string;
+  tenantId: string;
+  agentName: string;
+  webhookBaseUrl: string;
+}): {
+  files: Array<{
+    name: string;
+    type: 'JSON' | 'SERVER_JS';
+    source: string;
+  }>;
+} {
+  const manifest = {
+    timeZone: 'America/Sao_Paulo',
+    dependencies: {},
+    exceptionLogging: 'STACKDRIVER',
+    runtimeVersion: 'V8',
+  };
+  return {
+    files: [
+      {
+        name: 'appsscript',
+        type: 'JSON',
+        source: JSON.stringify(manifest, null, 2),
+      },
+      {
+        name: 'Code',
+        type: 'SERVER_JS',
+        source: buildTenantAppsScriptTemplate(input),
+      },
+    ],
+  };
+}
+

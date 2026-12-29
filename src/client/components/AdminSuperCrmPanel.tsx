@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
+  BarChart3,
   Bot,
   Building2,
   Check,
@@ -65,6 +66,7 @@ import {
 } from '../../shared/superCrm';
 import { SuperCrmIntentAudiencesPanel } from './SuperCrmIntentAudiencesPanel';
 import { SuperCrmAdsCampaignsPanel } from './SuperCrmAdsCampaignsPanel';
+import { SuperCrmTrackingPanel } from './SuperCrmTrackingPanel';
 
 interface AdminSuperCrmPanelProps {
   tenants: TenantRecord[];
@@ -150,7 +152,7 @@ export function AdminSuperCrmPanel({
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const [filters, setFilters] = useState<SuperCrmFilterState>(DEFAULT_SUPER_CRM_FILTERS);
-  const [superCrmSection, setSuperCrmSection] = useState<'leads' | 'audiences' | 'ads'>('leads');
+  const [superCrmSection, setSuperCrmSection] = useState<'leads' | 'audiences' | 'ads' | 'tracking'>('leads');
   const [advancedFiltersOpen, setAdvancedFiltersOpen] = useState(false);
   const [viewMode, setViewMode] = useState<'table' | 'kanban'>('table');
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
@@ -669,6 +671,19 @@ export function AdminSuperCrmPanel({
               <Megaphone className="w-3.5 h-3.5" />
               Campanhas Ads
             </button>
+            <button
+              type="button"
+              data-testid="super-crm-section-tracking"
+              onClick={() => setSuperCrmSection('tracking')}
+              className={`inline-flex h-8 items-center gap-1.5 px-3 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
+                superCrmSection === 'tracking'
+                  ? 'bg-emerald-600 text-white shadow-xs'
+                  : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+              }`}
+            >
+              <BarChart3 className="w-3.5 h-3.5" />
+              Tracking &amp; Pixels
+            </button>
           </div>
           <button
             type="button"
@@ -756,6 +771,11 @@ export function AdminSuperCrmPanel({
       ) : superCrmSection === 'ads' ? (
         <SuperCrmAdsCampaignsPanel
           tenants={tenants}
+          onGoToAudiences={() => setSuperCrmSection('audiences')}
+        />
+      ) : superCrmSection === 'tracking' ? (
+        <SuperCrmTrackingPanel
+          onGoToAds={() => setSuperCrmSection('ads')}
           onGoToAudiences={() => setSuperCrmSection('audiences')}
         />
       ) : summary && (

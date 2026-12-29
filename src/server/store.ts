@@ -38,6 +38,11 @@ import {
   type AdExportLogEntry,
   type SuperCrmAdCampaignRecord,
 } from '../shared/adCampaignExport.js';
+import {
+  DEFAULT_UI_DISPLAY_CONFIG,
+  sanitizeUiDisplayConfig,
+  type UiDisplayConfig,
+} from '../shared/uiDisplayConfig.js';
 import { getNichePreset, type NicheId, type NichePreset } from '../shared/niches.js';
 import {
   addDaysToIso,
@@ -52,6 +57,26 @@ import {
   type TelemetryEventType,
   type TenantRecord,
 } from '../shared/tenants.js';
+import {
+  sanitizeTenantGoogleSetupRecord,
+  type TenantGoogleSetupRecord,
+} from '../shared/googleWorkspace.js';
+import {
+  buildSuperCrmTrackingSnapshot,
+  buildTenantRetargetingAudiences,
+  createDefaultTenantTrackingConfig,
+  sanitizeTenantTrackingUpdate,
+  applyTrackingEventToConfig,
+  buildGa4MeasurementProtocolPayload,
+  sanitizeTrackingEventPayload,
+  TRACKING_EVENT_NAMES,
+  type SanitizedTrackingEventInput,
+  type SuperCrmTrackingSnapshot,
+  type TenantRetargetingBlueprint,
+  type TenantTrackingPublicConfig,
+  type TenantTrackingSecrets,
+  type TrackingEventName,
+} from '../shared/tenantTracking.js';
 import crypto from 'node:crypto';
 import {
   AI_PROVIDER_MAP,
@@ -185,6 +210,7 @@ export interface AppStore {
   superAdminNotifications: SuperAdminTenantNotification[];
   intentAudiences: IntentAudienceRecord[];
   superCrmAdCampaigns: SuperCrmAdCampaignRecord[];
+  uiDisplayConfig: UiDisplayConfig;
 }
 
 const DATA_DIR = path.resolve(process.cwd(), '.data');
@@ -203,6 +229,7 @@ interface PersistedTenantsState {
   workspaceLeads?: Record<string, Lead[]>;
   intentAudiences?: IntentAudienceRecord[];
   superCrmAdCampaigns?: SuperCrmAdCampaignRecord[];
+  uiDisplayConfig?: UiDisplayConfig;
 }
 
 type ChangeListener = () => void;
@@ -824,6 +851,7 @@ function buildPersistedSnapshotPayload(): string {
     workspaceLeads,
     intentAudiences: store.intentAudiences.slice(0, 100),
     superCrmAdCampaigns: store.superCrmAdCampaigns.slice(0, 150),
+    uiDisplayConfig: store.uiDisplayConfig,
   };
   const compact = process.env.SCALE_COMPACT_PERSIST !== 'false';
   return compact ? JSON.stringify(snapshot) : JSON.stringify(snapshot, null, 2);
@@ -1060,6 +1088,9 @@ export function createInitialStore(): AppStore {
     superCrmAdCampaigns: Array.isArray(persisted?.superCrmAdCampaigns)
       ? persisted.superCrmAdCampaigns.slice(0, 150)
       : [],
+    uiDisplayConfig: persisted?.uiDisplayConfig
+      ? sanitizeUiDisplayConfig(persisted.uiDisplayConfig, 'system')
+      : { ...DEFAULT_UI_DISPLAY_CONFIG, navGroupOrder: [...DEFAULT_UI_DISPLAY_CONFIG.navGroupOrder] },
   };
 }
 
@@ -4251,6 +4282,145 @@ export function deleteSuperCrmAdCampaign(campaignId: string): boolean {
   persistTenantsState();
   notifyStoreChanged();
   return true;
+}
+
+export function getUiDisplayConfig(): UiDisplayConfig {
+  return store.uiDisplayConfig;
+}
+
+export function updateUiDisplayConfig(raw: unknown, updatedBy: string): UiDisplayConfig {
+  const next = sanitizeUiDisplayConfig(raw, updatedBy);
+  next.updatedAt = new Date().toISOString();
+  next.updatedBy = updatedBy.trim().slice(0, 120) || 'superadmin';
+  store.uiDisplayConfig = next;
+  persistTenantsState();
+  notifyStoreChanged();
+  return next;
+}
+
+export function resetUiDisplayConfig(updatedBy: string): UiDisplayConfig {
+  const next: UiDisplayConfig = {
+    ...DEFAULT_UI_DISPLAY_CONFIG,
+    navGroupOrder: [...DEFAULT_UI_DISPLAY_CONFIG.navGroupOrder],
+    itemOrderByGroup: {},
+    hiddenNavItems: [],
+    updatedAt: new Date().toISOString(),
+    updatedBy: updatedBy.trim().slice(0, 120) || 'superadmin',
+  };
+  store.uiDisplayConfig = next;
+  persistTenantsState();
+  notifyStoreChanged();
+  return next;
+}
+
+export function getActiveTenantGoogleSetup(): TenantGoogleSetupRecord | null {
+  return getActiveTenant().googleInitialSetup ?? null;
+}
+
+export function updateActiveTenantGoogleSetup(raw: unknown): TenantGoogleSetupRecord {
+  const activeTenant = getActiveTenant();
+  const sanitized = sanitizeTenantGoogleSetupRecord(raw);
+  sanitized.updatedAt = new Date().toISOString();
+  activeTenant.googleInitialSetup = sanitized;
+  persistTenantsState();
+  notifyStoreChanged();
+  return sanitized;
+}
+
+// Strictly server-side in-memory secret vault for tenant GA4 API Secret & Meta CAPI Token (never serialized in API responses)
+const tenantTrackingSecretsVault = new Map<string, TenantTrackingSecrets>();
+
+export function getActiveTenantTracking(): TenantTrackingPublicConfig {
+  const activeTenant = getActiveTenant();
+  return activeTenant.trackingConfig ?? createDefaultTenantTrackingConfig();
+}
+
+export function updateTenantTrackingById(
+  tenantId: string,
+  raw: unknown,
+):
+  | { ok: true; tracking: TenantTrackingPublicConfig }
+  | { ok: false; error: string; statusCode?: number } {
+  const tenant = store.tenants.find((t) => t.id === tenantId);
+  if (!tenant) {
+    return { ok: false, error: 'Tenant não encontrado.', statusCode: 404 };
+  }
+  const existingSecrets = tenantTrackingSecretsVault.get(tenant.id) ?? null;
+  const res = sanitizeTenantTrackingUpdate(raw, tenant.trackingConfig ?? null, existingSecrets);
+  if (!res.ok) return { ok: false, error: res.error, statusCode: 400 };
+
+  tenantTrackingSecretsVault.set(tenant.id, res.secrets);
+  tenant.trackingConfig = res.publicConfig;
+  persistTenantsState();
+  notifyStoreChanged();
+  return { ok: true, tracking: res.publicConfig };
+}
+
+export function updateActiveTenantTracking(
+  raw: unknown,
+): { ok: true; tracking: TenantTrackingPublicConfig } | { ok: false; error: string } {
+  const activeTenant = getActiveTenant();
+  return updateTenantTrackingById(activeTenant.id, raw);
+}
+
+export function getTenantRetargetingBlueprintById(
+  tenantId: string,
+): TenantRetargetingBlueprint | null {
+  const tenant = store.tenants.find((t) => t.id === tenantId);
+  if (!tenant) return null;
+  return buildTenantRetargetingAudiences(tenant);
+}
+
+export function getActiveTenantGa4DispatchTarget(): {
+  tenantId: string;
+  companyName: string;
+  measurementId: string;
+  apiSecret: string | null;
+  enabled: boolean;
+} {
+  const activeTenant = getActiveTenant();
+  const cfg = activeTenant.trackingConfig ?? createDefaultTenantTrackingConfig();
+  const secrets = tenantTrackingSecretsVault.get(activeTenant.id);
+  return {
+    tenantId: activeTenant.id,
+    companyName: activeTenant.companyName,
+    measurementId: cfg.ga4.measurementId,
+    apiSecret: secrets?.ga4ApiSecret ?? null,
+    enabled: Boolean(cfg.ga4.enabled && cfg.ga4.measurementId),
+  };
+}
+
+export function buildActiveTenantGa4MpPayload(event: SanitizedTrackingEventInput) {
+  const activeTenant = getActiveTenant();
+  return buildGa4MeasurementProtocolPayload(event, activeTenant.id);
+}
+
+export function recordActiveTenantTrackingEvent(
+  rawPayload: unknown,
+  opts?: { deliveredToGa4Mp?: boolean },
+):
+  | { ok: true; tracking: TenantTrackingPublicConfig; event: SanitizedTrackingEventInput }
+  | { ok: false; error: string } {
+  const normalizedInput =
+    typeof rawPayload === 'string' ? { eventName: rawPayload } : rawPayload;
+  const parsed = sanitizeTrackingEventPayload(normalizedInput);
+  if (!parsed.ok) return parsed;
+
+  const activeTenant = getActiveTenant();
+  const next = applyTrackingEventToConfig(activeTenant.trackingConfig ?? null, parsed.event, {
+    tenantId: activeTenant.id,
+    companyName: activeTenant.companyName,
+    eventId: `tev_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`,
+    deliveredToGa4Mp: Boolean(opts?.deliveredToGa4Mp),
+  });
+  activeTenant.trackingConfig = next;
+  persistTenantsState();
+  notifyStoreChanged();
+  return { ok: true, tracking: next, event: parsed.event };
+}
+
+export function getSuperCrmTrackingSnapshot(): SuperCrmTrackingSnapshot {
+  return buildSuperCrmTrackingSnapshot(store.tenants);
 }
 
 
