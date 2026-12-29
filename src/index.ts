@@ -376,6 +376,12 @@ import {
   deleteTenantWebhook,
   bulkUpdateSuperCrmLeads,
   createSuperCrmAudience,
+  createSuperCrmAdCampaign,
+  deleteSuperCrmAdCampaign,
+  duplicateSuperCrmAdCampaign,
+  listSuperCrmAdCampaigns,
+  recordSuperCrmAdCampaignExport,
+  updateSuperCrmAdCampaign,
   createSuperCrmLead,
   deleteSuperCrmAudience,
   deleteSuperCrmLead,
@@ -698,9 +704,13 @@ import {
   resolveLicenseGatePolicy,
 } from './shared/licenseAccessGate.js';
 import {
+  EXTERNAL_GATEWAY_IDS,
   computeMrrAnalytics,
   evaluateCommissionTransition,
   evaluateTenantQuotaGate,
+  isBillingGatewayId,
+  isExternalGatewayId,
+  isValidWeb3Address,
   validateBulkCommissionActionInput,
   validateNewPartnerInput,
   type BillingGatewayId,
@@ -716,7 +726,18 @@ import {
 } from './shared/tenantInstaller.js';
 import { buildCompiledTenantInstallerExe } from './server/windowsPeExeBuilder.js';
 import {
+  buildGoogleAdsApiPayload,
+  buildMetaAdsApiPayload,
+  sanitizeAdCampaignDraft,
+  sanitizeHttpUrl,
+  type AdCampaignStatus,
+  type AdExportLogEntry,
+  type AdPlatform,
+} from './shared/adCampaignExport.js';
+import {
   createGatewayCheckoutSession,
+  verifyBinancePayWebhookSignature,
+  verifyHmacSha256WebhookSignature,
   verifyMercadoPagoWebhookSignature,
   verifyStripeWebhookSignature,
 } from './server/billing.js';
@@ -7518,10 +7539,21 @@ export async function createApp() {
       res.status(404).json({ error: 'Público não encontrado.' });
       return;
     }
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const customProjectName =
+      typeof body.projectName === 'string' ? body.projectName.trim().slice(0, 80) : '';
+    const customOffer =
+      typeof body.customOffer === 'string' ? body.customOffer.trim().slice(0, 260) : '';
+    const customCampaignName =
+      typeof body.campaignName === 'string' ? body.campaignName.trim().slice(0, 100) : '';
+    const safeLandingUrl =
+      typeof body.landingUrl === 'string' ? sanitizeHttpUrl(body.landingUrl) : '';
+
     // Also apply the niche tag to audience leads so targeting is consistent across CRM
     tagSuperCrmAudienceLeads(id, audience.targetNicheSlug);
 
     const activeTenant = getActiveTenant();
+    const projectLabel = customProjectName || activeTenant.companyName;
     const session = store.sessions[0];
     const tomorrow = new Date(Date.now() + 24 * 3600 * 1000);
     const tomorrowIso = `${tomorrow.getFullYear()}-${String(tomorrow.getMonth() + 1).padStart(2, '0')}-${String(
@@ -7539,13 +7571,15 @@ export async function createApp() {
     const effectiveStages: LeadStage[] =
       targetStages.length > 0 ? targetStages : ['novo', 'qualificado', 'simulacao', 'proposta'];
     const offerText =
+      customOffer ||
       audience.recommendedOffer?.trim() ||
       `temos uma condição especial em ${audience.targetNicheName} para você`;
-    const messageTemplate = `Olá {{primeiro_nome}}! Aqui é da ${activeTenant.companyName}. Identificamos seu interesse e ${offerText}. Posso te enviar os detalhes agora?`;
+    const linkSuffix = safeLandingUrl ? ` Detalhes: ${safeLandingUrl}` : '';
+    const messageTemplate = `Olá {{primeiro_nome}}! Aqui é da ${projectLabel}. Identificamos seu interesse e ${offerText}.${linkSuffix} Posso te enviar os detalhes agora?`;
 
     const created: BroadcastCampaign = {
       id: `camp-aud-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
-      name: `Público: ${audience.name}`.slice(0, 100),
+      name: (customCampaignName || `${projectLabel} — ${audience.name}`).slice(0, 100),
       targetStages: effectiveStages,
       targetCategories: [],
       onlyActiveAiLeads: false,
@@ -7572,6 +7606,384 @@ export async function createApp() {
       superCrm: listSuperCrmLeads(),
       state: buildStatePayload({ isSuperAdmin: req.authUser?.isSuperAdmin }),
     });
+  });
+
+  app.get('/api/admin/super-crm/ads/status', requireSuperAdmin, (_req: Request, res: Response) => {
+    const metaToken = Boolean(process.env.META_ADS_ACCESS_TOKEN?.trim());
+    const metaAccount = Boolean(process.env.META_ADS_AD_ACCOUNT_ID?.trim());
+    const googleDev = Boolean(process.env.GOOGLE_ADS_DEVELOPER_TOKEN?.trim());
+    const googleCust = Boolean(process.env.GOOGLE_ADS_CUSTOMER_ID?.trim());
+    const googleToken = Boolean(process.env.GOOGLE_ADS_ACCESS_TOKEN?.trim());
+    res.json({
+      metaAdsConfigured: metaToken && metaAccount,
+      metaTokenSet: metaToken,
+      metaAccountSet: metaAccount,
+      googleAdsConfigured: googleDev && googleCust && googleToken,
+      googleDeveloperTokenSet: googleDev,
+      googleCustomerIdSet: googleCust,
+      googleAccessTokenSet: googleToken,
+    });
+  });
+
+  app.get('/api/admin/super-crm/ads/campaigns', requireSuperAdmin, (_req: Request, res: Response) => {
+    const campaigns = listSuperCrmAdCampaigns();
+    res.json({ campaigns });
+  });
+
+  app.post('/api/admin/super-crm/ads/campaigns', requireSuperAdmin, (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'admin_ads_create', 40, 60_000)) {
+      res.status(429).json({ error: 'Muitas criações em sequência. Aguarde um minuto.' });
+      return;
+    }
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const draft = sanitizeAdCampaignDraft(body.draft);
+    if (!draft) {
+      res.status(400).json({ error: 'Informe ao menos o nome do projeto e da campanha.' });
+      return;
+    }
+    const created = createSuperCrmAdCampaign({
+      draft,
+      status: typeof body.status === 'string' ? (body.status as AdCampaignStatus) : 'rascunho',
+      audienceMembers: Array.isArray(body.audienceMembers)
+        ? (body.audienceMembers as Parameters<typeof createSuperCrmAdCampaign>[0]['audienceMembers'])
+        : undefined,
+      audienceMetrics:
+        body.audienceMetrics && typeof body.audienceMetrics === 'object'
+          ? (body.audienceMetrics as Parameters<typeof createSuperCrmAdCampaign>[0]['audienceMetrics'])
+          : undefined,
+    });
+    if (!created) {
+      res.status(400).json({ error: 'Não foi possível salvar a campanha.' });
+      return;
+    }
+    res.status(201).json({ campaign: created, campaigns: listSuperCrmAdCampaigns() });
+  });
+
+  app.patch('/api/admin/super-crm/ads/campaigns/:id', requireSuperAdmin, (req: Request, res: Response) => {
+    const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    if (!id || id.length > 128) {
+      res.status(400).json({ error: 'ID de campanha inválido.' });
+      return;
+    }
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const draft = body.draft ? sanitizeAdCampaignDraft(body.draft) : undefined;
+    if (body.draft && !draft) {
+      res.status(400).json({ error: 'Dados da campanha inválidos.' });
+      return;
+    }
+    const updated = updateSuperCrmAdCampaign(id, {
+      draft: draft ?? undefined,
+      status: typeof body.status === 'string' ? (body.status as AdCampaignStatus) : undefined,
+      audienceMembers: Array.isArray(body.audienceMembers)
+        ? (body.audienceMembers as Parameters<typeof updateSuperCrmAdCampaign>[1]['audienceMembers'])
+        : undefined,
+      audienceMetrics:
+        body.audienceMetrics && typeof body.audienceMetrics === 'object'
+          ? (body.audienceMetrics as Parameters<typeof updateSuperCrmAdCampaign>[1]['audienceMetrics'])
+          : undefined,
+    });
+    if (!updated) {
+      res.status(404).json({ error: 'Campanha Ads não encontrada.' });
+      return;
+    }
+    res.json({ campaign: updated, campaigns: listSuperCrmAdCampaigns() });
+  });
+
+  app.post('/api/admin/super-crm/ads/campaigns/:id/duplicate', requireSuperAdmin, (req: Request, res: Response) => {
+    const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    if (!id || id.length > 128) {
+      res.status(400).json({ error: 'ID de campanha inválido.' });
+      return;
+    }
+    const copy = duplicateSuperCrmAdCampaign(id);
+    if (!copy) {
+      res.status(404).json({ error: 'Campanha Ads não encontrada.' });
+      return;
+    }
+    res.status(201).json({ campaign: copy, campaigns: listSuperCrmAdCampaigns() });
+  });
+
+  app.post('/api/admin/super-crm/ads/campaigns/:id/record-export', requireSuperAdmin, (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'admin_ads_log_export', 60, 60_000)) {
+      res.status(429).json({ error: 'Muitos registros de exportação em sequência.' });
+      return;
+    }
+    const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    if (!id || id.length > 128) {
+      res.status(400).json({ error: 'ID de campanha inválido.' });
+      return;
+    }
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const validPlatforms: AdExportLogEntry['platform'][] = [
+      'meta_ads',
+      'google_ads',
+      'whatsapp_interno',
+      'json_bundle',
+    ];
+    const validModes: AdExportLogEntry['mode'][] = [
+      'csv_download',
+      'api_created',
+      'csv_ready',
+      'api_error',
+      'internal_created',
+    ];
+    const platform = body.platform as AdExportLogEntry['platform'];
+    const mode = body.mode as AdExportLogEntry['mode'];
+    if (!validPlatforms.includes(platform) || !validModes.includes(mode)) {
+      res.status(400).json({ error: 'Plataforma ou modo de exportação inválido.' });
+      return;
+    }
+    const updated = recordSuperCrmAdCampaignExport(id, {
+      platform,
+      mode,
+      detail: typeof body.detail === 'string' ? body.detail.trim().slice(0, 240) : undefined,
+      externalCampaignId:
+        typeof body.externalCampaignId === 'string'
+          ? body.externalCampaignId.trim().slice(0, 120)
+          : undefined,
+    });
+    if (!updated) {
+      res.status(404).json({ error: 'Campanha Ads não encontrada.' });
+      return;
+    }
+    res.json({ campaign: updated, campaigns: listSuperCrmAdCampaigns() });
+  });
+
+  app.delete('/api/admin/super-crm/ads/campaigns/:id', requireSuperAdmin, (req: Request, res: Response) => {
+    const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    if (!id || id.length > 128) {
+      res.status(400).json({ error: 'ID de campanha inválido.' });
+      return;
+    }
+    const ok = deleteSuperCrmAdCampaign(id);
+    if (!ok) {
+      res.status(404).json({ error: 'Campanha Ads não encontrada.' });
+      return;
+    }
+    res.json({ ok: true, campaigns: listSuperCrmAdCampaigns() });
+  });
+
+  app.post('/api/admin/super-crm/ads/export', requireSuperAdmin, async (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'admin_ads_export', 20, 60_000)) {
+      res.status(429).json({ error: 'Muitas exportações de anúncio em sequência. Aguarde um minuto.' });
+      return;
+    }
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const platform = body.platform as AdPlatform;
+    if (platform !== 'meta_ads' && platform !== 'google_ads') {
+      res.status(400).json({ error: 'Plataforma inválida. Use meta_ads ou google_ads.' });
+      return;
+    }
+    const campaignId =
+      typeof body.campaignId === 'string' && body.campaignId.trim().length <= 128
+        ? body.campaignId.trim()
+        : undefined;
+    const draft = sanitizeAdCampaignDraft(body.draft);
+    if (!draft) {
+      res.status(400).json({ error: 'Informe o nome do projeto e o nome da campanha.' });
+      return;
+    }
+
+    if (platform === 'meta_ads') {
+      const token = process.env.META_ADS_ACCESS_TOKEN?.trim() ?? '';
+      const rawAccountId = process.env.META_ADS_AD_ACCOUNT_ID?.trim().replace(/^act_/i, '') ?? '';
+      const payloadPreview = buildMetaAdsApiPayload(draft);
+      if (!token || !rawAccountId || !/^\d+$/.test(rawAccountId)) {
+        const msg =
+          'Credenciais META_ADS_ACCESS_TOKEN e META_ADS_AD_ACCOUNT_ID ainda não estão configuradas no .env do servidor. Use a exportação CSV pronta para o Meta Ads Manager ou configure as variáveis para envio direto.';
+        const campaign = campaignId
+          ? recordSuperCrmAdCampaignExport(campaignId, {
+              platform,
+              mode: 'csv_ready',
+              detail: 'API Meta Ads não configurada (.env) · CSV pronto.',
+            }) ?? undefined
+          : undefined;
+        res.json({
+          exported: false,
+          mode: 'csv_ready',
+          platform,
+          message: msg,
+          payloadPreview,
+          campaign,
+        });
+        return;
+      }
+      try {
+        const metaRes = await fetch(
+          `https://graph.facebook.com/v21.0/act_${rawAccountId}/campaigns`,
+          {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${token}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify(payloadPreview),
+          },
+        );
+        const data = (await metaRes.json().catch(() => ({}))) as {
+          id?: string;
+          error?: { message?: string };
+        };
+        if (!metaRes.ok || !data.id) {
+          const errMsg = data.error?.message || `Meta Ads respondeu HTTP ${metaRes.status}.`;
+          const campaign = campaignId
+            ? recordSuperCrmAdCampaignExport(campaignId, {
+                platform,
+                mode: 'api_error',
+                detail: errMsg,
+              }) ?? undefined
+            : undefined;
+          res.status(502).json({
+            exported: false,
+            mode: 'api_error',
+            platform,
+            error: errMsg,
+            campaign,
+          });
+          return;
+        }
+        const campaign = campaignId
+          ? recordSuperCrmAdCampaignExport(campaignId, {
+              platform,
+              mode: 'api_created',
+              externalCampaignId: data.id,
+              detail: 'Criada em modo PAUSED via Marketing API.',
+            }) ?? undefined
+          : undefined;
+        res.status(201).json({
+          exported: true,
+          mode: 'api_created',
+          platform,
+          externalCampaignId: data.id,
+          status: 'PAUSED',
+          message: `Campanha criada em modo PAUSED no Meta Ads (ID: ${data.id}). Revise os criativos e público antes de ativar.`,
+          campaign,
+        });
+      } catch (err) {
+        const errMsg = err instanceof Error ? err.message : 'Falha de comunicação com Meta Marketing API.';
+        const campaign = campaignId
+          ? recordSuperCrmAdCampaignExport(campaignId, {
+              platform,
+              mode: 'api_error',
+              detail: errMsg,
+            }) ?? undefined
+          : undefined;
+        res.status(502).json({
+          exported: false,
+          mode: 'api_error',
+          platform,
+          error: errMsg,
+          campaign,
+        });
+      }
+      return;
+    }
+
+    // Google Ads direct API export
+    const devToken = process.env.GOOGLE_ADS_DEVELOPER_TOKEN?.trim() ?? '';
+    const customerId = (process.env.GOOGLE_ADS_CUSTOMER_ID?.trim() ?? '').replace(/-/g, '');
+    const accessToken = process.env.GOOGLE_ADS_ACCESS_TOKEN?.trim() ?? '';
+    const payloadPreview = buildGoogleAdsApiPayload(draft);
+    if (!devToken || !customerId || !accessToken || !/^\d+$/.test(customerId)) {
+      const msg =
+        'Credenciais GOOGLE_ADS_DEVELOPER_TOKEN, GOOGLE_ADS_CUSTOMER_ID e GOOGLE_ADS_ACCESS_TOKEN ainda não estão configuradas no .env do servidor. Use o CSV do Google Ads Editor ou configure as variáveis para envio direto.';
+      const campaign = campaignId
+        ? recordSuperCrmAdCampaignExport(campaignId, {
+            platform,
+            mode: 'csv_ready',
+            detail: 'API Google Ads não configurada (.env) · CSV pronto.',
+          }) ?? undefined
+        : undefined;
+      res.json({
+        exported: false,
+        mode: 'csv_ready',
+        platform,
+        message: msg,
+        payloadPreview,
+        campaign,
+      });
+      return;
+    }
+    try {
+      const gRes = await fetch(
+        `https://googleads.googleapis.com/v18/customers/${customerId}/campaigns:mutate`,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            'developer-token': devToken,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            operations: [
+              {
+                create: {
+                  name: draft.campaignName.slice(0, 120),
+                  advertisingChannelType: 'SEARCH',
+                  status: 'PAUSED',
+                },
+              },
+            ],
+          }),
+        },
+      );
+      const data = (await gRes.json().catch(() => ({}))) as {
+        results?: Array<{ resourceName?: string }>;
+        error?: { message?: string };
+      };
+      if (!gRes.ok || !data.results?.[0]?.resourceName) {
+        const errMsg = data.error?.message || `Google Ads API respondeu HTTP ${gRes.status}.`;
+        const campaign = campaignId
+          ? recordSuperCrmAdCampaignExport(campaignId, {
+              platform,
+              mode: 'api_error',
+              detail: errMsg,
+            }) ?? undefined
+          : undefined;
+        res.status(502).json({
+          exported: false,
+          mode: 'api_error',
+          platform,
+          error: errMsg,
+          campaign,
+        });
+        return;
+      }
+      const extId = data.results[0].resourceName;
+      const campaign = campaignId
+        ? recordSuperCrmAdCampaignExport(campaignId, {
+            platform,
+            mode: 'api_created',
+            externalCampaignId: extId,
+            detail: 'Criada em modo PAUSED via Google Ads API.',
+          }) ?? undefined
+        : undefined;
+      res.status(201).json({
+        exported: true,
+        mode: 'api_created',
+        platform,
+        externalCampaignId: extId,
+        status: 'PAUSED',
+        message: `Campanha criada em modo PAUSED no Google Ads (${extId}). Revise grupos e palavras-chave antes de ativar.`,
+        campaign,
+      });
+    } catch (err) {
+      const errMsg = err instanceof Error ? err.message : 'Falha de comunicação com Google Ads API.';
+      const campaign = campaignId
+        ? recordSuperCrmAdCampaignExport(campaignId, {
+            platform,
+            mode: 'api_error',
+            detail: errMsg,
+          }) ?? undefined
+        : undefined;
+      res.status(502).json({
+        exported: false,
+        mode: 'api_error',
+        platform,
+        error: errMsg,
+        campaign,
+      });
+    }
   });
 
   app.post('/api/admin/super-crm/leads/:tenantId', requireSuperAdmin, (req: Request, res: Response) => {
@@ -8128,8 +8540,10 @@ export async function createApp() {
       return;
     }
     const gatewayId = (Array.isArray(req.params.id) ? req.params.id[0] : req.params.id) as string;
-    if (gatewayId !== 'stripe' && gatewayId !== 'mercadopago') {
-      res.status(400).json({ error: 'Gateway inválido. Utilize stripe ou mercadopago.' });
+    if (!isExternalGatewayId(gatewayId)) {
+      res.status(400).json({
+        error: `Gateway inválido. Utilize: ${EXTERNAL_GATEWAY_IDS.join(', ')}.`,
+      });
       return;
     }
     const body = (req.body ?? {}) as Record<string, unknown>;
@@ -8146,12 +8560,42 @@ export async function createApp() {
         }
       }
     }
+    let cleanWalletAddress: string | undefined;
+    if (gatewayId === 'web3' && typeof body.walletAddress === 'string') {
+      const trimmedWallet = body.walletAddress.replace(/[\x00-\x1F\x7F]/g, '').trim();
+      if (trimmedWallet && !isValidWeb3Address(trimmedWallet)) {
+        res.status(400).json({
+          error: 'Endereço de carteira Web3 inválido. Informe um endereço EVM público (0x + 40 caracteres hexadecimais).',
+        });
+        return;
+      }
+      cleanWalletAddress = trimmedWallet;
+    }
+    const sanitizeList = (raw: unknown, maxLen: number, maxItems: number, upper = false): string[] | undefined => {
+      if (!Array.isArray(raw)) return undefined;
+      return Array.from(
+        new Set(
+          raw
+            .filter((item): item is string => typeof item === 'string')
+            .map((item) => {
+              const cleaned = item.replace(/[\x00-\x1F\x7F]/g, '').trim().slice(0, maxLen);
+              return upper ? cleaned.toUpperCase() : cleaned;
+            })
+            .filter(Boolean),
+        ),
+      ).slice(0, maxItems);
+    };
     const updated = updateGatewayConfig(gatewayId as ExternalGatewayId, {
       enabled: typeof body.enabled === 'boolean' ? body.enabled : undefined,
       mode: body.mode === 'live' || body.mode === 'test' ? body.mode : undefined,
       acceptPix: typeof body.acceptPix === 'boolean' ? body.acceptPix : undefined,
       acceptCard: typeof body.acceptCard === 'boolean' ? body.acceptCard : undefined,
       acceptBoleto: typeof body.acceptBoleto === 'boolean' ? body.acceptBoleto : undefined,
+      acceptWallet: typeof body.acceptWallet === 'boolean' ? body.acceptWallet : undefined,
+      acceptCrypto: typeof body.acceptCrypto === 'boolean' ? body.acceptCrypto : undefined,
+      walletAddress: cleanWalletAddress,
+      supportedNetworks: sanitizeList(body.supportedNetworks, 24, 10),
+      supportedTokens: sanitizeList(body.supportedTokens, 12, 12, true),
       autoRenewLicenses:
         typeof body.autoRenewLicenses === 'boolean' ? body.autoRenewLicenses : undefined,
       planPriceIds: cleanPriceIds,
@@ -8165,7 +8609,13 @@ export async function createApp() {
       return;
     }
     const body = req.body as Record<string, unknown>;
-    const gateway = body.gateway === 'mercadopago' ? 'mercadopago' : 'stripe';
+    if (!isExternalGatewayId(body.gateway)) {
+      res.status(400).json({
+        error: `Gateway de checkout inválido. Utilize: ${EXTERNAL_GATEWAY_IDS.join(', ')}.`,
+      });
+      return;
+    }
+    const gateway = body.gateway;
     const tenantId = typeof body.tenantId === 'string' ? body.tenantId.trim() : '';
     const planIdRaw = typeof body.planId === 'string' ? body.planId.trim() : 'pro';
     const validPaidPlans: Array<Exclude<PlanId, 'trial'>> = ['starter', 'pro', 'enterprise'];
@@ -8204,9 +8654,8 @@ export async function createApp() {
     const tenantId = typeof body.tenantId === 'string' ? body.tenantId.trim() : '';
     const validPlans: PlanId[] = ['trial', 'starter', 'pro', 'enterprise'];
     const planId = validPlans.includes(body.planId as PlanId) ? (body.planId as PlanId) : 'pro';
-    const validGateways: BillingGatewayId[] = ['stripe', 'mercadopago', 'manual_pix'];
-    const gateway = validGateways.includes(body.gateway as BillingGatewayId)
-      ? (body.gateway as BillingGatewayId)
+    const gateway: BillingGatewayId = isBillingGatewayId(body.gateway)
+      ? body.gateway
       : 'manual_pix';
     const validStatuses: TransactionStatus[] = ['pago', 'pendente', 'falhou', 'estornado'];
     const status = validStatuses.includes(body.status as TransactionStatus)
@@ -12434,6 +12883,230 @@ export async function createApp() {
     }
 
     res.json({ received: true, provider: 'mercadopago', eventName });
+  });
+
+  const handleHmacWalletOrWeb3Webhook = (input: {
+    req: Request;
+    res: Response;
+    gateway: 'google_pay' | 'apple_pay' | 'paypal' | 'web3';
+    secretEnvName: string;
+    signatureHeader: string | undefined;
+    providerLabel: string;
+    defaultEvent: string;
+    approvedStatuses: string[];
+  }) => {
+    const { req, res, gateway, secretEnvName, signatureHeader, providerLabel, defaultEvent, approvedStatuses } = input;
+    const secret = process.env[secretEnvName]?.trim();
+    if (!secret) {
+      res.status(503).json({
+        error: `${secretEnvName} não configurada no servidor.`,
+      });
+      return;
+    }
+    const rawBody = req.rawBody ?? Buffer.from(JSON.stringify(req.body ?? {}));
+    const sigCheck = verifyHmacSha256WebhookSignature(rawBody, signatureHeader, secret);
+    if (!sigCheck.valid) {
+      res.status(400).json({ error: sigCheck.reason || `Assinatura ${providerLabel} inválida.` });
+      return;
+    }
+
+    const body = (req.body ?? {}) as {
+      id?: string;
+      event?: string;
+      event_type?: string;
+      type?: string;
+      status?: string;
+      tenantId?: string;
+      planId?: string;
+      partnerCode?: string;
+      amountBRL?: number;
+      txHash?: string;
+      externalRef?: string;
+      network?: string;
+      token?: string;
+      resource?: {
+        id?: string;
+        custom_id?: string;
+        status?: string;
+        amount?: { value?: string };
+      };
+    };
+    const eventName = body.event_type || body.event || body.type || defaultEvent;
+    recordGatewayWebhookPing(gateway, eventName);
+
+    const extRefRaw = body.resource?.custom_id || '';
+    const [refTenant, refPlan, refPartner] = extRefRaw.split('|');
+    const tenantId = (body.tenantId || refTenant || '').trim();
+    const planRaw = (body.planId || refPlan || 'pro').trim();
+    const validPlans: PlanId[] = ['trial', 'starter', 'pro', 'enterprise'];
+    const planId: PlanId = validPlans.includes(planRaw as PlanId) ? (planRaw as PlanId) : 'pro';
+    const partnerCode = (body.partnerCode || refPartner || '').trim() || undefined;
+    const parsedResourceAmount = body.resource?.amount?.value ? Number(body.resource.amount.value) : NaN;
+    const amountBRL =
+      typeof body.amountBRL === 'number' && body.amountBRL > 0
+        ? body.amountBRL
+        : Number.isFinite(parsedResourceAmount) && parsedResourceAmount > 0
+          ? parsedResourceAmount
+          : PLAN_SPECS[planId].monthlyPriceBRL;
+
+    if (tenantId) {
+      const statusRaw = String(body.status || body.resource?.status || '').toUpperCase();
+      const paymentApproved = !statusRaw || approvedStatuses.includes(statusRaw);
+      const extRef =
+        body.txHash ||
+        body.externalRef ||
+        body.resource?.id ||
+        body.id ||
+        `${gateway}_${Date.now()}`;
+      const extraMeta =
+        gateway === 'web3' && (body.network || body.token)
+          ? ` (${[body.token, body.network].filter(Boolean).join(' · ')})`
+          : '';
+      recordBillingPayment({
+        tenantId,
+        planId,
+        gateway,
+        grossAmountBRL: amountBRL,
+        status: paymentApproved ? 'pago' : 'falhou',
+        partnerCode,
+        externalRef: String(extRef).slice(0, 120),
+        billingCycleDays: 30,
+        renewLicense: paymentApproved && store.gatewayConfigs[gateway].autoRenewLicenses,
+        note: `Webhook ${providerLabel}: ${eventName}${extraMeta}`,
+      });
+    }
+
+    res.json({ received: true, provider: gateway, eventName });
+  };
+
+  app.post('/api/billing/webhooks/google_pay', (req: Request, res: Response) => {
+    handleHmacWalletOrWeb3Webhook({
+      req,
+      res,
+      gateway: 'google_pay',
+      secretEnvName: 'GOOGLE_PAY_WEBHOOK_SECRET',
+      signatureHeader: req.header('x-gpay-signature') ?? undefined,
+      providerLabel: 'Google Pay',
+      defaultEvent: 'payment.authorized',
+      approvedStatuses: ['PAID', 'APPROVED', 'SUCCEEDED', 'COMPLETED'],
+    });
+  });
+
+  app.post('/api/billing/webhooks/apple_pay', (req: Request, res: Response) => {
+    handleHmacWalletOrWeb3Webhook({
+      req,
+      res,
+      gateway: 'apple_pay',
+      secretEnvName: 'APPLE_PAY_WEBHOOK_SECRET',
+      signatureHeader: req.header('x-applepay-signature') ?? undefined,
+      providerLabel: 'Apple Pay',
+      defaultEvent: 'payment.authorized',
+      approvedStatuses: ['PAID', 'APPROVED', 'SUCCEEDED', 'COMPLETED'],
+    });
+  });
+
+  app.post('/api/billing/webhooks/paypal', (req: Request, res: Response) => {
+    handleHmacWalletOrWeb3Webhook({
+      req,
+      res,
+      gateway: 'paypal',
+      secretEnvName: 'PAYPAL_WEBHOOK_ID',
+      signatureHeader:
+        req.header('x-paypal-signature') ?? req.header('paypal-transmission-sig') ?? undefined,
+      providerLabel: 'PayPal',
+      defaultEvent: 'PAYMENT.CAPTURE.COMPLETED',
+      approvedStatuses: ['COMPLETED', 'APPROVED', 'PAID'],
+    });
+  });
+
+  app.post('/api/billing/webhooks/binance_pay', (req: Request, res: Response) => {
+    const secret =
+      process.env.BINANCE_PAY_WEBHOOK_SECRET?.trim() ||
+      process.env.BINANCE_PAY_SECRET_KEY?.trim();
+    if (!secret) {
+      res.status(503).json({
+        error: 'BINANCE_PAY_WEBHOOK_SECRET ou BINANCE_PAY_SECRET_KEY não configurada no servidor.',
+      });
+      return;
+    }
+    const rawBody = req.rawBody ?? Buffer.from(JSON.stringify(req.body ?? {}));
+    const sigCheck = verifyBinancePayWebhookSignature({
+      rawBody,
+      timestamp: req.header('binancepay-timestamp') ?? undefined,
+      nonce: req.header('binancepay-nonce') ?? undefined,
+      signature: req.header('binancepay-signature') ?? undefined,
+      secret,
+    });
+    if (!sigCheck.valid) {
+      res.status(400).json({ error: sigCheck.reason || 'Assinatura Binance Pay inválida.' });
+      return;
+    }
+
+    const body = (req.body ?? {}) as {
+      bizType?: string;
+      bizStatus?: string;
+      bizIdStr?: string;
+      data?: string | Record<string, unknown>;
+    };
+    const eventName = `${body.bizType || 'PAY'}.${body.bizStatus || 'SUCCESS'}`;
+    recordGatewayWebhookPing('binance_pay', eventName);
+
+    let parsedData: Record<string, unknown> = {};
+    if (typeof body.data === 'string') {
+      try {
+        parsedData = JSON.parse(body.data) as Record<string, unknown>;
+      } catch {
+        parsedData = {};
+      }
+    } else if (body.data && typeof body.data === 'object') {
+      parsedData = body.data;
+    }
+
+    const merchantTradeNo = String(parsedData.merchantTradeNo ?? '');
+    const noteRaw = String(parsedData.note ?? parsedData.goodsName ?? '');
+    const [tenantId, planRaw, partnerCode] = (
+      typeof parsedData.externalRef === 'string' ? parsedData.externalRef : noteRaw
+    ).split('|');
+    const cleanTenantId = (typeof parsedData.tenantId === 'string' ? parsedData.tenantId : tenantId || '').trim();
+    const validPlans: PlanId[] = ['trial', 'starter', 'pro', 'enterprise'];
+    const planId: PlanId = validPlans.includes(planRaw as PlanId) ? (planRaw as PlanId) : 'pro';
+    const orderAmount = Number(parsedData.totalFee ?? parsedData.amountBRL ?? NaN);
+    const amountBRL =
+      Number.isFinite(orderAmount) && orderAmount > 0
+        ? orderAmount
+        : PLAN_SPECS[planId].monthlyPriceBRL;
+
+    if (cleanTenantId) {
+      const paymentApproved =
+        !body.bizStatus || ['PAY_SUCCESS', 'SUCCESS', 'PAID'].includes(body.bizStatus.toUpperCase());
+      recordBillingPayment({
+        tenantId: cleanTenantId,
+        planId,
+        gateway: 'binance_pay',
+        grossAmountBRL: amountBRL,
+        status: paymentApproved ? 'pago' : 'falhou',
+        partnerCode: partnerCode || undefined,
+        externalRef: (body.bizIdStr || merchantTradeNo || `bpay_${Date.now()}`).slice(0, 120),
+        billingCycleDays: 30,
+        renewLicense: paymentApproved && store.gatewayConfigs.binance_pay.autoRenewLicenses,
+        note: `Webhook Binance Pay: ${eventName}`,
+      });
+    }
+
+    res.json({ returnCode: 'SUCCESS', returnMessage: null, received: true, provider: 'binance_pay' });
+  });
+
+  app.post('/api/billing/webhooks/web3', (req: Request, res: Response) => {
+    handleHmacWalletOrWeb3Webhook({
+      req,
+      res,
+      gateway: 'web3',
+      secretEnvName: 'WEB3_WEBHOOK_SECRET',
+      signatureHeader: req.header('x-web3-signature') ?? undefined,
+      providerLabel: 'Web3',
+      defaultEvent: 'onchain.transfer.confirmed',
+      approvedStatuses: ['CONFIRMED', 'FINALIZED', 'PAID', 'SUCCESS'],
+    });
   });
 
   app.post('/api/billing/webhook/:provider', requireSuperAdmin, (req: Request, res: Response) => {

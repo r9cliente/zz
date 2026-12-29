@@ -3173,7 +3173,7 @@ export function App() {
               ? 'flex-1 min-h-0 p-2 sm:p-3 max-w-none w-full flex flex-col gap-2 overflow-x-hidden'
               : section === 'conversas'
                 ? 'flex-1 min-h-0 p-1.5 sm:p-3 pb-[max(0.375rem,env(safe-area-inset-bottom,0px))] md:pb-3 max-w-none w-full flex flex-col gap-1.5 sm:gap-2 overflow-x-hidden'
-                : 'flex-1 p-3.5 sm:p-6 lg:p-8 pb-[calc(4.75rem+env(safe-area-inset-bottom,0px))] md:pb-8 max-w-7xl w-full mx-auto space-y-4 sm:space-y-5'
+                : 'flex-1 p-4 sm:p-6 lg:px-8 lg:py-7 pb-[calc(4.75rem+env(safe-area-inset-bottom,0px))] md:pb-10 max-w-[1440px] 2xl:max-w-[1520px] w-full mx-auto space-y-5 lg:space-y-6'
           }
         >
           <AppErrorBoundary key={section} sectionLabel={section}>
@@ -3447,7 +3447,11 @@ export function App() {
                   duration: prefersReducedMotion ? 0 : getSectionMotionPreset(section).durationSec,
                   ease: [0.22, 1, 0.36, 1],
                 }}
-                className={section === 'dashboard_ia' ? 'section-stage-dashboard' : 'section-stage-generic'}
+                className={
+                  section === 'dashboard_ia'
+                    ? 'section-stage-dashboard w-full min-w-0'
+                    : 'section-stage-generic w-full min-w-0'
+                }
               >
               {section === 'dashboard_ia' && (
                 <DashboardIaView

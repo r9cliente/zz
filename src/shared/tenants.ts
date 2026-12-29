@@ -123,7 +123,15 @@ export interface TenantRecord {
   ownerPhone: string;
   ownerUid?: string;
   partnerCode?: string;
-  billingGateway?: 'stripe' | 'mercadopago' | 'manual_pix';
+  billingGateway?:
+    | 'stripe'
+    | 'mercadopago'
+    | 'google_pay'
+    | 'apple_pay'
+    | 'paypal'
+    | 'binance_pay'
+    | 'web3'
+    | 'manual_pix';
   nicheId: NicheId;
   planId: PlanId;
   licenseKey: string;

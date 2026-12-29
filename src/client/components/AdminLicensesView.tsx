@@ -46,7 +46,6 @@ import {
   Wrench,
   X,
 } from 'lucide-react';
-import { MascotDuo } from './BrandMascots';
 import {
   PasswordResetModal,
   type PasswordResetTargetUser,
@@ -325,6 +324,11 @@ interface AdminLicensesViewProps {
       acceptPix: boolean;
       acceptCard: boolean;
       acceptBoleto: boolean;
+      acceptWallet?: boolean;
+      acceptCrypto?: boolean;
+      walletAddress?: string;
+      supportedNetworks?: string[];
+      supportedTokens?: string[];
       autoRenewLicenses: boolean;
       planPriceIds: Record<Exclude<PlanId, 'trial'>, string>;
     },
@@ -676,6 +680,7 @@ export function AdminLicensesView({
   onDeleteSubLicense,
 }: AdminLicensesViewProps) {
   const [activeTab, setActiveTab] = useState<AdminTabKey>(requestedTab ?? 'ai_command');
+  const [navSearch, setNavSearch] = useState('');
 
   useEffect(() => {
     if (!requestedTab) return;
@@ -1043,58 +1048,238 @@ export function AdminLicensesView({
   const avgLatencyMs = telemetrySummary.avgLatencyMs || 0;
 
   const activeGroup = getAdminGroupForTab(activeTab);
+  const activeTabMeta =
+    activeGroup.tabs.find((t) => t.key === activeTab) ?? activeGroup.tabs[0];
+  const normalizedNavQuery = navSearch.trim().toLowerCase();
+  const filteredNavGroups = normalizedNavQuery
+    ? ADMIN_TAB_GROUPS.map((group) => {
+        const groupMatches =
+          group.label.toLowerCase().includes(normalizedNavQuery) ||
+          group.shortLabel.toLowerCase().includes(normalizedNavQuery);
+        const tabs = groupMatches
+          ? group.tabs
+          : group.tabs.filter((t) => {
+              const haystack = `${t.label} ${t.shortLabel ?? ''} ${t.key.replace(/_/g, ' ')}`.toLowerCase();
+              return haystack.includes(normalizedNavQuery);
+            });
+        return { ...group, tabs };
+      }).filter((group) => group.tabs.length > 0)
+    : ADMIN_TAB_GROUPS;
+  const totalVisibleNavTabs = filteredNavGroups.reduce((acc, g) => acc + g.tabs.length, 0);
+  const showAuditCard = auditSummaryExpanded || isExpiredFilterActive;
 
   return (
-    <div className="space-y-3.5 sm:space-y-5">
-      {/* Compact Executive Super Admin Masthead + Single-Row Telemetry Strip on Mobile */}
-      <section
-        aria-label="Cabeçalho executivo e status em tempo real do Super Admin"
-        className="rounded-2xl border border-slate-200/90 dark:border-slate-700/80 bg-white dark:bg-slate-900 shadow-xs overflow-hidden"
+    <div className="lg:grid lg:grid-cols-[256px_minmax(0,1fr)] lg:gap-5 lg:items-start space-y-3.5 lg:space-y-0">
+      {/* Desktop Sticky Sidebar — All 21 Super Admin modules visible and searchable at a glance */}
+      <aside
+        aria-label="Menu lateral do Super Admin"
+        data-testid="super-admin-sidebar"
+        className="hidden lg:flex lg:flex-col lg:sticky lg:top-[76px] lg:max-h-[calc(100vh-96px)] rounded-xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden"
       >
-        <div className="px-3.5 sm:px-5 py-3 sm:py-4 flex items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800">
-          <div className="space-y-0.5 min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-[10px] sm:text-[11px] font-bold uppercase tracking-[0.12em] text-[#009966] dark:text-emerald-400">
-                Super Admin
-              </span>
-              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200/80 dark:border-emerald-800 px-2 py-0.5 text-[10px] font-semibold text-emerald-800 dark:text-emerald-300 font-mono tabular-nums">
-                <span className="relative flex h-1.5 w-1.5">
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#00bc7d] opacity-75" />
-                  <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-[#00bc7d]" />
-                </span>
-                {liveClock}
-              </span>
-            </div>
-            <h1 className="text-lg sm:text-2xl font-extrabold tracking-tight text-slate-950 dark:text-slate-50 leading-tight truncate">
-              <span className="sm:hidden">Central Admin</span>
-              <span className="hidden sm:inline">Central de Comando ZapSaaSPro</span>
-            </h1>
-            <p className="hidden sm:block text-xs text-slate-500 dark:text-slate-400 max-w-2xl">
-              Saúde da frota, receita recorrente, auto-update OTA de VPS e governança multi-tenant.
-            </p>
+        <div className="p-3 border-b border-slate-100 dark:border-slate-800 space-y-2.5 shrink-0">
+          <div className="flex items-center justify-between gap-2 px-1">
+            <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+              Navegação
+            </span>
+            <span className="text-[11px] font-mono tabular-nums text-slate-400 dark:text-slate-500">
+              {liveClock}
+            </span>
           </div>
-
-          <div className="flex items-center gap-2 shrink-0">
-            <div className="hidden sm:block">
-              <MascotDuo size={34} status="respondendo" />
-            </div>
-            {onRefreshState && (
+          <div className="relative">
+            <Search
+              className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2"
+              aria-hidden="true"
+            />
+            <input
+              type="search"
+              data-testid="super-admin-nav-search"
+              value={navSearch}
+              onChange={(e) => setNavSearch(e.target.value)}
+              placeholder="Buscar função (ex: .env, MRR)..."
+              aria-label="Buscar módulo do Super Admin"
+              className="w-full h-8 pl-8 pr-7 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/60 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/35 focus:border-emerald-500 transition-colors"
+            />
+            {navSearch && (
               <button
                 type="button"
-                disabled={refreshingLive}
-                onClick={() => void handleManualSync()}
-                aria-label="Sincronizar dados do Super Admin"
-                className="inline-flex items-center justify-center gap-1.5 min-h-[40px] sm:min-h-0 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60"
+                onClick={() => setNavSearch('')}
+                aria-label="Limpar busca de módulos"
+                className="absolute right-1.5 top-1/2 -translate-y-1/2 p-0.5 rounded text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
               >
-                <RefreshCw className={`w-3.5 h-3.5 ${refreshingLive ? 'animate-spin' : ''}`} />
-                <span className="hidden min-[400px]:inline">Sincronizar</span>
+                <X className="w-3.5 h-3.5" />
               </button>
             )}
           </div>
         </div>
 
-        {/* Real-Time Telemetry Strip (Horizontal scroll on mobile, 5-col grid on desktop) */}
-        <div className="flex md:grid md:grid-cols-5 overflow-x-auto no-scrollbar divide-x divide-slate-100 dark:divide-slate-800 bg-slate-50/50 dark:bg-slate-950/40">
+        <nav
+          aria-label="Seções do Console Super Admin"
+          className="flex-1 overflow-y-auto app-sidebar-scroll p-2.5 space-y-4"
+        >
+          {totalVisibleNavTabs === 0 ? (
+            <div className="px-2 py-6 text-center space-y-1.5">
+              <p className="text-xs font-medium text-slate-600 dark:text-slate-300">
+                Nenhuma função encontrada
+              </p>
+              <button
+                type="button"
+                onClick={() => setNavSearch('')}
+                className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer"
+              >
+                Limpar busca
+              </button>
+            </div>
+          ) : (
+            filteredNavGroups.map((group) => (
+              <div key={group.key} className="space-y-1">
+                <p className="px-2.5 pb-0.5 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                  {group.label}
+                </p>
+                <div className="space-y-0.5">
+                  {group.tabs.map((tab) => {
+                    const Icon = tab.icon;
+                    const active = activeTab === tab.key;
+                    const tabCount =
+                      tab.key === 'ai_command'
+                        ? pendingAiCount
+                        : tab.key === 'tenants'
+                          ? tenants.length
+                          : 0;
+                    return (
+                      <button
+                        key={tab.key}
+                        type="button"
+                        data-testid={`admin-sidebar-tab-${tab.key}`}
+                        aria-current={active ? 'page' : undefined}
+                        onClick={() => setActiveTab(tab.key)}
+                        className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-xs font-medium transition-colors cursor-pointer text-left ${
+                          active
+                            ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 font-semibold'
+                            : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80 hover:text-slate-900 dark:hover:text-white'
+                        }`}
+                      >
+                        <span className="flex items-center gap-2 min-w-0">
+                          <Icon
+                            className={`w-3.5 h-3.5 shrink-0 ${
+                              active
+                                ? 'text-emerald-700 dark:text-emerald-400'
+                                : 'text-slate-400 dark:text-slate-500'
+                            }`}
+                          />
+                          <span className="truncate">{tab.label}</span>
+                        </span>
+                        {tabCount > 0 && (
+                          <span
+                            className={`text-[11px] font-mono tabular-nums shrink-0 ${
+                              active
+                                ? 'text-emerald-700 dark:text-emerald-300 font-semibold'
+                                : 'text-slate-400 dark:text-slate-500'
+                            }`}
+                          >
+                            {tabCount}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ))
+          )}
+        </nav>
+      </aside>
+
+      {/* Main Content Workspace */}
+      <div className="min-w-0 space-y-4">
+        {/* Compact Contextual Workspace Header + Inline Telemetry Bar */}
+        <section
+          aria-label="Resumo operacional e status em tempo real do Super Admin"
+          className="rounded-xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden"
+        >
+          <div className="px-4 py-3 flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800">
+            <div className="min-w-0 space-y-0.5">
+              <div className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
+                <span>{activeGroup.label}</span>
+                <span aria-hidden="true">/</span>
+                <span className="font-medium text-slate-700 dark:text-slate-200 truncate">
+                  {activeTabMeta.label}
+                </span>
+              </div>
+              <h2 className="text-base sm:text-lg font-bold tracking-tight text-slate-950 dark:text-slate-50 leading-tight truncate">
+                {activeTabMeta.label}
+              </h2>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                data-testid="super-admin-toggle-audit-btn"
+                aria-expanded={showAuditCard}
+                onClick={() => setAuditSummaryExpanded((v) => !v)}
+                className={`inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                  showAuditCard
+                    ? 'bg-slate-900 dark:bg-emerald-600 text-white border-slate-900 dark:border-emerald-600'
+                    : headerAudit.status === 'critical'
+                      ? 'bg-rose-50 dark:bg-rose-950/40 text-rose-800 dark:text-rose-200 border-rose-200 dark:border-rose-800/80 hover:bg-rose-100/70'
+                      : headerAudit.status === 'warning'
+                        ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-200 border-amber-200 dark:border-amber-800/80 hover:bg-amber-100/70'
+                        : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
+                }`}
+              >
+                {headerAudit.status === 'critical' ? (
+                  <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
+                ) : headerAudit.status === 'warning' ? (
+                  <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                ) : (
+                  <ShieldCheck className="w-3.5 h-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                )}
+                <span>Auditoria</span>
+                {headerAudit.items.length > 0 && (
+                  <span className="font-mono tabular-nums text-[11px] font-semibold">
+                    · {headerAudit.items.length}
+                  </span>
+                )}
+              </button>
+
+              {superAdminNotifications.length > 0 && (
+                <button
+                  type="button"
+                  data-testid="super-admin-toggle-notifications-btn"
+                  aria-expanded={notificationsExpanded}
+                  onClick={() => setNotificationsExpanded((v) => !v)}
+                  className={`inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                    notificationsExpanded
+                      ? 'bg-slate-900 dark:bg-emerald-600 text-white border-slate-900 dark:border-emerald-600'
+                      : unreadNotificationsCount > 0
+                        ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-200 border-emerald-200 dark:border-emerald-800/80 hover:bg-emerald-100/70'
+                        : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  <Bell className="w-3.5 h-3.5 shrink-0" />
+                  <span className="hidden sm:inline">Alertas</span>
+                  <span className="font-mono tabular-nums text-[11px] font-semibold">
+                    {unreadNotificationsCount > 0 ? unreadNotificationsCount : superAdminNotifications.length}
+                  </span>
+                </button>
+              )}
+
+              {onRefreshState && (
+                <button
+                  type="button"
+                  disabled={refreshingLive}
+                  onClick={() => void handleManualSync()}
+                  aria-label="Sincronizar dados do Super Admin"
+                  className="inline-flex items-center justify-center gap-1.5 h-8 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 px-2.5 text-xs font-medium text-slate-700 dark:text-slate-200 transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${refreshingLive ? 'animate-spin' : ''}`} />
+                  <span className="hidden sm:inline">Sincronizar</span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Slim Single-Row Telemetry Strip */}
+          <div className="flex md:grid md:grid-cols-5 overflow-x-auto no-scrollbar divide-x divide-slate-100 dark:divide-slate-800 bg-slate-50/50 dark:bg-slate-950/35">
           <div className="px-3.5 py-2.5 flex items-center gap-2 shrink-0 md:shrink">
             <span
               className={`h-2 w-2 rounded-full shrink-0 ${
@@ -1184,7 +1369,8 @@ export function AdminLicensesView({
           </div>
         </div>
 
-        {/* Automated Real-Time Audit Summary Card (inactive tenants & expiring licenses) */}
+        {/* Automated Real-Time Audit Summary Card (on-demand via Auditoria button or active Expired filter) */}
+        {showAuditCard && (
         <div
           data-testid="super-admin-audit-summary-card"
           aria-live="polite"
@@ -1488,13 +1674,14 @@ export function AdminLicensesView({
             </div>
           )}
         </div>
+        )}
       </section>
 
-      {/* Live Super Admin New Tenant Notifications Inbox */}
-      {superAdminNotifications.length > 0 && (
+      {/* Live Super Admin New Tenant Notifications Inbox (on-demand via Alertas button) */}
+      {superAdminNotifications.length > 0 && notificationsExpanded && (
         <section
           data-testid="super-admin-notifications-panel"
-          className={`rounded-2xl border shadow-xs overflow-hidden transition-colors ${
+          className={`rounded-xl border overflow-hidden transition-colors ${
             unreadNotificationsCount > 0
               ? 'bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-200/90 dark:border-emerald-800'
               : 'bg-white dark:bg-slate-900 border-slate-200/90 dark:border-slate-700/80'
@@ -1743,11 +1930,11 @@ export function AdminLicensesView({
         </section>
       )}
 
-      {/* Compact 2-Tier Super Admin Navigation (4 Groups → 2–4 Sub-Tabs, Single Scrollable Rows on Mobile) */}
+      {/* Mobile/Tablet 2-Tier Super Admin Navigation (Desktop uses sticky searchable sidebar) */}
       <nav
         aria-label="Navegação das seções do Super Admin"
         data-testid="super-admin-grouped-nav"
-        className="bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-700/80 rounded-2xl shadow-xs overflow-hidden"
+        className="lg:hidden bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-xl overflow-hidden"
       >
         {/* Row 1: Domain Groups */}
         <div
@@ -3265,6 +3452,8 @@ export function AdminLicensesView({
       </section>
         </>
       )}
+
+      </div>
 
       {resetTarget && (
         <PasswordResetModal

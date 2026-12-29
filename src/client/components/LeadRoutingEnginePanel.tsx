@@ -471,40 +471,45 @@ export function LeadRoutingEnginePanel({
       className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden"
     >
       {/* Header compacto */}
-      <div className="px-4 sm:px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-3 min-w-0">
-          <div className="inline-flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-slate-100">
+      <div className="px-5 lg:px-6 py-4 flex flex-wrap items-center justify-between gap-4">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 min-w-0">
+          <div className="inline-flex items-center gap-2.5 text-sm font-semibold text-slate-900 dark:text-slate-100 whitespace-nowrap">
             <GitBranch className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
             <span>Motor de Roteamento</span>
-            <span className="text-[10px] font-medium uppercase tracking-wide text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 px-1.5 py-0.5 rounded">
+            <span className="text-[11px] font-mono font-medium text-emerald-700 dark:text-emerald-300">
               /swarm
             </span>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3 text-xs font-mono tabular-nums">
-            <span className={`font-semibold ${balanceColorClass}`}>
-              Equilíbrio: {metrics.balanceScoreBefore}/100
+          <span className="hidden sm:inline text-slate-300 dark:text-slate-700" aria-hidden="true">|</span>
+
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-mono tabular-nums">
+            <span className={`font-semibold whitespace-nowrap ${balanceColorClass}`}>
+              Equilíbrio {metrics.balanceScoreBefore}/100
             </span>
+            <span className="text-slate-300 dark:text-slate-700" aria-hidden="true">·</span>
             <span
-              className={
+              className={`whitespace-nowrap ${
                 metrics.unassignedActiveCount > 0
                   ? 'text-amber-700 dark:text-amber-400 font-semibold'
                   : 'text-slate-500 dark:text-slate-400'
-              }
+              }`}
             >
               {metrics.unassignedActiveCount} sem dono
             </span>
+            <span className="text-slate-300 dark:text-slate-700" aria-hidden="true">·</span>
             <span
-              className={
+              className={`whitespace-nowrap ${
                 metrics.slaAlertActiveCount > 0
                   ? 'inline-flex items-center gap-1 text-rose-700 dark:text-rose-400 font-semibold'
                   : 'text-slate-500 dark:text-slate-400'
-              }
+              }`}
             >
               {metrics.slaAlertActiveCount > 0 && <AlertTriangle className="w-3.5 h-3.5" />}
               {metrics.slaAlertActiveCount} alerta SLA
             </span>
-            <span className="inline-flex items-center gap-1 text-slate-500 dark:text-slate-400">
+            <span className="text-slate-300 dark:text-slate-700" aria-hidden="true">·</span>
+            <span className="inline-flex items-center gap-1 text-slate-500 dark:text-slate-400 whitespace-nowrap">
               <Users className="w-3.5 h-3.5" />
               {availableCount}/{attendants.length} online
             </span>
@@ -515,7 +520,7 @@ export function LeadRoutingEnginePanel({
           type="button"
           onClick={() => setExpanded((prev) => !prev)}
           aria-expanded={expanded}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white transition-all cursor-pointer whitespace-nowrap shadow-sm hover:shadow-emerald-500/20"
+          className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white transition-colors cursor-pointer whitespace-nowrap shrink-0"
         >
           <Hexagon className="w-3.5 h-3.5" />
           <span>{expanded ? 'Ocultar roteador' : 'Abrir Colméia / Despacho'}</span>
@@ -567,27 +572,32 @@ export function LeadRoutingEnginePanel({
             transition={panelSpring}
             className="overflow-hidden"
           >
-            <div className="border-t border-slate-200 dark:border-slate-800 p-4 sm:p-5 space-y-5">
-              {/* Estratégia e escopo */}
-              <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
-                <div className="xl:col-span-7 space-y-2">
-                  <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-                    Estratégia de distribuição
-                  </p>
-                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
+            <div className="border-t border-slate-200 dark:border-slate-800 p-5 lg:p-6 space-y-6">
+              {/* Estratégia em largura total + barra de escopo e regras */}
+              <div className="space-y-4">
+                <div className="space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+                      Estratégia de distribuição
+                    </p>
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                      Selecione o critério principal para calcular o plano de despacho
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">
                     {STRATEGY_OPTIONS.map(({ id, label, shortDesc, Icon }) => {
                       const active = config.strategy === id;
                       return (
                         <motion.button
                           key={id}
                           type="button"
-                          whileHover={reducedMotion ? undefined : { y: -2 }}
-                          whileTap={reducedMotion ? undefined : { scale: 0.98 }}
+                          whileHover={reducedMotion ? undefined : { y: -1 }}
+                          whileTap={reducedMotion ? undefined : { scale: 0.99 }}
                           onClick={() => setConfig((prev) => ({ ...prev, strategy: id }))}
-                          className={`relative text-left p-2.5 rounded-lg border transition-colors cursor-pointer ${
+                          className={`relative text-left px-3.5 py-3 rounded-lg border transition-colors cursor-pointer ${
                             active
                               ? 'border-emerald-500/80 dark:border-emerald-500/70'
-                              : 'bg-slate-50/70 dark:bg-slate-800/50 border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600'
+                              : 'bg-slate-50/70 dark:bg-slate-800/40 border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600'
                           }`}
                         >
                           {active && (
@@ -597,7 +607,7 @@ export function LeadRoutingEnginePanel({
                               className="absolute inset-0 rounded-lg bg-emerald-50 dark:bg-emerald-950/45 -z-0"
                             />
                           )}
-                          <div className="relative z-10 flex items-center gap-1.5 text-xs font-semibold text-slate-900 dark:text-slate-100">
+                          <div className="relative z-10 flex items-center gap-2 text-xs font-semibold text-slate-900 dark:text-slate-100">
                             <Icon
                               className={`w-3.5 h-3.5 shrink-0 ${
                                 active
@@ -607,7 +617,7 @@ export function LeadRoutingEnginePanel({
                             />
                             <span className="truncate">{label}</span>
                           </div>
-                          <p className="relative z-10 mt-1 text-[10px] leading-snug text-slate-500 dark:text-slate-400">
+                          <p className="relative z-10 mt-1.5 text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
                             {shortDesc}
                           </p>
                         </motion.button>
@@ -616,11 +626,11 @@ export function LeadRoutingEnginePanel({
                   </div>
                 </div>
 
-                <div className="xl:col-span-5 space-y-2.5">
-                  <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-                    Escopo e regras regionais
-                  </p>
-                  <div className="flex flex-wrap gap-1.5">
+                <div className="pt-4 border-t border-slate-200/80 dark:border-slate-800 flex flex-col xl:flex-row xl:items-center xl:justify-between gap-4">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-xs font-semibold text-slate-700 dark:text-slate-200 mr-1 whitespace-nowrap">
+                      Escopo:
+                    </span>
                     {SCOPE_OPTIONS.map((opt) => {
                       const active = config.scope === opt.id;
                       return (
@@ -629,7 +639,7 @@ export function LeadRoutingEnginePanel({
                           type="button"
                           title={opt.desc}
                           onClick={() => setConfig((prev) => ({ ...prev, scope: opt.id }))}
-                          className={`px-2.5 py-1.5 text-xs font-medium rounded-md border transition-colors cursor-pointer ${
+                          className={`px-3 py-1.5 text-xs font-medium rounded-md border transition-colors cursor-pointer whitespace-nowrap ${
                             active
                               ? 'bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 border-slate-900 dark:border-slate-100'
                               : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700'
@@ -641,8 +651,8 @@ export function LeadRoutingEnginePanel({
                     })}
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1.5 text-xs text-slate-700 dark:text-slate-300">
-                    <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                  <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-slate-700 dark:text-slate-300">
+                    <label className="inline-flex items-center gap-2 cursor-pointer whitespace-nowrap">
                       <input
                         type="checkbox"
                         checked={config.respectCapacity}
@@ -653,7 +663,7 @@ export function LeadRoutingEnginePanel({
                       />
                       Respeitar capacidade máx.
                     </label>
-                    <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                    <label className="inline-flex items-center gap-2 cursor-pointer whitespace-nowrap">
                       <input
                         type="checkbox"
                         checked={config.prioritizeWaitingReply}
@@ -667,7 +677,7 @@ export function LeadRoutingEnginePanel({
                       />
                       Priorizar aguardando resposta
                     </label>
-                    <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                    <label className="inline-flex items-center gap-2 cursor-pointer whitespace-nowrap">
                       <input
                         type="checkbox"
                         checked={config.preferRegionMatch !== false}
@@ -679,9 +689,9 @@ export function LeadRoutingEnginePanel({
                         }
                         className="rounded border-slate-300 text-cyan-600 focus:ring-cyan-500"
                       />
-                      Preferir mesma região (UF/DDD)
+                      Preferir mesma região
                     </label>
-                    <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                    <label className="inline-flex items-center gap-2 cursor-pointer whitespace-nowrap">
                       <input
                         type="checkbox"
                         checked={Boolean(config.strictRegionMode)}
@@ -693,75 +703,75 @@ export function LeadRoutingEnginePanel({
                         }
                         className="rounded border-slate-300 text-cyan-600 focus:ring-cyan-500"
                       />
-                      Região estrita (bloquear fora)
+                      Região estrita
                     </label>
-                  </div>
 
-                  {config.strategy === 'valor_prioritario' && (
-                    <div className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400">
-                      <span>Corte alto valor (R$):</span>
-                      <input
-                        type="number"
-                        min={0}
-                        step={500}
-                        value={config.highValueThresholdBRL}
-                        onChange={(e) =>
-                          setConfig((prev) => ({
-                            ...prev,
-                            highValueThresholdBRL: Math.max(0, Number(e.target.value) || 0),
-                          }))
-                        }
-                        className="w-28 px-2 py-1 text-xs font-mono rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100"
-                      />
-                    </div>
-                  )}
+                    {config.strategy === 'valor_prioritario' && (
+                      <div className="inline-flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400">
+                        <span className="whitespace-nowrap">Corte alto valor (R$):</span>
+                        <input
+                          type="number"
+                          min={0}
+                          step={500}
+                          value={config.highValueThresholdBRL}
+                          onChange={(e) =>
+                            setConfig((prev) => ({
+                              ...prev,
+                              highValueThresholdBRL: Math.max(0, Number(e.target.value) || 0),
+                            }))
+                          }
+                          className="w-28 px-2.5 py-1 text-xs font-mono tabular-nums rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100"
+                        />
+                      </div>
+                    )}
+                  </div>
                 </div>
               </div>
 
-              {/* Impacto Antes / Depois */}
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 rounded-xl p-3">
-                <div>
+              {/* Impacto Antes / Depois — ledger horizontal */}
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 bg-slate-50/80 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700/80 rounded-xl overflow-hidden divide-y sm:divide-y-0 lg:divide-x divide-slate-200 dark:divide-slate-700/80">
+                <div className="px-4 py-3">
                   <p className="text-[11px] text-slate-500 dark:text-slate-400">Equilíbrio</p>
-                  <p className="mt-0.5 text-sm font-semibold font-mono tabular-nums text-slate-900 dark:text-slate-100">
+                  <p className="mt-1 text-sm font-semibold font-mono tabular-nums text-slate-900 dark:text-slate-100 whitespace-nowrap">
                     {metrics.balanceScoreBefore} → {metrics.balanceScoreAfter}
                     {metrics.balanceDelta !== 0 && (
                       <span
-                        className={`ml-1 text-[11px] ${
+                        className={`ml-1.5 text-[11px] ${
                           metrics.balanceDelta > 0
                             ? 'text-emerald-600 dark:text-emerald-400'
                             : 'text-rose-600 dark:text-rose-400'
                         }`}
                       >
-                        ({metrics.balanceDelta > 0 ? `+${metrics.balanceDelta}` : metrics.balanceDelta})
+                        {metrics.balanceDelta > 0 ? `+${metrics.balanceDelta}` : metrics.balanceDelta}
                       </span>
                     )}
                   </p>
                 </div>
-                <div>
+                <div className="px-4 py-3">
                   <p className="text-[11px] text-slate-500 dark:text-slate-400">A atribuir</p>
-                  <p className="mt-0.5 text-sm font-semibold font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
+                  <p className="mt-1 text-sm font-semibold font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
                     {selectedAssignments.length}
                     <span className="text-slate-400 dark:text-slate-500 font-normal">
                       /{metrics.totalCandidates}
                     </span>
                   </p>
                 </div>
-                <div>
+                <div className="px-4 py-3">
                   <p className="text-[11px] text-slate-500 dark:text-slate-400">Match região</p>
-                  <p className="mt-0.5 text-sm font-semibold font-mono tabular-nums text-cyan-700 dark:text-cyan-400">
+                  <p className="mt-1 text-sm font-semibold font-mono tabular-nums text-cyan-700 dark:text-cyan-400">
                     {metrics.regionMatchedCount}
                   </p>
                 </div>
-                <div>
+                <div className="px-4 py-3">
                   <p className="text-[11px] text-slate-500 dark:text-slate-400">Match skill</p>
-                  <p className="mt-0.5 text-sm font-semibold font-mono tabular-nums text-violet-700 dark:text-violet-400">
+                  <p className="mt-1 text-sm font-semibold font-mono tabular-nums text-violet-700 dark:text-violet-400">
                     {metrics.skillMatchedCount}
                   </p>
                 </div>
-                <div>
+                <div className="px-4 py-3">
                   <p className="text-[11px] text-slate-500 dark:text-slate-400">Sem cobertura</p>
                   <p
-                    className={`mt-0.5 text-sm font-semibold font-mono tabular-nums ${
+                    className={`mt-1 text-sm font-semibold font-mono tabular-nums ${
                       metrics.unroutedCount > 0
                         ? 'text-rose-700 dark:text-rose-400'
                         : 'text-slate-900 dark:text-slate-100'
@@ -770,10 +780,10 @@ export function LeadRoutingEnginePanel({
                     {metrics.unroutedCount}
                   </p>
                 </div>
-                <div>
+                <div className="px-4 py-3">
                   <p className="text-[11px] text-slate-500 dark:text-slate-400">Carga máx.</p>
                   <p
-                    className={`mt-0.5 text-sm font-semibold font-mono tabular-nums ${
+                    className={`mt-1 text-sm font-semibold font-mono tabular-nums ${
                       metrics.projectedMaxLoadPercent >= 95
                         ? 'text-rose-700 dark:text-rose-400'
                         : metrics.projectedMaxLoadPercent >= 75
@@ -834,107 +844,106 @@ export function LeadRoutingEnginePanel({
               </AnimatePresence>
 
               {/* Fila de atendentes + Barras de carga */}
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6 pt-2 border-t border-slate-200/80 dark:border-slate-800">
                 {/* Configuração de atendentes */}
-                <div className={vizMode === 'swarm' ? 'lg:col-span-12 space-y-2.5' : 'lg:col-span-7 space-y-2.5'}>
+                <div className={vizMode === 'swarm' ? 'lg:col-span-12 space-y-3.5' : 'lg:col-span-7 space-y-3.5'}>
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                    <p className="text-xs font-semibold text-slate-700 dark:text-slate-200">
                       Equipe, regiões e especialidades ({attendants.length})
                     </p>
                     <button
                       type="button"
                       onClick={handleResetFromLeads}
-                      className="text-[11px] font-medium text-slate-600 dark:text-slate-300 hover:text-emerald-600 dark:hover:text-emerald-400 cursor-pointer"
+                      className="text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-emerald-600 dark:hover:text-emerald-400 cursor-pointer"
                     >
                       Sincronizar dos leads
                     </button>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2">
-                    <input
-                      type="text"
-                      value={newName}
-                      onChange={(e) => setNewName(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
-                          e.preventDefault();
-                          handleAddAttendant();
-                        }
-                      }}
-                      placeholder="Nome do atendente..."
-                      className="flex-1 min-w-[160px] px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400"
-                    />
-                    <label className="inline-flex items-center gap-1 text-[11px] text-slate-600 dark:text-slate-400">
-                      Cap.
+                  <div className="bg-slate-50/70 dark:bg-slate-800/40 border border-slate-200/80 dark:border-slate-700/70 rounded-xl p-3.5 space-y-2.5">
+                    <div className="flex flex-wrap items-center gap-2.5">
                       <input
-                        type="number"
-                        min={1}
-                        max={200}
-                        value={newCapacity}
-                        onChange={(e) => setNewCapacity(Math.max(1, Number(e.target.value) || 15))}
-                        className="w-14 px-2 py-1.5 text-xs font-mono rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100"
+                        type="text"
+                        value={newName}
+                        onChange={(e) => setNewName(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            handleAddAttendant();
+                          }
+                        }}
+                        placeholder="Nome do atendente..."
+                        className="flex-1 min-w-[180px] px-3 py-2 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 placeholder:text-slate-400"
                       />
-                    </label>
-                    <label className="inline-flex items-center gap-1 text-[11px] text-slate-600 dark:text-slate-400 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={newSenior}
-                        onChange={(e) => setNewSenior(e.target.checked)}
-                        className="rounded border-slate-300 text-emerald-600"
-                      />
-                      Sênior
-                    </label>
-                    <button
-                      type="button"
-                      onClick={() => handleAddAttendant()}
-                      disabled={!newName.trim()}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold rounded-lg bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 disabled:opacity-40 cursor-pointer"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                      Adicionar
-                    </button>
+                      <label className="inline-flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-400">
+                        Cap.
+                        <input
+                          type="number"
+                          min={1}
+                          max={200}
+                          value={newCapacity}
+                          onChange={(e) => setNewCapacity(Math.max(1, Number(e.target.value) || 15))}
+                          className="w-16 px-2 py-2 text-xs font-mono tabular-nums rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
+                        />
+                      </label>
+                      <label className="inline-flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-400 cursor-pointer whitespace-nowrap px-1">
+                        <input
+                          type="checkbox"
+                          checked={newSenior}
+                          onChange={(e) => setNewSenior(e.target.checked)}
+                          className="rounded border-slate-300 text-emerald-600"
+                        />
+                        Sênior
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => handleAddAttendant()}
+                        disabled={!newName.trim()}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 disabled:opacity-40 cursor-pointer whitespace-nowrap"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        Adicionar
+                      </button>
+                    </div>
+
+                    {availableAgentsToImport.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-200/70 dark:border-slate-700/60 text-[11px] text-slate-500 dark:text-slate-400">
+                        <UserPlus className="w-3.5 h-3.5 shrink-0" />
+                        <span>Importar do time:</span>
+                        {availableAgentsToImport.map((ag) => (
+                          <button
+                            key={ag.id}
+                            type="button"
+                            onClick={() => handleAddAttendant(ag.name)}
+                            className="px-2 py-0.5 rounded bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:border-emerald-500 text-slate-700 dark:text-slate-200 cursor-pointer transition-colors"
+                          >
+                            + {ag.name}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                    {detectedRegions.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+                        <MapPin className="w-3 h-3 text-cyan-500 shrink-0" />
+                        <span>Regiões detectadas:</span>
+                        <span className="font-mono text-cyan-700 dark:text-cyan-300">
+                          {detectedRegions.slice(0, 8).join(' · ')}
+                        </span>
+                      </div>
+                    )}
                   </div>
 
-                  {availableAgentsToImport.length > 0 && (
-                    <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
-                      <UserPlus className="w-3.5 h-3.5 shrink-0" />
-                      <span>Importar do time:</span>
-                      {availableAgentsToImport.map((ag) => (
-                        <button
-                          key={ag.id}
-                          type="button"
-                          onClick={() => handleAddAttendant(ag.name)}
-                          className="px-2 py-0.5 rounded border border-slate-200 dark:border-slate-700 hover:border-emerald-500 text-slate-700 dark:text-slate-200 cursor-pointer transition-colors"
-                        >
-                          + {ag.name}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-
-                  {detectedRegions.length > 0 && (
-                    <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-slate-500 dark:text-slate-400">
-                      <MapPin className="w-3 h-3 text-cyan-500 shrink-0" />
-                      <span>Regiões detectadas nos leads:</span>
-                      {detectedRegions.slice(0, 8).map((reg) => (
-                        <span
-                          key={reg}
-                          className="px-1.5 py-0.5 rounded bg-cyan-50 dark:bg-cyan-950/40 text-cyan-700 dark:text-cyan-300 border border-cyan-200/80 dark:border-cyan-800/70 font-mono"
-                        >
-                          {reg}
-                        </span>
-                      ))}
-                    </div>
-                  )}
-
                   <div
-                    className={`grid gap-2 max-h-80 overflow-y-auto pr-1 ${
-                      vizMode === 'swarm' ? 'grid-cols-1 md:grid-cols-2' : 'grid-cols-1'
+                    className={`grid gap-3 max-h-[420px] overflow-y-auto pr-1 ${
+                      vizMode === 'swarm'
+                        ? 'grid-cols-1 md:grid-cols-2 xl:grid-cols-3'
+                        : 'grid-cols-1'
                     }`}
                   >
                     <AnimatePresence initial={false}>
                       {attendants.length === 0 ? (
-                        <p className="text-xs text-slate-500 dark:text-slate-400 py-4 text-center border border-dashed border-slate-200 dark:border-slate-700 rounded-lg col-span-full">
+                        <p className="text-xs text-slate-500 dark:text-slate-400 py-6 text-center border border-dashed border-slate-200 dark:border-slate-700 rounded-lg col-span-full">
                           Adicione ao menos um atendente para gerar o plano de roteamento.
                         </p>
                       ) : (
@@ -951,17 +960,17 @@ export function LeadRoutingEnginePanel({
                             <motion.div
                               layout
                               key={att.id}
-                              initial={reducedMotion ? false : { opacity: 0, scale: 0.97 }}
+                              initial={reducedMotion ? false : { opacity: 0, scale: 0.98 }}
                               animate={{ opacity: 1, scale: 1 }}
-                              exit={reducedMotion ? undefined : { opacity: 0, scale: 0.95 }}
+                              exit={reducedMotion ? undefined : { opacity: 0, scale: 0.96 }}
                               transition={{ duration: 0.18 }}
-                              className={`p-2.5 rounded-lg border text-xs space-y-2 transition-colors ${
+                              className={`p-3.5 rounded-lg border text-xs space-y-3 transition-colors ${
                                 att.available
                                   ? 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700'
                                   : 'bg-slate-50 dark:bg-slate-800/40 border-slate-200 dark:border-slate-800 opacity-75'
                               }`}
                             >
-                              <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-100 dark:border-slate-800">
                                 <div className="flex items-center gap-2 min-w-0">
                                   <button
                                     type="button"
@@ -1051,33 +1060,31 @@ export function LeadRoutingEnginePanel({
                               </div>
 
                               {/* Regiões atendidas */}
-                              <div className="space-y-1">
-                                <div className="flex items-center gap-2">
-                                  <span className="text-[10px] uppercase tracking-wide text-cyan-600 dark:text-cyan-400 shrink-0 w-12">
-                                    Regiões
-                                  </span>
-                                  <input
-                                    type="text"
-                                    value={regionsValue}
-                                    onChange={(e) =>
-                                      setRegionsDrafts((prev) => ({
-                                        ...prev,
-                                        [att.id]: e.target.value,
-                                      }))
+                              <div className="space-y-1.5">
+                                <label className="block text-[11px] font-medium text-cyan-700 dark:text-cyan-400">
+                                  Regiões
+                                </label>
+                                <input
+                                  type="text"
+                                  value={regionsValue}
+                                  onChange={(e) =>
+                                    setRegionsDrafts((prev) => ({
+                                      ...prev,
+                                      [att.id]: e.target.value,
+                                    }))
+                                  }
+                                  onBlur={() => handleRegionsDraftBlur(att)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter') {
+                                      e.preventDefault();
+                                      handleRegionsDraftBlur(att);
                                     }
-                                    onBlur={() => handleRegionsDraftBlur(att)}
-                                    onKeyDown={(e) => {
-                                      if (e.key === 'Enter') {
-                                        e.preventDefault();
-                                        handleRegionsDraftBlur(att);
-                                      }
-                                    }}
-                                    placeholder="ex: SP, Campinas, Sul, DDD 11"
-                                    className="flex-1 px-2 py-1 text-[11px] rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-slate-800 dark:text-slate-200 placeholder:text-slate-400"
-                                  />
-                                </div>
+                                  }}
+                                  placeholder="ex: SP, Campinas, Sul, DDD 11"
+                                  className="w-full min-w-0 px-2.5 py-1.5 text-[11px] rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-slate-800 dark:text-slate-200 placeholder:text-slate-400"
+                                />
                                 {detectedRegions.length > 0 && (
-                                  <div className="flex flex-wrap gap-1 pl-14">
+                                  <div className="flex flex-wrap gap-1 pt-0.5">
                                     {detectedRegions.slice(0, 4).map((reg) => {
                                       const already = (att.regions ?? []).some(
                                         (r) => r.toLowerCase() === reg.toLowerCase(),
@@ -1088,7 +1095,7 @@ export function LeadRoutingEnginePanel({
                                           key={reg}
                                           type="button"
                                           onClick={() => handleAddRegionChip(att, reg)}
-                                          className="px-1.5 py-0.25 text-[10px] rounded border border-dashed border-cyan-300 dark:border-cyan-800 text-cyan-700 dark:text-cyan-300 hover:bg-cyan-50 dark:hover:bg-cyan-950/40 cursor-pointer"
+                                          className="px-1.5 py-0.5 text-[10px] rounded border border-dashed border-cyan-300 dark:border-cyan-800 text-cyan-700 dark:text-cyan-300 hover:bg-cyan-50 dark:hover:bg-cyan-950/40 cursor-pointer"
                                         >
                                           + {reg}
                                         </button>
@@ -1099,10 +1106,10 @@ export function LeadRoutingEnginePanel({
                               </div>
 
                               {/* Skills / Especialidades */}
-                              <div className="flex items-center gap-2">
-                                <span className="text-[10px] uppercase tracking-wide text-violet-600 dark:text-violet-400 shrink-0 w-12">
-                                  Skills
-                                </span>
+                              <div className="space-y-1.5">
+                                <label className="block text-[11px] font-medium text-violet-700 dark:text-violet-400">
+                                  Especialidades (skills)
+                                </label>
                                 <input
                                   type="text"
                                   value={skillsValue}
@@ -1120,7 +1127,7 @@ export function LeadRoutingEnginePanel({
                                     }
                                   }}
                                   placeholder="ex: clinica, vip, negociacao"
-                                  className="flex-1 px-2 py-1 text-[11px] rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-slate-800 dark:text-slate-200 placeholder:text-slate-400"
+                                  className="w-full min-w-0 px-2.5 py-1.5 text-[11px] rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-slate-800 dark:text-slate-200 placeholder:text-slate-400"
                                 />
                               </div>
                             </motion.div>
@@ -1133,11 +1140,11 @@ export function LeadRoutingEnginePanel({
 
                 {/* Barras de carga antes/depois */}
                 {(vizMode === 'bars' || vizMode === 'both') && (
-                  <div className="lg:col-span-5 space-y-2.5">
-                    <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                  <div className="lg:col-span-5 space-y-3">
+                    <p className="text-xs font-semibold text-slate-700 dark:text-slate-200">
                       Carga por atendente (antes → depois)
                     </p>
-                    <div className="space-y-2.5 max-h-80 overflow-y-auto pr-1">
+                    <div className="space-y-2.5 max-h-[420px] overflow-y-auto pr-1">
                       {plan.attendantSummaries.map((row) => {
                         const barWidth = Math.min(100, row.afterLoadPercent);
                         const beforeWidth = Math.min(100, row.beforeLoadPercent);
@@ -1150,7 +1157,7 @@ export function LeadRoutingEnginePanel({
                         return (
                           <div
                             key={row.attendantId}
-                            className="p-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-800/40 space-y-1.5"
+                            className="p-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-800/40 space-y-2"
                           >
                             <div className="flex items-center justify-between gap-2 text-xs">
                               <button
@@ -1218,17 +1225,17 @@ export function LeadRoutingEnginePanel({
               </div>
 
               {/* Prévia de atribuições */}
-              <div className="space-y-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="space-y-3 pt-2 border-t border-slate-200/80 dark:border-slate-800">
+                <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="flex flex-wrap items-center gap-3">
-                    <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                    <p className="text-xs font-semibold text-slate-700 dark:text-slate-200">
                       Prévia das atribuições ({selectedAssignments.length}/{plan.assignments.length})
                     </p>
                     {highlightedAssignee && (
                       <button
                         type="button"
                         onClick={() => setHighlightedAssignee(null)}
-                        className="text-[11px] font-medium px-2 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 cursor-pointer"
+                        className="text-xs font-medium px-2 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 cursor-pointer"
                       >
                         Foco: @{highlightedAssignee} ×
                       </button>
@@ -1237,7 +1244,7 @@ export function LeadRoutingEnginePanel({
                       <button
                         type="button"
                         onClick={handleToggleAllLeads}
-                        className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer"
+                        className="text-xs font-medium text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer"
                       >
                         {selectedAssignments.length === plan.assignments.length
                           ? 'Desmarcar todos'
@@ -1251,7 +1258,7 @@ export function LeadRoutingEnginePanel({
                     whileTap={reducedMotion ? undefined : { scale: 0.97 }}
                     disabled={selectedAssignments.length === 0 || applying}
                     onClick={() => void handleApply()}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-45 disabled:cursor-not-allowed text-white transition-colors cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-45 disabled:cursor-not-allowed text-white transition-colors cursor-pointer whitespace-nowrap"
                   >
                     <Play className="w-3.5 h-3.5" />
                     {applying
@@ -1261,14 +1268,14 @@ export function LeadRoutingEnginePanel({
                 </div>
 
                 {visibleAssignments.length === 0 ? (
-                  <div className="p-4 text-center text-xs text-slate-500 dark:text-slate-400 border border-dashed border-slate-200 dark:border-slate-700 rounded-lg">
+                  <div className="p-6 text-center text-xs text-slate-500 dark:text-slate-400 border border-dashed border-slate-200 dark:border-slate-700 rounded-lg">
                     {highlightedAssignee
                       ? `Nenhuma nova atribuição para @${highlightedAssignee} neste plano.`
                       : 'Nenhuma nova atribuição necessária para o escopo selecionado.'}
                   </div>
                 ) : (
                   <div className="border border-slate-200 dark:border-slate-700 rounded-lg overflow-hidden">
-                    <div className="max-h-72 overflow-y-auto divide-y divide-slate-200 dark:divide-slate-800">
+                    <div className="max-h-[380px] overflow-y-auto divide-y divide-slate-200 dark:divide-slate-800">
                       <AnimatePresence initial={false}>
                         {visibleAssignments.map((item, idx) => {
                           const checked = !excludedLeadIds.has(item.leadId);
@@ -1289,7 +1296,7 @@ export function LeadRoutingEnginePanel({
                                 duration: 0.18,
                                 delay: reducedMotion ? 0 : Math.min(idx * 0.025, 0.2),
                               }}
-                              className="flex flex-wrap sm:flex-nowrap items-center gap-3 px-3 py-2.5 text-xs cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/60"
+                              className="flex flex-wrap sm:flex-nowrap items-center gap-4 px-4 py-3 text-xs cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/60"
                             >
                               <input
                                 type="checkbox"

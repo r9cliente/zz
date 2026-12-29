@@ -520,7 +520,15 @@ export async function tagSuperCrmAudienceLeadsApi(
   }>(res);
 }
 
-export async function createCampaignFromSuperCrmAudienceApi(id: string): Promise<{
+export async function createCampaignFromSuperCrmAudienceApi(
+  id: string,
+  payload?: {
+    projectName?: string;
+    customOffer?: string;
+    campaignName?: string;
+    landingUrl?: string;
+  },
+): Promise<{
   campaign: import('../shared/broadcastCampaigns').BroadcastCampaign;
   audienceName: string;
   leadCount: number;
@@ -533,8 +541,131 @@ export async function createCampaignFromSuperCrmAudienceApi(id: string): Promise
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload ?? {}),
     },
   );
+  return parseJson(res);
+}
+
+export interface SuperCrmAdsStatus {
+  metaAdsConfigured: boolean;
+  metaTokenSet: boolean;
+  metaAccountSet: boolean;
+  googleAdsConfigured: boolean;
+  googleDeveloperTokenSet: boolean;
+  googleCustomerIdSet: boolean;
+  googleAccessTokenSet: boolean;
+}
+
+export async function fetchSuperCrmAdsStatusApi(): Promise<SuperCrmAdsStatus> {
+  const res = await authFetch('/api/admin/super-crm/ads/status');
+  return parseJson<SuperCrmAdsStatus>(res);
+}
+
+export async function fetchSuperCrmAdCampaignsApi(): Promise<{
+  campaigns: import('../shared/adCampaignExport').SuperCrmAdCampaignRecord[];
+}> {
+  const res = await authFetch('/api/admin/super-crm/ads/campaigns');
+  return parseJson(res);
+}
+
+export async function createSuperCrmAdCampaignApi(payload: {
+  draft: import('../shared/adCampaignExport').AdCampaignDraft;
+  status?: import('../shared/adCampaignExport').AdCampaignStatus;
+  audienceMembers?: import('../shared/intentAudiences').AudienceMemberSnapshot[];
+  audienceMetrics?: import('../shared/intentAudiences').IntentAudienceMetrics;
+}): Promise<{
+  campaign: import('../shared/adCampaignExport').SuperCrmAdCampaignRecord;
+  campaigns: import('../shared/adCampaignExport').SuperCrmAdCampaignRecord[];
+}> {
+  const res = await authFetch('/api/admin/super-crm/ads/campaigns', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson(res);
+}
+
+export async function updateSuperCrmAdCampaignApi(
+  id: string,
+  payload: {
+    draft?: import('../shared/adCampaignExport').AdCampaignDraft;
+    status?: import('../shared/adCampaignExport').AdCampaignStatus;
+    audienceMembers?: import('../shared/intentAudiences').AudienceMemberSnapshot[];
+    audienceMetrics?: import('../shared/intentAudiences').IntentAudienceMetrics;
+  },
+): Promise<{
+  campaign: import('../shared/adCampaignExport').SuperCrmAdCampaignRecord;
+  campaigns: import('../shared/adCampaignExport').SuperCrmAdCampaignRecord[];
+}> {
+  const res = await authFetch(`/api/admin/super-crm/ads/campaigns/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson(res);
+}
+
+export async function duplicateSuperCrmAdCampaignApi(id: string): Promise<{
+  campaign: import('../shared/adCampaignExport').SuperCrmAdCampaignRecord;
+  campaigns: import('../shared/adCampaignExport').SuperCrmAdCampaignRecord[];
+}> {
+  const res = await authFetch(`/api/admin/super-crm/ads/campaigns/${encodeURIComponent(id)}/duplicate`, {
+    method: 'POST',
+  });
+  return parseJson(res);
+}
+
+export async function recordSuperCrmAdCampaignExportApi(
+  id: string,
+  payload: {
+    platform: import('../shared/adCampaignExport').AdExportLogEntry['platform'];
+    mode: import('../shared/adCampaignExport').AdExportLogEntry['mode'];
+    detail?: string;
+    externalCampaignId?: string;
+  },
+): Promise<{
+  campaign: import('../shared/adCampaignExport').SuperCrmAdCampaignRecord;
+  campaigns: import('../shared/adCampaignExport').SuperCrmAdCampaignRecord[];
+}> {
+  const res = await authFetch(`/api/admin/super-crm/ads/campaigns/${encodeURIComponent(id)}/record-export`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson(res);
+}
+
+export async function deleteSuperCrmAdCampaignApi(id: string): Promise<{
+  ok: true;
+  campaigns: import('../shared/adCampaignExport').SuperCrmAdCampaignRecord[];
+}> {
+  const res = await authFetch(`/api/admin/super-crm/ads/campaigns/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+  return parseJson(res);
+}
+
+export async function exportSuperCrmAdCampaignApi(payload: {
+  campaignId?: string;
+  platform: import('../shared/adCampaignExport').AdPlatform;
+  draft: import('../shared/adCampaignExport').AdCampaignDraft;
+}): Promise<{
+  exported: boolean;
+  mode: 'api_created' | 'csv_ready' | 'api_error';
+  platform: import('../shared/adCampaignExport').AdPlatform;
+  externalCampaignId?: string;
+  status?: string;
+  message?: string;
+  error?: string;
+  payloadPreview?: Record<string, unknown>;
+  campaign?: import('../shared/adCampaignExport').SuperCrmAdCampaignRecord;
+}> {
+  const res = await authFetch('/api/admin/super-crm/ads/export', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
   return parseJson(res);
 }
 
@@ -774,6 +905,11 @@ export async function updateGatewayConfigApi(
     acceptPix: boolean;
     acceptCard: boolean;
     acceptBoleto: boolean;
+    acceptWallet: boolean;
+    acceptCrypto: boolean;
+    walletAddress: string;
+    supportedNetworks: string[];
+    supportedTokens: string[];
     autoRenewLicenses: boolean;
     planPriceIds: Partial<Record<Exclude<PlanId, 'trial'>, string>>;
   }>,

@@ -44,6 +44,11 @@ import {
   type SuggestedIntentAudience,
 } from '../../shared/intentAudiences';
 import { safeCopyToClipboard } from '../utils/clipboard';
+import {
+  AudienceAdCampaignModal,
+  type InternalCampaignModalPayload,
+} from './AudienceAdCampaignModal';
+import type { AdCampaignAudienceContext } from '../../shared/adCampaignExport';
 
 interface SuperCrmIntentAudiencesPanelProps {
   tenants: TenantRecord[];
@@ -117,6 +122,10 @@ export function SuperCrmIntentAudiencesPanel({
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [profileQuery, setProfileQuery] = useState('');
+  const [campaignModalState, setCampaignModalState] = useState<{
+    audience: AdCampaignAudienceContext;
+    defaultProjectTenantId?: string;
+  } | null>(null);
 
   // Builder state
   const [builderName, setBuilderName] = useState('');
@@ -330,10 +339,17 @@ export function SuperCrmIntentAudiencesPanel({
     }
   };
 
-  const handleCreateCampaignFromAudience = async (aud: IntentAudienceRecord) => {
-    setBusyId(`camp-${aud.id}`);
+  const handleCreateCampaignFromAudience = async (
+    payload: InternalCampaignModalPayload,
+  ) => {
+    setBusyId(`camp-${payload.audienceId}`);
     try {
-      const res = await createCampaignFromSuperCrmAudienceApi(aud.id);
+      const res = await createCampaignFromSuperCrmAudienceApi(payload.audienceId, {
+        projectName: payload.projectName || undefined,
+        customOffer: payload.customOffer || undefined,
+        campaignName: payload.campaignName || undefined,
+        landingUrl: payload.landingUrl || undefined,
+      });
       setDiscovery(res.discovery);
       onSuperCrmUpdated(res.superCrm);
       showToast(
@@ -344,7 +360,9 @@ export function SuperCrmIntentAudiencesPanel({
         onOpenCampaigns();
       }
     } catch (err) {
-      showToast(err instanceof Error ? 'err' : 'err', err instanceof Error ? err.message : 'Falha ao criar campanha.');
+      const msg = err instanceof Error ? err.message : 'Falha ao criar campanha.';
+      showToast('err', msg);
+      throw err instanceof Error ? err : new Error(msg);
     } finally {
       setBusyId(null);
     }
@@ -650,6 +668,28 @@ export function SuperCrmIntentAudiencesPanel({
                           <Target className="w-3.5 h-3.5" />
                         )}
                         {alreadySaved ? 'Já salvo' : 'Salvar público'}
+                      </button>
+
+                      <button
+                        type="button"
+                        data-testid={`suggestion-create-campaign-${sug.key}`}
+                        disabled={sug.members.length === 0}
+                        onClick={() =>
+                          setCampaignModalState({
+                            audience: {
+                              name: sug.name,
+                              targetNicheName: sug.targetNicheName,
+                              targetNicheSlug: sug.targetNicheSlug,
+                              recommendedOffer: sug.recommendedOffer,
+                              members: sug.members,
+                              metrics: sug.metrics,
+                            },
+                          })
+                        }
+                        className="inline-flex h-8 items-center gap-1.5 px-2.5 rounded-lg text-xs font-semibold text-emerald-800 dark:text-emerald-200 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-300 dark:border-emerald-700 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 cursor-pointer disabled:opacity-50"
+                      >
+                        <Megaphone className="w-3.5 h-3.5" />
+                        Criar campanha
                       </button>
 
                       <button
@@ -981,6 +1021,31 @@ export function SuperCrmIntentAudiencesPanel({
                 {savingBuilder ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Target className="w-3.5 h-3.5" />}
                 Salvar público para novo nicho
               </button>
+              <button
+                type="button"
+                data-testid="builder-create-campaign-btn"
+                disabled={!builderPreview || builderPreview.members.length === 0}
+                onClick={() => {
+                  if (!builderPreview) return;
+                  const targetNiche = builderTargetNiche.trim() || 'Novo Nicho';
+                  setCampaignModalState({
+                    audience: {
+                      name: builderName.trim() || `Público ${targetNiche}`,
+                      targetNicheName: targetNiche,
+                      targetNicheSlug: slugifyNicheName(targetNiche),
+                      recommendedOffer: builderOffer.trim() || undefined,
+                      members: builderPreview.members,
+                      metrics: builderPreview.metrics,
+                    },
+                    defaultProjectTenantId:
+                      builderSourceTenant !== 'all' ? builderSourceTenant : undefined,
+                  });
+                }}
+                className="inline-flex h-9 items-center gap-1.5 px-3.5 rounded-lg text-xs font-semibold text-emerald-800 dark:text-emerald-200 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-300 dark:border-emerald-700 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 cursor-pointer disabled:opacity-50"
+              >
+                <Megaphone className="w-3.5 h-3.5" />
+                Criar campanha com este público
+              </button>
               {builderTargetNiche.trim() && (
                 <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
                   slug: {slugifyNicheName(builderTargetNiche)}
@@ -1136,7 +1201,19 @@ export function SuperCrmIntentAudiencesPanel({
                       type="button"
                       data-testid={`create-campaign-audience-${aud.id}`}
                       disabled={busyId === `camp-${aud.id}` || aud.metrics.leadCount === 0}
-                      onClick={() => void handleCreateCampaignFromAudience(aud)}
+                      onClick={() =>
+                        setCampaignModalState({
+                          audience: {
+                            audienceId: aud.id,
+                            name: aud.name,
+                            targetNicheName: aud.targetNicheName,
+                            targetNicheSlug: aud.targetNicheSlug,
+                            recommendedOffer: aud.recommendedOffer,
+                            members: aud.members,
+                            metrics: aud.metrics,
+                          },
+                        })
+                      }
                       className="inline-flex h-8 items-center gap-1.5 px-3 rounded-lg text-xs font-semibold text-emerald-800 dark:text-emerald-200 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-300 dark:border-emerald-700 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 cursor-pointer disabled:opacity-55"
                     >
                       {busyId === `camp-${aud.id}` ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Megaphone className="w-3.5 h-3.5" />}
@@ -1335,6 +1412,20 @@ export function SuperCrmIntentAudiencesPanel({
             </table>
           </div>
         </div>
+      )}
+
+      {campaignModalState && (
+        <AudienceAdCampaignModal
+          audience={campaignModalState.audience}
+          tenants={tenants}
+          defaultProjectTenantId={campaignModalState.defaultProjectTenantId}
+          onClose={() => setCampaignModalState(null)}
+          onCreateInternalCampaign={
+            campaignModalState.audience.audienceId
+              ? handleCreateCampaignFromAudience
+              : undefined
+          }
+        />
       )}
     </div>
   );

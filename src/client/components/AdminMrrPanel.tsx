@@ -14,6 +14,9 @@ import { Check, Copy, Download, Plus, Receipt, Search, TrendingUp, X } from 'luc
 import { formatBRL } from '../../shared/consortium';
 import { PLAN_SPECS, type PlanId, type TenantRecord } from '../../shared/tenants';
 import {
+  ALL_BILLING_GATEWAY_IDS,
+  BILLING_GATEWAY_LABELS,
+  BILLING_GATEWAY_OPTION_LABELS,
   calculateCommissionForPayment,
   computeFilteredTransactionsSummary,
   filterBillingTransactions,
@@ -43,11 +46,7 @@ interface AdminMrrPanelProps {
   }) => Promise<void>;
 }
 
-const GATEWAY_LABEL: Record<BillingGatewayId, string> = {
-  stripe: 'Stripe',
-  mercadopago: 'Mercado Pago',
-  manual_pix: 'PIX Manual',
-};
+const GATEWAY_LABEL: Record<BillingGatewayId, string> = BILLING_GATEWAY_LABELS;
 
 const TX_STATUS_STYLE: Record<BillingTransactionRecord['status'], string> = {
   pago: 'text-emerald-700 dark:text-emerald-400',
@@ -518,9 +517,11 @@ export function AdminMrrPanel({
                 onChange={(e) => setGateway(e.target.value as BillingGatewayId)}
                 className="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-md text-xs text-slate-900 dark:text-slate-100"
               >
-                <option value="stripe">Stripe (Cartão/Recorrente)</option>
-                <option value="mercadopago">Mercado Pago (PIX/Cartão)</option>
-                <option value="manual_pix">PIX Manual Direto (Taxa 0%)</option>
+                {ALL_BILLING_GATEWAY_IDS.map((gwId) => (
+                  <option key={gwId} value={gwId}>
+                    {BILLING_GATEWAY_OPTION_LABELS[gwId]}
+                  </option>
+                ))}
               </select>
             </div>
 
@@ -654,9 +655,11 @@ export function AdminMrrPanel({
               className="px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-md text-xs text-slate-800 dark:text-slate-100"
             >
               <option value="todos">Todos gateways</option>
-              <option value="stripe">Stripe</option>
-              <option value="mercadopago">Mercado Pago</option>
-              <option value="manual_pix">PIX Manual</option>
+              {ALL_BILLING_GATEWAY_IDS.map((gwId) => (
+                <option key={gwId} value={gwId}>
+                  {BILLING_GATEWAY_LABELS[gwId]}
+                </option>
+              ))}
             </select>
 
             {hasActiveTxFilters && (

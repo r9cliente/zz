@@ -6,8 +6,16 @@ import {
   type TenantRecord,
 } from './tenants.js';
 
-export type BillingGatewayId = 'stripe' | 'mercadopago' | 'manual_pix';
-export type ExternalGatewayId = 'stripe' | 'mercadopago';
+export type ExternalGatewayId =
+  | 'stripe'
+  | 'mercadopago'
+  | 'google_pay'
+  | 'apple_pay'
+  | 'paypal'
+  | 'binance_pay'
+  | 'web3';
+export type BillingGatewayId = ExternalGatewayId | 'manual_pix';
+export type PaymentGatewayCategory = 'card_pix' | 'wallet' | 'crypto';
 export type TransactionStatus = 'pago' | 'pendente' | 'falhou' | 'estornado';
 export type CommissionStatus = 'pendente' | 'aprovada' | 'paga' | 'cancelada';
 export type PartnerStatus = 'ativo' | 'pausado';
@@ -23,12 +31,257 @@ export interface GatewayConfigPublic {
   acceptPix: boolean;
   acceptCard: boolean;
   acceptBoleto: boolean;
+  acceptWallet?: boolean;
+  acceptCrypto?: boolean;
+  walletAddress?: string;
+  supportedNetworks?: string[];
+  supportedTokens?: string[];
   autoRenewLicenses: boolean;
   feePercent: number;
   fixedFeeBRL: number;
   planPriceIds: Record<Exclude<PlanId, 'trial'>, string>;
   lastWebhookAt?: string;
   lastWebhookEvent?: string;
+}
+
+export interface PaymentGatewayMeta {
+  id: ExternalGatewayId;
+  name: string;
+  shortLabel: string;
+  category: PaymentGatewayCategory;
+  categoryLabel: string;
+  description: string;
+  feePercent: number;
+  fixedFeeBRL: number;
+  credentialEnvKeys: string[];
+  webhookEnvKey: string;
+  webhookPath: string;
+  webhookPanelLabel: string;
+  planIdLabel: string;
+  planIdPlaceholder: string;
+  checkoutLabel: string;
+  supportsPix: boolean;
+  supportsCard: boolean;
+  supportsBoleto: boolean;
+  supportsWallet: boolean;
+  supportsCrypto: boolean;
+  defaultNetworks?: string[];
+  defaultTokens?: string[];
+}
+
+export const EXTERNAL_GATEWAY_IDS: readonly ExternalGatewayId[] = [
+  'stripe',
+  'mercadopago',
+  'google_pay',
+  'apple_pay',
+  'paypal',
+  'binance_pay',
+  'web3',
+];
+
+export const ALL_BILLING_GATEWAY_IDS: readonly BillingGatewayId[] = [
+  ...EXTERNAL_GATEWAY_IDS,
+  'manual_pix',
+];
+
+export const PAYMENT_GATEWAY_META: Record<ExternalGatewayId, PaymentGatewayMeta> = {
+  stripe: {
+    id: 'stripe',
+    name: 'Stripe Billing',
+    shortLabel: 'Stripe',
+    category: 'card_pix',
+    categoryLabel: 'Cartão & Recorrente',
+    description: 'Assinaturas recorrentes com cartão global e boleto via Stripe Checkout.',
+    feePercent: 3.99,
+    fixedFeeBRL: 0.39,
+    credentialEnvKeys: ['STRIPE_SECRET_KEY'],
+    webhookEnvKey: 'STRIPE_WEBHOOK_SECRET',
+    webhookPath: '/api/billing/webhooks/stripe',
+    webhookPanelLabel: 'Stripe',
+    planIdLabel: 'Stripe price_...',
+    planIdPlaceholder: 'price_...',
+    checkoutLabel: 'Stripe Checkout (Cartão/Recorrente)',
+    supportsPix: false,
+    supportsCard: true,
+    supportsBoleto: true,
+    supportsWallet: false,
+    supportsCrypto: false,
+  },
+  mercadopago: {
+    id: 'mercadopago',
+    name: 'Mercado Pago',
+    shortLabel: 'Mercado Pago',
+    category: 'card_pix',
+    categoryLabel: 'Cartão & PIX',
+    description: 'PIX imediato, cartão parcelado e boleto no Brasil com confirmação automática.',
+    feePercent: 2.99,
+    fixedFeeBRL: 0,
+    credentialEnvKeys: ['MERCADOPAGO_ACCESS_TOKEN'],
+    webhookEnvKey: 'MERCADOPAGO_WEBHOOK_SECRET',
+    webhookPath: '/api/billing/webhooks/mercadopago',
+    webhookPanelLabel: 'Mercado Pago',
+    planIdLabel: 'Mercado Pago Plan ID — opcional',
+    planIdPlaceholder: 'auto',
+    checkoutLabel: 'Mercado Pago (PIX/Cartão)',
+    supportsPix: true,
+    supportsCard: true,
+    supportsBoleto: true,
+    supportsWallet: false,
+    supportsCrypto: false,
+  },
+  google_pay: {
+    id: 'google_pay',
+    name: 'Google Pay (GPay)',
+    shortLabel: 'Google Pay',
+    category: 'wallet',
+    categoryLabel: 'Carteira Digital',
+    description: 'Pagamento rápido em 1 toque via Google Pay (tokenizado com Stripe/gateway).',
+    feePercent: 3.49,
+    fixedFeeBRL: 0.39,
+    credentialEnvKeys: ['GOOGLE_PAY_MERCHANT_ID'],
+    webhookEnvKey: 'GOOGLE_PAY_WEBHOOK_SECRET',
+    webhookPath: '/api/billing/webhooks/google_pay',
+    webhookPanelLabel: 'Google Pay Business Console',
+    planIdLabel: 'Stripe/Merchant Price ID — opcional',
+    planIdPlaceholder: 'price_...',
+    checkoutLabel: 'Google Pay (GPay)',
+    supportsPix: false,
+    supportsCard: true,
+    supportsBoleto: false,
+    supportsWallet: true,
+    supportsCrypto: false,
+  },
+  apple_pay: {
+    id: 'apple_pay',
+    name: 'Apple Pay',
+    shortLabel: 'Apple Pay',
+    category: 'wallet',
+    categoryLabel: 'Carteira Digital',
+    description: 'Checkout expresso via Face ID / Touch ID em Safari e iOS (merchant verificado).',
+    feePercent: 3.49,
+    fixedFeeBRL: 0.39,
+    credentialEnvKeys: ['APPLE_PAY_MERCHANT_ID'],
+    webhookEnvKey: 'APPLE_PAY_WEBHOOK_SECRET',
+    webhookPath: '/api/billing/webhooks/apple_pay',
+    webhookPanelLabel: 'Apple Developer / Stripe',
+    planIdLabel: 'Stripe/Merchant Price ID — opcional',
+    planIdPlaceholder: 'price_...',
+    checkoutLabel: 'Apple Pay',
+    supportsPix: false,
+    supportsCard: true,
+    supportsBoleto: false,
+    supportsWallet: true,
+    supportsCrypto: false,
+  },
+  paypal: {
+    id: 'paypal',
+    name: 'PayPal',
+    shortLabel: 'PayPal',
+    category: 'wallet',
+    categoryLabel: 'Carteira Digital',
+    description: 'Checkout internacional via PayPal Orders v2 com saldo PayPal ou cartão.',
+    feePercent: 4.99,
+    fixedFeeBRL: 0.6,
+    credentialEnvKeys: ['PAYPAL_CLIENT_ID', 'PAYPAL_CLIENT_SECRET'],
+    webhookEnvKey: 'PAYPAL_WEBHOOK_ID',
+    webhookPath: '/api/billing/webhooks/paypal',
+    webhookPanelLabel: 'PayPal Developer',
+    planIdLabel: 'PayPal Plan ID (P-...) — opcional',
+    planIdPlaceholder: 'P-...',
+    checkoutLabel: 'PayPal (Saldo/Cartão Global)',
+    supportsPix: false,
+    supportsCard: true,
+    supportsBoleto: false,
+    supportsWallet: true,
+    supportsCrypto: false,
+  },
+  binance_pay: {
+    id: 'binance_pay',
+    name: 'Binance Pay',
+    shortLabel: 'Binance Pay',
+    category: 'crypto',
+    categoryLabel: 'Cripto & Web3',
+    description: 'Cobranças cripto instantâneas (USDT/USDC/BNB) via Binance Pay API v3.',
+    feePercent: 1.0,
+    fixedFeeBRL: 0,
+    credentialEnvKeys: ['BINANCE_PAY_API_KEY', 'BINANCE_PAY_SECRET_KEY'],
+    webhookEnvKey: 'BINANCE_PAY_WEBHOOK_SECRET',
+    webhookPath: '/api/billing/webhooks/binance_pay',
+    webhookPanelLabel: 'Binance Pay Merchant',
+    planIdLabel: 'SKU / ID interno do plano — opcional',
+    planIdPlaceholder: 'zapsaas-pro',
+    checkoutLabel: 'Binance Pay (USDT/Cripto)',
+    supportsPix: false,
+    supportsCard: false,
+    supportsBoleto: false,
+    supportsWallet: false,
+    supportsCrypto: true,
+    defaultTokens: ['USDT', 'USDC', 'BNB'],
+  },
+  web3: {
+    id: 'web3',
+    name: 'Web3 / Carteira On-Chain',
+    shortLabel: 'Web3',
+    category: 'crypto',
+    categoryLabel: 'Cripto & Web3',
+    description: 'Recebimento direto em carteira EVM (Polygon, Base, Arbitrum, BNB Chain, Ethereum).',
+    feePercent: 0.5,
+    fixedFeeBRL: 0,
+    credentialEnvKeys: ['WEB3_TREASURY_ADDRESS'],
+    webhookEnvKey: 'WEB3_WEBHOOK_SECRET',
+    webhookPath: '/api/billing/webhooks/web3',
+    webhookPanelLabel: 'Monitor On-Chain (Alchemy/Moralis)',
+    planIdLabel: 'Referência on-chain do plano — opcional',
+    planIdPlaceholder: 'plan-pro-v1',
+    checkoutLabel: 'Web3 (MetaMask / WalletConnect)',
+    supportsPix: false,
+    supportsCard: false,
+    supportsBoleto: false,
+    supportsWallet: false,
+    supportsCrypto: true,
+    defaultNetworks: ['Polygon', 'Base', 'Arbitrum', 'BNB Chain', 'Ethereum'],
+    defaultTokens: ['USDT', 'USDC', 'ETH', 'POL', 'BNB'],
+  },
+};
+
+export const BILLING_GATEWAY_LABELS: Record<BillingGatewayId, string> = {
+  stripe: 'Stripe',
+  mercadopago: 'Mercado Pago',
+  google_pay: 'Google Pay',
+  apple_pay: 'Apple Pay',
+  paypal: 'PayPal',
+  binance_pay: 'Binance Pay',
+  web3: 'Web3 / Cripto',
+  manual_pix: 'PIX Manual',
+};
+
+export const BILLING_GATEWAY_OPTION_LABELS: Record<BillingGatewayId, string> = {
+  stripe: 'Stripe (Cartão/Recorrente)',
+  mercadopago: 'Mercado Pago (PIX/Cartão)',
+  google_pay: 'Google Pay (GPay)',
+  apple_pay: 'Apple Pay',
+  paypal: 'PayPal (Global)',
+  binance_pay: 'Binance Pay (USDT/Cripto)',
+  web3: 'Web3 / On-Chain (EVM)',
+  manual_pix: 'PIX Manual Direto (Taxa 0%)',
+};
+
+export function isExternalGatewayId(value: unknown): value is ExternalGatewayId {
+  return (
+    typeof value === 'string' &&
+    (EXTERNAL_GATEWAY_IDS as readonly string[]).includes(value)
+  );
+}
+
+export function isBillingGatewayId(value: unknown): value is BillingGatewayId {
+  return (
+    typeof value === 'string' &&
+    (ALL_BILLING_GATEWAY_IDS as readonly string[]).includes(value)
+  );
+}
+
+export function isValidWeb3Address(address: string): boolean {
+  return /^0x[a-fA-F0-9]{40}$/.test(address.trim());
 }
 
 export interface BillingTransactionRecord {
@@ -147,13 +400,10 @@ export function estimateGatewayFeeBRL(
   grossAmountBRL: number,
 ): number {
   if (!Number.isFinite(grossAmountBRL) || grossAmountBRL <= 0) return 0;
-  if (gateway === 'stripe') {
-    return roundCurrency(grossAmountBRL * 0.0399 + 0.39);
-  }
-  if (gateway === 'mercadopago') {
-    return roundCurrency(grossAmountBRL * 0.0299);
-  }
-  return 0;
+  if (gateway === 'manual_pix') return 0;
+  const meta = PAYMENT_GATEWAY_META[gateway];
+  if (!meta) return 0;
+  return roundCurrency((grossAmountBRL * meta.feePercent) / 100 + meta.fixedFeeBRL);
 }
 
 export function calculateCommissionForPayment(input: {

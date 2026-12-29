@@ -31,6 +31,13 @@ import {
   type IntentAudienceFilters,
   type IntentAudienceRecord,
 } from '../shared/intentAudiences.js';
+import {
+  sanitizeAdCampaignDraft,
+  type AdCampaignDraft,
+  type AdCampaignStatus,
+  type AdExportLogEntry,
+  type SuperCrmAdCampaignRecord,
+} from '../shared/adCampaignExport.js';
 import { getNichePreset, type NicheId, type NichePreset } from '../shared/niches.js';
 import {
   addDaysToIso,
@@ -64,8 +71,11 @@ import {
   type WebhookSystemPresetId,
 } from '../shared/webhooks.js';
 import {
+  EXTERNAL_GATEWAY_IDS,
+  PAYMENT_GATEWAY_META,
   calculateCommissionForPayment,
   evaluateCommissionTransition,
+  isValidWeb3Address,
   type BillingGatewayId,
   type BillingTransactionRecord,
   type CommissionRecord,
@@ -77,10 +87,8 @@ import {
   type TransactionStatus,
 } from '../shared/billing.js';
 import {
-  isMercadoPagoConfigured,
-  isMercadoPagoWebhookSecretConfigured,
-  isStripeConfigured,
-  isStripeWebhookSecretConfigured,
+  isGatewayCredentialsConfigured,
+  isGatewayWebhookSecretConfigured,
 } from './billing.js';
 import {
   clampManualPriority,
@@ -176,6 +184,7 @@ export interface AppStore {
   superAdminAi: SuperAdminAiConfig;
   superAdminNotifications: SuperAdminTenantNotification[];
   intentAudiences: IntentAudienceRecord[];
+  superCrmAdCampaigns: SuperCrmAdCampaignRecord[];
 }
 
 const DATA_DIR = path.resolve(process.cwd(), '.data');
@@ -193,6 +202,7 @@ interface PersistedTenantsState {
   superAdminNotifications?: SuperAdminTenantNotification[];
   workspaceLeads?: Record<string, Lead[]>;
   intentAudiences?: IntentAudienceRecord[];
+  superCrmAdCampaigns?: SuperCrmAdCampaignRecord[];
 }
 
 type ChangeListener = () => void;
@@ -447,48 +457,40 @@ function createSeedTenants(): { tenants: TenantRecord[]; events: TelemetryEvent[
 }
 
 function createDefaultGatewayConfigs(): Record<ExternalGatewayId, GatewayConfigPublic> {
-  return {
-    stripe: {
-      id: 'stripe',
-      name: 'Stripe Billing',
-      enabled: true,
+  const configs = {} as Record<ExternalGatewayId, GatewayConfigPublic>;
+  const envWeb3Wallet = process.env.WEB3_TREASURY_ADDRESS?.trim() ?? '';
+
+  for (const id of EXTERNAL_GATEWAY_IDS) {
+    const meta = PAYMENT_GATEWAY_META[id];
+    const defaultWallet = id === 'web3' && isValidWeb3Address(envWeb3Wallet) ? envWeb3Wallet : '';
+    configs[id] = {
+      id,
+      name: meta.name,
+      enabled: id === 'stripe' || id === 'mercadopago',
       mode: 'test',
-      credentialsConfigured: isStripeConfigured(),
-      webhookSecretConfigured: isStripeWebhookSecretConfigured(),
-      webhookPath: '/api/billing/webhooks/stripe',
-      acceptPix: false,
-      acceptCard: true,
-      acceptBoleto: true,
+      credentialsConfigured: isGatewayCredentialsConfigured(id, defaultWallet),
+      webhookSecretConfigured: isGatewayWebhookSecretConfigured(id),
+      webhookPath: meta.webhookPath,
+      acceptPix: meta.supportsPix,
+      acceptCard: meta.supportsCard,
+      acceptBoleto: meta.supportsBoleto,
+      acceptWallet: meta.supportsWallet,
+      acceptCrypto: meta.supportsCrypto,
+      ...(id === 'web3' ? { walletAddress: defaultWallet } : {}),
+      ...(meta.defaultNetworks ? { supportedNetworks: [...meta.defaultNetworks] } : {}),
+      ...(meta.defaultTokens ? { supportedTokens: [...meta.defaultTokens] } : {}),
       autoRenewLicenses: true,
-      feePercent: 3.99,
-      fixedFeeBRL: 0.39,
+      feePercent: meta.feePercent,
+      fixedFeeBRL: meta.fixedFeeBRL,
       planPriceIds: {
         starter: '',
         pro: '',
         enterprise: '',
       },
-    },
-    mercadopago: {
-      id: 'mercadopago',
-      name: 'Mercado Pago',
-      enabled: true,
-      mode: 'test',
-      credentialsConfigured: isMercadoPagoConfigured(),
-      webhookSecretConfigured: isMercadoPagoWebhookSecretConfigured(),
-      webhookPath: '/api/billing/webhooks/mercadopago',
-      acceptPix: true,
-      acceptCard: true,
-      acceptBoleto: true,
-      autoRenewLicenses: true,
-      feePercent: 2.99,
-      fixedFeeBRL: 0,
-      planPriceIds: {
-        starter: '',
-        pro: '',
-        enterprise: '',
-      },
-    },
-  };
+    };
+  }
+
+  return configs;
 }
 
 function createSeedBillingData(): {
@@ -821,6 +823,7 @@ function buildPersistedSnapshotPayload(): string {
     superAdminNotifications: store.superAdminNotifications.slice(0, 100),
     workspaceLeads,
     intentAudiences: store.intentAudiences.slice(0, 100),
+    superCrmAdCampaigns: store.superCrmAdCampaigns.slice(0, 150),
   };
   const compact = process.env.SCALE_COMPACT_PERSIST !== 'false';
   return compact ? JSON.stringify(snapshot) : JSON.stringify(snapshot, null, 2);
@@ -934,20 +937,28 @@ export function createInitialStore(): AppStore {
   const billingTransactions = persisted?.billingTransactions ?? seedBilling.transactions;
   const partners = persisted?.partners ?? seedBilling.partners;
   const commissions = persisted?.commissions ?? seedBilling.commissions;
-  const gatewayConfigs: Record<ExternalGatewayId, GatewayConfigPublic> = {
-    stripe: {
-      ...defaultGateways.stripe,
-      ...(persisted?.gatewayConfigs?.stripe ?? {}),
-      credentialsConfigured: isStripeConfigured(),
-      webhookSecretConfigured: isStripeWebhookSecretConfigured(),
-    },
-    mercadopago: {
-      ...defaultGateways.mercadopago,
-      ...(persisted?.gatewayConfigs?.mercadopago ?? {}),
-      credentialsConfigured: isMercadoPagoConfigured(),
-      webhookSecretConfigured: isMercadoPagoWebhookSecretConfigured(),
-    },
-  };
+  const gatewayConfigs = {} as Record<ExternalGatewayId, GatewayConfigPublic>;
+  for (const id of EXTERNAL_GATEWAY_IDS) {
+    const base = defaultGateways[id];
+    const saved = persisted?.gatewayConfigs?.[id];
+    const walletAddress =
+      id === 'web3'
+        ? typeof saved?.walletAddress === 'string' && isValidWeb3Address(saved.walletAddress)
+          ? saved.walletAddress.trim()
+          : base.walletAddress ?? ''
+        : undefined;
+    gatewayConfigs[id] = {
+      ...base,
+      ...(saved ?? {}),
+      planPriceIds: {
+        ...base.planPriceIds,
+        ...(saved?.planPriceIds ?? {}),
+      },
+      ...(id === 'web3' ? { walletAddress } : {}),
+      credentialsConfigured: isGatewayCredentialsConfigured(id, walletAddress),
+      webhookSecretConfigured: isGatewayWebhookSecretConfigured(id),
+    };
+  }
 
   const activeTenant = tenants.find((t) => t.id === activeTenantId) ?? tenants[0];
   const initialNiche = getNichePreset(activeTenant?.nicheId || process.env.BOT_NICHE || 'ecommerce');
@@ -1045,6 +1056,9 @@ export function createInitialStore(): AppStore {
       : [],
     intentAudiences: Array.isArray(persisted?.intentAudiences)
       ? persisted.intentAudiences.slice(0, 100)
+      : [],
+    superCrmAdCampaigns: Array.isArray(persisted?.superCrmAdCampaigns)
+      ? persisted.superCrmAdCampaigns.slice(0, 150)
       : [],
   };
 }
@@ -2129,12 +2143,14 @@ export function recordWebhookDelivery(
 }
 
 export function getPublicGatewayConfigs(): GatewayConfigPublic[] {
-  return (['stripe', 'mercadopago'] as const).map((id) => ({
-    ...store.gatewayConfigs[id],
-    credentialsConfigured: id === 'stripe' ? isStripeConfigured() : isMercadoPagoConfigured(),
-    webhookSecretConfigured:
-      id === 'stripe' ? isStripeWebhookSecretConfigured() : isMercadoPagoWebhookSecretConfigured(),
-  }));
+  return EXTERNAL_GATEWAY_IDS.map((id) => {
+    const current = store.gatewayConfigs[id];
+    return {
+      ...current,
+      credentialsConfigured: isGatewayCredentialsConfigured(id, current.walletAddress),
+      webhookSecretConfigured: isGatewayWebhookSecretConfigured(id),
+    };
+  });
 }
 
 export function updateGatewayConfig(
@@ -2145,6 +2161,11 @@ export function updateGatewayConfig(
     acceptPix: boolean;
     acceptCard: boolean;
     acceptBoleto: boolean;
+    acceptWallet: boolean;
+    acceptCrypto: boolean;
+    walletAddress: string;
+    supportedNetworks: string[];
+    supportedTokens: string[];
     autoRenewLicenses: boolean;
     planPriceIds: Partial<Record<Exclude<PlanId, 'trial'>, string>>;
   }>,
@@ -2155,6 +2176,36 @@ export function updateGatewayConfig(
   if (typeof patch.acceptPix === 'boolean') current.acceptPix = patch.acceptPix;
   if (typeof patch.acceptCard === 'boolean') current.acceptCard = patch.acceptCard;
   if (typeof patch.acceptBoleto === 'boolean') current.acceptBoleto = patch.acceptBoleto;
+  if (typeof patch.acceptWallet === 'boolean') current.acceptWallet = patch.acceptWallet;
+  if (typeof patch.acceptCrypto === 'boolean') current.acceptCrypto = patch.acceptCrypto;
+  if (gatewayId === 'web3' && typeof patch.walletAddress === 'string') {
+    const trimmed = patch.walletAddress.trim();
+    if (!trimmed) {
+      current.walletAddress = '';
+    } else if (isValidWeb3Address(trimmed)) {
+      current.walletAddress = trimmed;
+    }
+  }
+  if (Array.isArray(patch.supportedNetworks)) {
+    current.supportedNetworks = Array.from(
+      new Set(
+        patch.supportedNetworks
+          .filter((n): n is string => typeof n === 'string')
+          .map((n) => n.trim().slice(0, 24))
+          .filter(Boolean),
+      ),
+    ).slice(0, 10);
+  }
+  if (Array.isArray(patch.supportedTokens)) {
+    current.supportedTokens = Array.from(
+      new Set(
+        patch.supportedTokens
+          .filter((t): t is string => typeof t === 'string')
+          .map((t) => t.trim().toUpperCase().slice(0, 12))
+          .filter(Boolean),
+      ),
+    ).slice(0, 12);
+  }
   if (typeof patch.autoRenewLicenses === 'boolean') {
     current.autoRenewLicenses = patch.autoRenewLicenses;
   }
@@ -2169,12 +2220,8 @@ export function updateGatewayConfig(
       current.planPriceIds.enterprise = patch.planPriceIds.enterprise.trim().slice(0, 120);
     }
   }
-  current.credentialsConfigured =
-    gatewayId === 'stripe' ? isStripeConfigured() : isMercadoPagoConfigured();
-  current.webhookSecretConfigured =
-    gatewayId === 'stripe'
-      ? isStripeWebhookSecretConfigured()
-      : isMercadoPagoWebhookSecretConfigured();
+  current.credentialsConfigured = isGatewayCredentialsConfigured(gatewayId, current.walletAddress);
+  current.webhookSecretConfigured = isGatewayWebhookSecretConfigured(gatewayId);
 
   persistTenantsState();
   notifyStoreChanged();
@@ -3995,6 +4042,215 @@ export function tagSuperCrmAudienceLeads(
     tag,
   });
   return { ...bulkResult, tag };
+}
+
+const VALID_AD_CAMPAIGN_STATUSES = new Set<AdCampaignStatus>([
+  'rascunho',
+  'exportada_csv',
+  'enviada_meta',
+  'enviada_google',
+  'pausada',
+  'arquivada',
+]);
+
+function computeMetricsFromMembers(
+  members: SuperCrmAdCampaignRecord['audienceMembers'],
+): SuperCrmAdCampaignRecord['audienceMetrics'] {
+  const hotCount = members.filter((m) => m.temperature === 'quente').length;
+  const warmCount = members.filter((m) => m.temperature === 'morno').length;
+  const coldCount = members.filter((m) => m.temperature === 'frio').length;
+  const totalValueBRL = members.reduce(
+    (sum, m) => sum + (Number.isFinite(m.dealValueBRL) ? m.dealValueBRL : 0),
+    0,
+  );
+  const avgScore =
+    members.length > 0
+      ? Math.round(members.reduce((sum, m) => sum + (Number(m.score) || 0), 0) / members.length)
+      : 0;
+  const distinctTenantsCount = new Set(members.map((m) => m.tenantId)).size;
+  return {
+    leadCount: members.length,
+    distinctTenantsCount,
+    hotCount,
+    warmCount,
+    coldCount,
+    totalValueBRL,
+    avgScore,
+    waitingCount: 0,
+  };
+}
+
+export function listSuperCrmAdCampaigns(): SuperCrmAdCampaignRecord[] {
+  return [...store.superCrmAdCampaigns];
+}
+
+export function getSuperCrmAdCampaignById(campaignId: string): SuperCrmAdCampaignRecord | null {
+  return store.superCrmAdCampaigns.find((c) => c.id === campaignId) ?? null;
+}
+
+export function createSuperCrmAdCampaign(input: {
+  draft: AdCampaignDraft;
+  status?: AdCampaignStatus;
+  audienceMembers?: SuperCrmAdCampaignRecord['audienceMembers'];
+  audienceMetrics?: SuperCrmAdCampaignRecord['audienceMetrics'];
+}): SuperCrmAdCampaignRecord | null {
+  const cleanDraft = sanitizeAdCampaignDraft(input.draft);
+  if (!cleanDraft) return null;
+
+  let members = Array.isArray(input.audienceMembers) ? input.audienceMembers.slice(0, 500) : [];
+  if (members.length === 0 && cleanDraft.audienceId) {
+    const linked = store.intentAudiences.find((a) => a.id === cleanDraft.audienceId);
+    if (linked) {
+      members = linked.members.slice(0, 500);
+    }
+  }
+  const metrics = input.audienceMetrics ?? computeMetricsFromMembers(members);
+  const nowIso = new Date().toISOString();
+  const status: AdCampaignStatus =
+    input.status && VALID_AD_CAMPAIGN_STATUSES.has(input.status) ? input.status : 'rascunho';
+
+  const record: SuperCrmAdCampaignRecord = {
+    id: `adcamp-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+    status,
+    draft: cleanDraft,
+    audienceMembers: members,
+    audienceMetrics: metrics,
+    exports: [],
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  };
+
+  store.superCrmAdCampaigns.unshift(record);
+  if (store.superCrmAdCampaigns.length > 150) {
+    store.superCrmAdCampaigns = store.superCrmAdCampaigns.slice(0, 150);
+  }
+  persistTenantsState();
+  notifyStoreChanged();
+  return record;
+}
+
+export function updateSuperCrmAdCampaign(
+  campaignId: string,
+  patch: {
+    draft?: AdCampaignDraft;
+    status?: AdCampaignStatus;
+    audienceMembers?: SuperCrmAdCampaignRecord['audienceMembers'];
+    audienceMetrics?: SuperCrmAdCampaignRecord['audienceMetrics'];
+  },
+): SuperCrmAdCampaignRecord | null {
+  const idx = store.superCrmAdCampaigns.findIndex((c) => c.id === campaignId);
+  if (idx === -1) return null;
+  const existing = store.superCrmAdCampaigns[idx];
+  const nextDraft = patch.draft ? sanitizeAdCampaignDraft(patch.draft) : existing.draft;
+  if (!nextDraft) return null;
+
+  const nextStatus: AdCampaignStatus =
+    patch.status && VALID_AD_CAMPAIGN_STATUSES.has(patch.status) ? patch.status : existing.status;
+  const nextMembers = Array.isArray(patch.audienceMembers)
+    ? patch.audienceMembers.slice(0, 500)
+    : existing.audienceMembers;
+  const nextMetrics =
+    patch.audienceMetrics ??
+    (Array.isArray(patch.audienceMembers)
+      ? computeMetricsFromMembers(nextMembers)
+      : existing.audienceMetrics);
+
+  const updated: SuperCrmAdCampaignRecord = {
+    ...existing,
+    status: nextStatus,
+    draft: nextDraft,
+    audienceMembers: nextMembers,
+    audienceMetrics: nextMetrics,
+    updatedAt: new Date().toISOString(),
+  };
+
+  store.superCrmAdCampaigns[idx] = updated;
+  persistTenantsState();
+  notifyStoreChanged();
+  return updated;
+}
+
+export function duplicateSuperCrmAdCampaign(campaignId: string): SuperCrmAdCampaignRecord | null {
+  const existing = store.superCrmAdCampaigns.find((c) => c.id === campaignId);
+  if (!existing) return null;
+  const nowIso = new Date().toISOString();
+  const clonedDraft: AdCampaignDraft = {
+    ...existing.draft,
+    campaignName: `${existing.draft.campaignName} (Cópia)`.slice(0, 100),
+    creativeVariants: existing.draft.creativeVariants?.map((v) => ({ ...v })),
+    targeting: existing.draft.targeting
+      ? {
+          ...existing.draft.targeting,
+          placements: [...existing.draft.targeting.placements],
+          locations: [...existing.draft.targeting.locations],
+          languages: [...existing.draft.targeting.languages],
+        }
+      : undefined,
+    schedule: existing.draft.schedule ? { ...existing.draft.schedule } : undefined,
+    sitelinks: existing.draft.sitelinks?.map((s) => ({ ...s })),
+    customUtm: existing.draft.customUtm ? { ...existing.draft.customUtm } : undefined,
+  };
+  const copy: SuperCrmAdCampaignRecord = {
+    id: `adcamp-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+    status: 'rascunho',
+    draft: clonedDraft,
+    audienceMembers: existing.audienceMembers.slice(0, 500),
+    audienceMetrics: { ...existing.audienceMetrics },
+    exports: [],
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  };
+  store.superCrmAdCampaigns.unshift(copy);
+  if (store.superCrmAdCampaigns.length > 150) {
+    store.superCrmAdCampaigns = store.superCrmAdCampaigns.slice(0, 150);
+  }
+  persistTenantsState();
+  notifyStoreChanged();
+  return copy;
+}
+
+export function recordSuperCrmAdCampaignExport(
+  campaignId: string,
+  entry: Omit<AdExportLogEntry, 'id' | 'at'>,
+): SuperCrmAdCampaignRecord | null {
+  const idx = store.superCrmAdCampaigns.findIndex((c) => c.id === campaignId);
+  if (idx === -1) return null;
+  const existing = store.superCrmAdCampaigns[idx];
+  const logItem: AdExportLogEntry = {
+    id: `exp-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+    at: new Date().toISOString(),
+    platform: entry.platform,
+    mode: entry.mode,
+    ...(entry.externalCampaignId ? { externalCampaignId: entry.externalCampaignId.slice(0, 120) } : {}),
+    ...(entry.detail ? { detail: entry.detail.slice(0, 240) } : {}),
+  };
+
+  let nextStatus: AdCampaignStatus = existing.status;
+  if (entry.mode === 'api_created') {
+    nextStatus = entry.platform === 'meta_ads' ? 'enviada_meta' : 'enviada_google';
+  } else if (entry.mode === 'csv_download' && existing.status === 'rascunho') {
+    nextStatus = 'exportada_csv';
+  }
+
+  const updated: SuperCrmAdCampaignRecord = {
+    ...existing,
+    status: nextStatus,
+    exports: [logItem, ...existing.exports].slice(0, 40),
+    updatedAt: logItem.at,
+  };
+  store.superCrmAdCampaigns[idx] = updated;
+  persistTenantsState();
+  notifyStoreChanged();
+  return updated;
+}
+
+export function deleteSuperCrmAdCampaign(campaignId: string): boolean {
+  const idx = store.superCrmAdCampaigns.findIndex((c) => c.id === campaignId);
+  if (idx === -1) return false;
+  store.superCrmAdCampaigns.splice(idx, 1);
+  persistTenantsState();
+  notifyStoreChanged();
+  return true;
 }
 
 

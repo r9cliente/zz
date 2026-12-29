@@ -919,6 +919,21 @@ html.dark aside nav button[aria-current="page"]:hover::before {
   }
 }
 
+.section-stage-generic {
+  width: 100%;
+  min-width: 0;
+}
+
+@media (min-width: 1024px) {
+  .section-stage-generic > .space-y-6 {
+    row-gap: 1.75rem;
+  }
+
+  .section-stage-generic > div > section {
+    scroll-margin-top: 5.5rem;
+  }
+}
+
 .section-stage-generic > * > * {
   animation: section-child-in 360ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }

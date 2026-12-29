@@ -12,6 +12,7 @@ import {
   Kanban,
   Layers,
   Loader2,
+  Megaphone,
   MessageSquare,
   Pause,
   Phone,
@@ -63,6 +64,7 @@ import {
   type SuperCrmSortBy,
 } from '../../shared/superCrm';
 import { SuperCrmIntentAudiencesPanel } from './SuperCrmIntentAudiencesPanel';
+import { SuperCrmAdsCampaignsPanel } from './SuperCrmAdsCampaignsPanel';
 
 interface AdminSuperCrmPanelProps {
   tenants: TenantRecord[];
@@ -148,7 +150,7 @@ export function AdminSuperCrmPanel({
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const [filters, setFilters] = useState<SuperCrmFilterState>(DEFAULT_SUPER_CRM_FILTERS);
-  const [superCrmSection, setSuperCrmSection] = useState<'leads' | 'audiences'>('leads');
+  const [superCrmSection, setSuperCrmSection] = useState<'leads' | 'audiences' | 'ads'>('leads');
   const [advancedFiltersOpen, setAdvancedFiltersOpen] = useState(false);
   const [viewMode, setViewMode] = useState<'table' | 'kanban'>('table');
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
@@ -654,6 +656,19 @@ export function AdminSuperCrmPanel({
               <Sparkles className="w-3.5 h-3.5" />
               Públicos &amp; Nichos
             </button>
+            <button
+              type="button"
+              data-testid="super-crm-section-ads"
+              onClick={() => setSuperCrmSection('ads')}
+              className={`inline-flex h-8 items-center gap-1.5 px-3 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
+                superCrmSection === 'ads'
+                  ? 'bg-emerald-600 text-white shadow-xs'
+                  : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+              }`}
+            >
+              <Megaphone className="w-3.5 h-3.5" />
+              Campanhas Ads
+            </button>
           </div>
           <button
             type="button"
@@ -737,6 +752,11 @@ export function AdminSuperCrmPanel({
           onSuperCrmUpdated={(next) => setData(next)}
           onOpenTenantLead={onOpenTenantLead}
           onOpenCampaigns={onOpenCampaigns}
+        />
+      ) : superCrmSection === 'ads' ? (
+        <SuperCrmAdsCampaignsPanel
+          tenants={tenants}
+          onGoToAudiences={() => setSuperCrmSection('audiences')}
         />
       ) : summary && (
         <>

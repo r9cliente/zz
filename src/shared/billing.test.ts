@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  ALL_BILLING_GATEWAY_IDS,
+  EXTERNAL_GATEWAY_IDS,
+  PAYMENT_GATEWAY_META,
   buildCommissionsCsv,
   buildPartnersCsv,
   calculateCommissionForPayment,
@@ -12,6 +15,9 @@ import {
   filterBillingTransactions,
   filterCommissions,
   filterPartners,
+  isBillingGatewayId,
+  isExternalGatewayId,
+  isValidWeb3Address,
   validateBulkCommissionActionInput,
   validateNewPartnerInput,
   type BillingTransactionRecord,
@@ -326,3 +332,47 @@ test('evaluateCommissionTransition, validateBulkCommissionActionInput, filters, 
   assert.ok(partnerCsv.includes('99.40'));
 });
 
+test('new payment gateways (google_pay, apple_pay, paypal, binance_pay, web3) calculate fees and validate IDs/addresses', () => {
+  assert.equal(EXTERNAL_GATEWAY_IDS.length, 7);
+  assert.equal(ALL_BILLING_GATEWAY_IDS.length, 8);
+
+  for (const gw of ['google_pay', 'apple_pay', 'paypal', 'binance_pay', 'web3'] as const) {
+    assert.equal(isExternalGatewayId(gw), true);
+    assert.equal(isBillingGatewayId(gw), true);
+    assert.ok(PAYMENT_GATEWAY_META[gw].webhookPath.endsWith(`/${gw}`));
+    assert.ok(PAYMENT_GATEWAY_META[gw].credentialEnvKeys.length >= 1);
+  }
+  assert.equal(isExternalGatewayId('manual_pix'), false);
+  assert.equal(isBillingGatewayId('manual_pix'), true);
+  assert.equal(isBillingGatewayId('pix_fake'), false);
+
+  assert.equal(estimateGatewayFeeBRL('google_pay', 497), 17.74);
+  assert.equal(estimateGatewayFeeBRL('apple_pay', 497), 17.74);
+  assert.equal(estimateGatewayFeeBRL('paypal', 497), 25.4);
+  assert.equal(estimateGatewayFeeBRL('binance_pay', 497), 4.97);
+  assert.equal(estimateGatewayFeeBRL('web3', 497), 2.49);
+  assert.equal(estimateGatewayFeeBRL('manual_pix', 497), 0);
+
+  assert.equal(isValidWeb3Address('0x1234567890abcdef1234567890ABCDEF12345678'), true);
+  assert.equal(isValidWeb3Address('0x1234'), false);
+  assert.equal(isValidWeb3Address('1234567890abcdef1234567890abcdef12345678'), false);
+  assert.equal(isValidWeb3Address('0xZZZZ567890abcdef1234567890abcdef12345678'), false);
+
+  const web3Tx: BillingTransactionRecord = {
+    id: 'tx-web3',
+    tenantId: 't1',
+    companyName: 'Empresa Web3',
+    planId: 'pro',
+    gateway: 'web3',
+    status: 'pago',
+    grossAmountBRL: 497,
+    gatewayFeeBRL: 2.49,
+    commissionAmountBRL: 0,
+    netAmountBRL: 494.51,
+    externalRef: '0xabc123',
+    billingCycleDays: 30,
+    occurredAt: '2026-12-20T10:00:00Z',
+  };
+  assert.equal(filterBillingTransactions([web3Tx], { gateway: 'web3' }).length, 1);
+  assert.equal(filterBillingTransactions([web3Tx], { gateway: 'binance_pay' }).length, 0);
+});
