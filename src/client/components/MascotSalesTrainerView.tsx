@@ -143,6 +143,10 @@ export function MascotSalesTrainerView({ tenantId, companyName }: MascotSalesTra
   const [mascotName, setMascotName] = useState('');
   const [mascotId, setMascotId] = useState<AgentMascotId>('emerald');
   const [customFaceSpec, setCustomFaceSpec] = useState('');
+  const [speechTone, setSpeechTone] = useState<'consultivo' | 'amigavel' | 'profissional' | 'entusiasmado' | 'calmo' | undefined>(undefined);
+  const [ttsVoice, setTtsVoice] = useState<'Kore' | 'Puck' | 'Zephyr' | 'Fenrir' | undefined>(undefined);
+  const [ttsSpeed, setTtsSpeed] = useState<number | undefined>(undefined);
+  const [speechStyleNote, setSpeechStyleNote] = useState('');
   const [roleTitle, setRoleTitle] = useState('');
   const [aggressionLevel, setAggressionLevel] = useState<SalesAggressionLevel>('equilibrado');
   const [salesFrameworks, setSalesFrameworks] = useState<SalesFrameworkId[]>([]);
@@ -197,6 +201,10 @@ export function MascotSalesTrainerView({ tenantId, companyName }: MascotSalesTra
     setMascotName(nextBrain.profile.mascotName);
     setMascotId(nextBrain.profile.mascotId);
     setCustomFaceSpec(nextBrain.profile.customFaceSpec || '');
+    setSpeechTone(nextBrain.profile.speechTone);
+    setTtsVoice(nextBrain.profile.ttsVoice);
+    setTtsSpeed(nextBrain.profile.ttsSpeed);
+    setSpeechStyleNote(nextBrain.profile.speechStyleNote || '');
     setRoleTitle(nextBrain.profile.roleTitle);
     setAggressionLevel(nextBrain.profile.aggressionLevel);
     setSalesFrameworks(nextBrain.profile.salesFrameworks);
@@ -277,8 +285,23 @@ export function MascotSalesTrainerView({ tenantId, companyName }: MascotSalesTra
       enabled: true,
       mascotId,
       mascotFaceSpec: customFaceSpec || undefined,
+      speechTone,
+      ttsVoice,
+      ttsSpeed,
+      speechStyleNote: speechStyleNote || undefined,
     }),
-    [tenantId, mascotName, roleTitle, mascotId, customFaceSpec, closingOfferHook],
+    [
+      tenantId,
+      mascotName,
+      roleTitle,
+      mascotId,
+      customFaceSpec,
+      speechTone,
+      ttsVoice,
+      ttsSpeed,
+      speechStyleNote,
+      closingOfferHook,
+    ],
   );
 
   const handleSaveProfile = async (e?: FormEvent) => {
@@ -294,6 +317,10 @@ export function MascotSalesTrainerView({ tenantId, companyName }: MascotSalesTra
         mascotName,
         mascotId,
         customFaceSpec,
+        speechTone,
+        ttsVoice,
+        ttsSpeed,
+        speechStyleNote,
         roleTitle,
         aggressionLevel,
         salesFrameworks,
@@ -345,20 +372,32 @@ export function MascotSalesTrainerView({ tenantId, companyName }: MascotSalesTra
   const handleApplyMascotLook = async (payload: {
     mascotId: AgentMascotId;
     mascotFaceSpec: string;
+    speechTone: 'consultivo' | 'amigavel' | 'profissional' | 'entusiasmado' | 'calmo';
+    ttsVoice: 'Kore' | 'Puck' | 'Zephyr' | 'Fenrir';
+    ttsSpeed: number;
+    speechStyleNote: string;
   }) => {
     setShowCustomizer(false);
     setMascotId(payload.mascotId);
     setCustomFaceSpec(payload.mascotFaceSpec);
+    setSpeechTone(payload.speechTone);
+    setTtsVoice(payload.ttsVoice);
+    setTtsSpeed(payload.ttsSpeed);
+    setSpeechStyleNote(payload.speechStyleNote);
     setBusyKey('save_look');
     try {
       const res = await updateMascotProfileApi({
         mascotId: payload.mascotId,
         customFaceSpec: payload.mascotFaceSpec,
+        speechTone: payload.speechTone,
+        ttsVoice: payload.ttsVoice,
+        ttsSpeed: payload.ttsSpeed,
+        speechStyleNote: payload.speechStyleNote,
       });
       applyResponse(res);
-      setNotice({ type: 'ok', text: 'Visual do mascote vendedor atualizado.' });
+      setNotice({ type: 'ok', text: 'Visual, tom e voz do mascote vendedor atualizados.' });
     } catch (err) {
-      setNotice({ type: 'error', text: err instanceof Error ? err.message : 'Erro ao salvar visual.' });
+      setNotice({ type: 'error', text: err instanceof Error ? err.message : 'Erro ao salvar visual e voz.' });
     } finally {
       setBusyKey(null);
     }

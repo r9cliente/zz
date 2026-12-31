@@ -855,6 +855,18 @@ export async function updateTenantKnowledgeApi(
   return parseJson<{ knowledgeBase: TenantKnowledgeBase; tenant: TenantRecord; state: AppStateResponse }>(res);
 }
 
+export async function updateTenantBrandApi(
+  tenantId: string,
+  brand: { brandName: string; brandSubtitle: string },
+): Promise<{ brand: { brandName: string; brandSubtitle: string }; tenant: TenantRecord; state: AppStateResponse }> {
+  const res = await authFetch(`/api/tenants/${encodeURIComponent(tenantId)}/brand`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(brand),
+  });
+  return parseJson<{ brand: { brandName: string; brandSubtitle: string }; tenant: TenantRecord; state: AppStateResponse }>(res);
+}
+
 export async function scanTenantKnowledgeApi(
   tenantId: string,
   profile?: TenantKnowledgeInput,

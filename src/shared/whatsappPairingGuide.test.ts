@@ -4,8 +4,11 @@ import {
   PAIRING_GUIDE_STEPS,
   PAIRING_GUIDE_STORAGE_PREFIX,
   clampPairingGuideStepIndex,
+  computePairingGuideLiveStatuses,
   getPairingGuideStorageKey,
   hasSeenPairingGuide,
+  isPairingPhoneValid,
+  normalizePairingPhoneDigits,
   shouldShowFirstAccessGuide,
 } from './whatsappPairingGuide.js';
 
@@ -50,3 +53,41 @@ test('PAIRING_GUIDE_STEPS covers the complete 4-step pairing flow with valid bou
   assert.equal(clampPairingGuideStepIndex(Number.NaN), 0);
   assert.equal(clampPairingGuideStepIndex(1.6), 2);
 });
+
+test('normalizePairingPhoneDigits and isPairingPhoneValid validate DDI+DDD numbers', () => {
+  assert.equal(normalizePairingPhoneDigits('+55 (11) 99999-8888'), '5511999998888');
+  assert.equal(isPairingPhoneValid('+55 (11) 99999-8888'), true);
+  assert.equal(isPairingPhoneValid('12345'), false);
+});
+
+test('computePairingGuideLiveStatuses reflects live simultaneous setup progress', () => {
+  const waiting = computePairingGuideLiveStatuses({
+    session: { status: 'desconectado', accountType: 'business' },
+    method: 'code',
+    pairingPhone: '',
+  });
+  assert.equal(waiting.prepare, 'configured');
+  assert.equal(waiting.method, 'attention');
+  assert.equal(waiting.link, 'pending');
+  assert.equal(waiting.done, 'pending');
+
+  const linking = computePairingGuideLiveStatuses({
+    session: { status: 'aguardando_qr', accountType: 'business', qrDataUrl: 'data:image/png;base64,abc' },
+    method: 'qr',
+    pairingPhone: '',
+  });
+  assert.equal(linking.method, 'configured');
+  assert.equal(linking.link, 'running');
+  assert.equal(linking.done, 'pending');
+
+  const done = computePairingGuideLiveStatuses({
+    session: { status: 'conectado', accountType: 'business', connectedPhone: '5511999998888' },
+    method: 'qr',
+    pairingPhone: '',
+  });
+  assert.equal(done.prepare, 'configured');
+  assert.equal(done.method, 'configured');
+  assert.equal(done.link, 'configured');
+  assert.equal(done.done, 'configured');
+});
+

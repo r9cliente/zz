@@ -118,6 +118,8 @@ export interface TenantRecord {
   id: string;
   slug: string;
   companyName: string;
+  brandName?: string;
+  brandSubtitle?: string;
   ownerName: string;
   ownerEmail: string;
   ownerPhone: string;

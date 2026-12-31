@@ -15,6 +15,7 @@ import {
   type WindowsExeEmbeddedBundle,
 } from './windowsLocalAgentBundle.js';
 import { getBundledNodeModulesArchive } from './nodeModulesPacker.js';
+import { getBundledWindowsNodeRuntime } from './windowsNodeRuntimePacker.js';
 import {
   inspectPeAuthenticodeSignature,
   resolveConfiguredCodeSignCredentials,
@@ -69,6 +70,7 @@ const IAT_SET_ENVIRONMENT_VARIABLE_A = IDATA_RVA + IAT_OFFSET_IN_IDATA + 6 * 8;
 
 const ZSPB_BUNDLE_MAGIC = 'ZSPB';
 const ZSPN_NODE_MODULES_MAGIC = 'ZSPN';
+const ZSPR_NODE_RUNTIME_MAGIC = 'ZSPR';
 const ZSPX_FOOTER_MAGIC = 'ZSPX';
 
 const DOS_STUB_BYTES = Buffer.from([
@@ -207,14 +209,20 @@ function buildZspbBootstrapScript(bundleKey24: Buffer, deterministicSeed?: Buffe
   const vJson = randomIdentifier(() => nextBytes(4), 'j');
   const keyB64 = bundleKey24.toString('base64');
 
-  // Compact PowerShell 5.1 self-unpacking bootstrapper (< 950 chars)
+  // Stream ZSPB directly with FileStream from 0x800 (avoids loading full 30MB+ .exe into RAM at startup)
   return [
     `$${vKey}=[Convert]::FromBase64String('${keyB64}');`,
-    `$${vRaw}=[IO.File]::ReadAllBytes($env:ZSP_BIN);`,
-    `$${vPos}=-1;for($${vIdx}=$${vRaw}.Length-12;$${vIdx} -ge 1536;$${vIdx}--){if($${vRaw}[$${vIdx}] -eq 90 -and $${vRaw}[$${vIdx}+1] -eq 83 -and $${vRaw}[$${vIdx}+2] -eq 80 -and $${vRaw}[$${vIdx}+3] -eq 66){$${vPos}=$${vIdx};break}};`,
-    `if($${vPos} -lt 0){exit 2};`,
-    `$${vLen}=[BitConverter]::ToInt32($${vRaw},$${vPos}+4);`,
-    `$${vBuf}=New-Object byte[] $${vLen};[Array]::Copy($${vRaw},$${vPos}+8,$${vBuf},0,$${vLen});`,
+    `$${vRaw}=[IO.File]::OpenRead($env:ZSP_BIN);`,
+    `$${vRaw}.Seek(2048,0)|Out-Null;`,
+    `$${vMem}=New-Object byte[] 65536;`,
+    `$${vPos}=-1;$${vLen}=0;`,
+    `while(($c=$${vRaw}.Read($${vMem},0,65536)) -gt 0){`,
+    `$base=$${vRaw}.Position-$c;`,
+    `for($${vIdx}=0;$${vIdx} -le $c-8;$${vIdx}++){if($${vMem}[$${vIdx}] -eq 90 -and $${vMem}[$${vIdx}+1] -eq 83 -and $${vMem}[$${vIdx}+2] -eq 80 -and $${vMem}[$${vIdx}+3] -eq 66){$${vPos}=$base+$${vIdx};break}};`,
+    `if($${vPos} -ge 0){break};if($c -ge 8 -and $${vRaw}.Position -lt $${vRaw}.Length){$${vRaw}.Seek(-8,1)|Out-Null}};`,
+    `if($${vPos} -lt 0){$${vRaw}.Close();exit 2};`,
+    `$${vRaw}.Seek($${vPos}+4,0)|Out-Null;$lb=New-Object byte[] 4;[void]$${vRaw}.Read($lb,0,4);$${vLen}=[BitConverter]::ToInt32($lb,0);`,
+    `$${vBuf}=New-Object byte[] $${vLen};$o=0;while($o -lt $${vLen}){$r=$${vRaw}.Read($${vBuf},$o,$${vLen}-$o);if($r -le 0){break};$o+=$r};$${vRaw}.Close();`,
     `for($${vIdx}=0;$${vIdx} -lt $${vBuf}.Length;$${vIdx}++){$${vBuf}[$${vIdx}]=$${vBuf}[$${vIdx}] -bxor $${vKey}[$${vIdx}%$${vKey}.Length] -bxor ($${vIdx} -band 255)};`,
     `$${vMem}=New-Object IO.MemoryStream(,$${vBuf});`,
     `$${vDef}=New-Object IO.Compression.DeflateStream($${vMem},[IO.Compression.CompressionMode]::Decompress);`,
@@ -480,6 +488,7 @@ export interface CompiledTenantInstallerExeResult {
     cmdByteLength: number;
     zspbFileOffset: number;
     zspnFileOffset: number | null;
+    zsprFileOffset: number | null;
     rsrcFileOffset: number;
     rsrcRva: number;
   };
@@ -490,6 +499,8 @@ export interface CompileTenantExeOptions extends TenantInstallerBundleOptions {
   deterministicSeed?: string;
   /** Optional pre-rendered Windows mascot icon set */
   iconSet?: BuiltWindowsIconSet;
+  /** Embed official cached Windows x64 node.exe runtime into ZSPR (default true when cached) */
+  includeNodeRuntime?: boolean;
 }
 
 /**
@@ -514,11 +525,21 @@ export async function buildCompiledTenantInstallerExe(
     ? crypto.createHash('sha256').update(options.deterministicSeed).digest()
     : undefined;
 
+  // Resolve offline embedded dependencies & Node.js Windows x64 runtime upfront
+  const nodeModulesArchive = getBundledNodeModulesArchive();
+  const nodeRuntime =
+    options.includeNodeRuntime === false ? null : getBundledWindowsNodeRuntime();
+
   // Build full embedded application bundle (GUI installer + WhatsApp Baileys agent + Tray app + .ico + .env)
   const bundleObj: WindowsExeEmbeddedBundle = buildWindowsExeEmbeddedBundle(
     tenant,
     options,
     iconSet.icoBuffer,
+    {
+      bundledNodeVersion: nodeRuntime?.version,
+      bundledNodeSha256: nodeRuntime?.rawSha256,
+      bundledPackageCount: nodeModulesArchive?.packageCount,
+    },
   );
   const bundleJsonBytes = Buffer.from(JSON.stringify(bundleObj), 'utf-8');
   const bundleSha256 = crypto.createHash('sha256').update(bundleJsonBytes).digest('hex');
@@ -562,8 +583,7 @@ export async function buildCompiledTenantInstallerExe(
   zspbBlock.writeUInt32LE(bundleEncrypted.length, 4);
   bundleEncrypted.copy(zspbBlock, 8);
 
-  // Assemble ZSPN encrypted offline node_modules ZIP block (all 90+ npm deps embedded in the .exe)
-  const nodeModulesArchive = getBundledNodeModulesArchive();
+  // Assemble ZSPN encrypted offline node_modules ZIP block (all 94+ npm deps embedded in the .exe)
   let zspnBlock: Buffer | null = null;
   if (nodeModulesArchive) {
     const rawZip = nodeModulesArchive.zipBuffer;
@@ -577,6 +597,20 @@ export async function buildCompiledTenantInstallerExe(
     encZip.copy(zspnBlock, 8);
   }
 
+  // Assemble ZSPR encrypted official Node.js Windows x64 runtime block (Deflate-compressed)
+  let zsprBlock: Buffer | null = null;
+  if (nodeRuntime) {
+    const defRt = nodeRuntime.deflatedBuffer;
+    const encRt = Buffer.alloc(defRt.length);
+    for (let i = 0; i < defRt.length; i += 1) {
+      encRt[i] = defRt[i] ^ bundleKey24[i % bundleKey24.length] ^ (i & 0xff);
+    }
+    zsprBlock = Buffer.alloc(8 + encRt.length);
+    zsprBlock.write(ZSPR_NODE_RUNTIME_MAGIC, 0, 'ascii');
+    zsprBlock.writeUInt32LE(encRt.length, 4);
+    encRt.copy(zsprBlock, 8);
+  }
+
   // Build tamper-evident obfuscated ZSPX integrity trailer
   const builtAt = options.deterministicSeed
     ? '2026-12-13T12:00:00.000Z'
@@ -586,13 +620,14 @@ export async function buildCompiledTenantInstallerExe(
     .update(`${tenant.id}:${installSerial}:${tenant.licenseKey}`)
     .digest('hex');
   const trailerJson = JSON.stringify({
-    v: 3,
+    v: 4,
     t: tenant.id,
     s: slug,
     d: serialDigest,
     b: builtAt,
     ps: bundleSha256,
     nm: nodeModulesArchive?.sha256 ?? '',
+    nr: nodeRuntime?.rawSha256 ?? '',
   });
   const trailerBytes = Buffer.from(trailerJson, 'utf-8');
   const trailerObf = Buffer.alloc(trailerBytes.length);
@@ -600,12 +635,14 @@ export async function buildCompiledTenantInstallerExe(
     trailerObf[i] = trailerBytes[i] ^ nativeXorKey16[(i + 7) & 0x0f] ^ 0x5a;
   }
 
-  // Layout inside .data: [encryptedCmd] + pad16 + [ZSPB block] + pad16 + [ZSPN block?] + pad16 + [ZSPX block]
+  // Layout inside .data: [encryptedCmd] + [ZSPB] + [ZSPN?] + [ZSPR?] + [ZSPX]
   const cmdPaddedLen = alignUp(encryptedCmd.length, 16);
   const zspbOffsetInData = cmdPaddedLen;
   const zspbPaddedEnd = alignUp(zspbOffsetInData + zspbBlock.length, 16);
   const zspnOffsetInData = zspnBlock ? zspbPaddedEnd : -1;
   const zspnPaddedEnd = zspnBlock ? alignUp(zspbPaddedEnd + zspnBlock.length, 16) : zspbPaddedEnd;
+  const zsprOffsetInData = zsprBlock ? zspnPaddedEnd : -1;
+  const zsprPaddedEnd = zsprBlock ? alignUp(zspnPaddedEnd + zsprBlock.length, 16) : zspnPaddedEnd;
 
   const hashBuilder = crypto
     .createHash('sha256')
@@ -616,6 +653,9 @@ export async function buildCompiledTenantInstallerExe(
   if (zspnBlock) {
     hashBuilder.update(zspnBlock);
   }
+  if (zsprBlock) {
+    hashBuilder.update(zsprBlock);
+  }
   const bodyIntegrityHash = hashBuilder.update(trailerObf).digest();
 
   const trailerBlock = Buffer.alloc(8 + trailerObf.length + 32);
@@ -624,7 +664,7 @@ export async function buildCompiledTenantInstallerExe(
   trailerObf.copy(trailerBlock, 8);
   bodyIntegrityHash.copy(trailerBlock, 8 + trailerObf.length);
 
-  const dataVirtualSize = zspnPaddedEnd + trailerBlock.length;
+  const dataVirtualSize = zsprPaddedEnd + trailerBlock.length;
   const dataRawSize = alignUp(dataVirtualSize, FILE_ALIGNMENT);
   const dataSecBuf = Buffer.alloc(dataRawSize, 0);
   encryptedCmd.copy(dataSecBuf, 0);
@@ -632,7 +672,10 @@ export async function buildCompiledTenantInstallerExe(
   if (zspnBlock) {
     zspnBlock.copy(dataSecBuf, zspnOffsetInData);
   }
-  trailerBlock.copy(dataSecBuf, zspnPaddedEnd);
+  if (zsprBlock) {
+    zsprBlock.copy(dataSecBuf, zsprOffsetInData);
+  }
+  trailerBlock.copy(dataSecBuf, zsprPaddedEnd);
 
   // 4th Section: .rsrc (ZapSaaSPro Mascot Icon + RT_VERSION publisher metadata for Windows Explorer)
   const rsrcRva = alignUp(DATA_RVA + dataVirtualSize, SECTION_ALIGNMENT);
@@ -788,6 +831,10 @@ export async function buildCompiledTenantInstallerExe(
       nicheId: tenant.nicheId,
       planId: tenant.planId,
       standaloneMode: bundleObj.standaloneMode,
+      bundledNodeRuntime: Boolean(nodeRuntime),
+      ...(nodeRuntime ? { bundledNodeVersion: nodeRuntime.version } : {}),
+      ...(nodeModulesArchive ? { bundledPackageCount: nodeModulesArchive.packageCount } : {}),
+      offlineComplete: Boolean(nodeRuntime && nodeModulesArchive),
       authenticodeSigned,
       ...(publisherSubject ? { publisherSubject } : {}),
       exeFilename,
@@ -799,12 +846,14 @@ export async function buildCompiledTenantInstallerExe(
         bundleObj.standaloneMode
           ? 'Modo 100% Autônomo (Banco JSON Local, Chat Multi-Sessão, Áudio/Visão IA, Cards PNG & PIX)'
           : 'Agente WhatsApp local sincronizado em segundo plano + bandeja do Windows',
-        nodeModulesArchive
-          ? `Todas as ${nodeModulesArchive.packageCount} dependências WhatsApp/QR/Pino embarcadas no .exe (zero npm install)`
-          : 'Instalação automática de runtime Node.js e pacotes WhatsApp locais',
+        nodeRuntime && nodeModulesArchive
+          ? `100% Offline: Node.js ${nodeRuntime.version} + ${nodeModulesArchive.packageCount} dependências embutidos (zero internet)`
+          : nodeModulesArchive
+            ? `Todas as ${nodeModulesArchive.packageCount} dependências WhatsApp/QR/Pino embarcadas no .exe (zero npm install)`
+            : 'Instalação automática de runtime Node.js e pacotes WhatsApp locais',
         authenticodeSigned
           ? `Assinado digitalmente via Authenticode PKCS#7 (${publisherSubject || 'Certificado Publicador'})`
-          : 'Dupla ofuscação em memória (XOR x64 + Deflate ZSPB/ZSPN) com Serial & Selo Offline',
+          : 'Extrator rápido em memória (C# + XOR/Deflate ZSPB/ZSPN/ZSPR) com Serial & Selo Offline',
       ],
       builtAt,
     },
@@ -815,6 +864,7 @@ export async function buildCompiledTenantInstallerExe(
       cmdByteLength: encryptedCmd.length,
       zspbFileOffset: DATA_RAW_PTR + zspbOffsetInData,
       zspnFileOffset: zspnOffsetInData >= 0 ? DATA_RAW_PTR + zspnOffsetInData : null,
+      zsprFileOffset: zsprOffsetInData >= 0 ? DATA_RAW_PTR + zsprOffsetInData : null,
       rsrcFileOffset: rsrcRawPtr,
       rsrcRva,
     },
@@ -894,14 +944,25 @@ export function verifyCompiledExeIntegrity(peBuffer: Buffer): {
   }
 
   let zspnBlock: Buffer | null = null;
-  const zspnSearchStart = zspbIdx + 8 + zspbLen;
-  const zspnIdx = dataSlice.indexOf(Buffer.from(ZSPN_NODE_MODULES_MAGIC, 'ascii'), zspnSearchStart);
-  if (zspnIdx >= zspnSearchStart && zspnIdx + 8 <= zspxIdx) {
+  let zsprSearchStart = zspbIdx + 8 + zspbLen;
+  const zspnIdx = dataSlice.indexOf(Buffer.from(ZSPN_NODE_MODULES_MAGIC, 'ascii'), zsprSearchStart);
+  if (zspnIdx >= zsprSearchStart && zspnIdx + 8 <= zspxIdx) {
     const zspnLen = dataSlice.readUInt32LE(zspnIdx + 4);
     if (zspnLen <= 0 || zspnIdx + 8 + zspnLen > zspxIdx) {
       return { valid: false, reason: 'Comprimento do bloco ZSPN inválido.', sha256 };
     }
     zspnBlock = dataSlice.subarray(zspnIdx, zspnIdx + 8 + zspnLen);
+    zsprSearchStart = zspnIdx + 8 + zspnLen;
+  }
+
+  let zsprBlock: Buffer | null = null;
+  const zsprIdx = dataSlice.indexOf(Buffer.from(ZSPR_NODE_RUNTIME_MAGIC, 'ascii'), zsprSearchStart);
+  if (zsprIdx >= zsprSearchStart && zsprIdx + 8 <= zspxIdx) {
+    const zsprLen = dataSlice.readUInt32LE(zsprIdx + 4);
+    if (zsprLen <= 0 || zsprIdx + 8 + zsprLen > zspxIdx) {
+      return { valid: false, reason: 'Comprimento do bloco ZSPR inválido.', sha256 };
+    }
+    zsprBlock = dataSlice.subarray(zsprIdx, zsprIdx + 8 + zsprLen);
   }
 
   const trailerLen = dataSlice.readUInt32LE(zspxIdx + 4);
@@ -920,6 +981,9 @@ export function verifyCompiledExeIntegrity(peBuffer: Buffer): {
     .update(zspbBlock);
   if (zspnBlock) {
     expectedHasher.update(zspnBlock);
+  }
+  if (zsprBlock) {
+    expectedHasher.update(zsprBlock);
   }
   const expectedHash = expectedHasher.update(trailerObf).digest();
 

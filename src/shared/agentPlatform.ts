@@ -1,4 +1,5 @@
 import { normalizeWhatsAppDigits, type Lead } from './consortium.js';
+import type { TtsVoiceName, TtsVoiceTone } from './consortium.js';
 import type { NichePreset } from './niches.js';
 import { validatePublicCrawlUrl } from './tenantKnowledge.js';
 import type { WhatsAppMessageTemplate } from './messageTemplates.js';
@@ -92,6 +93,10 @@ export interface AgentTeamMember {
   enabled: boolean;
   mascotId?: string;
   mascotFaceSpec?: string;
+  speechTone?: TtsVoiceTone;
+  ttsVoice?: TtsVoiceName;
+  ttsSpeed?: number;
+  speechStyleNote?: string;
   schedule?: AgentScheduleWindow;
 }
 

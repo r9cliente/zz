@@ -7,6 +7,50 @@ import {
   Play,
   Terminal,
 } from 'lucide-react';
+import { ZapSaaSProAgentDemoReel } from './ZapSaaSProAgentDemoReel';
+import { fetchPublicProductionStatusApi } from '../api';
+import {
+  createDefaultLandingMediaConfig,
+  normalizeLandingMediaConfig,
+  type LandingMediaVisibilityConfig,
+  type PublicProductionStatus,
+} from '../../shared/productionControl';
+
+const DEFAULT_ONLINE_DEMO_MP4 = 'https://www.ozapgpt.com.br/online-demo.mp4';
+const DEFAULT_ONLINE_DEMO_POSTER = 'https://www.ozapgpt.com.br/online-demo-poster.jpg';
+
+function useLandingMediaConfig(): LandingMediaVisibilityConfig {
+  const [media, setMedia] = useState<LandingMediaVisibilityConfig>(() =>
+    createDefaultLandingMediaConfig(),
+  );
+
+  useEffect(() => {
+    let active = true;
+    void fetchPublicProductionStatusApi()
+      .then((res) => {
+        if (active && res) {
+          setMedia(normalizeLandingMediaConfig(res.landingMedia));
+        }
+      })
+      .catch(() => {
+        // Keep safe defaults (original video + all sections visible) on transient error
+      });
+
+    const onChanged = (evt: Event) => {
+      const detail = (evt as CustomEvent<PublicProductionStatus>).detail;
+      if (detail && typeof detail === 'object') {
+        setMedia(normalizeLandingMediaConfig(detail.landingMedia));
+      }
+    };
+    window.addEventListener('zapsaas:production-status-changed', onChanged);
+    return () => {
+      active = false;
+      window.removeEventListener('zapsaas:production-status-changed', onChanged);
+    };
+  }, []);
+
+  return media;
+}
 
 interface SeamlessLoopVideoProps {
   mp4Src: string;
@@ -235,6 +279,20 @@ interface MainDemoProps {
  * - Right (~26% width): Authentic hardware-button dark smartphone bezel playing example-twin.mp4 ("Atendimento em Tempo Real")
  */
 export function LandingMainDemoVideos({ onStartNow }: MainDemoProps) {
+  const media = useLandingMediaConfig();
+  const showMain = media.mainDemoMode !== 'hidden';
+  const showPhone = media.showTwinPhoneVideo;
+
+  if (!showMain && !showPhone) {
+    return null;
+  }
+
+  const mainMp4Src = media.mainDemoCustomMp4Url || DEFAULT_ONLINE_DEMO_MP4;
+  const mainPosterSrc = media.mainDemoCustomMp4Url
+    ? media.mainDemoCustomPosterUrl || undefined
+    : media.mainDemoCustomPosterUrl || DEFAULT_ONLINE_DEMO_POSTER;
+  const bothVisible = showMain && showPhone;
+
   return (
     <section
       id="video-section"
@@ -244,7 +302,9 @@ export function LandingMainDemoVideos({ onStartNow }: MainDemoProps) {
         <div className="text-center max-w-2xl mx-auto space-y-3">
           <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200/80 dark:border-emerald-500/30 text-xs font-semibold text-emerald-800 dark:text-emerald-300">
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-            Demonstração real em vídeo
+            {media.mainDemoMode === 'reel' && !showPhone
+              ? 'Demonstração interativa do painel'
+              : 'Demonstração real em vídeo'}
           </span>
           <h2 className="text-3xl sm:text-4xl font-bold tracking-tight text-slate-950 dark:text-white">
             Veja em Ação
@@ -255,95 +315,120 @@ export function LandingMainDemoVideos({ onStartNow }: MainDemoProps) {
           </p>
         </div>
 
-        {/* Exact Asymmetric Proportion from ozapgpt.com.br: lg:grid-cols-[2.89fr_1fr] */}
-        <div className="grid grid-cols-1 lg:grid-cols-[2.89fr_1fr] gap-8 lg:gap-10 items-start">
-          {/* Desktop Panel Video (16:9 macOS Frame) */}
-          <div className="space-y-3">
-            <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-xl shadow-slate-900/5 overflow-hidden">
-              <div className="h-9 px-4 bg-slate-50/90 dark:bg-slate-900 border-b border-slate-200/80 dark:border-slate-800 flex items-center justify-between">
-                <div className="flex items-center gap-1.5" aria-hidden="true">
-                  <span className="w-2.5 h-2.5 rounded-full bg-[#ff5f56]" />
-                  <span className="w-2.5 h-2.5 rounded-full bg-[#ffbd2e]" />
-                  <span className="w-2.5 h-2.5 rounded-full bg-[#27c93f]" />
+        {/* Exact Asymmetric Proportion from ozapgpt.com.br when both are visible */}
+        <div
+          className={
+            bothVisible
+              ? 'grid grid-cols-1 lg:grid-cols-[2.89fr_1fr] gap-8 lg:gap-10 items-start'
+              : showMain
+                ? 'max-w-4xl mx-auto'
+                : 'flex justify-center'
+          }
+        >
+          {/* Desktop Panel Video or Native Demo Reel (16:9 macOS Frame) */}
+          {showMain && (
+            <div className="space-y-3 w-full">
+              <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-xl shadow-slate-900/5 overflow-hidden">
+                <div className="h-9 px-4 bg-slate-50/90 dark:bg-slate-900 border-b border-slate-200/80 dark:border-slate-800 flex items-center justify-between">
+                  <div className="flex items-center gap-1.5" aria-hidden="true">
+                    <span className="w-2.5 h-2.5 rounded-full bg-[#ff5f56]" />
+                    <span className="w-2.5 h-2.5 rounded-full bg-[#ffbd2e]" />
+                    <span className="w-2.5 h-2.5 rounded-full bg-[#27c93f]" />
+                  </div>
+                  <span className="text-[11px] font-mono text-slate-400 truncate whitespace-nowrap">
+                    app.zapsaaspro.com.br<span className="hidden sm:inline"> · Criação do Agente</span>
+                  </span>
+                  <span className="w-6 sm:w-8 shrink-0" aria-hidden="true" />
                 </div>
-                <span className="text-[11px] font-mono text-slate-400">
-                  app.zapsaaspro.com.br · Criação do Agente
-                </span>
-                <span className="w-8" aria-hidden="true" />
-              </div>
 
-              <SeamlessLoopVideo
-                mp4Src="https://www.ozapgpt.com.br/online-demo.mp4"
-                poster="https://www.ozapgpt.com.br/online-demo-poster.jpg"
-                ariaLabel="Demonstração da criação de agente IA no painel"
-                aspectClassName="aspect-video"
-                videoClassName="w-full h-full object-cover"
-              />
-            </div>
-            <div className="text-center space-y-1.5">
-              <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">Criação do Agente no Painel</p>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                Defina o papel, conecte as fontes da empresa e ative em menos de 2 minutos
-              </p>
-              <div className="pt-1 flex flex-wrap items-center justify-center gap-2">
-                <a
-                  href="/agente?mode=simple"
-                  data-testid="landing-open-simple-mode-link"
-                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition shadow-xs"
-                >
-                  <span>Abrir Modo Simples (igual ao vídeo)</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </a>
-                <a
-                  href="/agente"
-                  data-testid="landing-open-agent-creator-link"
-                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-emerald-50 dark:bg-emerald-500/15 hover:bg-emerald-100 dark:hover:bg-emerald-500/25 border border-emerald-200 dark:border-emerald-500/30 text-emerald-800 dark:text-emerald-300 text-xs font-semibold transition"
-                >
-                  <span>Abrir Estúdio Completo</span>
-                </a>
+                {media.mainDemoMode === 'reel' ? (
+                  <ZapSaaSProAgentDemoReel />
+                ) : (
+                  <SeamlessLoopVideo
+                    key={mainMp4Src}
+                    mp4Src={mainMp4Src}
+                    poster={mainPosterSrc}
+                    ariaLabel="Demonstração em vídeo da criação do agente de atendimento no painel"
+                    aspectClassName="aspect-video"
+                    videoClassName="w-full h-full object-cover"
+                  />
+                )}
+              </div>
+              <div className="text-center space-y-1.5">
+                <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">Criação do Agente no Painel</p>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Defina o papel, conecte as fontes da empresa e ative em menos de 2 minutos
+                </p>
+                <div className="pt-1 flex flex-wrap items-center justify-center gap-2">
+                  <a
+                    href="/agente?mode=simple"
+                    data-testid="landing-open-simple-mode-link"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition shadow-xs"
+                  >
+                    <span>
+                      {media.mainDemoMode === 'reel'
+                        ? 'Abrir Modo Simples (igual à demo)'
+                        : 'Abrir Modo Simples (igual ao vídeo)'}
+                    </span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </a>
+                  <a
+                    href="/agente"
+                    data-testid="landing-open-agent-creator-link"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-emerald-50 dark:bg-emerald-500/15 hover:bg-emerald-100 dark:hover:bg-emerald-500/25 border border-emerald-200 dark:border-emerald-500/30 text-emerald-800 dark:text-emerald-300 text-xs font-semibold transition"
+                  >
+                    <span>Abrir Estúdio Completo</span>
+                  </a>
+                </div>
               </div>
             </div>
-          </div>
+          )}
 
           {/* Smartphone WhatsApp Video (9:16 Realistic Hardware Phone Frame matching ozapgpt.com.br) */}
-          <div className="space-y-3 max-w-[270px] sm:max-w-[285px] lg:max-w-none mx-auto w-full">
-            <div className="relative rounded-[42px] p-[9px] bg-gradient-to-b from-slate-800 via-slate-900 to-slate-950 shadow-[0_24px_50px_-14px_rgba(15,23,42,0.38),0_0_0_1px_rgba(255,255,255,0.08)_inset]">
-              {/* Side hardware buttons matching ozapgpt.com.br */}
-              <span
-                aria-hidden="true"
-                className="pointer-events-none absolute -left-[2.5px] top-20 h-6 w-[2.5px] rounded-l bg-slate-700"
-              />
-              <span
-                aria-hidden="true"
-                className="pointer-events-none absolute -left-[2.5px] top-30 h-10 w-[2.5px] rounded-l bg-slate-700"
-              />
-              <span
-                aria-hidden="true"
-                className="pointer-events-none absolute -left-[2.5px] top-43 h-10 w-[2.5px] rounded-l bg-slate-700"
-              />
-              <span
-                aria-hidden="true"
-                className="pointer-events-none absolute -right-[2.5px] top-32 h-14 w-[2.5px] rounded-r bg-slate-700"
-              />
-
-              <div className="relative overflow-hidden rounded-[33px] bg-slate-950 ring-1 ring-white/10">
-                <SeamlessLoopVideo
-                  mp4Src="https://www.ozapgpt.com.br/images/example-twin.mp4"
-                  poster="https://www.ozapgpt.com.br/motion/example-twin-poster.jpg"
-                  ariaLabel="Demonstração do atendimento automático no WhatsApp em tempo real"
-                  aspectClassName="aspect-[9/16]"
-                  videoClassName="w-full h-full object-cover"
-                  darkLoader
+          {showPhone && (
+            <div
+              className={`space-y-3 max-w-[270px] sm:max-w-[285px] mx-auto w-full ${
+                bothVisible ? 'lg:max-w-none' : 'lg:max-w-[300px]'
+              }`}
+            >
+              <div className="relative rounded-[42px] p-[9px] bg-gradient-to-b from-slate-800 via-slate-900 to-slate-950 shadow-[0_24px_50px_-14px_rgba(15,23,42,0.38),0_0_0_1px_rgba(255,255,255,0.08)_inset]">
+                {/* Side hardware buttons matching ozapgpt.com.br */}
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute -left-[2.5px] top-20 h-6 w-[2.5px] rounded-l bg-slate-700"
                 />
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute -left-[2.5px] top-30 h-10 w-[2.5px] rounded-l bg-slate-700"
+                />
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute -left-[2.5px] top-43 h-10 w-[2.5px] rounded-l bg-slate-700"
+                />
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute -right-[2.5px] top-32 h-14 w-[2.5px] rounded-r bg-slate-700"
+                />
+
+                <div className="relative overflow-hidden rounded-[33px] bg-slate-950 ring-1 ring-white/10">
+                  <SeamlessLoopVideo
+                    mp4Src="https://www.ozapgpt.com.br/images/example-twin.mp4"
+                    poster="https://www.ozapgpt.com.br/motion/example-twin-poster.jpg"
+                    ariaLabel="Demonstração do atendimento automático no WhatsApp em tempo real"
+                    aspectClassName="aspect-[9/16]"
+                    videoClassName="w-full h-full object-cover"
+                    darkLoader
+                  />
+                </div>
+              </div>
+              <div className="text-center space-y-0.5">
+                <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">Atendimento em Tempo Real</p>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Respostas humanizadas no WhatsApp 24 horas por dia
+                </p>
               </div>
             </div>
-            <div className="text-center space-y-0.5">
-              <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">Atendimento em Tempo Real</p>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                Respostas humanizadas no WhatsApp 24 horas por dia
-              </p>
-            </div>
-          </div>
+          )}
         </div>
 
         <div className="flex justify-center pt-2">
@@ -379,7 +464,12 @@ const MCP_SAMPLE_PROMPTS = [
  * Matches ozapgpt.com.br's dark rounded-3xl split panel showcasing mcp-loop.webm / mcp-loop.mp4
  */
 export function LandingMcpVideoSection({ onStartNow, onOpenWorkspace }: McpVideoSectionProps) {
+  const media = useLandingMediaConfig();
   const [selectedPromptIdx, setSelectedPromptIdx] = useState(0);
+
+  if (!media.showMcpVideoSection) {
+    return null;
+  }
 
   return (
     <section id="mcp" className="scroll-mt-16 bg-white dark:bg-slate-950 py-12 lg:py-16">
@@ -477,6 +567,12 @@ interface CalendarVideoSectionProps {
  * Matches ozapgpt.com.br's 2-column Google Calendar showcase with sticky vertical phone video (calendar.mp4)
  */
 export function LandingCalendarVideoSection({ onStartNow }: CalendarVideoSectionProps) {
+  const media = useLandingMediaConfig();
+
+  if (!media.showCalendarVideoSection) {
+    return null;
+  }
+
   return (
     <section
       id="google-calendar-demo"

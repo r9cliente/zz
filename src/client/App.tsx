@@ -5,6 +5,7 @@ import {
   Bot,
   Calculator,
   Check,
+  ChevronDown,
   Code2,
   Copy,
   Download,
@@ -15,7 +16,6 @@ import {
   KeyRound,
   Layers,
   LayoutDashboard,
-  LifeBuoy,
   Lock,
   LogIn,
   LogOut,
@@ -110,6 +110,7 @@ import {
   updateSession,
   updateSupabaseConfigApi,
   updateTenantAiKeyApi,
+  updateTenantBrandApi,
   updateTenantKnowledgeApi,
   deleteTenantKnowledgeSourceApi,
   clearTenantKnowledgeSourcesApi,
@@ -248,6 +249,15 @@ import { AdminLicensesView } from './components/AdminLicensesView';
 import { SuperAdminShell } from './components/SuperAdminShell';
 import { ChangelogPopover } from './components/ChangelogPopover';
 import { AccountProfileModal } from './components/AccountProfileModal';
+import {
+  formatWorkspaceDocumentTitle,
+  resolveTenantBrand,
+} from '../shared/tenantBrand';
+import {
+  SIDEBAR_MORE_TOOLS_STORAGE_KEY,
+  parseSidebarMoreExpanded,
+  partitionSidebarNavItems,
+} from '../shared/sidebarNavigation';
 import {
   CANONICAL_SUPER_ADMIN_PATH,
   isSuperAdminPath,
@@ -818,6 +828,31 @@ export function App() {
       return false;
     }
   });
+  const [sidebarMoreExpanded, setSidebarMoreExpanded] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    try {
+      return parseSidebarMoreExpanded(window.localStorage.getItem(SIDEBAR_MORE_TOOLS_STORAGE_KEY));
+    } catch {
+      return false;
+    }
+  });
+  const toggleSidebarMoreExpanded = () => {
+    setSidebarMoreExpanded((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(SIDEBAR_MORE_TOOLS_STORAGE_KEY, next ? '1' : '0');
+      } catch {
+        // ignore storage failures
+      }
+      return next;
+    });
+  };
+  useEffect(() => {
+    if (typeof document === 'undefined' || surface !== 'workspace') return;
+    const navLabel = NAV_ITEMS.find((item) => item.key === section)?.label ?? 'Dashboard';
+    const resolvedBrand = resolveTenantBrand(state?.activeTenant, state?.settings.companyName);
+    document.title = formatWorkspaceDocumentTitle(navLabel, resolvedBrand.brandName);
+  }, [surface, section, state?.activeTenant?.brandName, state?.activeTenant?.companyName, state?.settings.companyName]);
   const [uiDisplayConfig, setUiDisplayConfig] = useState<UiDisplayConfig>(DEFAULT_UI_DISPLAY_CONFIG);
 
   useEffect(() => {
@@ -1781,7 +1816,8 @@ export function App() {
   }
 
   const currentNav = NAV_ITEMS.find((item) => item.key === section) ?? NAV_ITEMS[0];
-  const workspaceLabel = state?.activeTenant?.companyName || state?.settings.companyName || 'ZapSaaSPro';
+  const activeBrand = resolveTenantBrand(state?.activeTenant, state?.settings.companyName);
+  const workspaceLabel = state?.activeTenant?.companyName || state?.settings.companyName || activeBrand.brandName;
   const ownerDisplayName =
     user?.displayName ||
     state?.activeTenant?.ownerName ||
@@ -1917,6 +1953,11 @@ export function App() {
       ? visibleNavItems.filter((item) => matchedNavKeySet.has(item.key))
       : visibleNavItems.filter((item) => !hiddenNavSet.has(item.key))
   );
+  const sidebarPartition = partitionSidebarNavItems(filteredNavItems, {
+    activeKey: section,
+    isSearching: isSidebarSearching,
+    moreExpanded: sidebarMoreExpanded,
+  });
   const sidebarMotionTransition = getSidebarMotionTransition(uiDisplayConfig, Boolean(prefersReducedMotion));
   const sidebarActiveBgClass = getActiveBgClasses(uiDisplayConfig);
   const sidebarActiveBarClass = getActiveIndicatorClasses(uiDisplayConfig);
@@ -2369,8 +2410,8 @@ export function App() {
               e.preventDefault();
               navigateSection('dashboard_ia');
             }}
-            title="ZapSaaSPro — WhatsApp IA"
-            aria-label="ZapSaaSPro — Ir ao Dashboard"
+            title={`${activeBrand.brandName} — ${activeBrand.brandSubtitle}`}
+            aria-label={`${activeBrand.brandName} — Ir ao Dashboard`}
             className={`flex items-center gap-2.5 min-w-0 group ${
               sidebarCollapsed ? 'justify-center' : ''
             }`}
@@ -2380,11 +2421,20 @@ export function App() {
             </span>
             {!sidebarCollapsed && (
               <span className="min-w-0 leading-tight">
-                <span className="block text-[15px] font-extrabold tracking-tight text-slate-900 dark:text-white whitespace-nowrap truncate">
-                  ZapSaaS<span className="text-[#009966] dark:text-[#00d492]">Pro</span>
+                <span
+                  data-testid="sidebar-brand-name"
+                  className="block text-[15px] font-extrabold tracking-tight text-slate-900 dark:text-white whitespace-nowrap truncate"
+                >
+                  {activeBrand.primaryPart}
+                  {activeBrand.accentPart && (
+                    <span className="text-[#009966] dark:text-[#00d492]">{activeBrand.accentPart}</span>
+                  )}
                 </span>
-                <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 whitespace-nowrap">
-                  WhatsApp IA
+                <span
+                  data-testid="sidebar-brand-subtitle"
+                  className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 whitespace-nowrap truncate"
+                >
+                  {activeBrand.brandSubtitle}
                 </span>
               </span>
             )}
@@ -2491,130 +2541,177 @@ export function App() {
             sidebarCollapsed ? 'px-2' : 'px-2.5'
           }`}
         >
-          {navGroupOrder.map((groupKey) => {
-            const rawGroupItems = filteredNavItems.filter((item) => item.group === groupKey);
-            if (rawGroupItems.length === 0) return null;
-            const orderedKeys = resolveEffectiveItemOrder(
-              groupKey,
-              rawGroupItems.map((i) => i.key),
-              uiDisplayConfig,
-            );
-            const items = orderedKeys
-              .map((k) => rawGroupItems.find((i) => i.key === k))
-              .filter((x): x is (typeof rawGroupItems)[number] => Boolean(x));
-            const title = NAV_GROUP_TITLES[groupKey];
-            return (
-              <div key={groupKey} className="space-y-1">
-                {title &&
-                  (sidebarCollapsed ? (
-                    <div
-                      aria-hidden="true"
-                      className="mx-2 my-1.5 border-t border-slate-200/80 dark:border-slate-800"
-                    />
-                  ) : (
-                    <p className="px-3 pt-1 pb-0.5 text-[10px] font-bold uppercase tracking-[0.12em] text-slate-400 dark:text-slate-500">
-                      {title}
-                    </p>
-                  ))}
-                {items.map((item) => {
-                  const Icon = item.icon;
-                  const active = section === item.key;
-                  const effectiveBadge =
-                    uiDisplayConfig.showBadges
-                      ? item.key === 'conversas' && handoffSummary.total > 0
-                        ? String(handoffSummary.total)
-                        : item.badge
-                      : undefined;
-                  const effectiveBadgeTone =
-                    item.key === 'conversas' && handoffSummary.criticalCount > 0
-                      ? 'alert'
-                      : item.badgeTone;
-                  return (
-                    <button
-                      key={item.key}
-                      type="button"
-                      data-nav-section={item.key}
-                      onClick={() => navigateSection(item.key)}
-                      title={sidebarCollapsed ? item.label : undefined}
-                      aria-label={item.label}
-                      aria-current={active ? 'page' : undefined}
-                      className={`group relative flex items-center gap-2 font-medium border whitespace-nowrap cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#009966] ${sidebarBtnRadiusClass} ${getButtonDensityClass(
-                        uiDisplayConfig.menuDensity,
-                        sidebarCollapsed,
-                      )} ${getButtonAlignClass(uiDisplayConfig.buttonContentAlign, sidebarCollapsed)} ${
-                        active
-                          ? `text-emerald-900 dark:text-emerald-200 font-semibold border-emerald-200/80 dark:border-emerald-500/30 ${sidebarActiveShadowClass} hover:border-emerald-300/80 dark:hover:border-emerald-500/45`
-                          : `text-slate-600 dark:text-slate-300 border-transparent ${sidebarHoverClass}`
-                      }`}
-                    >
-                      {active && sidebarActiveBgClass && (
-                        <motion.span
-                          layoutId="app-sidebar-active-bg"
-                          aria-hidden="true"
-                          transition={sidebarMotionTransition}
-                          className={sidebarActiveBgClass}
-                        />
-                      )}
-                      {active && sidebarActiveBarClass && (
-                        <motion.span
-                          layoutId="app-sidebar-active-bar"
-                          aria-hidden="true"
-                          transition={sidebarMotionTransition}
-                          className={sidebarActiveBarClass}
-                        />
-                      )}
-                      <span
-                        className={`relative z-10 flex items-center gap-2.5 min-w-0 ${
-                          uiDisplayConfig.iconPosition === 'right' ? 'flex-row-reverse' : 'flex-row'
+          {(() => {
+            const renderDesktopGroup = (groupKey: NavGroupKey, sourceItems: typeof filteredNavItems, keyPrefix: string) => {
+              const rawGroupItems = sourceItems.filter((item) => item.group === groupKey);
+              if (rawGroupItems.length === 0) return null;
+              const orderedKeys = resolveEffectiveItemOrder(
+                groupKey,
+                rawGroupItems.map((i) => i.key),
+                uiDisplayConfig,
+              );
+              const items = orderedKeys
+                .map((k) => rawGroupItems.find((i) => i.key === k))
+                .filter((x): x is (typeof rawGroupItems)[number] => Boolean(x));
+              const title = NAV_GROUP_TITLES[groupKey];
+              return (
+                <div key={`${keyPrefix}-${groupKey}`} className="space-y-1">
+                  {title &&
+                    (sidebarCollapsed ? (
+                      <div
+                        aria-hidden="true"
+                        className="mx-2 my-1.5 border-t border-slate-200/80 dark:border-slate-800"
+                      />
+                    ) : (
+                      <p className="px-3 pt-1 pb-0.5 text-[10px] font-bold uppercase tracking-[0.12em] text-slate-400 dark:text-slate-500">
+                        {title}
+                      </p>
+                    ))}
+                  {items.map((item) => {
+                    const Icon = item.icon;
+                    const active = section === item.key;
+                    const effectiveBadge =
+                      uiDisplayConfig.showBadges
+                        ? item.key === 'conversas' && handoffSummary.total > 0
+                          ? String(handoffSummary.total)
+                          : item.badge
+                        : undefined;
+                    const effectiveBadgeTone =
+                      item.key === 'conversas' && handoffSummary.criticalCount > 0
+                        ? 'alert'
+                        : item.badgeTone;
+                    return (
+                      <button
+                        key={item.key}
+                        type="button"
+                        data-nav-section={item.key}
+                        onClick={() => navigateSection(item.key)}
+                        title={sidebarCollapsed ? item.label : undefined}
+                        aria-label={item.label}
+                        aria-current={active ? 'page' : undefined}
+                        className={`group relative flex items-center gap-2 font-medium border whitespace-nowrap cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#009966] ${sidebarBtnRadiusClass} ${getButtonDensityClass(
+                          uiDisplayConfig.menuDensity,
+                          sidebarCollapsed,
+                        )} ${getButtonAlignClass(uiDisplayConfig.buttonContentAlign, sidebarCollapsed)} ${
+                          active
+                            ? `text-emerald-900 dark:text-emerald-200 font-semibold border-emerald-200/80 dark:border-emerald-500/30 ${sidebarActiveShadowClass} hover:border-emerald-300/80 dark:hover:border-emerald-500/45`
+                            : `text-slate-600 dark:text-slate-300 border-transparent ${sidebarHoverClass}`
                         }`}
                       >
-                        <Icon
-                          className={`w-4 h-4 shrink-0 ${
-                            active
-                              ? 'text-[#009966] dark:text-[#00d492]'
-                              : `text-slate-400 dark:text-slate-400 group-hover:text-[#009966] dark:group-hover:text-[#00d492] ${sidebarIconMotionClass}`
-                          }`}
-                        />
-                        {!sidebarCollapsed && <span className="truncate">{item.label}</span>}
-                        {!sidebarCollapsed && effectiveBadge && uiDisplayConfig.badgePosition === 'inline' && (
-                          <span
-                            className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold leading-none transition-colors duration-200 ${
-                              effectiveBadgeTone === 'alert'
-                                ? 'bg-rose-600 text-white'
-                                : effectiveBadgeTone === 'solid'
-                                  ? 'bg-[#00bc7d] text-white'
-                                  : 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-200/70 dark:border-emerald-500/30'
-                            }`}
-                          >
-                            {effectiveBadge}
-                          </span>
-                        )}
-                      </span>
-                      {effectiveBadge &&
-                        (sidebarCollapsed ? (
-                          <span
+                        {active && sidebarActiveBgClass && (
+                          <motion.span
+                            layoutId="app-sidebar-active-bg"
                             aria-hidden="true"
-                            className="relative z-10 absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-[#00bc7d] ring-2 ring-white dark:ring-slate-900"
+                            transition={sidebarMotionTransition}
+                            className={sidebarActiveBgClass}
                           />
-                        ) : uiDisplayConfig.badgePosition === 'right' ? (
-                          <span
-                            className={`relative z-10 shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold leading-none transition-colors duration-200 ${
-                              effectiveBadgeTone === 'alert'
-                                ? 'bg-rose-600 text-white'
-                                : effectiveBadgeTone === 'solid'
-                                  ? 'bg-[#00bc7d] text-white'
-                                  : 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-200/70 dark:border-emerald-500/30 group-hover:bg-white dark:group-hover:bg-slate-900'
+                        )}
+                        {active && sidebarActiveBarClass && (
+                          <motion.span
+                            layoutId="app-sidebar-active-bar"
+                            aria-hidden="true"
+                            transition={sidebarMotionTransition}
+                            className={sidebarActiveBarClass}
+                          />
+                        )}
+                        <span
+                          className={`relative z-10 flex items-center gap-2.5 min-w-0 ${
+                            uiDisplayConfig.iconPosition === 'right' ? 'flex-row-reverse' : 'flex-row'
+                          }`}
+                        >
+                          <Icon
+                            className={`w-4 h-4 shrink-0 ${
+                              active
+                                ? 'text-[#009966] dark:text-[#00d492]'
+                                : `text-slate-400 dark:text-slate-400 group-hover:text-[#009966] dark:group-hover:text-[#00d492] ${sidebarIconMotionClass}`
                             }`}
-                          >
-                            {effectiveBadge}
-                          </span>
-                        ) : null)}
+                          />
+                          {!sidebarCollapsed && <span className="truncate">{item.label}</span>}
+                          {!sidebarCollapsed && effectiveBadge && uiDisplayConfig.badgePosition === 'inline' && (
+                            <span
+                              className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold leading-none transition-colors duration-200 ${
+                                effectiveBadgeTone === 'alert'
+                                  ? 'bg-rose-600 text-white'
+                                  : effectiveBadgeTone === 'solid'
+                                    ? 'bg-[#00bc7d] text-white'
+                                    : 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-200/70 dark:border-emerald-500/30'
+                              }`}
+                            >
+                              {effectiveBadge}
+                            </span>
+                          )}
+                        </span>
+                        {effectiveBadge &&
+                          (sidebarCollapsed ? (
+                            <span
+                              aria-hidden="true"
+                              className="relative z-10 absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-[#00bc7d] ring-2 ring-white dark:ring-slate-900"
+                            />
+                          ) : uiDisplayConfig.badgePosition === 'right' ? (
+                            <span
+                              className={`relative z-10 shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold leading-none transition-colors duration-200 ${
+                                effectiveBadgeTone === 'alert'
+                                  ? 'bg-rose-600 text-white'
+                                  : effectiveBadgeTone === 'solid'
+                                    ? 'bg-[#00bc7d] text-white'
+                                    : 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-200/70 dark:border-emerald-500/30 group-hover:bg-white dark:group-hover:bg-slate-900'
+                              }`}
+                            >
+                              {effectiveBadge}
+                            </span>
+                          ) : null)}
+                      </button>
+                    );
+                  })}
+                </div>
+              );
+            };
+
+            return (
+              <>
+                {navGroupOrder.map((groupKey) =>
+                  renderDesktopGroup(groupKey, sidebarPartition.primaryItems, 'core'),
+                )}
+                {sidebarPartition.secondaryCount > 0 && !isSidebarSearching && (
+                  <div className="pt-1 border-t border-slate-200/70 dark:border-slate-800/80">
+                    <button
+                      type="button"
+                      data-testid="sidebar-more-tools-toggle"
+                      aria-expanded={sidebarPartition.showSecondary}
+                      onClick={toggleSidebarMoreExpanded}
+                      title={
+                        sidebarCollapsed
+                          ? sidebarPartition.showSecondary
+                            ? 'Ocultar ferramentas extras'
+                            : `Mais ferramentas (${sidebarPartition.secondaryCount})`
+                          : undefined
+                      }
+                      className={`w-full flex items-center rounded-lg px-3 py-2 text-xs font-semibold text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-100/80 dark:hover:bg-slate-800/60 transition-colors cursor-pointer ${
+                        sidebarCollapsed ? 'justify-center px-0' : 'justify-between gap-2'
+                      }`}
+                    >
+                      {!sidebarCollapsed && (
+                        <span className="truncate">
+                          {sidebarPartition.showSecondary
+                            ? 'Ocultar extras'
+                            : `Mais ferramentas (${sidebarPartition.secondaryCount})`}
+                        </span>
+                      )}
+                      <ChevronDown
+                        className={`w-3.5 h-3.5 shrink-0 transition-transform duration-200 ${
+                          sidebarPartition.showSecondary ? 'rotate-180' : ''
+                        }`}
+                      />
                     </button>
-                  );
-                })}
-              </div>
+                  </div>
+                )}
+                {sidebarPartition.showSecondary &&
+                  navGroupOrder.map((groupKey) =>
+                    renderDesktopGroup(groupKey, sidebarPartition.secondaryItems, 'extra'),
+                  )}
+              </>
             );
-          })}
+          })()}
           {!sidebarCollapsed && (
             <SidebarIndexedResults
               query={sidebarSearchQuery}
@@ -2905,8 +3002,11 @@ export function App() {
                 <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-[#00bc7d] to-[#009966] text-white">
                   <Zap className="h-4 w-4 fill-current" />
                 </span>
-                <span className="text-sm font-extrabold text-slate-900 dark:text-white">
-                  ZapSaaS<span className="text-[#009966] dark:text-[#00d492]">Pro</span>
+                <span className="text-sm font-extrabold text-slate-900 dark:text-white truncate">
+                  {activeBrand.primaryPart}
+                  {activeBrand.accentPart && (
+                    <span className="text-[#009966] dark:text-[#00d492]">{activeBrand.accentPart}</span>
+                  )}
                 </span>
               </div>
               <button
@@ -2933,69 +3033,82 @@ export function App() {
               testId="mobile-sidebar-quick-search"
             />
             <nav aria-label="Navegação mobile" className="flex-1 p-3 space-y-3 overflow-y-auto">
-              {navGroupOrder.map((groupKey) => {
-                const rawGroupItems = filteredNavItems.filter((item) => item.group === groupKey);
-                if (rawGroupItems.length === 0) return null;
-                const orderedKeys = resolveEffectiveItemOrder(
-                  groupKey,
-                  rawGroupItems.map((i) => i.key),
-                  uiDisplayConfig,
-                );
-                const items = orderedKeys
-                  .map((k) => rawGroupItems.find((i) => i.key === k))
-                  .filter((x): x is (typeof rawGroupItems)[number] => Boolean(x));
-                const title = NAV_GROUP_TITLES[groupKey];
-                return (
-                  <div key={groupKey} className="space-y-0.5">
-                    {title && (
-                      <p className="px-3 pt-1 pb-1 text-[10px] font-bold uppercase tracking-[0.12em] text-slate-400 dark:text-slate-500">
-                        {title}
-                      </p>
-                    )}
-                    {items.map((item) => {
-                      const Icon = item.icon;
-                      const active = section === item.key;
-                      const effectiveBadge = uiDisplayConfig.showBadges
-                        ? item.key === 'conversas' && handoffSummary.total > 0
-                          ? String(handoffSummary.total)
-                          : item.badge
-                        : undefined;
-                      const effectiveBadgeTone =
-                        item.key === 'conversas' && handoffSummary.criticalCount > 0
-                          ? 'alert'
-                          : item.badgeTone;
-                      return (
-                        <button
-                          key={item.key}
-                          type="button"
-                          aria-current={active ? 'page' : undefined}
-                          onClick={() => {
-                            navigateSection(item.key);
-                            setMobileMenuOpen(false);
-                          }}
-                          className={`group w-full min-h-[44px] flex items-center gap-2 px-3 py-2.5 text-sm font-medium border cursor-pointer ${sidebarBtnRadiusClass} ${getButtonAlignClass(
-                            uiDisplayConfig.buttonContentAlign,
-                            false,
-                          )} ${
-                            active
-                              ? `bg-emerald-50/95 dark:bg-emerald-500/15 text-emerald-900 dark:text-emerald-200 font-semibold border-emerald-200/80 dark:border-emerald-500/30 ${sidebarActiveShadowClass}`
-                              : `text-slate-600 dark:text-slate-300 border-transparent ${sidebarHoverClass}`
-                          }`}
-                        >
-                          <span
-                            className={`flex items-center gap-2.5 min-w-0 ${
-                              uiDisplayConfig.iconPosition === 'right' ? 'flex-row-reverse' : 'flex-row'
+              {(() => {
+                const renderMobileGroup = (groupKey: NavGroupKey, sourceItems: typeof filteredNavItems, keyPrefix: string) => {
+                  const rawGroupItems = sourceItems.filter((item) => item.group === groupKey);
+                  if (rawGroupItems.length === 0) return null;
+                  const orderedKeys = resolveEffectiveItemOrder(
+                    groupKey,
+                    rawGroupItems.map((i) => i.key),
+                    uiDisplayConfig,
+                  );
+                  const items = orderedKeys
+                    .map((k) => rawGroupItems.find((i) => i.key === k))
+                    .filter((x): x is (typeof rawGroupItems)[number] => Boolean(x));
+                  const title = NAV_GROUP_TITLES[groupKey];
+                  return (
+                    <div key={`${keyPrefix}-${groupKey}`} className="space-y-0.5">
+                      {title && (
+                        <p className="px-3 pt-1 pb-1 text-[10px] font-bold uppercase tracking-[0.12em] text-slate-400 dark:text-slate-500">
+                          {title}
+                        </p>
+                      )}
+                      {items.map((item) => {
+                        const Icon = item.icon;
+                        const active = section === item.key;
+                        const effectiveBadge = uiDisplayConfig.showBadges
+                          ? item.key === 'conversas' && handoffSummary.total > 0
+                            ? String(handoffSummary.total)
+                            : item.badge
+                          : undefined;
+                        const effectiveBadgeTone =
+                          item.key === 'conversas' && handoffSummary.criticalCount > 0
+                            ? 'alert'
+                            : item.badgeTone;
+                        return (
+                          <button
+                            key={item.key}
+                            type="button"
+                            aria-current={active ? 'page' : undefined}
+                            onClick={() => {
+                              navigateSection(item.key);
+                              setMobileMenuOpen(false);
+                            }}
+                            className={`group w-full min-h-[44px] flex items-center gap-2 px-3 py-2.5 text-sm font-medium border cursor-pointer ${sidebarBtnRadiusClass} ${getButtonAlignClass(
+                              uiDisplayConfig.buttonContentAlign,
+                              false,
+                            )} ${
+                              active
+                                ? `bg-emerald-50/95 dark:bg-emerald-500/15 text-emerald-900 dark:text-emerald-200 font-semibold border-emerald-200/80 dark:border-emerald-500/30 ${sidebarActiveShadowClass}`
+                                : `text-slate-600 dark:text-slate-300 border-transparent ${sidebarHoverClass}`
                             }`}
                           >
-                            <Icon
-                              className={`w-4 h-4 shrink-0 ${
-                                active
-                                  ? 'text-[#009966] dark:text-[#00d492]'
-                                  : `text-slate-400 group-hover:text-[#009966] dark:group-hover:text-[#00d492] ${sidebarIconMotionClass}`
+                            <span
+                              className={`flex items-center gap-2.5 min-w-0 ${
+                                uiDisplayConfig.iconPosition === 'right' ? 'flex-row-reverse' : 'flex-row'
                               }`}
-                            />
-                            <span className="truncate">{item.label}</span>
-                            {effectiveBadge && uiDisplayConfig.badgePosition === 'inline' && (
+                            >
+                              <Icon
+                                className={`w-4 h-4 shrink-0 ${
+                                  active
+                                    ? 'text-[#009966] dark:text-[#00d492]'
+                                    : `text-slate-400 group-hover:text-[#009966] dark:group-hover:text-[#00d492] ${sidebarIconMotionClass}`
+                                }`}
+                              />
+                              <span className="truncate">{item.label}</span>
+                              {effectiveBadge && uiDisplayConfig.badgePosition === 'inline' && (
+                                <span
+                                  className={`rounded-full px-2 py-0.5 text-[10px] font-bold leading-none ${
+                                    effectiveBadgeTone === 'solid'
+                                      ? 'bg-[#00bc7d] text-white'
+                                      : 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                                  }`}
+                                >
+                                  {effectiveBadge}
+                                </span>
+                              )}
+                            </span>
+                            {effectiveBadge && uiDisplayConfig.badgePosition === 'right' && (
                               <span
                                 className={`rounded-full px-2 py-0.5 text-[10px] font-bold leading-none ${
                                   effectiveBadgeTone === 'solid'
@@ -3006,24 +3119,47 @@ export function App() {
                                 {effectiveBadge}
                               </span>
                             )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  );
+                };
+
+                return (
+                  <>
+                    {navGroupOrder.map((groupKey) =>
+                      renderMobileGroup(groupKey, sidebarPartition.primaryItems, 'm-core'),
+                    )}
+                    {sidebarPartition.secondaryCount > 0 && !isSidebarSearching && (
+                      <div className="pt-1 border-t border-slate-200/70 dark:border-slate-800/80">
+                        <button
+                          type="button"
+                          data-testid="mobile-sidebar-more-tools-toggle"
+                          aria-expanded={sidebarPartition.showSecondary}
+                          onClick={toggleSidebarMoreExpanded}
+                          className="w-full min-h-[44px] flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/60 transition-colors cursor-pointer"
+                        >
+                          <span>
+                            {sidebarPartition.showSecondary
+                              ? 'Ocultar extras'
+                              : `Mais ferramentas (${sidebarPartition.secondaryCount})`}
                           </span>
-                          {effectiveBadge && uiDisplayConfig.badgePosition === 'right' && (
-                            <span
-                              className={`rounded-full px-2 py-0.5 text-[10px] font-bold leading-none ${
-                                effectiveBadgeTone === 'solid'
-                                  ? 'bg-[#00bc7d] text-white'
-                                  : 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                              }`}
-                            >
-                              {effectiveBadge}
-                            </span>
-                          )}
+                          <ChevronDown
+                            className={`w-4 h-4 shrink-0 transition-transform duration-200 ${
+                              sidebarPartition.showSecondary ? 'rotate-180' : ''
+                            }`}
+                          />
                         </button>
-                      );
-                    })}
-                  </div>
+                      </div>
+                    )}
+                    {sidebarPartition.showSecondary &&
+                      navGroupOrder.map((groupKey) =>
+                        renderMobileGroup(groupKey, sidebarPartition.secondaryItems, 'm-extra'),
+                      )}
+                  </>
                 );
-              })}
+              })()}
               <SidebarIndexedResults
                 query={sidebarSearchQuery}
                 filterMode={sidebarFilterMode}
@@ -3150,18 +3286,7 @@ export function App() {
             <SoundNotificationControl prefs={soundPrefs} onChangePrefs={updateSoundPrefs} />
             <ThemeToggleButton variant="header" testId="universal-theme-toggle" />
 
-            {!isExtensionMode ? (
-              <button
-                type="button"
-                data-testid="header-extension-mode-btn"
-                onClick={() => navigateSection('extensao_web')}
-                title="Extensão para WhatsApp Web"
-                className="hidden lg:inline-flex items-center gap-1.5 rounded-full border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/80 hover:border-emerald-300 dark:hover:border-emerald-600 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 transition-colors cursor-pointer whitespace-nowrap"
-              >
-                <Puzzle className="w-3.5 h-3.5 text-[#008069] dark:text-[#00A884]" />
-                <span>Extensão</span>
-              </button>
-            ) : (
+            {isExtensionMode && (
               <button
                 type="button"
                 data-testid="exit-extension-mode-btn"
@@ -3172,15 +3297,6 @@ export function App() {
                 <span className="hidden sm:inline">Painel amplo</span>
               </button>
             )}
-
-            <button
-              type="button"
-              onClick={() => navigateSection('configuracoes')}
-              className={`${isExtensionMode ? 'hidden' : 'hidden lg:inline-flex'} items-center gap-1.5 rounded-full border border-emerald-200 dark:border-emerald-500/30 bg-emerald-50/70 dark:bg-emerald-500/10 hover:bg-emerald-100/70 dark:hover:bg-emerald-500/20 px-3 py-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-300 transition-colors cursor-pointer whitespace-nowrap`}
-            >
-              <LifeBuoy className="w-3.5 h-3.5" />
-              <span>Suporte</span>
-            </button>
 
             <div className="relative">
               <button
@@ -3841,6 +3957,9 @@ export function App() {
                     setState(res.state);
                     ensureTenantTrackingLoaded(res.tracking, res.state.activeTenant?.id);
                   }}
+                  whatsappConnectedCount={state.sessions.filter((s) => s.status === 'conectado').length}
+                  whatsappTotalSessions={state.sessions.length}
+                  onOpenWhatsApp={() => navigateSection('configuracoes')}
                   onSavePlatformConfig={async (patch) => {
                     const res = await updatePlatformConfigApi(patch);
                     setState(res.state);
@@ -4849,10 +4968,27 @@ export function App() {
                   {loadingInstallerModalMeta
                     ? 'Compilando metadados PE32+...'
                     : installerModalMeta
-                      ? `${installerModalMeta.architecture} · ${(installerModalMeta.exeSizeBytes / 1024).toFixed(1)} KB`
+                      ? `${installerModalMeta.architecture} · ${
+                          installerModalMeta.exeSizeBytes >= 1024 * 1024
+                            ? `${(installerModalMeta.exeSizeBytes / (1024 * 1024)).toFixed(1)} MB`
+                            : `${(installerModalMeta.exeSizeBytes / 1024).toFixed(1)} KB`
+                        }`
                       : 'Windows x64 (PE32+)'}
                 </span>
               </div>
+              {installerModalMeta?.offlineComplete && (
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-200/80 dark:border-slate-800">
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Pacote 100% offline:
+                  </span>
+                  <span
+                    data-testid="modal-exe-offline"
+                    className="font-mono text-[11px] font-medium text-emerald-700 dark:text-emerald-400"
+                  >
+                    Node.js {installerModalMeta.bundledNodeVersion || 'v20'} + {installerModalMeta.bundledPackageCount || 0} pacotes embutidos
+                  </span>
+                </div>
+              )}
               {installerModalMeta && (
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-200/80 dark:border-slate-800">
                   <span className="text-[11px] text-slate-500 dark:text-slate-400">
@@ -4991,6 +5127,14 @@ export function App() {
                   renewDays: days,
                   status: 'ativa',
                 });
+                setState(res.state);
+              }
+            : undefined
+        }
+        onUpdateBrand={
+          state?.activeTenant
+            ? async (brand) => {
+                const res = await updateTenantBrandApi(state.activeTenant.id, brand);
                 setState(res.state);
               }
             : undefined

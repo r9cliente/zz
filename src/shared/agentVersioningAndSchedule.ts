@@ -22,6 +22,10 @@ export interface AgentVersionSnapshotFields {
   isEntryAgent: boolean;
   mascotId?: string;
   mascotFaceSpec?: string;
+  speechTone?: string;
+  ttsVoice?: string;
+  ttsSpeed?: number;
+  speechStyleNote?: string;
   schedule?: AgentScheduleWindow;
 }
 
@@ -209,6 +213,10 @@ export function cloneAgentSnapshotFields<
     isEntryAgent: member.isEntryAgent,
     mascotId: member.mascotId,
     mascotFaceSpec: member.mascotFaceSpec,
+    speechTone: member.speechTone,
+    ttsVoice: member.ttsVoice,
+    ttsSpeed: member.ttsSpeed,
+    speechStyleNote: member.speechStyleNote,
     schedule: member.schedule ? { ...member.schedule, days: [...member.schedule.days] } : undefined,
   };
 }
@@ -231,6 +239,14 @@ export function describeAgentDiff(
   if (prev.isEntryAgent !== next.isEntryAgent) changes.push('agente principal');
   if (prev.mascotId !== next.mascotId || prev.mascotFaceSpec !== next.mascotFaceSpec) {
     changes.push('mascote');
+  }
+  if (
+    prev.speechTone !== next.speechTone ||
+    prev.ttsVoice !== next.ttsVoice ||
+    prev.ttsSpeed !== next.ttsSpeed ||
+    prev.speechStyleNote !== next.speechStyleNote
+  ) {
+    changes.push('tom e voz');
   }
   const prevSched = JSON.stringify(prev.schedule ?? null);
   const nextSched = JSON.stringify(next.schedule ?? null);

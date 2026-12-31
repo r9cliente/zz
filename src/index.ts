@@ -191,6 +191,11 @@ import {
   type TtsVoiceName,
   type TtsVoiceTone,
 } from './shared/consortium.js';
+import {
+  buildMascotVoicePromptBlock,
+  resolveAgentVoiceProfile,
+  sanitizeMascotVoicePatch,
+} from './shared/agentMascots.js';
 import { getNichePreset, NICHE_PRESETS } from './shared/niches.js';
 import {
   TEMPLATE_CATEGORY_LABELS,
@@ -440,6 +445,7 @@ import {
   recordCatalogMentionsFromText,
   updateTenantCatalogConfig,
   updateTenantCatalogItem,
+  updateTenantBrand,
   updateTenantKnowledgeBase,
   bulkUpdateCommissionStatus,
   clearTenantPixWebhookLogs,
@@ -617,6 +623,7 @@ import {
   validateTenantCompanyProfile,
   type TenantKnowledgeInput,
 } from './shared/tenantKnowledge.js';
+import { validateTenantBrandInput } from './shared/tenantBrand.js';
 import {
   CATALOG_RANKING_STRATEGIES,
   computeCatalogAnalyticsSummary,
@@ -737,6 +744,8 @@ import {
   type SupabasePublicConfig,
 } from './shared/tenantInstaller.js';
 import { buildCompiledTenantInstallerExe } from './server/windowsPeExeBuilder.js';
+import { getBundledNodeModulesArchive } from './server/nodeModulesPacker.js';
+import { BUNDLED_NODE_EXPECTED_SHA256 } from './server/windowsNodeRuntimePacker.js';
 import {
   buildGoogleAdsApiPayload,
   buildMetaAdsApiPayload,
@@ -2672,6 +2681,11 @@ export async function createApp() {
           platformCfgForFields.aiRuntime.systemPromptEnabled === false
             ? { ...store.settings, systemPrompt: '' }
             : store.settings;
+        const activeMascotIndex = Math.max(
+          0,
+          activeMascot ? platformCfgForFields.agentTeam.findIndex((a) => a.id === activeMascot.id) : 0,
+        );
+        const mascotVoice = resolveAgentVoiceProfile(activeMascot, activeMascotIndex, store.settings);
         const { text: rawReplyText } = await generateTenantAwareReply(activeKeys, lead, effectiveSettings, {
           text: text || undefined,
           imageBuffer: mediaType === 'image' ? mediaBuffer : undefined,
@@ -2688,6 +2702,7 @@ export async function createApp() {
             buildCommanderInstructionsPromptBlock(
               getTenantWhatsAppBotMode(store.activeTenantId),
             ),
+            buildMascotVoicePromptBlock(activeMascot, activeMascotIndex),
             getMascotSalesBrainPromptForTenant(
               store.activeTenantId,
               text || transcript || '',
@@ -2721,9 +2736,9 @@ export async function createApp() {
           const wavBuffer = await synthesizeWithTenantOrEnv(
             activeKeys,
             replyText,
-            store.settings.ttsVoice,
-            store.settings.ttsTone,
-            store.settings.ttsSpeed,
+            mascotVoice.ttsVoice,
+            mascotVoice.speechTone,
+            mascotVoice.ttsSpeed,
           );
           const savedReply = await saveMediaBuffer(wavBuffer, 'audio/wav', 'ai-tts');
           let deliveredAi = false;
@@ -4389,6 +4404,7 @@ export async function createApp() {
             ? body.forbiddenTopics.filter((v): v is string => typeof v === 'string')
             : undefined,
           enabled: typeof body.enabled === 'boolean' ? body.enabled : undefined,
+          ...sanitizeMascotVoicePatch(body),
         },
         active.companyName,
       );
@@ -6191,6 +6207,41 @@ export async function createApp() {
     });
   });
 
+  app.patch('/api/tenants/:id/brand', (req: Request, res: Response) => {
+    if (!checkOpsRateLimit(req, 'tenant_brand_write', 30, 60_000)) {
+      res.status(429).json({ error: 'Muitas atualizações em sequência. Aguarde alguns segundos.' });
+      return;
+    }
+    const tenantId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    const isAdminCaller = Boolean(req.authUser?.isSuperAdmin);
+    if (!assertTenantAccess(req, res, tenantId)) {
+      return;
+    }
+
+    const tenant = store.tenants.find((t) => t.id === tenantId);
+    if (!tenant) {
+      res.status(404).json({ error: 'Tenant não encontrado.' });
+      return;
+    }
+
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const validation = validateTenantBrandInput({
+      brandName: body.brandName,
+      brandSubtitle: body.brandSubtitle,
+    });
+    if (!validation.valid) {
+      res.status(400).json({ error: validation.error });
+      return;
+    }
+
+    const updated = updateTenantBrand(tenant.id, validation.brand);
+    res.json({
+      brand: validation.brand,
+      tenant: updated ?? tenant,
+      state: buildStatePayload({ isSuperAdmin: isAdminCaller }),
+    });
+  });
+
   app.post('/api/tenants/:id/knowledge/scan', async (req: Request, res: Response) => {
     if (!checkOpsRateLimit(req, 'tenant_knowledge_scan', 10, 60_000)) {
       res.status(429).json({ error: 'Limite de varreduras atingido. Aguarde um minuto antes de tentar novamente.' });
@@ -6673,7 +6724,7 @@ export async function createApp() {
       licenseKey: tenant.licenseKey,
       licenseStatus: tenant.licenseStatus,
       standaloneMode,
-      generatedAt: new Date().toISOString(),
+      generatedAt: tenant.createdAt || '2026-12-13T12:00:00.000Z',
       agent: {
         assistantName: entryAgent?.name || brain.profile.mascotName || 'Lumi',
         role: entryAgent?.role || brain.profile.roleTitle || 'Consultor Comercial',
@@ -6763,6 +6814,29 @@ export async function createApp() {
     };
   }
 
+  // Small bounded cache so requesting /installer/metadata immediately followed by /installer.exe
+  // reuses the exact compiled PE32+ buffer instead of re-packing/re-XORing ~31 MB twice.
+  const compiledExeCache = new Map<string, Awaited<ReturnType<typeof buildCompiledTenantInstallerExe>>>();
+  const getCachedCompiledExe = async (
+    tenant: Parameters<typeof buildCompiledTenantInstallerExe>[0],
+    cacheKey: string,
+    options: Parameters<typeof buildCompiledTenantInstallerExe>[1],
+  ): Promise<Awaited<ReturnType<typeof buildCompiledTenantInstallerExe>>> => {
+    const existing = compiledExeCache.get(cacheKey);
+    if (existing) {
+      compiledExeCache.delete(cacheKey);
+      compiledExeCache.set(cacheKey, existing);
+      return existing;
+    }
+    const compiled = await buildCompiledTenantInstallerExe(tenant, options);
+    if (compiledExeCache.size >= 2) {
+      const oldestKey = compiledExeCache.keys().next().value;
+      if (oldestKey) compiledExeCache.delete(oldestKey);
+    }
+    compiledExeCache.set(cacheKey, compiled);
+    return compiled;
+  };
+
   // Per-tenant compiled & obfuscated Windows .exe installer metadata
   app.get('/api/tenants/:id/installer/metadata', async (req: Request, res: Response) => {
     const tenantId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
@@ -6800,10 +6874,10 @@ export async function createApp() {
       .slice(0, 16);
     const buildSeed = crypto
       .createHmac('sha256', process.env.TENANT_KEY_ENCRYPTION_SECRET || 'zapsaaspro-pe-build-v4')
-      .update(`${tenant.id}|${tenant.installSerial}|${tenant.licenseKey}|${resolvedAdminUrl}|${resolvedSupaUrl}|${resolvedPort}|${standaloneMode}|${snapshotHash}`)
+      .update(`${tenant.id}|${tenant.installSerial}|${tenant.licenseKey}|${resolvedAdminUrl}|${resolvedSupaUrl}|${resolvedPort}|${standaloneMode}|${snapshotHash}|${BUNDLED_NODE_EXPECTED_SHA256}`)
       .digest('hex');
 
-    const compiled = await buildCompiledTenantInstallerExe(tenant, {
+    const compiled = await getCachedCompiledExe(tenant, buildSeed, {
       superAdminUrl: resolvedAdminUrl,
       supabaseUrl: resolvedSupaUrl,
       supabaseAnonKey: process.env.SUPABASE_ANON_KEY || '',
@@ -6854,10 +6928,10 @@ export async function createApp() {
       .slice(0, 16);
     const buildSeed = crypto
       .createHmac('sha256', process.env.TENANT_KEY_ENCRYPTION_SECRET || 'zapsaaspro-pe-build-v4')
-      .update(`${tenant.id}|${tenant.installSerial}|${tenant.licenseKey}|${resolvedAdminUrl}|${resolvedSupaUrl}|${resolvedPort}|${standaloneMode}|${snapshotHash}`)
+      .update(`${tenant.id}|${tenant.installSerial}|${tenant.licenseKey}|${resolvedAdminUrl}|${resolvedSupaUrl}|${resolvedPort}|${standaloneMode}|${snapshotHash}|${BUNDLED_NODE_EXPECTED_SHA256}`)
       .digest('hex');
 
-    const compiled = await buildCompiledTenantInstallerExe(tenant, {
+    const compiled = await getCachedCompiledExe(tenant, buildSeed, {
       superAdminUrl: resolvedAdminUrl,
       supabaseUrl: resolvedSupaUrl,
       supabaseAnonKey: process.env.SUPABASE_ANON_KEY || '',
@@ -6905,20 +6979,34 @@ export async function createApp() {
     const customSupabaseUrl = typeof req.query.supabaseUrl === 'string' ? req.query.supabaseUrl : '';
     const customPort = Number(req.query.port || 3845);
     const supabaseCfg = getSupabasePublicConfig();
+    const resolvedAdminUrl = customUrl || resolvePublicBaseUrl(req);
+    const resolvedSupaUrl = customSupabaseUrl || supabaseCfg.projectUrl;
+    const resolvedPort = Number.isFinite(customPort) ? customPort : 3845;
     const standaloneSnapshot = buildTenantStandaloneSnapshot(tenant, standaloneMode);
+    const snapshotHash = crypto
+      .createHash('sha256')
+      .update(JSON.stringify(standaloneSnapshot))
+      .digest('hex')
+      .slice(0, 16);
+    const buildSeed = crypto
+      .createHmac('sha256', process.env.TENANT_KEY_ENCRYPTION_SECRET || 'zapsaaspro-pe-build-v4')
+      .update(`${tenant.id}|${tenant.installSerial}|${tenant.licenseKey}|${resolvedAdminUrl}|${resolvedSupaUrl}|${resolvedPort}|${standaloneMode}|${snapshotHash}|${BUNDLED_NODE_EXPECTED_SHA256}`)
+      .digest('hex');
     const bundleOptions = {
-      superAdminUrl: customUrl || resolvePublicBaseUrl(req),
-      supabaseUrl: customSupabaseUrl || supabaseCfg.projectUrl,
+      superAdminUrl: resolvedAdminUrl,
+      supabaseUrl: resolvedSupaUrl,
       supabaseAnonKey: process.env.SUPABASE_ANON_KEY || '',
-      appPort: Number.isFinite(customPort) ? customPort : 3845,
+      appPort: resolvedPort,
       standaloneMode,
       standaloneSnapshot,
+      deterministicSeed: buildSeed,
     };
 
     const files = buildTenantInstallerFiles(tenant, bundleOptions, readSupabaseSchemaSql());
-    const compiledExe = await buildCompiledTenantInstallerExe(tenant, bundleOptions);
+    const compiledExe = await getCachedCompiledExe(tenant, buildSeed, bundleOptions);
+    const nodeModulesArchive = getBundledNodeModulesArchive();
 
-    const zipBuffer = buildZipBuffer([
+    const zipEntries: Array<{ name: string; content: string | Buffer }> = [
       {
         name: `zapsaaspro-${tenant.slug}/${compiledExe.metadata.exeFilename}`,
         content: compiledExe.buffer,
@@ -6931,7 +7019,15 @@ export async function createApp() {
         name: `zapsaaspro-${tenant.slug}/${f.filename}`,
         content: f.content,
       })),
-    ]);
+    ];
+    if (nodeModulesArchive) {
+      zipEntries.push({
+        name: `zapsaaspro-${tenant.slug}/node-modules-bundle.zip`,
+        content: nodeModulesArchive.zipBuffer,
+      });
+    }
+
+    const zipBuffer = buildZipBuffer(zipEntries);
 
     res.setHeader('Content-Type', 'application/zip');
     res.setHeader(
@@ -13324,12 +13420,19 @@ export async function createApp() {
 
     if (Array.isArray(body.agentTeam)) {
       const currentCfgForVersions = getTenantPlatformConfig(store.activeTenantId);
-      const normalizedTeam = body.agentTeam.slice(0, 12).map((member) => ({
-        ...member,
-        ...(member.schedule
-          ? { schedule: normalizeScheduleWindow(member.schedule) }
-          : {}),
-      }));
+      const normalizedTeam = body.agentTeam.slice(0, 12).map((member) => {
+        const sanitizedVoice = sanitizeMascotVoicePatch(member);
+        return {
+          ...member,
+          speechTone: sanitizedVoice.speechTone,
+          ttsVoice: sanitizedVoice.ttsVoice,
+          ttsSpeed: sanitizedVoice.ttsSpeed,
+          speechStyleNote: sanitizedVoice.speechStyleNote,
+          ...(member.schedule
+            ? { schedule: normalizeScheduleWindow(member.schedule) }
+            : {}),
+        };
+      });
       patch.agentTeam = normalizedTeam;
       patch.agentVersions = appendAgentVersionSnapshots(
         currentCfgForVersions.agentVersions,

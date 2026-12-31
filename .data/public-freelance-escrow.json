@@ -80,14 +80,15 @@
       "city": "Belo Horizonte, MG",
       "neighborhood": "Savassi",
       "urgency": "agendado",
-      "status": "concluido_retido",
-      "escrowStatus": "retido",
+      "status": "liberado",
+      "escrowStatus": "liberado_auto",
       "holdDaysApplied": 3,
       "completedAt": "2026-12-25T00:28:59.752Z",
       "holdReleaseAt": "2026-12-28T00:28:59.752Z",
       "applicationsCount": 2,
       "createdAt": "2026-12-24T00:28:59.752Z",
-      "updatedAt": "2026-12-25T00:28:59.752Z"
+      "updatedAt": "2026-12-30T19:27:21.283Z",
+      "releasedAt": "2026-12-30T19:27:21.283Z"
     },
     {
       "id": "shift_seed_4",
@@ -199,6 +200,18 @@
   ],
   "ledger": [
     {
+      "id": "led_myaj1878_7273",
+      "shiftId": "shift_seed_3",
+      "shiftTitle": "2 Pintores Profissionais para Sala Comercial",
+      "tenantName": "Construtora Horizonte Sul",
+      "type": "liberacao_automatica",
+      "grossAmountBRL": 480,
+      "platformFeeBRL": 48,
+      "netToWorkersBRL": 432,
+      "note": "Prazo de 3 dia(s) encerrado sem disputa (risco 0/100). Pagamento liberado automaticamente.",
+      "createdAt": "2026-12-30T19:27:21.283Z"
+    },
+    {
       "id": "led_seed_1",
       "shiftId": "shift_seed_3",
       "shiftTitle": "2 Pintores Profissionais para Sala Comercial",
@@ -235,5 +248,5 @@
       "createdAt": "2026-12-25T06:28:59.752Z"
     }
   ],
-  "updatedAt": "2026-12-25T14:28:59.761Z"
+  "updatedAt": "2026-12-30T19:27:21.283Z"
 }

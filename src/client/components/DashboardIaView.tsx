@@ -30,6 +30,7 @@ import {
   type TenantPlatformConfig,
 } from '../../shared/agentPlatform';
 import { filterTrainingItems, type BulkTrainingAction, type TrainingDecisionStatus } from '../../shared/studioHardening';
+import { formatFriendlyOwnerFirstName } from '../../shared/tenantBrand';
 import { AgentMascot, GreenMascot } from './BrandMascots';
 import { SalesIntelligenceRadar } from './SalesIntelligenceRadar';
 import { PredictiveClosingPanel } from './PredictiveClosingPanel';
@@ -512,11 +513,7 @@ export function DashboardIaView({
     prefersReducedMotion,
   );
 
-  const ownerFirst = useMemo(() => {
-    const clean = ownerName.trim();
-    if (!clean) return 'Gestor';
-    return clean.split(/\s+/)[0];
-  }, [ownerName]);
+  const ownerFirst = useMemo(() => formatFriendlyOwnerFirstName(ownerName), [ownerName]);
 
   const entryAgent = useMemo(
     () =>
@@ -1017,8 +1014,8 @@ export function DashboardIaView({
                   Já sabe {metrics.approvedKnowledgeCount}{' '}
                   {metrics.approvedKnowledgeCount === 1 ? 'coisa' : 'coisas'}
                 </motion.span>
-                <span aria-hidden="true">·</span>
-                <span>meta {goalPct}%</span>
+                <span aria-hidden="true" className="hidden sm:inline">·</span>
+                <span className="whitespace-nowrap">meta {goalPct}%</span>
               </div>
             </div>
           </div>

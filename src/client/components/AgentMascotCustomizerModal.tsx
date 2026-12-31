@@ -1,5 +1,18 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Eye, Hand, PartyPopper, RotateCcw, Shuffle, Sparkles, Undo2, X } from 'lucide-react';
+import {
+  Check,
+  Eye,
+  Hand,
+  Loader2,
+  Palette,
+  PartyPopper,
+  RotateCcw,
+  Shuffle,
+  Sparkles,
+  Undo2,
+  Volume2,
+  X,
+} from 'lucide-react';
 import {
   AGENT_MASCOT_PRESETS,
   MASCOT_ACCESSORY_OPTIONS,
@@ -10,22 +23,47 @@ import {
   MASCOT_SHAPE_OPTIONS,
   getMascotPresetByColorCode,
   getMascotReactionMeta,
+  getPresetDefaultVoiceProfile,
+  getTtsToneLabel,
   parseMascotFaceSpec,
   randomizeMascotFaceTraits,
   resolveAgentMascot,
+  resolveAgentVoiceProfile,
+  sanitizeSpeechStyleNote,
   serializeMascotFaceTraits,
   type AgentMascotPreset,
   type AgentMascotReaction,
   type MascotFaceTraits,
 } from '../../shared/agentMascots';
+import {
+  TTS_SPEED_MAX,
+  TTS_SPEED_MIN,
+  TTS_SPEED_PRESETS,
+  TTS_VOICE_SPECS,
+  TTS_VOICE_TONE_SPECS,
+  describeTtsSpeed,
+  type TtsVoiceName,
+  type TtsVoiceTone,
+} from '../../shared/consortium';
 import type { AgentTeamMember } from '../../shared/agentPlatform';
+import { previewTtsVoiceApi } from '../api';
 import { AgentFace, type AgentLocomotion } from './tour/AgentFace';
+
+export interface MascotCustomizerApplyPayload {
+  mascotId: AgentMascotPreset['id'];
+  mascotFaceSpec: string;
+  speechTone: TtsVoiceTone;
+  ttsVoice: TtsVoiceName;
+  ttsSpeed: number;
+  speechStyleNote: string;
+}
 
 interface AgentMascotCustomizerModalProps {
   agent: AgentTeamMember;
   fallbackIndex: number;
+  initialTab?: 'visual' | 'voice';
   onClose: () => void;
-  onApply: (payload: { mascotId: AgentMascotPreset['id']; mascotFaceSpec: string }) => void;
+  onApply: (payload: MascotCustomizerApplyPayload) => void;
 }
 
 type PreviewStatus = 'respondendo' | 'digitando' | 'assumiu' | 'semnumero';
@@ -46,6 +84,7 @@ const PREVIEW_LOCOMOTION_OPTIONS: ReadonlyArray<{ id: AgentLocomotion; label: st
 export const AgentMascotCustomizerModal: React.FC<AgentMascotCustomizerModalProps> = ({
   agent,
   fallbackIndex,
+  initialTab = 'visual',
   onClose,
   onApply,
 }) => {
@@ -61,8 +100,23 @@ export const AgentMascotCustomizerModal: React.FC<AgentMascotCustomizerModalProp
     () => parseMascotFaceSpec(initialSpec, initialPreset.colorHex.replace(/^#/, '')),
     [initialSpec, initialPreset.colorHex],
   );
+  const initialVoice = useMemo(
+    () => resolveAgentVoiceProfile(agent, fallbackIndex),
+    [agent, fallbackIndex],
+  );
 
+  const [activeTab, setActiveTab] = useState<'visual' | 'voice'>(initialTab);
   const [traits, setTraits] = useState<MascotFaceTraits>(() => initialTraits);
+  const [speechTone, setSpeechTone] = useState<TtsVoiceTone>(() => initialVoice.speechTone);
+  const [ttsVoice, setTtsVoice] = useState<TtsVoiceName>(() => initialVoice.ttsVoice);
+  const [ttsSpeed, setTtsSpeed] = useState<number>(() => initialVoice.ttsSpeed);
+  const [speechStyleNote, setSpeechStyleNote] = useState<string>(
+    () => initialVoice.speechStyleNote,
+  );
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [previewError, setPreviewError] = useState<string | null>(null);
+  const [previewAudioUrl, setPreviewAudioUrl] = useState<string | null>(null);
+
   const [shuffleCounter, setShuffleCounter] = useState(1);
   const [previewStatus, setPreviewStatus] = useState<PreviewStatus>('respondendo');
   const [previewLocomotion, setPreviewLocomotion] = useState<AgentLocomotion>('idle');
@@ -81,7 +135,16 @@ export const AgentMascotCustomizerModal: React.FC<AgentMascotCustomizerModalProp
     () => serializeMascotFaceTraits(initialTraits),
     [initialTraits],
   );
-  const hasChanges = liveFaceSpec !== normalizedInitialSpec;
+  const cleanStyleNote = useMemo(
+    () => sanitizeSpeechStyleNote(speechStyleNote),
+    [speechStyleNote],
+  );
+  const hasVoiceChanges =
+    speechTone !== initialVoice.speechTone ||
+    ttsVoice !== initialVoice.ttsVoice ||
+    Math.abs(ttsSpeed - initialVoice.ttsSpeed) > 0.001 ||
+    cleanStyleNote !== initialVoice.speechStyleNote;
+  const hasChanges = liveFaceSpec !== normalizedInitialSpec || hasVoiceChanges;
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -125,14 +188,56 @@ export const AgentMascotCustomizerModal: React.FC<AgentMascotCustomizerModalProp
     );
   };
 
+  const handleResetVoiceToPreset = () => {
+    const presetVoice = getPresetDefaultVoiceProfile(activePreset);
+    setSpeechTone(presetVoice.speechTone);
+    setTtsVoice(presetVoice.ttsVoice);
+    setTtsSpeed(presetVoice.ttsSpeed);
+    setSpeechStyleNote('');
+    setPreviewError(null);
+  };
+
+  const handlePreviewVoice = async () => {
+    setPreviewLoading(true);
+    setPreviewError(null);
+    setPreviewAudioUrl(null);
+    try {
+      const sampleText = `Olá! Eu sou ${agent.name || activePreset.name}, do time ${activePreset.name}. Como posso te ajudar hoje?`;
+      const result = await previewTtsVoiceApi({
+        voice: ttsVoice,
+        tone: speechTone,
+        speed: ttsSpeed,
+        text: sampleText,
+      });
+      setPreviewAudioUrl(result.audioUrl);
+    } catch (err) {
+      setPreviewError(
+        err instanceof Error
+          ? err.message
+          : 'Não foi possível gerar a amostra de áudio. Verifique a chave de IA configurada.',
+      );
+    } finally {
+      setPreviewLoading(false);
+    }
+  };
+
   const handleRevert = () => {
     setTraits(initialTraits);
+    setSpeechTone(initialVoice.speechTone);
+    setTtsVoice(initialVoice.ttsVoice);
+    setTtsSpeed(initialVoice.ttsSpeed);
+    setSpeechStyleNote(initialVoice.speechStyleNote);
+    setPreviewError(null);
   };
 
   const handleApply = () => {
     onApply({
       mascotId: activePreset.id,
       mascotFaceSpec: liveFaceSpec,
+      speechTone,
+      ttsVoice,
+      ttsSpeed,
+      speechStyleNote: cleanStyleNote,
     });
   };
 
@@ -159,7 +264,7 @@ export const AgentMascotCustomizerModal: React.FC<AgentMascotCustomizerModalProp
               Estúdio do Mascote · {agent.name}
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Personalize cor, formato, olhar, expressão, acessório e teste a animação em tempo real.
+              Personalize o visual, as reações e o tom de fala e voz exclusivos deste mascote.
             </p>
           </div>
           <button
@@ -397,8 +502,48 @@ export const AgentMascotCustomizerModal: React.FC<AgentMascotCustomizerModalProp
               </div>
             </div>
 
-            {/* RIGHT: Visual Trait Controls */}
+            {/* RIGHT: Visual & Voice Controls */}
             <div className="lg:col-span-7 space-y-5">
+              {/* Tab switcher */}
+              <div
+                role="tablist"
+                aria-label="Seções de personalização do mascote"
+                className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === 'visual'}
+                  data-testid="mascot-tab-visual"
+                  onClick={() => setActiveTab('visual')}
+                  className={`inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                    activeTab === 'visual'
+                      ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs border border-slate-200/80 dark:border-slate-700'
+                      : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  <Palette className="w-3.5 h-3.5" />
+                  Visual
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === 'voice'}
+                  data-testid="mascot-tab-voice"
+                  onClick={() => setActiveTab('voice')}
+                  className={`inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                    activeTab === 'voice'
+                      ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs border border-slate-200/80 dark:border-slate-700'
+                      : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  <Volume2 className="w-3.5 h-3.5" />
+                  Tom &amp; Voz
+                </button>
+              </div>
+
+              {activeTab === 'visual' ? (
+                <>
               {/* Palette */}
               <div>
                 <div className="flex items-center justify-between mb-2">
@@ -620,6 +765,230 @@ export const AgentMascotCustomizerModal: React.FC<AgentMascotCustomizerModalProp
                   />
                 </label>
               </div>
+                </>
+              ) : (
+                <div className="space-y-5" data-testid="mascot-voice-panel">
+                  {/* Live summary header */}
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-950/60 px-4 py-3">
+                    <div className="min-w-0">
+                      <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                        Perfil vocal de {agent.name || activePreset.name}
+                      </span>
+                      <span
+                        data-testid="mascot-voice-summary"
+                        className="text-sm font-bold text-slate-900 dark:text-white"
+                      >
+                        {ttsVoice} · {getTtsToneLabel(speechTone)} · {ttsSpeed.toFixed(2)}x
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      data-testid="mascot-voice-reset-preset-btn"
+                      onClick={handleResetVoiceToPreset}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg cursor-pointer transition-colors"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      Padrão deste mascote
+                    </button>
+                  </div>
+
+                  {/* Speech Tone */}
+                  <div>
+                    <div className="flex items-center justify-between mb-2">
+                      <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                        Tom de fala
+                      </span>
+                      <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                        Aplicado no texto da IA e no áudio PTT
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {TTS_VOICE_TONE_SPECS.map((spec) => {
+                        const selected = speechTone === spec.id;
+                        return (
+                          <button
+                            key={spec.id}
+                            type="button"
+                            data-testid={`mascot-tone-${spec.id}`}
+                            aria-pressed={selected}
+                            onClick={() => setSpeechTone(spec.id)}
+                            className={`last:sm:col-span-2 text-left p-3 rounded-xl border transition cursor-pointer ${
+                              selected
+                                ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-600 dark:border-emerald-500 ring-1 ring-emerald-600 dark:ring-emerald-500'
+                                : 'bg-white dark:bg-slate-950/70 border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-600 hover:bg-slate-50 dark:hover:bg-slate-800/80'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span
+                                className={`text-xs font-bold ${
+                                  selected
+                                    ? 'text-emerald-900 dark:text-emerald-200'
+                                    : 'text-slate-900 dark:text-slate-100'
+                                }`}
+                              >
+                                {spec.label}
+                              </span>
+                              {selected && (
+                                <Check className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400 shrink-0" />
+                              )}
+                            </div>
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">
+                              {spec.shortDescription}
+                            </p>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Voice selection */}
+                  <div>
+                    <span className="block text-xs font-semibold text-slate-800 dark:text-slate-200 mb-2">
+                      Voz (Áudio PTT)
+                    </span>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                      {TTS_VOICE_SPECS.map((spec) => {
+                        const selected = ttsVoice === spec.id;
+                        return (
+                          <button
+                            key={spec.id}
+                            type="button"
+                            data-testid={`mascot-voice-${spec.id}`}
+                            aria-pressed={selected}
+                            onClick={() => setTtsVoice(spec.id)}
+                            className={`text-left p-3 rounded-xl border transition cursor-pointer ${
+                              selected
+                                ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-600 dark:border-emerald-500 ring-1 ring-emerald-600 dark:ring-emerald-500'
+                                : 'bg-white dark:bg-slate-950/70 border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-600 hover:bg-slate-50 dark:hover:bg-slate-800/80'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-1">
+                              <span
+                                className={`text-xs font-bold ${
+                                  selected
+                                    ? 'text-emerald-900 dark:text-emerald-200'
+                                    : 'text-slate-900 dark:text-slate-100'
+                                }`}
+                              >
+                                {spec.label}
+                              </span>
+                              {selected && (
+                                <Check className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400 shrink-0" />
+                              )}
+                            </div>
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">
+                              {spec.shortDescription}
+                            </p>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Speed slider & presets */}
+                  <div>
+                    <div className="flex items-center justify-between mb-2">
+                      <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                        Velocidade da fala
+                      </span>
+                      <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+                        {ttsSpeed.toFixed(2)}x · {describeTtsSpeed(ttsSpeed)}
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={TTS_SPEED_MIN}
+                      max={TTS_SPEED_MAX}
+                      step={0.05}
+                      value={ttsSpeed}
+                      data-testid="mascot-speed-slider"
+                      onChange={(e) => setTtsSpeed(Number(e.target.value))}
+                      className="w-full accent-emerald-700 cursor-pointer"
+                    />
+                    <div className="grid grid-cols-4 gap-2 mt-2">
+                      {TTS_SPEED_PRESETS.map((preset) => {
+                        const selected = Math.abs(ttsSpeed - preset) < 0.01;
+                        return (
+                          <button
+                            key={preset}
+                            type="button"
+                            data-testid={`mascot-speed-preset-${preset}`}
+                            onClick={() => setTtsSpeed(preset)}
+                            className={`py-1.5 rounded-lg text-[11px] font-semibold border transition cursor-pointer ${
+                              selected
+                                ? 'bg-slate-900 dark:bg-emerald-600 text-white border-slate-900 dark:border-emerald-600'
+                                : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
+                            }`}
+                          >
+                            {preset.toFixed(2)}x
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Custom speech style instruction */}
+                  <div>
+                    <div className="flex items-center justify-between mb-1.5">
+                      <label
+                        htmlFor="mascot-style-note-input"
+                        className="text-xs font-semibold text-slate-800 dark:text-slate-200"
+                      >
+                        Estilo de fala individual (opcional)
+                      </label>
+                      <span className="text-[11px] text-slate-400 dark:text-slate-500">
+                        {speechStyleNote.length}/180
+                      </span>
+                    </div>
+                    <textarea
+                      id="mascot-style-note-input"
+                      data-testid="mascot-style-note-input"
+                      rows={3}
+                      maxLength={180}
+                      value={speechStyleNote}
+                      onChange={(e) => setSpeechStyleNote(e.target.value)}
+                      placeholder="Ex: Use frases curtas e acolhedoras, evite gírias e finalize sempre com uma pergunta objetiva."
+                      className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-600/40"
+                    />
+                  </div>
+
+                  {/* Audio preview */}
+                  <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-950/60 p-3.5 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                        Testar áudio em tempo real
+                      </span>
+                      <button
+                        type="button"
+                        data-testid="mascot-voice-preview-btn"
+                        disabled={previewLoading}
+                        onClick={() => void handlePreviewVoice()}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 rounded-lg cursor-pointer transition-colors"
+                      >
+                        {previewLoading ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Volume2 className="w-3.5 h-3.5" />
+                        )}
+                        {previewLoading ? 'Gerando amostra...' : 'Ouvir amostra desta voz'}
+                      </button>
+                    </div>
+                    {previewError && (
+                      <p className="text-[11px] font-medium text-amber-700 dark:text-amber-400">
+                        {previewError}
+                      </p>
+                    )}
+                    {previewAudioUrl && (
+                      <audio
+                        controls
+                        src={previewAudioUrl}
+                        className="w-full h-9"
+                        data-testid="mascot-voice-preview-audio"
+                      />
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -642,7 +1011,7 @@ export const AgentMascotCustomizerModal: React.FC<AgentMascotCustomizerModalProp
                 </button>
               </>
             ) : (
-              <span>Visual atual aplicado</span>
+              <span>Visual e voz atuais aplicados</span>
             )}
           </div>
           <div className="flex items-center gap-2 ml-auto">

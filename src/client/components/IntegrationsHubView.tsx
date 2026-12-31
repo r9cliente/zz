@@ -14,11 +14,13 @@ import {
   ExternalLink,
   FileSpreadsheet,
   KeyRound,
+  MessageCircle,
   Plug,
   Plus,
   RefreshCw,
   Save,
   Search,
+  Sparkles,
   Terminal,
   Trash2,
 } from 'lucide-react';
@@ -61,6 +63,13 @@ import {
   type BulkBackorderAction,
   type BulkIntegrationAction,
 } from '../../shared/integrationsHardening';
+import {
+  CONNECTION_GROUPS,
+  computeConnectionHubSummary,
+  type ConnectionGroupId,
+  type ConnectionItemId,
+  type ConnectionStatus,
+} from '../../shared/connectionsGuide';
 import { safeCopyToClipboard } from '../utils/clipboard';
 
 interface IntegrationsHubViewProps {
@@ -139,6 +148,9 @@ interface IntegrationsHubViewProps {
   onSaveGoogleSetup?: (record: TenantGoogleSetupRecord) => Promise<void>;
   trackingConfig?: TenantTrackingPublicConfig | null;
   onSaveTracking?: (payload: TenantTrackingUpdateInput) => Promise<void>;
+  whatsappConnectedCount?: number;
+  whatsappTotalSessions?: number;
+  onOpenWhatsApp?: () => void;
 }
 
 type IntegrationModalId =
@@ -236,6 +248,9 @@ export function IntegrationsHubView({
   onSaveGoogleSetup,
   trackingConfig,
   onSaveTracking,
+  whatsappConnectedCount = 0,
+  whatsappTotalSessions = 0,
+  onOpenWhatsApp,
 }: IntegrationsHubViewProps) {
   const { hasWorkspaceAuth, grantedWorkspaceScopes } = useFirebaseAuth();
   const googleSetupProgress = useMemo(
@@ -290,6 +305,7 @@ export function IntegrationsHubView({
 
   const [connectorSearch, setConnectorSearch] = useState('');
   const [connectorStatusFilter, setConnectorStatusFilter] = useState<'todos' | 'conectados' | 'pendentes'>('todos');
+  const [connectorGroupFilter, setConnectorGroupFilter] = useState<'todos' | ConnectionGroupId>('todos');
   const [toolSearch, setToolSearch] = useState('');
   const [toolStatusFilter, setToolStatusFilter] = useState<'todos' | 'ativas' | 'pausadas'>('todos');
   const [selectedToolIds, setSelectedToolIds] = useState<string[]>([]);
@@ -596,7 +612,58 @@ export function IntegrationsHubView({
   ).length;
   const activeToolsCount = platformConfig.externalTools.filter((t) => t.enabled).length;
 
-  const matchesConnectorFilter = (text: string, connected: boolean) => {
+  const connectionSummary = useMemo(
+    () =>
+      computeConnectionHubSummary({
+        whatsappConnectedCount,
+        whatsappTotalSessions,
+        googleAuthorized: hasWorkspaceAuth,
+        googleCompletedSteps: googleSetupProgress.completedCount,
+        googleTotalSteps: googleSetupProgress.totalSteps,
+        trackingActiveCount: trackingReadiness.activeCount,
+        trackingTotalCount: 3,
+        calendarRemindersEnabled: platformConfig.calendar.whatsappReminderEnabled,
+        calendarEventsCount: platformConfig.calendar.events.length,
+        externalStockEnabled: stockEnabled,
+        mcpEnabled: platformConfig.mcp.enabled,
+        activeExternalToolsCount: activeToolsCount,
+      }),
+    [
+      whatsappConnectedCount,
+      whatsappTotalSessions,
+      hasWorkspaceAuth,
+      googleSetupProgress.completedCount,
+      googleSetupProgress.totalSteps,
+      trackingReadiness.activeCount,
+      platformConfig.calendar.whatsappReminderEnabled,
+      platformConfig.calendar.events.length,
+      stockEnabled,
+      platformConfig.mcp.enabled,
+      activeToolsCount,
+    ],
+  );
+
+  const openConnectionItem = (id: ConnectionItemId) => {
+    if (id === 'whatsapp') {
+      if (onOpenWhatsApp) onOpenWhatsApp();
+      return;
+    }
+    openModal(id, 0);
+  };
+
+  const statusDotClass = (status: ConnectionStatus) =>
+    status === 'connected'
+      ? 'bg-emerald-500'
+      : status === 'partial'
+        ? 'bg-amber-500'
+        : 'bg-slate-300 dark:bg-slate-600';
+
+  const matchesConnectorFilter = (
+    text: string,
+    connected: boolean,
+    group: ConnectionGroupId,
+  ) => {
+    if (connectorGroupFilter !== 'todos' && connectorGroupFilter !== group) return false;
     if (connectorStatusFilter === 'conectados' && !connected) return false;
     if (connectorStatusFilter === 'pendentes' && connected) return false;
     const q = connectorSearch.trim().toLowerCase();
@@ -604,31 +671,45 @@ export function IntegrationsHubView({
     return text.toLowerCase().includes(q);
   };
 
+  const showWhatsappCard =
+    Boolean(onOpenWhatsApp) &&
+    matchesConnectorFilter(
+      'whatsapp qr code codigo 8 digitos baileys linha atendimento guia animado',
+      whatsappConnectedCount > 0,
+      'essenciais',
+    );
   const showWorkspaceCard = matchesConnectorFilter(
     'google workspace sheets drive apps script gemini firebase oauth planilhas configuracao inicial',
     hasWorkspaceAuth || googleSetupProgress.completedCount > 0,
+    'essenciais',
   );
   const showTrackingCard = matchesConnectorFilter(
     'ga4 google analytics tag manager gtm meta pixel facebook capi conversoes publicos ads tracking',
     trackingReadiness.activeCount > 0,
+    'crescimento',
   );
   const showCalendarCard = matchesConnectorFilter(
     'google calendar agenda lembretes meet reunioes',
     platformConfig.calendar.whatsappReminderEnabled,
+    'crescimento',
   );
   const showStockCard = matchesConnectorFilter(
     'estoque externo fornecedores api rest axios loja virtual encomenda',
     stockEnabled,
+    'crescimento',
   );
   const showMcpCard = matchesConnectorFilter(
     'claude ai mcp desktop web token rpc',
     platformConfig.mcp.enabled,
+    'automacao',
   );
   const showToolsCard = matchesConnectorFilter(
     'ferramentas http externas api get post erp json',
     activeToolsCount > 0,
+    'automacao',
   );
   const visibleConnectorCount = [
+    showWhatsappCard,
     showWorkspaceCard,
     showTrackingCard,
     showCalendarCard,
@@ -730,28 +811,132 @@ export function IntegrationsHubView({
       ) : (
         /* Integrations Hub Grid */
         <div className="space-y-4">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-            <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-lg self-start">
-              {(
-                [
-                  { id: 'todos', label: 'Todos' },
-                  { id: 'conectados', label: 'Ativos' },
-                  { id: 'pendentes', label: 'Pendentes' },
-                ] as const
-              ).map((tab) => (
+          {/* Guided Live Connection Progress Strip */}
+          <section
+            data-testid="connections-guided-strip"
+            className="bg-white dark:bg-slate-900 border border-emerald-200/80 dark:border-emerald-900/70 rounded-xl p-4 sm:p-5 space-y-3.5"
+          >
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              <div className="min-w-0 flex-1 space-y-1.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Sparkles className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                    <h2 className="text-xs sm:text-sm font-semibold text-slate-900 dark:text-slate-100">
+                      {connectionSummary.nextPending
+                        ? 'Mapa rápido de conexões'
+                        : 'Todas as conexões estão ativas!'}
+                    </h2>
+                  </div>
+                  <span className="text-xs font-mono tabular-nums font-semibold text-emerald-700 dark:text-emerald-400">
+                    {connectionSummary.connectedCount}/{connectionSummary.totalCount} prontas ·{' '}
+                    {connectionSummary.readyScorePercent}%
+                  </span>
+                </div>
+                <div className="h-2 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                  <div
+                    className="h-full bg-emerald-600 dark:bg-emerald-500 rounded-full transition-all duration-300 motion-reduce:transition-none"
+                    style={{ width: `${connectionSummary.readyScorePercent}%` }}
+                  />
+                </div>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  {connectionSummary.nextPending
+                    ? `Próximo passo recomendado: ${connectionSummary.nextPending.label} — ${connectionSummary.nextPending.shortBenefit}`
+                    : 'Seu ecossistema está pronto para atender, medir conversões e automatizar.'}
+                </p>
+              </div>
+
+              {connectionSummary.nextPending && (
                 <button
-                  key={tab.id}
                   type="button"
-                  onClick={() => setConnectorStatusFilter(tab.id)}
-                  className={`min-h-[36px] sm:min-h-0 px-3 py-1 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
-                    connectorStatusFilter === tab.id
+                  data-testid="connections-next-pending-cta"
+                  onClick={() => openConnectionItem(connectionSummary.nextPending!.id)}
+                  className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0 self-start lg:self-center"
+                >
+                  <span>Configurar {connectionSummary.nextPending.label}</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              {connectionSummary.items
+                .filter((item) => item.id !== 'whatsapp' || Boolean(onOpenWhatsApp))
+                .map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    data-testid={`connection-chip-${item.id}`}
+                    onClick={() => openConnectionItem(item.id)}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                      item.status === 'connected'
+                        ? 'bg-emerald-50/70 dark:bg-emerald-950/35 border-emerald-200 dark:border-emerald-800/70 text-emerald-800 dark:text-emerald-300'
+                        : item.status === 'partial'
+                          ? 'bg-amber-50/70 dark:bg-amber-950/35 border-amber-200 dark:border-amber-800/70 text-amber-800 dark:text-amber-300'
+                          : 'bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:border-emerald-400 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    <span className={`w-2 h-2 rounded-full shrink-0 ${statusDotClass(item.status)}`} />
+                    <span>{item.label}</span>
+                  </button>
+                ))}
+            </div>
+          </section>
+
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-3 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-lg">
+                {(
+                  [
+                    { id: 'todos', label: 'Todos' },
+                    { id: 'conectados', label: 'Ativos' },
+                    { id: 'pendentes', label: 'Pendentes' },
+                  ] as const
+                ).map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setConnectorStatusFilter(tab.id)}
+                    className={`min-h-[34px] sm:min-h-0 px-3 py-1 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                      connectorStatusFilter === tab.id
+                        ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-2xs'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+              <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-lg overflow-x-auto max-w-full">
+                <button
+                  type="button"
+                  onClick={() => setConnectorGroupFilter('todos')}
+                  className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                    connectorGroupFilter === 'todos'
                       ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-2xs'
                       : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                   }`}
                 >
-                  {tab.label}
+                  Todas áreas
                 </button>
-              ))}
+                {CONNECTION_GROUPS.map((g) => (
+                  <button
+                    key={g.id}
+                    type="button"
+                    onClick={() => setConnectorGroupFilter(g.id)}
+                    className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                      connectorGroupFilter === g.id
+                        ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-2xs'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                    }`}
+                  >
+                    {g.id === 'essenciais'
+                      ? 'Essenciais'
+                      : g.id === 'crescimento'
+                        ? 'Tráfego & Vendas'
+                        : 'Automação & APIs'}
+                  </button>
+                ))}
+              </div>
             </div>
             <div className="relative">
               <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -761,7 +946,7 @@ export function IntegrationsHubView({
                 value={connectorSearch}
                 onChange={(e) => setConnectorSearch(e.target.value)}
                 placeholder="Buscar conector..."
-                className="w-full sm:w-64 pl-8 pr-3 py-1.5 text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                className="w-full lg:w-60 pl-8 pr-3 py-1.5 text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-600"
               />
             </div>
           </div>
@@ -772,9 +957,70 @@ export function IntegrationsHubView({
             </div>
           ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        {/* Card A: WhatsApp Real (opens live animated pairing guide) */}
+        {showWhatsappCard && (
+        <article className="bg-white dark:bg-slate-900 border border-emerald-200/80 dark:border-emerald-900/70 rounded-xl p-5 flex flex-col justify-between gap-4 hover:border-emerald-400 dark:hover:border-emerald-700 transition-colors">
+          <div className="space-y-3">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-9 h-9 rounded-lg bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                  <MessageCircle className="w-4.5 h-4.5" />
+                </div>
+                <div className="min-w-0">
+                  <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                    WhatsApp Real (Guia Animado)
+                  </h2>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                    {whatsappConnectedCount > 0
+                      ? `${whatsappConnectedCount}/${whatsappTotalSessions} linha(s) ativa(s) no atendimento`
+                      : 'Pareie em 4 passos ao vivo via QR Code ou código de 8 dígitos'}
+                  </p>
+                </div>
+              </div>
+              <span
+                className={`inline-flex items-center gap-1.5 text-[11px] font-semibold whitespace-nowrap shrink-0 ${
+                  whatsappConnectedCount > 0
+                    ? 'text-emerald-700 dark:text-emerald-400'
+                    : 'text-amber-700 dark:text-amber-400'
+                }`}
+              >
+                <span
+                  className={`w-2 h-2 rounded-full ${
+                    whatsappConnectedCount > 0 ? 'bg-emerald-500' : 'bg-amber-500'
+                  }`}
+                />
+                {whatsappConnectedCount > 0 ? 'Conectado' : 'Essencial'}
+              </span>
+            </div>
+
+            <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+              O guia animado já vai criando a linha, salvando Business/Pessoal e gerando seu QR Code ou código de 8 dígitos simultaneamente.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+            <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
+              {whatsappConnectedCount}/{whatsappTotalSessions} conectada(s)
+            </span>
+            <button
+              type="button"
+              data-testid="integrations-tab-whatsapp"
+              onClick={() => openConnectionItem('whatsapp')}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+            >
+              {whatsappConnectedCount > 0 ? 'Gerenciar WhatsApp' : 'Abrir guia animado'}
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </article>
+        )}
         {/* Card 0: Google Workspace (Sheets, Drive & Apps Script) */}
         {showWorkspaceCard && (
-        <article className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 flex flex-col justify-between gap-4 hover:border-emerald-300 dark:hover:border-emerald-700 transition-colors md:col-span-2">
+        <article
+          className={`bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 flex flex-col justify-between gap-4 hover:border-emerald-300 dark:hover:border-emerald-700 transition-colors ${
+            showWhatsappCard ? '' : 'md:col-span-2'
+          }`}
+        >
           <div className="space-y-3">
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-2.5 min-w-0">
@@ -793,12 +1039,21 @@ export function IntegrationsHubView({
                 </div>
               </div>
               <span
-                className={`text-[11px] font-semibold whitespace-nowrap shrink-0 ${
+                className={`inline-flex items-center gap-1.5 text-[11px] font-semibold whitespace-nowrap shrink-0 ${
                   hasWorkspaceAuth || googleSetupProgress.completedCount > 0
                     ? 'text-emerald-700 dark:text-emerald-400'
                     : 'text-slate-500 dark:text-slate-400'
                 }`}
               >
+                <span
+                  className={`w-2 h-2 rounded-full ${
+                    googleSetupProgress.completedCount === googleSetupProgress.totalSteps
+                      ? 'bg-emerald-500'
+                      : hasWorkspaceAuth || googleSetupProgress.completedCount > 0
+                        ? 'bg-amber-500'
+                        : 'bg-slate-300 dark:bg-slate-600'
+                  }`}
+                />
                 {googleSetupProgress.completedCount === googleSetupProgress.totalSteps
                   ? 'Configurado 6/6'
                   : hasWorkspaceAuth
@@ -812,17 +1067,17 @@ export function IntegrationsHubView({
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100 dark:border-slate-800">
-            <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
-              {leads.length} lead(s) · {invoices.length} fatura(s) · {catalogItems.length} item(ns) prontos p/ sync
+          <div className="flex items-center justify-between gap-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+            <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400 truncate">
+              {leads.length} lead(s) · {invoices.length} fatura(s) · {catalogItems.length} item(ns)
             </span>
             <button
               type="button"
               data-testid="integrations-tab-google_workspace"
               onClick={() => openModal('google_workspace', 0)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
-              {hasWorkspaceAuth ? 'Abrir Setup Google 1-Clique' : 'Conectar Google e configurar'}
+              {hasWorkspaceAuth ? 'Gerenciar Google' : 'Conectar Google'}
               <ArrowRight className="w-3.5 h-3.5" />
             </button>
           </div>
@@ -850,12 +1105,21 @@ export function IntegrationsHubView({
                 </div>
               </div>
               <span
-                className={`text-[11px] font-semibold whitespace-nowrap shrink-0 ${
+                className={`inline-flex items-center gap-1.5 text-[11px] font-semibold whitespace-nowrap shrink-0 ${
                   trackingReadiness.activeCount > 0
                     ? 'text-emerald-700 dark:text-emerald-400'
                     : 'text-slate-500 dark:text-slate-400'
                 }`}
               >
+                <span
+                  className={`w-2 h-2 rounded-full ${
+                    trackingReadiness.activeCount === 3
+                      ? 'bg-emerald-500'
+                      : trackingReadiness.activeCount > 0
+                        ? 'bg-amber-500'
+                        : 'bg-slate-300 dark:bg-slate-600'
+                  }`}
+                />
                 {trackingReadiness.activeCount === 3
                   ? 'Completo 3/3'
                   : trackingReadiness.activeCount > 0
@@ -905,12 +1169,19 @@ export function IntegrationsHubView({
                 </div>
               </div>
               <span
-                className={`text-[11px] font-semibold whitespace-nowrap shrink-0 ${
+                className={`inline-flex items-center gap-1.5 text-[11px] font-semibold whitespace-nowrap shrink-0 ${
                   platformConfig.calendar.whatsappReminderEnabled
                     ? 'text-emerald-700 dark:text-emerald-400'
                     : 'text-slate-500 dark:text-slate-400'
                 }`}
               >
+                <span
+                  className={`w-2 h-2 rounded-full ${
+                    platformConfig.calendar.whatsappReminderEnabled
+                      ? 'bg-emerald-500'
+                      : 'bg-slate-300 dark:bg-slate-600'
+                  }`}
+                />
                 {platformConfig.calendar.whatsappReminderEnabled ? 'Lembretes ativos' : 'Pausado'}
               </span>
             </div>
@@ -961,10 +1232,15 @@ export function IntegrationsHubView({
                 </div>
               </div>
               <span
-                className={`text-[11px] font-semibold whitespace-nowrap shrink-0 ${
+                className={`inline-flex items-center gap-1.5 text-[11px] font-semibold whitespace-nowrap shrink-0 ${
                   stockEnabled ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-500 dark:text-slate-400'
                 }`}
               >
+                <span
+                  className={`w-2 h-2 rounded-full ${
+                    stockEnabled ? 'bg-emerald-500' : 'bg-slate-300 dark:bg-slate-600'
+                  }`}
+                />
                 {stockEnabled ? 'Conectado' : 'Inativo'}
               </span>
             </div>
@@ -1013,10 +1289,15 @@ export function IntegrationsHubView({
                 </div>
               </div>
               <span
-                className={`text-[11px] font-semibold whitespace-nowrap shrink-0 ${
+                className={`inline-flex items-center gap-1.5 text-[11px] font-semibold whitespace-nowrap shrink-0 ${
                   platformConfig.mcp.enabled ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-500 dark:text-slate-400'
                 }`}
               >
+                <span
+                  className={`w-2 h-2 rounded-full ${
+                    platformConfig.mcp.enabled ? 'bg-emerald-500' : 'bg-slate-300 dark:bg-slate-600'
+                  }`}
+                />
                 {platformConfig.mcp.enabled ? 'MCP Ativo' : 'Pausado'}
               </span>
             </div>
@@ -1077,10 +1358,15 @@ export function IntegrationsHubView({
                 </div>
               </div>
               <span
-                className={`text-[11px] font-semibold whitespace-nowrap shrink-0 ${
+                className={`inline-flex items-center gap-1.5 text-[11px] font-semibold whitespace-nowrap shrink-0 ${
                   activeToolsCount > 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-500 dark:text-slate-400'
                 }`}
               >
+                <span
+                  className={`w-2 h-2 rounded-full ${
+                    activeToolsCount > 0 ? 'bg-emerald-500' : 'bg-slate-300 dark:bg-slate-600'
+                  }`}
+                />
                 {activeToolsCount > 0 ? `${activeToolsCount} ativa(s)` : 'Nenhuma ativa'}
               </span>
             </div>

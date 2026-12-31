@@ -1,4 +1,5 @@
 import type { AgentMascotId } from './agentMascots.js';
+import type { TtsVoiceName, TtsVoiceTone } from './consortium.js';
 
 export type SalesAggressionLevel = 'consultivo' | 'equilibrado' | 'closer_agressivo';
 
@@ -47,6 +48,10 @@ export interface MascotSalesProfile {
   checkoutOrPixInstruction: string;
   forbiddenTopics: string[];
   enabled?: boolean;
+  speechTone?: TtsVoiceTone;
+  ttsVoice?: TtsVoiceName;
+  ttsSpeed?: number;
+  speechStyleNote?: string;
 }
 
 export interface MascotDirectCommand {

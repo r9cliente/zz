@@ -6,6 +6,7 @@ import {
   createDefaultProductionControlConfig,
   evaluateProductionReadiness,
   extractPublicProductionStatus,
+  normalizeLandingMediaConfig,
   validateProductionControlPatch,
   type ProductionBackupRecord,
   type ProductionChangeEvent,
@@ -67,6 +68,7 @@ function loadStateFromDisk(): PersistedProductionState {
     const mergedConfig: ProductionControlConfig = {
       ...createDefaultProductionControlConfig(),
       ...(parsed.config ?? {}),
+      landingMedia: normalizeLandingMediaConfig(parsed.config?.landingMedia),
     };
     return {
       config: mergedConfig,
@@ -191,7 +193,11 @@ export function getProductionControlSnapshot(): ProductionControlSnapshot {
   });
 
   return {
-    config: { ...cachedState.config, allowedCorsOrigins: [...cachedState.config.allowedCorsOrigins] },
+    config: {
+      ...cachedState.config,
+      allowedCorsOrigins: [...cachedState.config.allowedCorsOrigins],
+      landingMedia: { ...normalizeLandingMediaConfig(cachedState.config.landingMedia) },
+    },
     publicStatus: getPublicProductionStatus(),
     metrics,
     readiness,

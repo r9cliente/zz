@@ -63,6 +63,10 @@ import {
   sanitizeWhatsAppMarkdownLinks,
   shouldRespondInGroup,
 } from '../shared/agentPlatform.js';
+import {
+  buildMascotVoicePromptBlock,
+  resolveAgentVoiceProfile,
+} from '../shared/agentMascots.js';
 import type { BaileysCatalogProductLike } from '../shared/catalog.js';
 import { emitTenantWebhookEvent } from './webhookDispatcher.js';
 
@@ -713,6 +717,11 @@ class WhatsAppManager {
           overwriteAllowedKeys,
         });
       }
+      const activeMascotIndex = Math.max(
+        0,
+        activeMascot ? platformCfg.agentTeam.findIndex((a) => a.id === activeMascot.id) : 0,
+      );
+      const mascotVoice = resolveAgentVoiceProfile(activeMascot, activeMascotIndex, store.settings);
       const { text: replyText } = await generateTenantAwareReply(activeKeys, lead, store.settings, {
         text: textContent.trim() || undefined,
         imageBuffer,
@@ -727,6 +736,7 @@ class WhatsAppManager {
         tenantKnowledge: getTenantKnowledgeBase(store.activeTenantId),
         commanderInstructionsBlock: [
           buildCommanderInstructionsPromptBlock(botModeConfig),
+          buildMascotVoicePromptBlock(activeMascot, activeMascotIndex),
           buildExternalStockPromptBlock(platformCfg.externalStock),
           buildCustomLeadFieldsPromptBlock(leadCustomFields, lead, activeMascot?.id, leadCollectionRules),
         ]
@@ -751,9 +761,9 @@ class WhatsAppManager {
         const wavBuffer = await synthesizeWithTenantOrEnv(
           activeKeys,
           textForTts,
-          store.settings.ttsVoice,
-          store.settings.ttsTone,
-          store.settings.ttsSpeed,
+          mascotVoice.ttsVoice,
+          mascotVoice.speechTone,
+          mascotVoice.ttsSpeed,
         );
         const ogg = await convertAudioToOggOpus(wavBuffer, 'wav');
         const savedOut = await saveMediaBuffer(wavBuffer, 'audio/wav', 'ai-tts');

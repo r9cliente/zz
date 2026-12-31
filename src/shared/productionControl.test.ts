@@ -4,8 +4,11 @@ import {
   createDefaultProductionControlConfig,
   evaluateKillSwitchBlock,
   evaluateProductionReadiness,
+  extractPublicProductionStatus,
   isOriginAllowedByProductionPolicy,
+  normalizeLandingMediaConfig,
   shouldBlockRequestForMaintenance,
+  validateMediaUrl,
   validateOriginUrl,
   validateProductionControlPatch,
 } from './productionControl';
@@ -152,4 +155,95 @@ test('evaluateProductionReadiness scores ready vs maintenance/missing-config sta
   });
   assert.equal(maintReport.grade, 'critico');
   assert.ok(maintReport.criticalCount >= 1);
+});
+
+test('landingMedia defaults keep the original video and all landing video sections visible', () => {
+  const cfg = createDefaultProductionControlConfig('2026-12-31T12:00:00.000Z');
+  assert.deepEqual(cfg.landingMedia, {
+    mainDemoMode: 'video',
+    mainDemoCustomMp4Url: '',
+    mainDemoCustomPosterUrl: '',
+    showTwinPhoneVideo: true,
+    showMcpVideoSection: true,
+    showCalendarVideoSection: true,
+  });
+
+  const pub = extractPublicProductionStatus(cfg);
+  assert.deepEqual(pub.landingMedia, cfg.landingMedia);
+  // Ensure defensive copy
+  pub.landingMedia.mainDemoMode = 'hidden';
+  assert.equal(cfg.landingMedia.mainDemoMode, 'video');
+});
+
+test('validateMediaUrl allows empty, safe relative paths, and HTTPS URLs while blocking unsafe schemes', () => {
+  assert.deepEqual(validateMediaUrl(''), { valid: true, url: '' });
+  assert.deepEqual(validateMediaUrl('/videos/demo.mp4'), { valid: true, url: '/videos/demo.mp4' });
+  assert.deepEqual(validateMediaUrl('https://cdn.zapsaaspro.com.br/demo.mp4'), {
+    valid: true,
+    url: 'https://cdn.zapsaaspro.com.br/demo.mp4',
+  });
+
+  assert.equal(validateMediaUrl('javascript:alert(1)').valid, false);
+  assert.equal(validateMediaUrl('data:text/html,<script>alert(1)</script>').valid, false);
+  assert.equal(validateMediaUrl('http://cdn.zapsaaspro.com.br/demo.mp4').valid, false);
+  assert.equal(validateMediaUrl('//evil.com/demo.mp4').valid, false);
+  assert.equal(validateMediaUrl('https://user:pass@cdn.zapsaaspro.com.br/demo.mp4').valid, false);
+  assert.equal(validateMediaUrl('https://cdn.zapsaaspro.com.br/my demo.mp4').valid, false);
+});
+
+test('normalizeLandingMediaConfig safely falls back on legacy or invalid persisted values', () => {
+  const normalized = normalizeLandingMediaConfig({
+    mainDemoMode: 'invalid-mode',
+    mainDemoCustomMp4Url: 'javascript:alert(1)',
+    showTwinPhoneVideo: false,
+    showMcpVideoSection: 'nope',
+  });
+  assert.deepEqual(normalized, {
+    mainDemoMode: 'video',
+    mainDemoCustomMp4Url: '',
+    mainDemoCustomPosterUrl: '',
+    showTwinPhoneVideo: false,
+    showMcpVideoSection: true,
+    showCalendarVideoSection: true,
+  });
+});
+
+test('validateProductionControlPatch validates landingMedia mode, URLs, flags, and tracks changedFields', () => {
+  const base = createDefaultProductionControlConfig('2026-12-31T12:00:00.000Z');
+
+  const ok = validateProductionControlPatch(base, {
+    landingMedia: {
+      mainDemoMode: 'reel',
+      mainDemoCustomMp4Url: 'https://cdn.zapsaaspro.com.br/painel.mp4',
+      mainDemoCustomPosterUrl: '/posters/painel.jpg',
+      showTwinPhoneVideo: false,
+      showMcpVideoSection: false,
+    },
+  });
+  assert.equal(ok.valid, true);
+  if (ok.valid) {
+    assert.equal(ok.next.landingMedia.mainDemoMode, 'reel');
+    assert.equal(ok.next.landingMedia.mainDemoCustomMp4Url, 'https://cdn.zapsaaspro.com.br/painel.mp4');
+    assert.equal(ok.next.landingMedia.mainDemoCustomPosterUrl, '/posters/painel.jpg');
+    assert.equal(ok.next.landingMedia.showTwinPhoneVideo, false);
+    assert.equal(ok.next.landingMedia.showMcpVideoSection, false);
+    assert.equal(ok.next.landingMedia.showCalendarVideoSection, true);
+    assert.ok(ok.changedFields.includes('landingMedia.mainDemoMode'));
+    assert.ok(ok.changedFields.includes('landingMedia.showTwinPhoneVideo'));
+    assert.ok(ok.changedFields.includes('landingMedia.showMcpVideoSection'));
+  }
+
+  assert.equal(
+    validateProductionControlPatch(base, { landingMedia: { mainDemoMode: 'other' } }).valid,
+    false,
+  );
+  assert.equal(
+    validateProductionControlPatch(base, { landingMedia: { mainDemoCustomMp4Url: 'http://insecure.com/a.mp4' } })
+      .valid,
+    false,
+  );
+  assert.equal(
+    validateProductionControlPatch(base, { landingMedia: { showMcpVideoSection: 'false' } }).valid,
+    false,
+  );
 });

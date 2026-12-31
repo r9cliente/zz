@@ -1706,6 +1706,27 @@ export function updateTenantKnowledgeBase(
   return tenant;
 }
 
+export function updateTenantBrand(
+  tenantId: string,
+  patch: { brandName: string; brandSubtitle: string },
+): TenantRecord | null {
+  const tenant = store.tenants.find((t) => t.id === tenantId);
+  if (!tenant) return null;
+  if (patch.brandName) {
+    tenant.brandName = patch.brandName;
+  } else {
+    delete tenant.brandName;
+  }
+  if (patch.brandSubtitle) {
+    tenant.brandSubtitle = patch.brandSubtitle;
+  } else {
+    delete tenant.brandSubtitle;
+  }
+  persistTenantsState();
+  notifyStoreChanged();
+  return tenant;
+}
+
 export function activateTenantWorkspace(tenantId: string): TenantRecord | null {
   const tenant = store.tenants.find((t) => t.id === tenantId);
   if (!tenant) return null;

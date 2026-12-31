@@ -2,6 +2,7 @@ interface QrMatrixProps {
   value: string;
   size?: number;
   label: string;
+  className?: string;
 }
 
 function hashSeed(input: string): number {
@@ -13,7 +14,7 @@ function hashSeed(input: string): number {
   return hash >>> 0;
 }
 
-export function QrMatrix({ value, size = 148, label }: QrMatrixProps) {
+export function QrMatrix({ value, size = 148, label, className = '' }: QrMatrixProps) {
   const cells = 21;
   const seed = hashSeed(value);
 
@@ -54,7 +55,7 @@ export function QrMatrix({ value, size = 148, label }: QrMatrixProps) {
       viewBox={`0 0 ${cells + 2} ${cells + 2}`}
       role="img"
       aria-label={label}
-      className="bg-white border border-slate-200 rounded-md p-1 shrink-0"
+      className={`bg-white border border-slate-200 rounded-md p-1 shrink-0 ${className}`.trim()}
     >
       <rect x={0} y={0} width={cells + 2} height={cells + 2} fill="#ffffff" />
       {rects.map((cell) => (

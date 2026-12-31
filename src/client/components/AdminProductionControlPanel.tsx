@@ -3,10 +3,14 @@ import {
   Activity,
   AlertTriangle,
   Archive,
+  Calendar,
   CheckCircle2,
   Clock,
   Cpu,
   Download,
+  Eye,
+  EyeOff,
+  Film,
   Globe,
   HardDrive,
   History,
@@ -22,7 +26,11 @@ import {
   ShieldAlert,
   ShieldCheck,
   SlidersHorizontal,
+  Smartphone,
+  Sparkles,
+  Terminal,
   Trash2,
+  Video,
   Wrench,
 } from 'lucide-react';
 import {
@@ -37,8 +45,11 @@ import {
 } from '../api';
 import {
   ALLOWED_TIMEZONES,
+  normalizeLandingMediaConfig,
+  validateMediaUrl,
   validateOriginUrl,
   type AnnouncementSeverity,
+  type LandingMainDemoMode,
   type ProductionLogLevel,
   type ProductionStage,
   type ProductionSubsystemKey,
@@ -146,6 +157,15 @@ export function AdminProductionControlPanel({
   const [autoBackupIntervalHours, setAutoBackupIntervalHours] = useState(24);
   const [backupRetentionDays, setBackupRetentionDays] = useState(30);
 
+  // Landing page video & media visibility state
+  const [mainDemoMode, setMainDemoMode] = useState<LandingMainDemoMode>('video');
+  const [mainDemoCustomMp4Url, setMainDemoCustomMp4Url] = useState('');
+  const [mainDemoCustomPosterUrl, setMainDemoCustomPosterUrl] = useState('');
+  const [showTwinPhoneVideo, setShowTwinPhoneVideo] = useState(true);
+  const [showMcpVideoSection, setShowMcpVideoSection] = useState(true);
+  const [showCalendarVideoSection, setShowCalendarVideoSection] = useState(true);
+  const [mediaUrlError, setMediaUrlError] = useState<string | null>(null);
+
   function notifyGlobalProductionStatus(nextSnap: ProductionControlSnapshotResponse) {
     window.dispatchEvent(
       new CustomEvent('zapsaas:production-status-changed', {
@@ -176,6 +196,14 @@ export function AdminProductionControlPanel({
     setLogLevel(data.config.logLevel);
     setAutoBackupIntervalHours(data.config.autoBackupIntervalHours);
     setBackupRetentionDays(data.config.backupRetentionDays);
+    const media = normalizeLandingMediaConfig(data.config.landingMedia);
+    setMainDemoMode(media.mainDemoMode);
+    setMainDemoCustomMp4Url(media.mainDemoCustomMp4Url);
+    setMainDemoCustomPosterUrl(media.mainDemoCustomPosterUrl);
+    setShowTwinPhoneVideo(media.showTwinPhoneVideo);
+    setShowMcpVideoSection(media.showMcpVideoSection);
+    setShowCalendarVideoSection(media.showCalendarVideoSection);
+    setMediaUrlError(null);
     notifyGlobalProductionStatus(data);
   }
 
@@ -198,8 +226,60 @@ export function AdminProductionControlPanel({
     void loadState();
   }, []);
 
+  function buildValidatedLandingMedia() {
+    const mp4Check = validateMediaUrl(mainDemoCustomMp4Url);
+    if (!mp4Check.valid) {
+      setMediaUrlError(`Vídeo MP4: ${mp4Check.error}`);
+      return null;
+    }
+    const posterCheck = validateMediaUrl(mainDemoCustomPosterUrl);
+    if (!posterCheck.valid) {
+      setMediaUrlError(`Capa (poster): ${posterCheck.error}`);
+      return null;
+    }
+    setMediaUrlError(null);
+    return {
+      mainDemoMode,
+      mainDemoCustomMp4Url: mp4Check.url,
+      mainDemoCustomPosterUrl: posterCheck.url,
+      showTwinPhoneVideo,
+      showMcpVideoSection,
+      showCalendarVideoSection,
+    };
+  }
+
+  async function handleSaveLandingMediaOnly() {
+    const landingMedia = buildValidatedLandingMedia();
+    if (!landingMedia) return;
+    setBusyAction('landing_media');
+    setBanner(null);
+    try {
+      const updated = await saveAdminProductionConfigApi({ landingMedia });
+      hydrate(updated);
+      setBanner({
+        type: 'success',
+        message: 'Visibilidade de vídeos e mídia da landing page atualizada em tempo real.',
+      });
+    } catch (err) {
+      setBanner({
+        type: 'error',
+        message: err instanceof Error ? err.message : 'Erro ao atualizar mídia da landing.',
+      });
+    } finally {
+      setBusyAction(null);
+    }
+  }
+
   async function handleSaveAll(e: FormEvent) {
     e.preventDefault();
+    const landingMedia = buildValidatedLandingMedia();
+    if (!landingMedia) {
+      setBanner({
+        type: 'error',
+        message: 'Revise as URLs de vídeo/capa personalizadas antes de salvar.',
+      });
+      return;
+    }
     setSaving(true);
     setBanner(null);
     try {
@@ -224,6 +304,7 @@ export function AdminProductionControlPanel({
         logLevel,
         autoBackupIntervalHours: Number(autoBackupIntervalHours) || 24,
         backupRetentionDays: Number(backupRetentionDays) || 30,
+        landingMedia,
       });
       hydrate(updated);
       setBanner({
@@ -1052,6 +1133,233 @@ export function AdminProductionControlPanel({
                 className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white text-slate-900 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100"
               />
             </div>
+          </div>
+        </div>
+
+        {/* Landing Page Media & Video Visibility Controls */}
+        <div
+          id="landing-media-controls"
+          className="rounded-xl bg-slate-50 border border-slate-200 p-4 sm:p-5 space-y-4 dark:bg-slate-950/60 dark:border-slate-700/80"
+        >
+          <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 pb-3 dark:border-slate-800">
+            <div className="space-y-0.5">
+              <h4 className="text-xs sm:text-sm font-bold text-slate-900 flex items-center gap-2 dark:text-slate-100">
+                <Film className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
+                3. Mídia & Vídeos da Landing (Produção)
+              </h4>
+              <p className="text-[11px] text-slate-600 dark:text-slate-400">
+                Escolha o que fica visível para os visitantes na página inicial: manter o vídeo MP4 original, exibir a demo animada própria da ZapSaaSPro ou ocultar seções específicas.
+              </p>
+            </div>
+            <button
+              type="button"
+              data-testid="landing-media-save-btn"
+              onClick={() => void handleSaveLandingMediaOnly()}
+              disabled={busyAction === 'landing_media' || saving}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-700 hover:bg-emerald-800 text-white disabled:opacity-50 transition-colors cursor-pointer shrink-0"
+            >
+              <Save className="w-3.5 h-3.5" />
+              {busyAction === 'landing_media' ? 'Aplicando...' : 'Aplicar na Landing'}
+            </button>
+          </div>
+
+          {/* Main Desktop Demo Mode Selector */}
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                Vídeo principal (Painel — seção &quot;Veja em Ação&quot;)
+              </p>
+              <span className="text-[11px] font-medium text-emerald-800 bg-emerald-100/80 border border-emerald-200 px-2 py-0.5 rounded-md dark:bg-emerald-950/70 dark:text-emerald-300 dark:border-emerald-800/80">
+                Ativo:{' '}
+                {mainDemoMode === 'video'
+                  ? 'Vídeo MP4'
+                  : mainDemoMode === 'reel'
+                    ? 'Demo animada ZapSaaSPro'
+                    : 'Oculto'}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+              {(
+                [
+                  {
+                    value: 'video' as const,
+                    title: 'Vídeo original (MP4)',
+                    desc: 'Mantém o vídeo online-demo.mp4 (ou a URL própria abaixo).',
+                    icon: Video,
+                    testId: 'landing-media-main-mode-video',
+                  },
+                  {
+                    value: 'reel' as const,
+                    title: 'Demo animada ZapSaaSPro',
+                    desc: 'Loop nativo 100% com a marca ZapSaaSPro, sem terceiros.',
+                    icon: Sparkles,
+                    testId: 'landing-media-main-mode-reel',
+                  },
+                  {
+                    value: 'hidden' as const,
+                    title: 'Ocultar vídeo principal',
+                    desc: 'Remove o frame do painel da seção pública em produção.',
+                    icon: EyeOff,
+                    testId: 'landing-media-main-mode-hidden',
+                  },
+                ]
+              ).map((opt) => {
+                const Icon = opt.icon;
+                const selected = mainDemoMode === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    data-testid={opt.testId}
+                    aria-pressed={selected}
+                    onClick={() => setMainDemoMode(opt.value)}
+                    className={`text-left rounded-xl border p-3 transition-colors cursor-pointer space-y-1 ${
+                      selected
+                        ? 'bg-emerald-50 border-emerald-500 ring-1 ring-emerald-500/30 dark:bg-emerald-950/50 dark:border-emerald-500'
+                        : 'bg-white border-slate-200 hover:border-slate-300 dark:bg-slate-900 dark:border-slate-700/80 dark:hover:border-slate-600'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2">
+                      <Icon
+                        className={`w-4 h-4 shrink-0 ${
+                          selected
+                            ? 'text-emerald-700 dark:text-emerald-400'
+                            : 'text-slate-500 dark:text-slate-400'
+                        }`}
+                      />
+                      <span className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                        {opt.title}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-600 leading-snug dark:text-slate-400">
+                      {opt.desc}
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Optional Custom MP4 / Poster URL Overrides */}
+          {mainDemoMode === 'video' && (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
+              <div className="space-y-1">
+                <label
+                  htmlFor="prod-main-mp4-url"
+                  className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300"
+                >
+                  URL do vídeo MP4 personalizado (opcional)
+                </label>
+                <input
+                  id="prod-main-mp4-url"
+                  type="text"
+                  value={mainDemoCustomMp4Url}
+                  onChange={(e) => {
+                    setMainDemoCustomMp4Url(e.target.value);
+                    if (mediaUrlError) setMediaUrlError(null);
+                  }}
+                  placeholder="Em branco usa o vídeo original (online-demo.mp4)"
+                  className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label
+                  htmlFor="prod-main-poster-url"
+                  className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300"
+                >
+                  URL da capa / poster personalizada (opcional)
+                </label>
+                <input
+                  id="prod-main-poster-url"
+                  type="text"
+                  value={mainDemoCustomPosterUrl}
+                  onChange={(e) => {
+                    setMainDemoCustomPosterUrl(e.target.value);
+                    if (mediaUrlError) setMediaUrlError(null);
+                  }}
+                  placeholder="https://cdn.suaempresa.com.br/poster.jpg"
+                  className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100"
+                />
+              </div>
+
+              {mediaUrlError && (
+                <p className="md:col-span-2 text-[11px] font-medium text-red-700 dark:text-red-400">
+                  {mediaUrlError}
+                </p>
+              )}
+            </div>
+          )}
+
+          {/* Individual Visibility Toggles */}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 pt-2 border-t border-slate-200/80 dark:border-slate-800">
+            {(
+              [
+                {
+                  checked: showTwinPhoneVideo,
+                  onChange: setShowTwinPhoneVideo,
+                  label: 'Vídeo no celular (WhatsApp)',
+                  desc: 'Atendimento em tempo real ao lado do painel.',
+                  icon: Smartphone,
+                  testId: 'landing-media-toggle-twin-phone',
+                },
+                {
+                  checked: showMcpVideoSection,
+                  onChange: setShowMcpVideoSection,
+                  label: 'Seção Claude & MCP',
+                  desc: 'Bloco escuro com vídeo da integração MCP.',
+                  icon: Terminal,
+                  testId: 'landing-media-toggle-mcp',
+                },
+                {
+                  checked: showCalendarVideoSection,
+                  onChange: setShowCalendarVideoSection,
+                  label: 'Seção Google Calendar',
+                  desc: 'Demonstração vertical de agendamento automático.',
+                  icon: Calendar,
+                  testId: 'landing-media-toggle-calendar',
+                },
+              ]
+            ).map((item) => {
+              const Icon = item.icon;
+              return (
+                <label
+                  key={item.testId}
+                  className={`flex items-start justify-between gap-3 rounded-xl border p-3 cursor-pointer transition-colors ${
+                    item.checked
+                      ? 'bg-white border-slate-200 dark:bg-slate-900 dark:border-slate-700/80'
+                      : 'bg-slate-100/80 border-slate-200/80 opacity-80 dark:bg-slate-900/50 dark:border-slate-800'
+                  }`}
+                >
+                  <div className="flex items-start gap-2 min-w-0">
+                    <Icon className="w-4 h-4 text-slate-600 dark:text-slate-400 shrink-0 mt-0.5" />
+                    <div className="space-y-0.5 min-w-0">
+                      <span className="block text-xs font-semibold text-slate-900 dark:text-slate-100">
+                        {item.label}
+                      </span>
+                      <span className="block text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
+                        {item.desc}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0 pt-0.5">
+                    {item.checked ? (
+                      <Eye className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                    ) : (
+                      <EyeOff className="w-3.5 h-3.5 text-slate-400" />
+                    )}
+                    <input
+                      type="checkbox"
+                      data-testid={item.testId}
+                      checked={item.checked}
+                      onChange={(e) => item.onChange(e.target.checked)}
+                      className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-600 dark:border-slate-600"
+                    />
+                  </div>
+                </label>
+              );
+            })}
           </div>
         </div>
 

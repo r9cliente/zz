@@ -19,6 +19,39 @@ export type SessionStatus = 'desconectado' | 'conectando' | 'aguardando_qr' | 'c
 
 export type TtsVoiceName = 'Kore' | 'Puck' | 'Zephyr' | 'Fenrir';
 
+export interface TtsVoiceSpec {
+  id: TtsVoiceName;
+  label: string;
+  shortDescription: string;
+}
+
+export const TTS_VOICE_SPECS: readonly TtsVoiceSpec[] = [
+  {
+    id: 'Kore',
+    label: 'Kore',
+    shortDescription: 'Feminina clara e consultiva',
+  },
+  {
+    id: 'Puck',
+    label: 'Puck',
+    shortDescription: 'Masculina dinâmica e ágil',
+  },
+  {
+    id: 'Zephyr',
+    label: 'Zephyr',
+    shortDescription: 'Neutra suave e acolhedora',
+  },
+  {
+    id: 'Fenrir',
+    label: 'Fenrir',
+    shortDescription: 'Masculina grave e firme',
+  },
+] as const;
+
+export function isValidTtsVoice(value: unknown): value is TtsVoiceName {
+  return typeof value === 'string' && TTS_VOICE_SPECS.some((v) => v.id === value);
+}
+
 export type TtsVoiceTone =
   | 'consultivo'
   | 'amigavel'

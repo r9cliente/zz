@@ -1849,6 +1849,12 @@ export function WhatsAppSettingsView({
       <WhatsAppPairingGuideModal
         open={pairingGuideOpen}
         isFirstAccess={pairingGuideFirstAccess}
+        session={primarySession ?? null}
+        initialPairingPhone={
+          primarySession ? pairingInputs[primarySession.id] ?? primarySession.phone ?? '' : ''
+        }
+        onUpdateSession={handleSessionAction}
+        onCreateSession={onCreateSession}
         onClose={closePairingGuide}
         onStartPairing={startPairingFromGuide}
       />

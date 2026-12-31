@@ -36,7 +36,7 @@ export const PAIRING_GUIDE_STEPS: ReadonlyArray<PairingGuideStep> = [
     subtitle: 'Use QR Code no computador ou Código de 8 dígitos direto no mesmo celular.',
     speechSpeaker: 'Laranjinha',
     speechText: 'Está no celular agora? O código de 8 dígitos evita precisar de duas telas!',
-    actionHint: 'Toque abaixo no jeito mais prático para ver a demonstração.',
+    actionHint: 'Escolha o método e toque em "Iniciar conexão agora" para gerar seu QR Code ou código ao vivo.',
     greenLocomotion: 'idle',
     orangeLocomotion: 'running',
     greenStatus: 'respondendo',
@@ -89,3 +89,81 @@ export function clampPairingGuideStepIndex(index: number): number {
   if (!Number.isFinite(index)) return 0;
   return Math.min(PAIRING_GUIDE_STEPS.length - 1, Math.max(0, Math.round(index)));
 }
+
+export type PairingLiveStepStatus = 'pending' | 'running' | 'configured' | 'attention';
+
+export interface PairingGuideLiveSessionSnapshot {
+  status?: 'desconectado' | 'aguardando_qr' | 'conectando' | 'conectado';
+  accountType?: 'business' | 'personal' | 'unknown';
+  phone?: string;
+  connectedPhone?: string;
+  qrDataUrl?: string | null;
+  pairingCode?: string | null;
+}
+
+export function normalizePairingPhoneDigits(raw: string): string {
+  return (raw || '').replace(/\D+/g, '').slice(0, 15);
+}
+
+export function isPairingPhoneValid(raw: string): boolean {
+  const digits = normalizePairingPhoneDigits(raw);
+  return digits.length >= 10 && digits.length <= 15;
+}
+
+export function computePairingGuideLiveStatuses(input: {
+  session?: PairingGuideLiveSessionSnapshot | null;
+  method: PairingGuideMethod;
+  pairingPhone: string;
+  accountTypeSaved?: boolean;
+  isBusy?: boolean;
+}): Record<PairingGuideStepId, PairingLiveStepStatus> {
+  const session = input.session;
+  const isConnected = session?.status === 'conectado';
+  const isWaitingLink =
+    session?.status === 'aguardando_qr' ||
+    session?.status === 'conectando' ||
+    Boolean(session?.qrDataUrl) ||
+    Boolean(session?.pairingCode);
+
+  const hasExplicitAccountType =
+    session?.accountType === 'business' || session?.accountType === 'personal';
+
+  const prepareStatus: PairingLiveStepStatus =
+    isConnected || input.accountTypeSaved || hasExplicitAccountType
+      ? 'configured'
+      : 'pending';
+
+  const methodStatus: PairingLiveStepStatus = isConnected
+    ? 'configured'
+    : input.method === 'qr'
+      ? session?.qrDataUrl || isWaitingLink
+        ? 'configured'
+        : input.isBusy
+          ? 'running'
+          : 'pending'
+      : isPairingPhoneValid(input.pairingPhone)
+        ? session?.pairingCode
+          ? 'configured'
+          : input.isBusy
+            ? 'running'
+            : 'configured'
+        : 'attention';
+
+  const linkStatus: PairingLiveStepStatus = isConnected
+    ? 'configured'
+    : isWaitingLink
+      ? 'running'
+      : input.isBusy
+        ? 'running'
+        : 'pending';
+
+  const doneStatus: PairingLiveStepStatus = isConnected ? 'configured' : 'pending';
+
+  return {
+    prepare: prepareStatus,
+    method: methodStatus,
+    link: linkStatus,
+    done: doneStatus,
+  };
+}
+

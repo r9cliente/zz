@@ -25,15 +25,25 @@ export function clamp01(value: number): number {
  * becomes active. On mobile, the preview window is sticky above the steps list,
  * so the reading line MUST sit cleanly below the sticky preview's real bottom edge.
  */
+export interface ScrollStepSyncOptions {
+  /**
+   * When true (mobile/short viewports where the bottom of the page can prevent
+   * the final step from reaching anchorY), allows the final step to activate
+   * slightly before crossing anchorY — only once the user has scrolled at least
+   * 72% through the penultimate step AND the final card is fully visible.
+   */
+  allowEarlyLastStep?: boolean;
+}
+
 export function computeConnectAnchorY(input: ConnectAnchorInput): number {
   const vh = Math.max(320, input.viewportHeight || 720);
   if (!input.isMobileLayout) {
     const ratio = input.desktopAnchorRatio ?? 0.42;
     return Math.round(vh * ratio);
   }
-  const safeStickyBottom = Math.max(0, Math.min(vh * 0.72, input.stickyBottom || 0));
+  const safeStickyBottom = Math.max(0, Math.min(vh * 0.62, input.stickyBottom || 0));
   const remaining = Math.max(80, vh - safeStickyBottom);
-  const desired = safeStickyBottom + Math.max(20, Math.min(72, remaining * 0.2));
+  const desired = safeStickyBottom + Math.max(20, Math.min(68, remaining * 0.18));
   return Math.round(Math.min(vh - 72, desired));
 }
 
@@ -46,13 +56,14 @@ export function computeScrollStepSync(
   metrics: StepCardMetric[],
   anchorY: number,
   viewportHeight?: number,
+  options?: ScrollStepSyncOptions,
 ): ScrollStepSyncResult {
   const count = metrics.length;
   if (count === 0) {
     return { activeStep: 1, lineProgress: [] };
   }
 
-  // Trigger slightly into each card header (first ~24px) so visual card & step circle align cleanly
+  // Trigger slightly into each card header (first ~28px) so visual card & step circle align cleanly
   const triggerPoints = metrics.map((m) => m.top + Math.min(28, Math.max(8, m.height * 0.2)));
 
   let activeStep = 1;
@@ -62,17 +73,22 @@ export function computeScrollStepSync(
     }
   }
 
-  // On short/mobile viewports, ensure the final step activates cleanly once its
-  // card sits well inside the visible zone below the sticky preview.
-  if (count >= 2 && typeof viewportHeight === 'number' && viewportHeight > 0) {
+  // Optional early activation for the final step strictly on mobile/short viewports,
+  // guaranteeing the penultimate step (Step 4) always retains >= 72% of its scroll zone.
+  if (
+    options?.allowEarlyLastStep &&
+    count >= 2 &&
+    typeof viewportHeight === 'number' &&
+    viewportHeight > 0 &&
+    activeStep === count - 1
+  ) {
+    const prevTrigger = triggerPoints[count - 2];
+    const lastTrigger = triggerPoints[count - 1];
     const last = metrics[count - 1];
     const lastBottom = last.top + last.height;
-    const prevTop = metrics[count - 2].top;
-    if (
-      prevTop <= anchorY &&
-      lastBottom <= viewportHeight - 12 &&
-      last.top <= anchorY + Math.max(84, (viewportHeight - anchorY) * 0.45)
-    ) {
+    const span = Math.max(1, lastTrigger - prevTrigger);
+    const progressToLast = (anchorY - prevTrigger) / span;
+    if (progressToLast >= 0.72 && lastBottom <= viewportHeight - 16) {
       activeStep = count;
     }
   }

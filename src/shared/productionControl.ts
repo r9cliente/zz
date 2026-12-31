@@ -1,6 +1,16 @@
 export type ProductionStage = 'producao' | 'staging' | 'homologacao';
 export type AnnouncementSeverity = 'info' | 'warning' | 'critical';
 export type ProductionLogLevel = 'error' | 'warn' | 'info' | 'debug';
+export type LandingMainDemoMode = 'video' | 'reel' | 'hidden';
+
+export interface LandingMediaVisibilityConfig {
+  mainDemoMode: LandingMainDemoMode;
+  mainDemoCustomMp4Url: string;
+  mainDemoCustomPosterUrl: string;
+  showTwinPhoneVideo: boolean;
+  showMcpVideoSection: boolean;
+  showCalendarVideoSection: boolean;
+}
 
 export type ProductionSubsystemKey =
   | 'allowNewTenantSignups'
@@ -47,6 +57,9 @@ export interface ProductionControlConfig {
   autoBackupIntervalHours: number;
   backupRetentionDays: number;
 
+  // Landing page media & video visibility
+  landingMedia: LandingMediaVisibilityConfig;
+
   updatedAt: string;
   updatedBy: string;
 }
@@ -63,6 +76,7 @@ export interface PublicProductionStatus {
   announcementSeverity: AnnouncementSeverity;
   announcementText: string;
   allowNewTenantSignups: boolean;
+  landingMedia: LandingMediaVisibilityConfig;
   updatedAt: string;
 }
 
@@ -132,6 +146,96 @@ export const ALLOWED_TIMEZONES = [
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const RELEASE_TAG_REGEX = /^[a-zA-Z0-9._-]{1,40}$/;
 
+export function createDefaultLandingMediaConfig(): LandingMediaVisibilityConfig {
+  return {
+    mainDemoMode: 'video',
+    mainDemoCustomMp4Url: '',
+    mainDemoCustomPosterUrl: '',
+    showTwinPhoneVideo: true,
+    showMcpVideoSection: true,
+    showCalendarVideoSection: true,
+  };
+}
+
+export function normalizeLandingMediaConfig(raw: unknown): LandingMediaVisibilityConfig {
+  const defaults = createDefaultLandingMediaConfig();
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return defaults;
+  }
+  const obj = raw as Record<string, unknown>;
+  const mode: LandingMainDemoMode =
+    obj.mainDemoMode === 'video' || obj.mainDemoMode === 'reel' || obj.mainDemoMode === 'hidden'
+      ? obj.mainDemoMode
+      : defaults.mainDemoMode;
+
+  const mp4Check =
+    typeof obj.mainDemoCustomMp4Url === 'string'
+      ? validateMediaUrl(obj.mainDemoCustomMp4Url)
+      : { valid: true as const, url: '' };
+  const posterCheck =
+    typeof obj.mainDemoCustomPosterUrl === 'string'
+      ? validateMediaUrl(obj.mainDemoCustomPosterUrl)
+      : { valid: true as const, url: '' };
+
+  return {
+    mainDemoMode: mode,
+    mainDemoCustomMp4Url: mp4Check.valid ? mp4Check.url : '',
+    mainDemoCustomPosterUrl: posterCheck.valid ? posterCheck.url : '',
+    showTwinPhoneVideo:
+      typeof obj.showTwinPhoneVideo === 'boolean'
+        ? obj.showTwinPhoneVideo
+        : defaults.showTwinPhoneVideo,
+    showMcpVideoSection:
+      typeof obj.showMcpVideoSection === 'boolean'
+        ? obj.showMcpVideoSection
+        : defaults.showMcpVideoSection,
+    showCalendarVideoSection:
+      typeof obj.showCalendarVideoSection === 'boolean'
+        ? obj.showCalendarVideoSection
+        : defaults.showCalendarVideoSection,
+  };
+}
+
+export function validateMediaUrl(
+  raw: string,
+): { valid: true; url: string } | { valid: false; error: string } {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return { valid: true, url: '' };
+  }
+  if (trimmed.length > 500) {
+    return { valid: false, error: 'URL de mídia muito longa (máximo de 500 caracteres).' };
+  }
+  if (/[\u0000-\u001F\u007F\s]/.test(trimmed)) {
+    return { valid: false, error: 'URL de mídia não pode conter espaços ou caracteres de controle.' };
+  }
+  if (trimmed.startsWith('/')) {
+    if (trimmed.startsWith('//') || trimmed.includes('\\')) {
+      return { valid: false, error: 'Caminho relativo inválido. Use /caminho/arquivo.mp4.' };
+    }
+    return { valid: true, url: trimmed };
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return {
+      valid: false,
+      error: 'URL de mídia inválida. Use https://... ou um caminho relativo começando com /.',
+    };
+  }
+  if (parsed.username || parsed.password) {
+    return { valid: false, error: 'Credenciais embutidas na URL de mídia não são permitidas.' };
+  }
+  if (parsed.protocol !== 'https:') {
+    return {
+      valid: false,
+      error: 'Use protocolo HTTPS (https://...) ou caminho relativo (/...) para vídeos e capas.',
+    };
+  }
+  return { valid: true, url: parsed.toString() };
+}
+
 export function createDefaultProductionControlConfig(
   nowIso: string = new Date().toISOString(),
 ): ProductionControlConfig {
@@ -170,6 +274,8 @@ export function createDefaultProductionControlConfig(
     autoBackupIntervalHours: 24,
     backupRetentionDays: 30,
 
+    landingMedia: createDefaultLandingMediaConfig(),
+
     updatedAt: nowIso,
     updatedBy: 'sistema',
   };
@@ -190,6 +296,7 @@ export function extractPublicProductionStatus(
     announcementSeverity: config.announcementSeverity,
     announcementText: config.announcementText,
     allowNewTenantSignups: config.allowNewTenantSignups,
+    landingMedia: { ...normalizeLandingMediaConfig(config.landingMedia) },
     updatedAt: config.updatedAt,
   };
 }
@@ -256,7 +363,10 @@ export function validateProductionControlPatch(
     return { valid: false, error: 'Payload de configuração de produção inválido.' };
   }
   const body = raw as Record<string, unknown>;
-  const next: ProductionControlConfig = { ...current };
+  const next: ProductionControlConfig = {
+    ...current,
+    landingMedia: { ...normalizeLandingMediaConfig(current.landingMedia) },
+  };
   const changedFields: string[] = [];
 
   if (body.stage !== undefined) {
@@ -508,6 +618,70 @@ export function validateProductionControlPatch(
     if (next.backupRetentionDays !== num) {
       next.backupRetentionDays = num;
       changedFields.push('backupRetentionDays');
+    }
+  }
+
+  if (body.landingMedia !== undefined) {
+    if (!body.landingMedia || typeof body.landingMedia !== 'object' || Array.isArray(body.landingMedia)) {
+      return { valid: false, error: 'Configuração de mídia da landing inválida.' };
+    }
+    const mediaBody = body.landingMedia as Record<string, unknown>;
+
+    if (mediaBody.mainDemoMode !== undefined) {
+      if (
+        mediaBody.mainDemoMode !== 'video' &&
+        mediaBody.mainDemoMode !== 'reel' &&
+        mediaBody.mainDemoMode !== 'hidden'
+      ) {
+        return {
+          valid: false,
+          error: 'Modo do vídeo principal inválido (use video, reel ou hidden).',
+        };
+      }
+      if (next.landingMedia.mainDemoMode !== mediaBody.mainDemoMode) {
+        next.landingMedia.mainDemoMode = mediaBody.mainDemoMode;
+        changedFields.push('landingMedia.mainDemoMode');
+      }
+    }
+
+    if (mediaBody.mainDemoCustomMp4Url !== undefined) {
+      if (typeof mediaBody.mainDemoCustomMp4Url !== 'string') {
+        return { valid: false, error: 'URL do vídeo MP4 personalizada deve ser um texto.' };
+      }
+      const check = validateMediaUrl(mediaBody.mainDemoCustomMp4Url);
+      if (!check.valid) return { valid: false, error: `Vídeo MP4: ${check.error}` };
+      if (next.landingMedia.mainDemoCustomMp4Url !== check.url) {
+        next.landingMedia.mainDemoCustomMp4Url = check.url;
+        changedFields.push('landingMedia.mainDemoCustomMp4Url');
+      }
+    }
+
+    if (mediaBody.mainDemoCustomPosterUrl !== undefined) {
+      if (typeof mediaBody.mainDemoCustomPosterUrl !== 'string') {
+        return { valid: false, error: 'URL da capa (poster) personalizada deve ser um texto.' };
+      }
+      const check = validateMediaUrl(mediaBody.mainDemoCustomPosterUrl);
+      if (!check.valid) return { valid: false, error: `Capa (poster): ${check.error}` };
+      if (next.landingMedia.mainDemoCustomPosterUrl !== check.url) {
+        next.landingMedia.mainDemoCustomPosterUrl = check.url;
+        changedFields.push('landingMedia.mainDemoCustomPosterUrl');
+      }
+    }
+
+    const mediaBoolFields: Array<
+      'showTwinPhoneVideo' | 'showMcpVideoSection' | 'showCalendarVideoSection'
+    > = ['showTwinPhoneVideo', 'showMcpVideoSection', 'showCalendarVideoSection'];
+    for (const flag of mediaBoolFields) {
+      if (mediaBody[flag] !== undefined) {
+        if (typeof mediaBody[flag] !== 'boolean') {
+          return { valid: false, error: `O campo landingMedia.${flag} deve ser booleano.` };
+        }
+        const val = mediaBody[flag] as boolean;
+        if (next.landingMedia[flag] !== val) {
+          next.landingMedia[flag] = val;
+          changedFields.push(`landingMedia.${flag}`);
+        }
+      }
     }
   }
 

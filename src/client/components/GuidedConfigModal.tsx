@@ -167,6 +167,13 @@ export function GuidedConfigModal({
                 )}
               </div>
             )}
+
+            <div className="h-1 w-full rounded-full bg-slate-200/80 dark:bg-slate-800 overflow-hidden">
+              <div
+                className="h-full bg-emerald-600 dark:bg-emerald-500 transition-all duration-300 motion-reduce:transition-none"
+                style={{ width: `${Math.round(((safeStep + 1) / totalSteps) * 100)}%` }}
+              />
+            </div>
           </div>
         )}
 

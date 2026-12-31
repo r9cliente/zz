@@ -449,7 +449,15 @@ export function AdminInstallerSupabasePanel({
                 {loadingMeta
                   ? 'Calculando assinatura PE32+...'
                   : exeMeta
-                    ? `${exeMeta.exeFilename} · ${exeMeta.architecture} · ${(exeMeta.exeSizeBytes / 1024).toFixed(1)} KB`
+                    ? `${exeMeta.exeFilename} · ${exeMeta.architecture} · ${
+                        exeMeta.exeSizeBytes >= 1024 * 1024
+                          ? `${(exeMeta.exeSizeBytes / (1024 * 1024)).toFixed(1)} MB`
+                          : `${(exeMeta.exeSizeBytes / 1024).toFixed(1)} KB`
+                      }${
+                        exeMeta.offlineComplete
+                          ? ` · 100% offline (Node.js ${exeMeta.bundledNodeVersion || 'v20'} + ${exeMeta.bundledPackageCount || 0} pacotes)`
+                          : ''
+                      }`
                     : `ZapSaaSPro-Setup-${selectedTenant.slug}.exe · Windows x64 (PE32+)`}
               </span>
             </div>

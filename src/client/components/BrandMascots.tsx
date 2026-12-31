@@ -41,6 +41,9 @@ interface SingleMascotProps {
   showFeet?: boolean;
   hideGroundShadow?: boolean;
   locomotion?: 'idle' | 'running' | 'jumping' | 'landing';
+  qrBounce?: boolean;
+  speechBubble?: boolean;
+  speechBubbleSide?: 'right' | 'left';
   className?: string;
 }
 
@@ -51,6 +54,9 @@ export const GreenMascot: React.FC<SingleMascotProps> = ({
   showFeet = true,
   hideGroundShadow = false,
   locomotion = 'idle',
+  qrBounce = false,
+  speechBubble = false,
+  speechBubbleSide = 'right',
   className = '',
 }) => (
   <AgentFace
@@ -61,6 +67,9 @@ export const GreenMascot: React.FC<SingleMascotProps> = ({
     showFeet={showFeet}
     hideGroundShadow={hideGroundShadow}
     locomotion={locomotion}
+    qrBounce={qrBounce}
+    speechBubble={speechBubble}
+    speechBubbleSide={speechBubbleSide}
     className={className}
   />
 );
@@ -74,6 +83,9 @@ export const OrangeMascot: React.FC<
   showFeet = true,
   hideGroundShadow = false,
   locomotion = 'idle',
+  qrBounce = false,
+  speechBubble = false,
+  speechBubbleSide = 'right',
   variant = 'crown',
   className = '',
 }) => (
@@ -85,6 +97,9 @@ export const OrangeMascot: React.FC<
     showFeet={showFeet}
     hideGroundShadow={hideGroundShadow}
     locomotion={locomotion}
+    qrBounce={qrBounce}
+    speechBubble={speechBubble}
+    speechBubbleSide={speechBubbleSide}
     className={className}
   />
 );
@@ -111,6 +126,9 @@ export const AgentMascot: React.FC<AgentMascotProps> = ({
   showFeet = true,
   hideGroundShadow = false,
   locomotion = 'idle',
+  qrBounce = false,
+  speechBubble = false,
+  speechBubbleSide = 'right',
   className = '',
 }) => {
   const preset: AgentMascotPreset =
@@ -134,6 +152,9 @@ export const AgentMascot: React.FC<AgentMascotProps> = ({
         showFeet={showFeet}
         hideGroundShadow={hideGroundShadow}
         locomotion={locomotion}
+        qrBounce={qrBounce}
+        speechBubble={speechBubble}
+        speechBubbleSide={speechBubbleSide}
         className={className}
       />
     </span>

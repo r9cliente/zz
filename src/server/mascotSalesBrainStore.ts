@@ -24,7 +24,10 @@ import {
   type TenantMascotSalesBrain,
   type TrainingMaterialType,
 } from '../shared/mascotSalesBrain.js';
-import type { AgentMascotId } from '../shared/agentMascots.js';
+import {
+  sanitizeMascotVoicePatch,
+  type AgentMascotId,
+} from '../shared/agentMascots.js';
 import { extractStructuredSignalsFromHtml } from '../shared/tenantKnowledge.js';
 import { assertPublicHttpsEndpoint } from './networkGuard.js';
 import {
@@ -232,6 +235,20 @@ export function updateTenantMascotProfile(
 
   if (typeof patch.enabled === 'boolean') {
     brain.profile.enabled = patch.enabled;
+  }
+
+  const voicePatch = sanitizeMascotVoicePatch(patch);
+  if (voicePatch.speechTone !== undefined) {
+    brain.profile.speechTone = voicePatch.speechTone;
+  }
+  if (voicePatch.ttsVoice !== undefined) {
+    brain.profile.ttsVoice = voicePatch.ttsVoice;
+  }
+  if (voicePatch.ttsSpeed !== undefined) {
+    brain.profile.ttsSpeed = voicePatch.ttsSpeed;
+  }
+  if (voicePatch.speechStyleNote !== undefined) {
+    brain.profile.speechStyleNote = voicePatch.speechStyleNote;
   }
 
   brain.updatedAt = new Date().toISOString();

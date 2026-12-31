@@ -29,6 +29,7 @@ import {
   Upload,
   UserCheck,
   Users,
+  Volume2,
   Wand2,
 } from 'lucide-react';
 import {
@@ -48,8 +49,10 @@ import {
 } from '../../shared/agentPlatform';
 import type { SynthesizeAgentResult } from '../../shared/agentCreator';
 import {
+  getTtsToneLabel,
   pickNextAvailableMascotPreset,
   resolveAgentMascot,
+  resolveAgentVoiceProfile,
 } from '../../shared/agentMascots';
 import { AgentQuickCreator } from './AgentQuickCreator';
 import { AgentSimpleMode } from './AgentSimpleMode';
@@ -181,11 +184,13 @@ export function AgentStudioView({
   // Live sandbox state
   const sandboxScrollRef = useRef<HTMLDivElement | null>(null);
   const sandboxInputRef = useRef<HTMLInputElement | null>(null);
+  const pendingSandboxScrollRef = useRef(false);
   const [sandboxInput, setSandboxInput] = useState('');
   const [sandboxLoading, setSandboxLoading] = useState(false);
   const [mascotMood, setMascotMood] = useState<'happy' | 'thinking' | 'speaking' | 'alert'>('happy');
   const [sandboxMessages, setSandboxMessages] = useState<SandboxMessage[]>([]);
   const [customizingAgentId, setCustomizingAgentId] = useState<string | null>(null);
+  const [customizerInitialTab, setCustomizerInitialTab] = useState<'visual' | 'voice'>('visual');
   const [agentCardSearch, setAgentCardSearch] = useState('');
   const [agentCardStatus, setAgentCardStatus] = useState<'todos' | 'ativos' | 'pausados'>('todos');
   const [confirmDeleteAgentId, setConfirmDeleteAgentId] = useState<string | null>(null);
@@ -199,6 +204,14 @@ export function AgentStudioView({
       el.scrollTop = el.scrollHeight;
     }
   }, [sandboxMessages, sandboxLoading]);
+
+  useEffect(() => {
+    if (studioMode !== 'advanced_editor' || !pendingSandboxScrollRef.current) return;
+    pendingSandboxScrollRef.current = false;
+    const sandboxEl = document.getElementById('live-agent-sandbox');
+    sandboxEl?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    sandboxInputRef.current?.focus();
+  }, [studioMode]);
 
   // Sync external state when not dirty
   useEffect(() => {
@@ -606,6 +619,20 @@ export function AgentStudioView({
     );
   }, [settingsSearch]);
 
+  const openLiveTestSandbox = (msg?: string) => {
+    if (msg) {
+      void handleSendSandbox(msg);
+    }
+    if (studioMode === 'advanced_editor') {
+      const sandboxEl = document.getElementById('live-agent-sandbox');
+      sandboxEl?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      sandboxInputRef.current?.focus();
+      return;
+    }
+    pendingSandboxScrollRef.current = true;
+    setStudioMode('advanced_editor');
+  };
+
   const sandboxMascotStatus =
     mascotMood === 'thinking'
       ? 'digitando'
@@ -799,13 +826,7 @@ export function AgentStudioView({
           }
           onSwitchToAdvanced={() => setStudioMode('quick_creator')}
           onSwitchToCardsView={() => setStudioMode('agent_cards')}
-          onOpenLiveTest={(msg) => {
-            if (msg) {
-              void handleSendSandbox(msg);
-            }
-            const sandboxEl = document.getElementById('live-agent-sandbox');
-            sandboxEl?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-          }}
+          onOpenLiveTest={(msg) => openLiveTestSandbox(msg)}
         />
       )}
 
@@ -850,13 +871,7 @@ export function AgentStudioView({
                 }
               : undefined
           }
-          onOpenLiveTest={(msg) => {
-            if (msg) {
-              void handleSendSandbox(msg);
-            }
-            const sandboxEl = document.getElementById('live-agent-sandbox');
-            sandboxEl?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-          }}
+          onOpenLiveTest={(msg) => openLiveTestSandbox(msg)}
           onSwitchToCardsView={() => setStudioMode('agent_cards')}
         />
       )}
@@ -936,6 +951,7 @@ export function AgentStudioView({
               </div>
             ) : filteredAgentTeam.map((agent, index) => {
               const mascotPreset = resolveAgentMascot(agent, index);
+              const voiceProfile = resolveAgentVoiceProfile(agent, index);
               const otherUsedIds = draftConfig.agentTeam
                 .filter((a) => a.id !== agent.id)
                 .map((a, idx) => resolveAgentMascot(a, idx).id);
@@ -1016,13 +1032,33 @@ export function AgentStudioView({
                         <button
                           type="button"
                           data-testid={`customize-mascot-card-btn-${index}`}
-                          onClick={() => setCustomizingAgentId(agent.id)}
+                          onClick={() => {
+                            setCustomizerInitialTab('visual');
+                            setCustomizingAgentId(agent.id);
+                          }}
                           className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 hover:text-emerald-900 dark:hover:text-emerald-300 cursor-pointer"
                         >
                           <Palette className="w-3 h-3" />
                           Personalizar
                         </button>
                       </div>
+                      <button
+                        type="button"
+                        data-testid={`customize-voice-card-btn-${index}`}
+                        onClick={() => {
+                          setCustomizerInitialTab('voice');
+                          setCustomizingAgentId(agent.id);
+                        }}
+                        className="mb-2 w-full inline-flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-800/60 hover:border-emerald-500/60 hover:bg-emerald-50/50 dark:hover:bg-emerald-950/30 text-[11px] text-slate-700 dark:text-slate-200 transition cursor-pointer"
+                      >
+                        <span className="inline-flex items-center gap-1.5 font-semibold truncate">
+                          <Volume2 className="w-3 h-3 text-emerald-700 dark:text-emerald-400 shrink-0" />
+                          {voiceProfile.ttsVoice} · {getTtsToneLabel(voiceProfile.speechTone)} · {voiceProfile.ttsSpeed.toFixed(2)}x
+                        </span>
+                        <span className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-400 shrink-0">
+                          Ajustar
+                        </span>
+                      </button>
                       <AgentMascotPicker
                         selectedMascotId={mascotPreset.id}
                         usedMascotIds={otherUsedIds}
@@ -1067,11 +1103,7 @@ export function AgentStudioView({
                     </button>
                     <button
                       type="button"
-                      onClick={() => {
-                        void handleSendSandbox(`Olá, gostaria de falar com ${agent.name}`);
-                        const sandboxEl = document.getElementById('live-agent-sandbox');
-                        sandboxEl?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                      }}
+                      onClick={() => openLiveTestSandbox(`Olá, gostaria de falar com ${agent.name}`)}
                       className="py-1.5 px-3 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 font-semibold text-xs transition cursor-pointer"
                     >
                       Testar
@@ -1084,8 +1116,8 @@ export function AgentStudioView({
         </section>
       )}
 
-      {/* Screenshot-2 Agent Editor Shell: Top Agent Strip + Left Settings Nav + Center Form + Right Testar */}
-      {studioMode !== 'performance' && (
+      {/* Agent Editor Shell: visible only on the "Editar Agente" tab */}
+      {studioMode === 'advanced_editor' && (
       <section
         id="live-agent-sandbox"
         className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs overflow-hidden"
@@ -1799,11 +1831,26 @@ export function AgentStudioView({
                         <button
                           type="button"
                           data-testid={`customize-mascot-team-btn-${memberIdx}`}
-                          onClick={() => setCustomizingAgentId(member.id)}
+                          onClick={() => {
+                            setCustomizerInitialTab('visual');
+                            setCustomizingAgentId(member.id);
+                          }}
                           className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 hover:text-emerald-900 dark:hover:text-emerald-300 cursor-pointer"
                         >
                           <Palette className="w-3 h-3" />
                           Personalizar rosto
+                        </button>
+                        <button
+                          type="button"
+                          data-testid={`customize-voice-team-btn-${memberIdx}`}
+                          onClick={() => {
+                            setCustomizerInitialTab('voice');
+                            setCustomizingAgentId(member.id);
+                          }}
+                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:text-emerald-700 dark:hover:text-emerald-400 cursor-pointer"
+                        >
+                          <Volume2 className="w-3 h-3" />
+                          Tom &amp; voz
                         </button>
                       </div>
                       <AgentMascotPicker
@@ -2934,10 +2981,28 @@ export function AgentStudioView({
           <AgentMascotCustomizerModal
             agent={targetAgent}
             fallbackIndex={targetIndex}
+            initialTab={customizerInitialTab}
             onClose={() => setCustomizingAgentId(null)}
-            onApply={({ mascotId, mascotFaceSpec }) => {
+            onApply={({
+              mascotId,
+              mascotFaceSpec,
+              speechTone,
+              ttsVoice,
+              ttsSpeed,
+              speechStyleNote,
+            }) => {
               const nextTeam = draftConfig.agentTeam.map((a) =>
-                a.id === targetAgent.id ? { ...a, mascotId, mascotFaceSpec } : a,
+                a.id === targetAgent.id
+                  ? {
+                      ...a,
+                      mascotId,
+                      mascotFaceSpec,
+                      speechTone,
+                      ttsVoice,
+                      ttsSpeed,
+                      speechStyleNote,
+                    }
+                  : a,
               );
               setDraftConfig((prev) => ({ ...prev, agentTeam: nextTeam }));
               setCustomizingAgentId(null);
@@ -2946,7 +3011,7 @@ export function AgentStudioView({
                   setDirty(false);
                   setFeedback({
                     type: 'ok',
-                    text: `Mascote exclusivo de "${targetAgent.name}" salvo com sucesso.`,
+                    text: `Mascote, tom e voz de "${targetAgent.name}" salvos com sucesso.`,
                   });
                 })
                 .catch((err) => {
@@ -2956,7 +3021,7 @@ export function AgentStudioView({
                     text:
                       err instanceof Error
                         ? err.message
-                        : 'Mascote aplicado localmente; clique em Salvar para persistir.',
+                        : 'Configuração aplicada localmente; clique em Salvar para persistir.',
                   });
                 });
             }}

@@ -1,3 +1,13 @@
+import {
+  TTS_VOICE_TONE_SPECS,
+  clampTtsSpeed,
+  describeTtsSpeed,
+  isValidTtsTone,
+  isValidTtsVoice,
+  type TtsVoiceName,
+  type TtsVoiceTone,
+} from './consortium.js';
+
 export type AgentMascotId =
   | 'emerald'
   | 'orange'
@@ -10,6 +20,13 @@ export type AgentMascotId =
   | 'indigo'
   | 'coral';
 
+export interface MascotVoiceProfile {
+  speechTone: TtsVoiceTone;
+  ttsVoice: TtsVoiceName;
+  ttsSpeed: number;
+  speechStyleNote: string;
+}
+
 export interface AgentMascotPreset {
   id: AgentMascotId;
   name: string;
@@ -20,6 +37,9 @@ export interface AgentMascotPreset {
   textHex: string;
   faceSpec: string;
   personality: string;
+  defaultVoice: TtsVoiceName;
+  defaultTone: TtsVoiceTone;
+  defaultSpeed: number;
 }
 
 /**
@@ -37,6 +57,9 @@ export const AGENT_MASCOT_PRESETS: readonly AgentMascotPreset[] = [
     textHex: '#047857',
     faceSpec: 'rosto:circulo.34d399.redondos.sorriso.fone.liso.1',
     personality: 'Acolhedor e ágil na recepção',
+    defaultVoice: 'Kore',
+    defaultTone: 'amigavel',
+    defaultSpeed: 1.05,
   },
   {
     id: 'sky',
@@ -48,6 +71,9 @@ export const AGENT_MASCOT_PRESETS: readonly AgentMascotPreset[] = [
     textHex: '#0369a1',
     faceSpec: 'rosto:gota.38bdf8.grandes.sorriso.antena.liso.1',
     personality: 'Consultivo e preciso em propostas',
+    defaultVoice: 'Puck',
+    defaultTone: 'consultivo',
+    defaultSpeed: 1.0,
   },
   {
     id: 'violet',
@@ -59,6 +85,9 @@ export const AGENT_MASCOT_PRESETS: readonly AgentMascotPreset[] = [
     textHex: '#6d28d9',
     faceSpec: 'rosto:quadrado.a78bfa.piscando.gatinho.óculos.bolinhas.1',
     personality: 'Organizado em agenda e pós-venda',
+    defaultVoice: 'Zephyr',
+    defaultTone: 'calmo',
+    defaultSpeed: 0.95,
   },
   {
     id: 'orange',
@@ -70,6 +99,9 @@ export const AGENT_MASCOT_PRESETS: readonly AgentMascotPreset[] = [
     textHex: '#c2410c',
     faceSpec: 'rosto:estrela.fb923c.ciclope.aberta.coroa.liso.1',
     personality: 'Energético e focado em fechamento',
+    defaultVoice: 'Puck',
+    defaultTone: 'entusiasmado',
+    defaultSpeed: 1.15,
   },
   {
     id: 'rose',
@@ -81,6 +113,9 @@ export const AGENT_MASCOT_PRESETS: readonly AgentMascotPreset[] = [
     textHex: '#be123c',
     faceSpec: 'rosto:circulo.fb7185.felizes.sorriso.laço.liso.1',
     personality: 'Empático no cuidado ao cliente',
+    defaultVoice: 'Kore',
+    defaultTone: 'calmo',
+    defaultSpeed: 0.95,
   },
   {
     id: 'amber',
@@ -92,6 +127,9 @@ export const AGENT_MASCOT_PRESETS: readonly AgentMascotPreset[] = [
     textHex: '#a16207',
     faceSpec: 'rosto:capsula.facc15.grandes.aberta.topete.listras.1',
     personality: 'Criativo em ofertas e campanhas',
+    defaultVoice: 'Zephyr',
+    defaultTone: 'entusiasmado',
+    defaultSpeed: 1.1,
   },
   {
     id: 'teal',
@@ -103,6 +141,9 @@ export const AGENT_MASCOT_PRESETS: readonly AgentMascotPreset[] = [
     textHex: '#0f766e',
     faceSpec: 'rosto:gota.2dd4bf.redondos.gatinho.boné.liso.1',
     personality: 'Prático em suporte e logística',
+    defaultVoice: 'Fenrir',
+    defaultTone: 'profissional',
+    defaultSpeed: 1.0,
   },
   {
     id: 'indigo',
@@ -114,6 +155,9 @@ export const AGENT_MASCOT_PRESETS: readonly AgentMascotPreset[] = [
     textHex: '#4338ca',
     faceSpec: 'rosto:estrela.818cf8.oculos.sorriso.fone.liso.1',
     personality: 'Estratégico para contas VIP',
+    defaultVoice: 'Fenrir',
+    defaultTone: 'profissional',
+    defaultSpeed: 0.95,
   },
   {
     id: 'lime',
@@ -125,6 +169,9 @@ export const AGENT_MASCOT_PRESETS: readonly AgentMascotPreset[] = [
     textHex: '#4d7c0f',
     faceSpec: 'rosto:quadrado.a3e635.grandes.sorriso.antena.bolinhas.1',
     personality: 'Rápido em triagem e qualificação',
+    defaultVoice: 'Puck',
+    defaultTone: 'amigavel',
+    defaultSpeed: 1.15,
   },
   {
     id: 'coral',
@@ -136,6 +183,9 @@ export const AGENT_MASCOT_PRESETS: readonly AgentMascotPreset[] = [
     textHex: '#be185d',
     faceSpec: 'rosto:capsula.f472b6.piscando.aberta.coroa.liso.1',
     personality: 'Carismático em retenção e fidelidade',
+    defaultVoice: 'Kore',
+    defaultTone: 'entusiasmado',
+    defaultSpeed: 1.05,
   },
 ] as const;
 
@@ -162,6 +212,10 @@ export interface AgentMascotRef {
   name?: string;
   mascotId?: string;
   mascotFaceSpec?: string;
+  speechTone?: TtsVoiceTone;
+  ttsVoice?: TtsVoiceName;
+  ttsSpeed?: number;
+  speechStyleNote?: string;
 }
 
 /**
@@ -389,4 +443,110 @@ export function nextMascotReaction(
   const idx = MASCOT_REACTION_OPTIONS.findIndex((item) => item.id === current);
   if (idx < 0) return MASCOT_REACTION_OPTIONS[0].id;
   return MASCOT_REACTION_OPTIONS[(idx + 1) % MASCOT_REACTION_OPTIONS.length].id;
+}
+
+export function sanitizeSpeechStyleNote(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  return raw
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '')
+    .trim()
+    .slice(0, 180);
+}
+
+export function sanitizeMascotVoicePatch(raw: {
+  speechTone?: unknown;
+  ttsVoice?: unknown;
+  ttsSpeed?: unknown;
+  speechStyleNote?: unknown;
+}): Partial<MascotVoiceProfile> {
+  const out: Partial<MascotVoiceProfile> = {};
+  if (isValidTtsTone(raw.speechTone)) {
+    out.speechTone = raw.speechTone;
+  }
+  if (isValidTtsVoice(raw.ttsVoice)) {
+    out.ttsVoice = raw.ttsVoice;
+  }
+  if (raw.ttsSpeed !== undefined && raw.ttsSpeed !== null && raw.ttsSpeed !== '') {
+    const num = typeof raw.ttsSpeed === 'number' ? raw.ttsSpeed : Number(raw.ttsSpeed);
+    if (Number.isFinite(num)) {
+      out.ttsSpeed = clampTtsSpeed(num);
+    }
+  }
+  if (typeof raw.speechStyleNote === 'string') {
+    out.speechStyleNote = sanitizeSpeechStyleNote(raw.speechStyleNote);
+  }
+  return out;
+}
+
+export function getPresetDefaultVoiceProfile(preset: AgentMascotPreset): MascotVoiceProfile {
+  return {
+    speechTone: preset.defaultTone,
+    ttsVoice: preset.defaultVoice,
+    ttsSpeed: preset.defaultSpeed,
+    speechStyleNote: '',
+  };
+}
+
+/**
+ * Resolves the effective tone of speech, TTS voice, speed, and custom style note
+ * for a specific agent/mascot. Explicit agent settings always override the mascot
+ * preset defaults, which in turn fall back to optional tenant defaults.
+ */
+export function resolveAgentVoiceProfile(
+  agent: AgentMascotRef | null | undefined,
+  fallbackIndex = 0,
+  tenantFallback?: {
+    ttsVoice?: TtsVoiceName;
+    ttsTone?: TtsVoiceTone;
+    ttsSpeed?: number;
+  },
+): MascotVoiceProfile {
+  const preset = resolveAgentMascot(agent, fallbackIndex);
+  const speechTone: TtsVoiceTone = isValidTtsTone(agent?.speechTone)
+    ? agent!.speechTone
+    : preset.defaultTone ?? (isValidTtsTone(tenantFallback?.ttsTone) ? tenantFallback!.ttsTone : 'consultivo');
+  const ttsVoice: TtsVoiceName = isValidTtsVoice(agent?.ttsVoice)
+    ? agent!.ttsVoice
+    : preset.defaultVoice ?? (isValidTtsVoice(tenantFallback?.ttsVoice) ? tenantFallback!.ttsVoice : 'Kore');
+  const rawSpeed = agent?.ttsSpeed;
+  const ttsSpeed =
+    typeof rawSpeed === 'number' && Number.isFinite(rawSpeed)
+      ? clampTtsSpeed(rawSpeed)
+      : preset.defaultSpeed ??
+        (typeof tenantFallback?.ttsSpeed === 'number' && Number.isFinite(tenantFallback.ttsSpeed)
+          ? clampTtsSpeed(tenantFallback.ttsSpeed)
+          : 1.0);
+  const speechStyleNote = sanitizeSpeechStyleNote(agent?.speechStyleNote);
+
+  return {
+    speechTone,
+    ttsVoice,
+    ttsSpeed,
+    speechStyleNote,
+  };
+}
+
+export function getTtsToneLabel(tone: TtsVoiceTone): string {
+  return TTS_VOICE_TONE_SPECS.find((spec) => spec.id === tone)?.label ?? 'Consultivo';
+}
+
+export function buildMascotVoicePromptBlock(
+  agent: AgentMascotRef | null | undefined,
+  fallbackIndex = 0,
+): string {
+  if (!agent) return '';
+  const preset = resolveAgentMascot(agent, fallbackIndex);
+  const voice = resolveAgentVoiceProfile(agent, fallbackIndex);
+  const toneSpec =
+    TTS_VOICE_TONE_SPECS.find((spec) => spec.id === voice.speechTone) ?? TTS_VOICE_TONE_SPECS[0];
+  const lines = [
+    `[TOM DE FALA E VOZ DO MASCOTE ${preset.name.toUpperCase()}]`,
+    `- Mascote ativo: ${agent.name || preset.name} (${preset.name} · ${preset.personality}).`,
+    `- Tom de fala obrigatório: ${toneSpec.label} — ${toneSpec.styleDirective}.`,
+    `- Cadência/ritmo: ${describeTtsSpeed(voice.ttsSpeed)} (${voice.ttsSpeed.toFixed(2)}x) · Voz PTT configurada: ${voice.ttsVoice}.`,
+  ];
+  if (voice.speechStyleNote) {
+    lines.push(`- Instrução individual de estilo de fala: ${voice.speechStyleNote}`);
+  }
+  return lines.join('\n');
 }

@@ -525,12 +525,34 @@ function renderSessionChips(sessions){
   if (!box) return;
   const list = Array.isArray(sessions) && sessions.length ? sessions : [{id:'principal',label:'Sessão Principal',connected:false,status:'iniciando'}];
   if (!list.some(s=>s.id===ACTIVE_SESSION)) ACTIVE_SESSION = list[0].id;
-  box.innerHTML = list.map(s => {
+  box.textContent = '';
+  list.forEach(s => {
     const active = s.id === ACTIVE_SESSION;
     const dot = s.connected ? '● ' : '○ ';
-    const delBtn = s.id !== 'principal' ? '<button class="sm danger" style="padding:2px 6px;margin-left:4px" onclick="event.stopPropagation();removeWaSession(\\''+esc(s.id)+'\\')">×</button>' : '';
-    return '<div class="row" style="gap:2px"><button class="sm '+(active?'primary':'')+'" onclick="selectSession(\\''+esc(s.id)+'\\')">'+dot+esc(s.label)+(s.phone?' (+'+esc(s.phone)+')':'')+'</button>'+delBtn+'</div>';
-  }).join('');
+    const wrap = document.createElement('div');
+    wrap.className = 'row';
+    wrap.style.gap = '2px';
+    const selBtn = document.createElement('button');
+    selBtn.type = 'button';
+    selBtn.className = 'sm ' + (active ? 'primary' : '');
+    selBtn.textContent = dot + String(s.label || '') + (s.phone ? (' (+' + String(s.phone) + ')') : '');
+    selBtn.addEventListener('click', () => selectSession(String(s.id || 'principal')));
+    wrap.appendChild(selBtn);
+    if (s.id !== 'principal') {
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'sm danger';
+      delBtn.style.padding = '2px 6px';
+      delBtn.style.marginLeft = '4px';
+      delBtn.textContent = '×';
+      delBtn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        removeWaSession(String(s.id || ''));
+      });
+      wrap.appendChild(delBtn);
+    }
+    box.appendChild(wrap);
+  });
 }
 
 async function reconnectWa(){ await api('/api/reconnect',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sessionId:ACTIVE_SESSION})}); toast('Reiniciando sessão '+ACTIVE_SESSION+'...'); pollStatus(); }
@@ -569,13 +591,42 @@ async function pollStatus(){
     if (lblEl) lblEl.textContent = activeSess.label || ACTIVE_SESSION;
     renderSessionChips(LAST_SESSIONS);
 
-    const qrHtml = activeSess.connected
-      ? '<strong style="font-size:15px;color:var(--em)">WhatsApp Conectado e Ativo!</strong><p class="muted">Sessão: <b>'+esc(activeSess.label||ACTIVE_SESSION)+'</b> · Número: <b>' + esc(activeSess.phone||'-') + '</b></p>'
-      : (activeSess.qrDataUrl
-          ? '<img src="' + activeSess.qrDataUrl + '" alt="QR WhatsApp"/><p class="muted">WhatsApp no celular &rarr; Dispositivos conectados &rarr; Conectar</p>'
-          : '<p class="muted">' + esc(activeSess.lastError || 'Preparando QR Code do WhatsApp...') + '</p>');
     const box = document.getElementById(IS_PANEL ? 'qrBoxPanel' : 'qrBoxRoot');
-    if (box) box.innerHTML = qrHtml;
+    if (box) {
+      box.textContent = '';
+      if (activeSess.connected) {
+        const strong = document.createElement('strong');
+        strong.style.fontSize = '15px';
+        strong.style.color = 'var(--em)';
+        strong.textContent = 'WhatsApp Conectado e Ativo!';
+        const p = document.createElement('p');
+        p.className = 'muted';
+        p.appendChild(document.createTextNode('Sessão: '));
+        const b1 = document.createElement('b');
+        b1.textContent = String(activeSess.label || ACTIVE_SESSION);
+        p.appendChild(b1);
+        p.appendChild(document.createTextNode(' · Número: '));
+        const b2 = document.createElement('b');
+        b2.textContent = String(activeSess.phone || '-');
+        p.appendChild(b2);
+        box.appendChild(strong);
+        box.appendChild(p);
+      } else if (typeof activeSess.qrDataUrl === 'string' && /^data:image\\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/i.test(activeSess.qrDataUrl)) {
+        const img = document.createElement('img');
+        img.src = activeSess.qrDataUrl;
+        img.alt = 'QR WhatsApp';
+        const p = document.createElement('p');
+        p.className = 'muted';
+        p.textContent = 'WhatsApp no celular → Dispositivos conectados → Conectar';
+        box.appendChild(img);
+        box.appendChild(p);
+      } else {
+        const p = document.createElement('p');
+        p.className = 'muted';
+        p.textContent = String(activeSess.lastError || 'Preparando QR Code do WhatsApp...');
+        box.appendChild(p);
+      }
+    }
     if (IS_PANEL) {
       document.getElementById('kPhone').textContent = s.connected ? (s.phone||'Online') : 'Offline';
       document.getElementById('kMsgs').textContent = String(s.messagesReceived||0);
@@ -961,7 +1012,7 @@ function renderWebhookLogs(){
   if (!box || !DB) return;
   const logs = DB.webhooks?.logs || [];
   box.innerHTML = logs.length
-    ? logs.map(l => '<div class="list-item"><div><strong style="font-size:11px">'+esc(l.event)+'</strong> <span class="pill '+(l.ok?'':'err')+'" style="font-size:10px">'+(l.ok?('HTTP '+l.status):('Falha '+(l.status||'')))+'</span><div class="muted mono" style="font-size:10px">'+esc(l.at)+' · '+esc(l.url)+'</div></div></div>').join('')
+    ? logs.map(l => '<div class="list-item"><div><strong style="font-size:11px">'+esc(l.event)+'</strong> <span class="pill '+(l.ok?'':'err')+'" style="font-size:10px">'+(l.ok?('HTTP '+esc(l.status)):('Falha '+esc(l.status||'')))+'</span><div class="muted mono" style="font-size:10px">'+esc(l.at)+' · '+esc(l.url)+'</div></div></div>').join('')
     : '<p class="muted">Nenhum webhook disparado ainda.</p>';
 }
 

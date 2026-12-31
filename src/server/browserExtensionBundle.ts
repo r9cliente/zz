@@ -10,6 +10,7 @@ import {
 } from '../shared/browserExtension.js';
 import { renderTenantAppIconPng } from './tenantApkBundle.js';
 import { buildZipBuffer, type ZipEntryInput } from './zipBuilder.js';
+import { MAX_BRAND_NAME_LENGTH, sanitizeBrandText } from '../shared/tenantBrand.js';
 
 function escapeHtml(raw: string): string {
   return String(raw || '')
@@ -248,7 +249,12 @@ function buildContentJs(params: {
     launcher.type = 'button';
     launcher.className = 'zsp-ext-launcher';
     launcher.title = 'Abrir ' + COMPANY + ' (Alt+Shift+Z)';
-    launcher.innerHTML = '<span class="zsp-ext-launcher-dot"></span><span>' + COMPANY.slice(0, 18) + '</span>';
+    const launcherDot = document.createElement('span');
+    launcherDot.className = 'zsp-ext-launcher-dot';
+    const launcherLabel = document.createElement('span');
+    launcherLabel.textContent = COMPANY.slice(0, 18);
+    launcher.appendChild(launcherDot);
+    launcher.appendChild(launcherLabel);
     launcher.addEventListener('click', () => setOpen(!isOpen));
     document.body.appendChild(launcher);
 
@@ -621,18 +627,20 @@ export async function buildTenantBrowserExtensionZip(
     tenantSlug: tenant.slug,
     defaultSection: config.defaultSection,
   });
+  const displayBrandName =
+    sanitizeBrandText(tenant.brandName, MAX_BRAND_NAME_LENGTH) || tenant.companyName;
   const themeColor = tenant.androidAppConfig?.themeColor || '#008069';
   const manifest = buildExtensionManifestV3({
-    companyName: tenant.companyName,
+    companyName: displayBrandName,
     baseUrl: origin,
     config,
   });
 
   const [icon16, icon32, icon48, icon128] = await Promise.all([
-    renderTenantAppIconPng({ companyName: tenant.companyName, themeColor, size: 16 }),
-    renderTenantAppIconPng({ companyName: tenant.companyName, themeColor, size: 32 }),
-    renderTenantAppIconPng({ companyName: tenant.companyName, themeColor, size: 48 }),
-    renderTenantAppIconPng({ companyName: tenant.companyName, themeColor, size: 128 }),
+    renderTenantAppIconPng({ companyName: displayBrandName, themeColor, size: 16 }),
+    renderTenantAppIconPng({ companyName: displayBrandName, themeColor, size: 32 }),
+    renderTenantAppIconPng({ companyName: displayBrandName, themeColor, size: 48 }),
+    renderTenantAppIconPng({ companyName: displayBrandName, themeColor, size: 128 }),
   ]);
 
   const entries: ZipEntryInput[] = [
@@ -642,16 +650,16 @@ export async function buildTenantBrowserExtensionZip(
     {
       name: 'content-whatsapp.js',
       content: buildContentJs({
-        companyName: tenant.companyName,
+        companyName: displayBrandName,
         baseOrigin: origin,
         sidePanelUrl,
         config,
       }),
       compress: true,
     },
-    { name: 'sidepanel.html', content: buildSidePanelHtml(tenant.companyName, sidePanelUrl), compress: true },
+    { name: 'sidepanel.html', content: buildSidePanelHtml(displayBrandName, sidePanelUrl), compress: true },
     { name: 'sidepanel.js', content: buildSidePanelJs(origin), compress: true },
-    { name: 'popup.html', content: buildPopupHtml(tenant.companyName), compress: true },
+    { name: 'popup.html', content: buildPopupHtml(displayBrandName), compress: true },
     { name: 'popup.js', content: buildPopupJs(), compress: true },
     { name: 'icons/icon-16.png', content: icon16 },
     { name: 'icons/icon-32.png', content: icon32 },
@@ -659,7 +667,7 @@ export async function buildTenantBrowserExtensionZip(
     { name: 'icons/icon-128.png', content: icon128 },
     {
       name: 'LEIA-ME.md',
-      content: buildReadmeMd({ companyName: tenant.companyName, sidePanelUrl, config }),
+      content: buildReadmeMd({ companyName: displayBrandName, sidePanelUrl, config }),
       compress: true,
     },
   ];

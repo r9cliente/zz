@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Building2,
   Check,
@@ -44,6 +44,13 @@ import {
   getProfileQuickNotesStorageKey,
   parseProfileQuickNotes,
 } from '../../shared/profileQuickNotes';
+import {
+  DEFAULT_BRAND_NAME,
+  DEFAULT_BRAND_SUBTITLE,
+  MAX_BRAND_NAME_LENGTH,
+  MAX_BRAND_SUBTITLE_LENGTH,
+  validateTenantBrandInput,
+} from '../../shared/tenantBrand';
 import { exportProfileConsolidatedXlsxApi } from '../api';
 import { ProfileDocumentSearchSection } from './ProfileDocumentSearchSection';
 import { ProfileQuickNotesSection } from './ProfileQuickNotesSection';
@@ -83,6 +90,7 @@ interface AccountProfileModalProps {
     syncedAt: string;
   }>;
   onRenewDays?: (days: 30 | 90) => Promise<void>;
+  onUpdateBrand?: (brand: { brandName: string; brandSubtitle: string }) => Promise<void>;
 }
 
 function formatDatePtBr(iso?: string): string {
@@ -146,6 +154,7 @@ export function AccountProfileModal({
   leads = [],
   onSyncQuickNoteToCrm,
   onRenewDays,
+  onUpdateBrand,
 }: AccountProfileModalProps) {
   const [copiedField, setCopiedField] = useState<'serial' | 'license' | 'both' | null>(null);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
@@ -153,22 +162,63 @@ export function AccountProfileModal({
   const [renewFeedback, setRenewFeedback] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const [exportingXlsx, setExportingXlsx] = useState(false);
   const [exportFeedback, setExportFeedback] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+  const [brandNameDraft, setBrandNameDraft] = useState('');
+  const [brandSubtitleDraft, setBrandSubtitleDraft] = useState('');
+  const [savingBrand, setSavingBrand] = useState(false);
+  const [brandFeedback, setBrandFeedback] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+
+  const onCloseRef = useRef(onClose);
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
 
   useEffect(() => {
     if (!open) return;
     setNowMs(Date.now());
     setRenewFeedback(null);
     setExportFeedback(null);
+    setBrandFeedback(null);
+    setBrandNameDraft(activeTenant?.brandName ?? '');
+    setBrandSubtitleDraft(activeTenant?.brandSubtitle ?? '');
     const interval = window.setInterval(() => setNowMs(Date.now()), 60_000);
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') onCloseRef.current();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => {
       window.clearInterval(interval);
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [open, onClose]);
+    // Reset modal state only when opening or switching tenants, not when saving updates parent state.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, activeTenant?.id]);
+
+  const handleSaveBrand = async () => {
+    if (!onUpdateBrand || savingBrand) return;
+    const validation = validateTenantBrandInput({
+      brandName: brandNameDraft,
+      brandSubtitle: brandSubtitleDraft,
+    });
+    if (!validation.valid) {
+      setBrandFeedback({ kind: 'err', text: validation.error });
+      return;
+    }
+    setSavingBrand(true);
+    setBrandFeedback(null);
+    try {
+      await onUpdateBrand(validation.brand);
+      setBrandNameDraft(validation.brand.brandName);
+      setBrandSubtitleDraft(validation.brand.brandSubtitle);
+      setBrandFeedback({ kind: 'ok', text: 'Marca do workspace atualizada.' });
+    } catch (err) {
+      setBrandFeedback({
+        kind: 'err',
+        text: err instanceof Error ? err.message : 'Não foi possível salvar a marca agora.',
+      });
+    } finally {
+      setSavingBrand(false);
+    }
+  };
 
   if (!open) return null;
 
@@ -466,6 +516,66 @@ export function AccountProfileModal({
                   </div>
                 </div>
               </dl>
+
+              {activeTenant && onUpdateBrand && (
+                <div className="pt-3 border-t border-slate-200/80 dark:border-slate-800 space-y-2">
+                  <p className="text-[11px] font-semibold text-slate-700 dark:text-slate-200">
+                    Marca do workspace (white-label)
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <label className="block space-y-1">
+                      <span className="sr-only">Nome da marca</span>
+                      <input
+                        type="text"
+                        data-testid="profile-brand-name-input"
+                        value={brandNameDraft}
+                        maxLength={MAX_BRAND_NAME_LENGTH}
+                        onChange={(e) => setBrandNameDraft(e.target.value)}
+                        placeholder={DEFAULT_BRAND_NAME}
+                        className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-500"
+                      />
+                    </label>
+                    <label className="block space-y-1">
+                      <span className="sr-only">Subtítulo da marca</span>
+                      <input
+                        type="text"
+                        data-testid="profile-brand-subtitle-input"
+                        value={brandSubtitleDraft}
+                        maxLength={MAX_BRAND_SUBTITLE_LENGTH}
+                        onChange={(e) => setBrandSubtitleDraft(e.target.value)}
+                        placeholder={DEFAULT_BRAND_SUBTITLE}
+                        className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-500"
+                      />
+                    </label>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span
+                      data-testid="profile-brand-feedback"
+                      className={`text-[11px] truncate ${
+                        brandFeedback?.kind === 'err'
+                          ? 'text-red-600 dark:text-red-400'
+                          : 'text-emerald-700 dark:text-emerald-400'
+                      }`}
+                    >
+                      {brandFeedback?.text ?? 'Deixe vazio para usar o padrão.'}
+                    </span>
+                    <button
+                      type="button"
+                      data-testid="profile-brand-save-btn"
+                      onClick={() => void handleSaveBrand()}
+                      disabled={savingBrand}
+                      className="inline-flex items-center gap-1 rounded-lg bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 px-2.5 py-1.5 text-[11px] font-semibold text-white transition-colors shrink-0 cursor-pointer"
+                    >
+                      {savingBrand ? (
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                      ) : (
+                        <Check className="w-3 h-3" />
+                      )}
+                      Salvar marca
+                    </button>
+                  </div>
+                </div>
+              )}
             </section>
           </div>
 

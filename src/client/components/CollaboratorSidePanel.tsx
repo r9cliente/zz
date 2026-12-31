@@ -97,6 +97,16 @@ interface CollaboratorSidePanelProps {
   }) => Promise<void>;
 }
 
+function toDatetimeLocalValue(raw?: string | null): string {
+  const s = (raw ?? '').trim();
+  if (!s) return '';
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(s)) return s;
+  const d = new Date(s);
+  if (Number.isNaN(d.getTime())) return '';
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 export function CollaboratorSidePanel({
   lead,
   allLeads = [],
@@ -124,7 +134,7 @@ export function CollaboratorSidePanel({
 
   // Details form state
   const [assignee, setAssignee] = useState(lead.assignee ?? '');
-  const [followUpAt, setFollowUpAt] = useState(lead.followUpAt ?? '');
+  const [followUpAt, setFollowUpAt] = useState(() => toDatetimeLocalValue(lead.followUpAt));
   const [notes, setNotes] = useState(lead.notes);
   const [customTagInput, setCustomTagInput] = useState('');
   const [savingMeta, setSavingMeta] = useState(false);
@@ -163,7 +173,7 @@ export function CollaboratorSidePanel({
 
   useEffect(() => {
     setAssignee(lead.assignee ?? '');
-    setFollowUpAt(lead.followUpAt ?? '');
+    setFollowUpAt(toDatetimeLocalValue(lead.followUpAt));
     setNotes(lead.notes);
     setCustomTagInput('');
     setProfileName(lead.name);
@@ -1196,7 +1206,7 @@ export function CollaboratorSidePanel({
                     <button
                       key={preset.id}
                       type="button"
-                      onClick={() => setFollowUpAt(computeFollowUpPresetIso(preset.id))}
+                      onClick={() => setFollowUpAt(toDatetimeLocalValue(computeFollowUpPresetIso(preset.id)))}
                       className="px-2 py-0.5 text-[10px] font-medium text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded hover:bg-slate-200 dark:hover:bg-slate-700 whitespace-nowrap cursor-pointer"
                     >
                       {preset.label}

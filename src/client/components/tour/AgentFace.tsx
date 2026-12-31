@@ -285,6 +285,9 @@ export interface AgentFaceProps {
   locomotion?: AgentLocomotion;
   reaction?: AgentMascotReaction;
   reactionKey?: number;
+  qrBounce?: boolean;
+  speechBubble?: boolean;
+  speechBubbleSide?: 'right' | 'left';
   className?: string;
 }
 
@@ -302,6 +305,9 @@ export const AgentFace: React.FC<AgentFaceProps> = ({
   locomotion = 'idle',
   reaction = 'none',
   reactionKey = 0,
+  qrBounce = false,
+  speechBubble = false,
+  speechBubbleSide = 'right',
   className,
 }) => {
   const rawId = useId().replace(/:/g, '');
@@ -314,6 +320,7 @@ export const AgentFace: React.FC<AgentFaceProps> = ({
   const faceRef = useRef<SVGGElement | null>(null);
   const [booping, setBooping] = useState(false);
   const [tracking, setTracking] = useState(false);
+  const [winkToggled, setWinkToggled] = useState(false);
   const boopTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -355,6 +362,7 @@ export const AgentFace: React.FC<AgentFaceProps> = ({
 
   const handleClick = useCallback(() => {
     if (!interactive) return;
+    setWinkToggled((prev) => !prev);
     setBooping(false);
     requestAnimationFrame(() => {
       setBooping(true);
@@ -363,11 +371,27 @@ export const AgentFace: React.FC<AgentFaceProps> = ({
     });
   }, [interactive]);
 
+  const handleKeyDown = useCallback(
+    (e: React.KeyboardEvent<SVGSVGElement>) => {
+      if (!interactive) return;
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        handleClick();
+      }
+    },
+    [interactive, handleClick],
+  );
+
+  const effectiveReaction: AgentMascotReaction =
+    reaction !== 'none' ? reaction : winkToggled ? 'wink' : 'none';
+
   const svgClasses = [
     'agent-face_face__VtBD_',
     interactive ? 'agent-face_interactive__ApieM' : '',
-    booping ? 'agent-face_boop__6Oxyf' : '',
+    booping && !winkToggled ? 'agent-face_boop__6Oxyf' : '',
     tracking ? 'agent-face_tracking__9b6u0' : '',
+    qrBounce ? 'agent-face_qrBounce' : '',
+    winkToggled ? 'agent-face_winkToggled' : '',
     className || '',
   ]
     .filter(Boolean)
@@ -386,17 +410,26 @@ export const AgentFace: React.FC<AgentFaceProps> = ({
       data-state={status}
       data-feet={showFeet ? 'true' : 'false'}
       data-locomotion={locomotion}
-      data-reaction={reaction}
+      data-reaction={effectiveReaction}
+      data-wink-toggle={winkToggled ? 'true' : undefined}
+      data-qr-bounce={qrBounce ? 'true' : undefined}
+      data-speech-bubble={speechBubble ? 'true' : undefined}
+      data-speech-side={speechBubbleSide}
       style={
         {
           '--face-phase': phase,
-          overflow: reaction !== 'none' ? 'visible' : undefined,
+          overflow: effectiveReaction !== 'none' || speechBubble ? 'visible' : undefined,
         } as React.CSSProperties
       }
-      aria-hidden="true"
+      aria-hidden={interactive ? undefined : 'true'}
+      role={interactive ? 'button' : undefined}
+      tabIndex={interactive ? 0 : undefined}
+      aria-pressed={interactive ? effectiveReaction === 'wink' : undefined}
+      aria-label={interactive ? 'Alternar piscada feliz do mascote' : undefined}
       onPointerMove={interactive ? handlePointerMove : undefined}
       onPointerLeave={interactive ? handlePointerLeave : undefined}
       onClick={interactive ? handleClick : undefined}
+      onKeyDown={interactive ? handleKeyDown : undefined}
     >
       <defs>
         <radialGradient id={gradId} cx="36%" cy="28%" r="72%">
@@ -596,6 +629,9 @@ export const AgentFace: React.FC<AgentFaceProps> = ({
               <line x1={83} y1={49} x2={69} y2={46} />
             </g>
             <g className="agent-face_wink">
+              {/* Warm rosy happy cheek glow */}
+              <ellipse className="agent-face_winkCheek" cx={33} cy={69} rx={7.5} ry={4.2} fill="#fb7185" opacity={0.55} />
+              <ellipse className="agent-face_winkCheek" cx={87} cy={69} rx={7.5} ry={4.2} fill="#fb7185" opacity={0.55} />
               {isCyclops ? (
                 <path
                   className="agent-face_winkLid"
@@ -607,25 +643,50 @@ export const AgentFace: React.FC<AgentFaceProps> = ({
                 />
               ) : (
                 <>
-                  <ellipse cx={45} cy={59} rx={6.8} ry={7.8} fill="#fff" />
-                  <circle cx={46} cy={60} r={4.2} fill="#0f172a" />
-                  <circle cx={44.4} cy={57.8} r={1.8} fill="#fff" />
+                  {/* Open sparkling left eye with star specular highlight */}
+                  <ellipse cx={45} cy={59} rx={7.2} ry={8.2} fill="#fff" />
+                  <circle cx={46} cy={60} r={4.6} fill="#0f172a" />
+                  <path
+                    className="agent-face_winkEyeGlint"
+                    d="M44 54.4 L45 56.8 L47.4 57.8 L45 58.8 L44 61.2 L43 58.8 L40.6 57.8 L43 56.8 Z"
+                    fill="#fff"
+                  />
+                  <circle cx={48.3} cy={62.4} r={1.25} fill="#fef08a" />
+                  {/* Happy winking right eye arc */}
                   <path
                     className="agent-face_winkLid"
-                    d="M67 60 Q75 51 83 60"
+                    d="M67 60 Q75 50 83 60"
                     fill="none"
                     stroke="#0f172a"
-                    strokeWidth={3.8}
+                    strokeWidth={3.9}
                     strokeLinecap="round"
                   />
                 </>
               )}
+              {/* Primary golden sparkle */}
               <path
                 className="agent-face_winkSparkle"
                 d="M90 42 L91.8 47.2 L97 49 L91.8 50.8 L90 56 L88.2 50.8 L83 49 L88.2 47.2 Z"
                 fill="#facc15"
                 stroke="#fff"
                 strokeWidth={0.9}
+              />
+              {/* Secondary twinkling eye-corner mini sparkles */}
+              <path
+                className="agent-face_winkSparkleMini"
+                d="M37 43 L38.2 46.2 L41.4 47.4 L38.2 48.6 L37 51.8 L35.8 48.6 L32.6 47.4 L35.8 46.2 Z"
+                fill="#facc15"
+                stroke="#fff"
+                strokeWidth={0.85}
+              />
+              <circle
+                className="agent-face_winkSparkleMini agent-face_winkSparkleDot"
+                cx={85}
+                cy={62.5}
+                r={2.5}
+                fill="#fef08a"
+                stroke="#fff"
+                strokeWidth={0.75}
               />
             </g>
             <g className="agent-face_mouth__8__Vi">{renderMouth(traits.mouth)}</g>
@@ -669,6 +730,41 @@ export const AgentFace: React.FC<AgentFaceProps> = ({
         <text x={96} y={22} fontSize={18}>
           Z
         </text>
+      </g>
+      <g
+        className={`agent-face_speechBubble ${
+          speechBubbleSide === 'left' ? 'agent-face_speechBubbleLeft' : 'agent-face_speechBubbleRight'
+        }`}
+        aria-hidden="true"
+      >
+        <g className="agent-face_speechBubbleFloat">
+          <path
+            className="agent-face_speechShell"
+            d={
+              speechBubbleSide === 'left'
+                ? 'M13 -22 H-17 A19 19 0 0 0 -17 16 H13 Q17 16 21 19 Q30 25 33 24 Q35 23 31 16 Q29 12 28.5 8 A19 19 0 0 0 13 -22 Z'
+                : 'M107 -22 H137 A19 19 0 0 1 137 16 H107 Q103 16 99 19 Q90 25 87 24 Q85 23 89 16 Q91 12 91.5 8 A19 19 0 0 1 107 -22 Z'
+            }
+          />
+          <circle
+            className="agent-face_speechDot"
+            cx={speechBubbleSide === 'left' ? -18 : 106}
+            cy={-3}
+            r={4.6}
+          />
+          <circle
+            className="agent-face_speechDot"
+            cx={speechBubbleSide === 'left' ? -2 : 122}
+            cy={-3}
+            r={4.6}
+          />
+          <circle
+            className="agent-face_speechDot"
+            cx={speechBubbleSide === 'left' ? 14 : 138}
+            cy={-3}
+            r={4.6}
+          />
+        </g>
       </g>
       {reaction === 'celebrate' && (
         <g key={`confetti-${reactionKey}`} className="agent-face_confetti">

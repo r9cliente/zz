@@ -139,6 +139,10 @@ export interface TenantInstallerExeMetadata {
   nicheId: TenantRecord['nicheId'];
   planId: TenantRecord['planId'];
   standaloneMode: boolean;
+  bundledNodeRuntime?: boolean;
+  bundledNodeVersion?: string;
+  bundledPackageCount?: number;
+  offlineComplete?: boolean;
   authenticodeSigned?: boolean;
   publisherSubject?: string;
   exeFilename: string;
@@ -300,9 +304,15 @@ export function buildWindowsPowerShellInstaller(
     ``,
     `# 4. Instalar dependencias (offline ou via npm se package.json presente)`,
     `Write-Host "[4/5] Verificando dependencias e aplicacao local..." -ForegroundColor Yellow`,
+    `$BundledNode = Join-Path $ScriptDir "node.exe"`,
+    `if ((Test-Path $BundledNode) -and -not (Test-Path (Join-Path $RuntimeDir "node.exe"))) {`,
+    `  New-Item -ItemType Directory -Force -Path $RuntimeDir | Out-Null`,
+    `  Copy-Item -Force $BundledNode (Join-Path $RuntimeDir "node.exe")`,
+    `}`,
     `$NmZip = Join-Path $ScriptDir "node-modules-bundle.zip"`,
     `if (Test-Path $NmZip) {`,
     `  $nmDest = Join-Path $InstallDir "node_modules"`,
+    `  if (Test-Path $nmDest) { Remove-Item -Recurse -Force $nmDest -ErrorAction SilentlyContinue }`,
     `  New-Item -ItemType Directory -Force -Path $nmDest | Out-Null`,
     `  Add-Type -AssemblyName System.IO.Compression.FileSystem`,
     `  [System.IO.Compression.ZipFile]::ExtractToDirectory($NmZip, $nmDest)`,
@@ -312,7 +322,7 @@ export function buildWindowsPowerShellInstaller(
     `  npm install --omit=dev --no-audit --no-fund`,
     `  Pop-Location`,
     `} else {`,
-    `  Write-Host "  Dica: execute o ZapSaaSPro-Setup-${slug}.exe neste mesmo diretorio para instalacao completa com todas as dependencias embarcadas." -ForegroundColor Cyan`,
+    `  Write-Host "  Dica: execute o ZapSaaSPro-Setup-${slug}.exe neste mesmo diretorio para instalacao completa com Node.js e todas as dependencias embarcadas." -ForegroundColor Cyan`,
     `}`,
     ``,
     `# 5. Enviar heartbeat inicial e criar atalho na Area de Trabalho`,

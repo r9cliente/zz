@@ -44,6 +44,165 @@
       "lastReadByChannel": {
         "ch-tenant-loja-bot-principal-teste-0852-geral": "2026-12-22T00:53:07.602Z"
       }
+    },
+    "tenant-odonto-prime": {
+      "channels": [
+        {
+          "id": "ch-tenant-odonto-prime-geral",
+          "tenantId": "tenant-odonto-prime",
+          "kind": "geral",
+          "name": "geral",
+          "topic": "Avisos e alinhamento interno da equipe OdontoPrime Clínicas",
+          "memberIds": [
+            "owner-tenant-odonto-prime",
+            "m-e75448a2b497",
+            "m-b9a8e8e07177",
+            "m-5952b3baadc4",
+            "m-0e05cdaea813"
+          ],
+          "createdBy": "owner-tenant-odonto-prime",
+          "createdAt": "2026-12-30T20:08:41.649Z"
+        },
+        {
+          "id": "ch-tenant-odonto-prime-comercial",
+          "tenantId": "tenant-odonto-prime",
+          "kind": "canal",
+          "name": "comercial",
+          "topic": "Passagem de bastão, objeções e fechamento de leads",
+          "memberIds": [
+            "owner-tenant-odonto-prime",
+            "m-e75448a2b497",
+            "m-b9a8e8e07177",
+            "m-5952b3baadc4",
+            "m-0e05cdaea813"
+          ],
+          "createdBy": "owner-tenant-odonto-prime",
+          "createdAt": "2026-12-30T20:08:41.649Z"
+        },
+        {
+          "id": "ch-fec3270cd96a",
+          "tenantId": "tenant-odonto-prime",
+          "kind": "canal",
+          "name": "esteira-diaria",
+          "topic": "Canal interno #esteira-diaria",
+          "memberIds": [
+            "owner-tenant-odonto-prime",
+            "m-e75448a2b497",
+            "m-b9a8e8e07177",
+            "m-5952b3baadc4",
+            "m-0e05cdaea813"
+          ],
+          "createdBy": "owner-tenant-odonto-prime",
+          "createdAt": "2026-12-30T20:09:18.757Z",
+          "lastMessageAt": "2026-12-30T20:09:18.983Z",
+          "lastMessagePreview": "Faturas emitidas! Carlos Eduardo Lima e Helena Martins já confirmados via webhook PIX."
+        }
+      ],
+      "members": [
+        {
+          "id": "owner-tenant-odonto-prime",
+          "tenantId": "tenant-odonto-prime",
+          "name": "Dra. Camila Duarte",
+          "role": "Gestor",
+          "email": "camila@odontoprime.med.br",
+          "isOwner": true,
+          "status": "online",
+          "createdAt": "2026-12-30T20:08:41.649Z"
+        },
+        {
+          "id": "m-e75448a2b497",
+          "tenantId": "tenant-odonto-prime",
+          "name": "Marcos Almeida",
+          "role": "Closer Senior",
+          "email": "marcos.almeida@odontoprime.com.br",
+          "status": "online",
+          "createdAt": "2026-12-30T20:09:18.727Z",
+          "statusText": ""
+        },
+        {
+          "id": "m-b9a8e8e07177",
+          "tenantId": "tenant-odonto-prime",
+          "name": "Fernanda Costa",
+          "role": "Atendente WhatsApp",
+          "email": "fernanda.costa@odontoprime.com.br",
+          "status": "online",
+          "createdAt": "2026-12-30T20:09:18.728Z",
+          "statusText": ""
+        },
+        {
+          "id": "m-5952b3baadc4",
+          "tenantId": "tenant-odonto-prime",
+          "name": "Lucas Ribeiro",
+          "role": "Especialista Implantes",
+          "email": "lucas.ribeiro@odontoprime.com.br",
+          "status": "online",
+          "createdAt": "2026-12-30T20:09:18.730Z"
+        },
+        {
+          "id": "m-0e05cdaea813",
+          "tenantId": "tenant-odonto-prime",
+          "name": "Beatriz Nogueira",
+          "role": "Financeiro & Cobrança",
+          "email": "beatriz.nogueira@odontoprime.com.br",
+          "status": "online",
+          "createdAt": "2026-12-30T20:09:18.732Z",
+          "statusText": ""
+        }
+      ],
+      "messages": [
+        {
+          "id": "tmsg-b169f8fa3b83",
+          "tenantId": "tenant-odonto-prime",
+          "channelId": "ch-fec3270cd96a",
+          "authorId": "m-b9a8e8e07177",
+          "authorName": "Fernanda Costa",
+          "authorRole": "Atendente WhatsApp",
+          "text": "Bom dia equipe! 8 novos clientes entraram simultaneamente na fila — já qualifiquei @André e @Camila.",
+          "createdAt": "2026-12-30T20:09:18.979Z"
+        },
+        {
+          "id": "tmsg-793f0588aa09",
+          "tenantId": "tenant-odonto-prime",
+          "channelId": "ch-fec3270cd96a",
+          "authorId": "m-5952b3baadc4",
+          "authorName": "Lucas Ribeiro",
+          "authorRole": "Especialista Implantes",
+          "text": "Peguei @Rafael Mendes (urgente) e Thiago Barbosa (protocolo R$ 19.200). Simulação em 24x pronta!",
+          "createdAt": "2026-12-30T20:09:18.981Z",
+          "linkedLeadId": "lead-1798661358798",
+          "linkedLeadName": "Thiago Barbosa"
+        },
+        {
+          "id": "tmsg-b70eba768d69",
+          "tenantId": "tenant-odonto-prime",
+          "channelId": "ch-fec3270cd96a",
+          "authorId": "m-e75448a2b497",
+          "authorName": "Marcos Almeida",
+          "authorRole": "Closer Senior",
+          "text": "Proposta enviada para Mariana Rocha (R$ 7.600). @Beatriz pode deixar o link PIX engatilhado?",
+          "createdAt": "2026-12-30T20:09:18.982Z",
+          "linkedLeadId": "lead-1798661358806",
+          "linkedLeadName": "Mariana Rocha",
+          "mentions": [
+            "Beatriz Nogueira"
+          ]
+        },
+        {
+          "id": "tmsg-50a09bc1d48c",
+          "tenantId": "tenant-odonto-prime",
+          "channelId": "ch-fec3270cd96a",
+          "authorId": "m-0e05cdaea813",
+          "authorName": "Beatriz Nogueira",
+          "authorRole": "Financeiro & Cobrança",
+          "text": "Faturas emitidas! Carlos Eduardo Lima e Helena Martins já confirmados via webhook PIX.",
+          "createdAt": "2026-12-30T20:09:18.983Z",
+          "linkedLeadId": "lead-1798661358803",
+          "linkedLeadName": "Carlos Eduardo Lima"
+        }
+      ],
+      "lastReadByChannel": {
+        "ch-fec3270cd96a": "2026-12-30T20:09:18.983Z"
+      }
     }
   }
 }

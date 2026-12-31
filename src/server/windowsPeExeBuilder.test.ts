@@ -18,6 +18,7 @@ import { inspectPeAuthenticodeSignature } from './windowsAuthenticode.js';
 import { getZapSaaSProWindowsIconSet } from './windowsIconBuilder.js';
 import { generateInstallSerial, resolveTenantInstallSerial, type TenantRecord } from '../shared/tenants.js';
 import type { WindowsExeEmbeddedBundle } from './windowsLocalAgentBundle.js';
+import { BUNDLED_NODE_EXPECTED_SHA256, BUNDLED_NODE_VERSION } from './windowsNodeRuntimePacker.js';
 
 const sampleTenant: TenantRecord = {
   id: 'tenant-acme-01',
@@ -314,14 +315,44 @@ test('buildCompiledTenantInstallerExe emits a valid Windows x64 PE32+ GUI .exe w
   assert.ok(previewBundle.trayPs1.includes('$PortalUrl = ""'), 'tray.ps1 must clear PortalUrl for ais-dev preview hosts');
   assert.equal(previewBundle.trayPs1.includes('ais-dev-'), false, 'tray.ps1 must not contain ais-dev host');
 
-  // 6. Integrity verifier passes on intact binary and fails if 1 byte in ZSPB or ZSPN is tampered
+  // 6. Integrity verifier passes on intact binary and fails if 1 byte in ZSPB, ZSPN, or ZSPR is tampered
   const intact = verifyCompiledExeIntegrity(buf);
   assert.equal(intact.valid, true);
   assert.equal(intact.sha256, result.metadata.sha256);
   assert.ok(result.debugOffsets.zspnFileOffset !== null, 'ZSPN embedded dependencies block must exist');
-  assert.ok(buf.length > 500_000 && buf.length < 16 * 1024 * 1024, `Unexpected .exe size: ${buf.length} bytes`);
+  assert.ok(result.debugOffsets.zsprFileOffset !== null, 'ZSPR embedded Node.js runtime block must exist');
+  assert.equal(result.metadata.bundledNodeRuntime, true);
+  assert.equal(result.metadata.bundledNodeVersion, BUNDLED_NODE_VERSION);
+  assert.ok((result.metadata.bundledPackageCount ?? 0) >= 90, 'Must embed >= 90 npm packages');
+  assert.equal(result.metadata.offlineComplete, true);
+  assert.ok(
+    buf.length > 25 * 1024 * 1024 && buf.length < 48 * 1024 * 1024,
+    `Unexpected full offline .exe size: ${buf.length} bytes`,
+  );
   assert.ok(bundle.guiInstallerPs1.includes('node.exe'), 'guiInstallerPs1 must support portable node.exe');
+  assert.ok(bundle.guiInstallerPs1.includes('ZspFastExtract'), 'guiInstallerPs1 must include fast C# extractor');
+  assert.ok(bundle.guiInstallerPs1.includes('FindChainedBlock'), 'guiInstallerPs1 must chain ZSPB->ZSPN->ZSPR');
+  assert.ok(bundle.guiInstallerPs1.includes('pino\\package.json'), 'guiInstallerPs1 must verify pino package');
   assert.ok(bundle.trayPs1.includes('Resolve-TrayNodeExe'), 'tray.ps1 must resolve portable node.exe');
+  assert.ok(bootstrapPs.includes('$f.Position -lt $f.Length') || bootstrapPs.includes('.Position -lt $'), 'bootstrapper must guard EOF seek');
+
+  // Decrypt + inflate ZSPR back to exact official Windows x64 node.exe and check PE32+ + SHA-256
+  const zsprOff = result.debugOffsets.zsprFileOffset!;
+  assert.equal(buf.subarray(zsprOff, zsprOff + 4).toString('ascii'), 'ZSPR');
+  const zsprLen = buf.readUInt32LE(zsprOff + 4);
+  const zsprEnc = buf.subarray(zsprOff + 8, zsprOff + 8 + zsprLen);
+  const zsprDeflated = Buffer.alloc(zsprLen);
+  for (let i = 0; i < zsprLen; i += 1) {
+    zsprDeflated[i] = zsprEnc[i] ^ bundleKey24[i % bundleKey24.length] ^ (i & 0xff);
+  }
+  const restoredNodeExe = zlib.inflateRawSync(zsprDeflated);
+  assert.equal(restoredNodeExe.readUInt16LE(0), 0x5a4d, 'Restored node.exe DOS MZ header');
+  const nodePeOff = restoredNodeExe.readUInt32LE(0x3c);
+  assert.equal(restoredNodeExe.readUInt32LE(nodePeOff), 0x00004550, 'Restored node.exe PE signature');
+  assert.equal(restoredNodeExe.readUInt16LE(nodePeOff + 4), 0x8664, 'Restored node.exe AMD64 machine');
+  assert.equal(restoredNodeExe.readUInt16LE(nodePeOff + 24), 0x020b, 'Restored node.exe PE32+ magic');
+  const restoredSha = crypto.createHash('sha256').update(restoredNodeExe).digest('hex');
+  assert.equal(restoredSha, BUNDLED_NODE_EXPECTED_SHA256, 'Restored node.exe must match official SHA-256');
 
   const tampered = Buffer.from(buf);
   tampered[result.debugOffsets.zspbFileOffset + 12] ^= 0x01;
@@ -330,6 +361,23 @@ test('buildCompiledTenantInstallerExe emits a valid Windows x64 PE32+ GUI .exe w
   const tamperedZspn = Buffer.from(buf);
   tamperedZspn[result.debugOffsets.zspnFileOffset! + 16] ^= 0x01;
   assert.equal(verifyCompiledExeIntegrity(tamperedZspn).valid, false);
+
+  const tamperedZspr = Buffer.from(buf);
+  tamperedZspr[result.debugOffsets.zsprFileOffset! + 24] ^= 0x01;
+  assert.equal(verifyCompiledExeIntegrity(tamperedZspr).valid, false);
+
+  // Light build without embedded Node.js runtime stays compact and passes integrity verification
+  const lightRes = await buildCompiledTenantInstallerExe(sampleTenant, {
+    superAdminUrl: 'https://painel.zapsaaspro.com.br',
+    appPort: 3845,
+    includeNodeRuntime: false,
+    deterministicSeed: 'unit-test-light-v4',
+  });
+  assert.equal(lightRes.debugOffsets.zsprFileOffset, null);
+  assert.equal(lightRes.metadata.bundledNodeRuntime, false);
+  assert.equal(lightRes.metadata.offlineComplete, false);
+  assert.ok(lightRes.buffer.length < 16 * 1024 * 1024, `Light .exe unexpectedly large: ${lightRes.buffer.length}`);
+  assert.equal(verifyCompiledExeIntegrity(lightRes.buffer).valid, true);
 });
 
 test('buildCompiledTenantInstallerExe signs PE32+ binary with real Authenticode PKCS#7 WIN_CERTIFICATE when credentials are supplied', async () => {
